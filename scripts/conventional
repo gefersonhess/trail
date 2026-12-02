@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+subject=$(grep -v '^#' "${1:-/dev/stdin}" | head -n 1)
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+scopes='core|protocol|git|lsp|lang-go|lang-rust|server|deps|repo'
+
+if printf '%s\n' "$subject" | grep -Eq '^(fixup|squash|amend)! '; then
+  exit 0
+fi
+
+if ! printf '%s\n' "$subject" | grep -Eq "^($types)(\(($scopes)\))?!?: [^ ].*$"; then
+  cat >&2 <<MSG
+Not a conventional commit: "$subject"
+Expected: <type>(<scope>): <summary>
+  types:  ${types}
+  scopes: ${scopes} (optional)
+  e.g.    feat(core): build hunks from a diff
+MSG
+  exit 1
+fi
+
+if [ "${#subject}" -gt 72 ]; then
+  printf 'Subject is %s characters; keep it to 72: "%s"\n' "${#subject}" "$subject" >&2
+  exit 1
+fi

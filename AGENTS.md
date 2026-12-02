@@ -14,6 +14,25 @@ It runs `cargo fmt --check`, clippy with `-D warnings`, the tests and
 fix the code, or use `#[expect(lint, reason = "...")]` where the lint is
 genuinely wrong.
 
+## Commits and pull requests
+
+- **Never commit or push to `main`.** Every change is a branch and a pull
+  request, merged by squash. One concern per PR.
+- **Conventional Commits** for every commit and every PR title:
+  `<type>(<scope>): <summary>`, at most 72 characters.
+  - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
+    `chore` `revert`
+  - scopes, optional: the crate without `trail-` (`core`, `protocol`, `git`,
+    `lsp`, `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
+  - `!` after the scope marks a breaking change, such as a protocol change
+- **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
+- **PR description** fills the template: what changed, why, and how it was
+  verified, with the command and its result at the PR's head commit.
+- `scripts/conventional` checks a message. CI runs it on the PR title and every
+  commit. Locally, `git config core.hooksPath .githooks` turns on the git hook
+  that runs it and refuses commits on `main`; Claude Code sessions do this
+  automatically.
+
 ## Crates and dependency direction
 
 | Crate | Owns | May depend on |
