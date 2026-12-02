@@ -16,6 +16,12 @@ trail-git = { path = "crates/trail-git" }
 trail-lsp = { path = "crates/trail-lsp" }
 trail-lang-go = { path = "crates/trail-lang-go" }
 trail-lang-rust = { path = "crates/trail-lang-rust" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

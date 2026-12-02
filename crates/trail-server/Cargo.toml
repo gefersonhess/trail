@@ -13,6 +13,11 @@ trail-git.workspace = true
 trail-lsp.workspace = true
 trail-lang-go.workspace = true
 trail-lang-rust.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -36,7 +36,9 @@ sequenceDiagram
   allowlist, because any web page in a browser can try to reach `localhost`. No
   token while the server runs locally; a remote deployment adds one.
 - **initialize first**: the client's first request is `initialize`. Anything
-  else before it fails with -32002.
+  else before it fails with -32002. The server answers `initialize` before it
+  reads the next message, and a session initializes once: a second
+  `initialize` fails with -32600. A failed `initialize` can be retried.
 - **Versioning**: `protocolVersion` is `MAJOR.MINOR`. A minor version only adds
   optional fields, methods and notifications, and clients ignore fields they
   don't know. A different major version is refused at `initialize`.
@@ -132,7 +134,7 @@ Every error has a message a client can show, and details in `data`.
 | Code | Name | When |
 | --- | --- | --- |
 | -32700 | Parse error | A message isn't JSON |
-| -32600 | Invalid request | JSON, but not a JSON-RPC request |
+| -32600 | Invalid request | JSON, but not a JSON-RPC request; or a second `initialize` |
 | -32601 | Method not found | Unknown method |
 | -32602 | Invalid params | Params don't match the method |
 | -32603 | Internal error | A bug, including a panic caught in a dependency |
