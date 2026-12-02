@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if [ "$(git branch --show-current)" = "main" ]; then
+  echo "Don't commit on main: create a branch and open a pull request." >&2
+  exit 1
+fi
+exec "$(git rev-parse --show-toplevel)/scripts/conventional" "$1"
