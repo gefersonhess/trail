@@ -7,8 +7,6 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-/// Sends `lines` to a fresh server, closes stdin, and returns every line it
-/// wrote to stdout, parsed, with its exit status.
 fn exchange(lines: &[Value]) -> (Vec<Value>, std::process::ExitStatus) {
     exchange_raw(&lines.iter().map(Value::to_string).collect::<Vec<_>>())
 }

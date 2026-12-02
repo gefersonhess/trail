@@ -13,8 +13,6 @@ use trail_protocol::lifecycle::{
     INITIALIZE, InitializeParams, InitializeResult, PROTOCOL_VERSION, Peer, SHUTDOWN,
 };
 
-/// Serves one session until `input` ends, then waits for running requests and
-/// writes their answers before returning.
 pub async fn serve<R, W>(input: R, output: W) -> std::io::Result<()>
 where
     R: AsyncRead + Unpin,
@@ -110,8 +108,6 @@ fn read(state: &mut State, line: &str) -> Step {
     }
 }
 
-/// Splits a JSON-RPC message into its id, method and params, or answers why it
-/// isn't a valid request.
 fn envelope(message: Value) -> Result<(Option<Id>, String, Value), Response> {
     let Value::Object(mut fields) = message else {
         return Err(invalid(None, "a message must be a JSON object"));
@@ -174,8 +170,6 @@ fn dispatch(method: &str, _params: &Value) -> Result<Value, ErrorObject> {
     }
 }
 
-/// Runs `work` in its own task, so a panic inside it, from a dependency, fails
-/// this request with an internal error instead of the whole server.
 async fn guard<F>(work: F) -> Result<Value, ErrorObject>
 where
     F: Future<Output = Result<Value, ErrorObject>> + Send + 'static,
