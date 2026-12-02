@@ -73,4 +73,4 @@ A language crate never talks to `trail-lsp`. It describes its language server as
 ## Future possibilities
 [future-possibilities]: #future-possibilities
 
-- A `trail-forge-github` adapter behind a forge port ([0012](0012-forge-features-later.md)).
+- A `trail-forge-github` adapter behind a forge port.

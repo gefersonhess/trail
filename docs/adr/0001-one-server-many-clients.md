@@ -67,4 +67,4 @@ Not doing this leaves each new client to re-implement parts of the review.
 [future-possibilities]: #future-possibilities
 
 - A remote server shared by a team ([0004](0004-local-first-remote-ready.md)).
-- Forge features ([0012](0012-forge-features-later.md)).
+- Forge features: listing pull requests, review threads, submitting reviews.
