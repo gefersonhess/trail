@@ -1,0 +1,57 @@
+# trail server
+
+A long-running server that analyses git changes for code review and serves the
+results over JSON-RPC 2.0 to trail's clients (Neovim plugin, TUI, web UI).
+
+## Check before calling anything done
+
+```sh
+scripts/check
+```
+
+It runs `cargo fmt --check`, clippy with `-D warnings`, the tests and
+`cargo deny`. CI runs the same script. Never weaken a lint to make it pass:
+fix the code, or use `#[expect(lint, reason = "...")]` where the lint is
+genuinely wrong.
+
+## Crates and dependency direction
+
+| Crate | Owns | May depend on |
+| --- | --- | --- |
+| `trail-core` | Domain types, analysis (diff, impact walk, paths), and the ports below. No I/O. | nothing trail-specific |
+| `trail-protocol` | Every JSON-RPC message and error code clients see | nothing trail-specific |
+| `trail-git` | Reading repositories; implements core's repository port | `trail-core` |
+| `trail-lsp` | One generic language-server client; implements core's call-finding port | `trail-core` |
+| `trail-lang-*` | One language each: grammar, rules, language-server spec; implements core's `Language` port | `trail-core` |
+| `trail-server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
+
+`cargo deny` rejects any other edge between these crates. A language crate
+never talks to `trail-lsp`: it describes its server as data in core's types,
+and `trail-server` hands that spec to the client.
+
+## Rules that always hold
+
+- **Never panic.** `unwrap`, `expect`, `panic!`, indexing, `unreachable!` and
+  friends are denied outside tests. Return an error instead. Each request runs
+  in its own tokio task, so a panic inside a dependency fails only that request.
+- **stdout carries protocol messages only.** Log with `tracing`, which writes to
+  stderr. `print!` and `eprint!` are denied.
+- **Errors:** `thiserror` types in library crates; `trail-server` maps them to
+  protocol error codes. `anyhow` only inside `trail-server`.
+- **Async:** tokio. Each language server is an actor: one task owns it and serves
+  requests from a channel. Blocking work (git reads, parsing) goes to
+  `spawn_blocking`.
+- **Language server first.** If it fails, fall back to name matching only with the
+  review marked degraded and the reason sent to the client. Never silently.
+- **Tests** drive public interfaces: the server binary over stdio, or a crate's
+  public API. Mock only at system boundaries. A bug fix starts with a test that
+  fails without it.
+- **No comments that narrate code.** Comment only non-obvious reasons.
+
+## Design documents
+
+- [Engine architecture](https://claude.ai/artifact/CzbbhjgJHmyLxkrZMNxi1f): crates, decisions, paths by entry point
+- [Protocol v1](https://claude.ai/artifact/WW4KTzbUae5dgcjWMAfppT): methods, notifications, errors, path shape
+- [Rust rules](https://claude.ai/artifact/FTZDjLMf56AQ5LBULPJUJh): the Trail of Bits and Microsoft guidelines behind the lints
+
+Detailed Rust conventions live in `.claude/rules/rust.md`.
