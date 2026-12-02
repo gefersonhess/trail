@@ -69,8 +69,11 @@ and `trail-server` hands that spec to the client.
 
 ## Design documents
 
-- [Engine architecture](https://claude.ai/artifact/CzbbhjgJHmyLxkrZMNxi1f): crates, decisions, paths by entry point
-- [Protocol v1](https://claude.ai/artifact/WW4KTzbUae5dgcjWMAfppT): methods, notifications, errors, path shape
-- [Rust rules](https://claude.ai/artifact/FTZDjLMf56AQ5LBULPJUJh): the Trail of Bits and Microsoft guidelines behind the lints
+- [`docs/architecture.md`](docs/architecture.md): the crates, a review end to end, paths by entry point, the runtime
+- [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
+- [`docs/adr/`](docs/adr/): why the design is this way. These decisions are settled: don't reopen one in code;
+  propose a new ADR that supersedes it.
+
+A change to the protocol updates `docs/protocol.md` in the same PR.
 
 Detailed Rust conventions live in `.claude/rules/rust.md`.
