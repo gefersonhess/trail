@@ -71,8 +71,8 @@ and `trail-server` hands that spec to the client.
 
 - [`docs/architecture.md`](docs/architecture.md): the crates, a review end to end, paths by entry point, the runtime
 - [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
-- [`docs/adr/`](docs/adr/): why the design is this way. These decisions are settled: don't reopen one in code;
-  propose a new ADR that supersedes it.
+- [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
+  settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
