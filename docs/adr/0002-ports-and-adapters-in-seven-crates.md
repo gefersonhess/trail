@@ -4,6 +4,7 @@
 - Start Date: 2026-12-02
 - RFC PR: [gefersonhess/trail-server#2](https://github.com/gefersonhess/trail-server/pull/2)
 - Tracking Issue: none
+- Mechanism replaced by: [0012](0012-write-the-server-in-go.md), with packages instead of crates and `depguard` instead of `cargo deny`
 
 ## Summary
 [summary]: #summary
