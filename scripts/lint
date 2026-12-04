@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.8.0 "$@"
+exec go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 "$@"
