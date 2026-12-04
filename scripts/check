@@ -1,8 +1,33 @@
-#!/bin/sh
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
-cargo deny --locked check
+nilaway=go.uber.org/nilaway/cmd/nilaway@v0.0.0-20261202182446-ebc0be1f5d12
+govulncheck=golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+step() { printf '\n== %s\n' "$1" >&2; }
+
+step "go mod tidy"
+go mod tidy -diff
+
+step "format"
+scripts/lint fmt --diff
+
+step "lint"
+scripts/lint run ./...
+
+step "nilaway"
+go run "$nilaway" -test=false -include-pkgs=github.com/gefersonhess/trail-server ./...
+
+step "goroutines start through guard.Go"
+if bare=$(grep -rnE --include='*.go' --exclude='*_test.go' '(^|[{;])[[:space:]]*go[[:space:]]+[[:alnum:]_(]' cmd internal | grep -v '^internal/guard/guard.go:'); then
+  printf '%s\n' "$bare" >&2
+  echo "Start goroutines with guard.Go, which recovers panics." >&2
+  exit 1
+fi
+
+step "test"
+go test -race ./...
+
+step "govulncheck"
+go run "$govulncheck" ./...

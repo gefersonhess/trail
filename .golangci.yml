@@ -1,0 +1,101 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - forcetypeassert
+    - gosec
+    - nolintlint
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/core/**"
+            - "**/internal/protocol/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/
+              desc: core and protocol depend on nothing trail-specific
+        logging:
+          files:
+            - "**/internal/logging/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/
+              desc: logging is a leaf every package may use
+        guard:
+          files:
+            - "**/internal/guard/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/internal/core
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/protocol
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/git
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/lsp
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/lang
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/server
+              desc: guard depends on logging only
+        adapters:
+          files:
+            - "**/internal/git/**"
+            - "**/internal/lsp/**"
+            - "**/internal/lang/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/internal/protocol
+              desc: adapters depend on core, guard and logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/git
+              desc: adapters depend on core, guard and logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/lsp
+              desc: adapters depend on core, guard and logging only; a language describes its server as data in core's types
+            - pkg: github.com/gefersonhess/trail-server/internal/lang
+              desc: adapters depend on core, guard and logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/server
+              desc: adapters depend on core, guard and logging only
+    exhaustive:
+      default-signifies-exhaustive: false
+    forbidigo:
+      forbid:
+        - pattern: ^panic$
+          msg: return an error instead
+        - pattern: ^log\.(Fatal|Panic).*$
+          msg: return an error instead
+        - pattern: ^os\.Exit$
+          msg: only cmd/trail-server ends the process
+        - pattern: ^fmt\.Print.*$
+          msg: stdout carries protocol messages only; log with slog
+        - pattern: ^print(ln)?$
+          msg: log with slog
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - forbidigo
+          - forcetypeassert
+          - gosec
+      - path: ^cmd/trail-server/main\.go$
+        linters:
+          - forbidigo
+        text: os\.Exit
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/gefersonhess/trail-server

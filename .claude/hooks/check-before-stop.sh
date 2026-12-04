@@ -6,7 +6,7 @@ if [ "$(printf '%s' "$input" | jq -r '.stop_hook_active')" = "true" ]; then
 fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
-if [ -z "$(git status --porcelain -- '*.rs' '*Cargo.toml' Cargo.lock deny.toml clippy.toml)" ]; then
+if [ -z "$(git status --porcelain -- '*.go' go.mod go.sum .golangci.yml scripts)" ]; then
   exit 0
 fi
 
