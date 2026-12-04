@@ -19,6 +19,18 @@ var (
 	ErrNoMergeBase     = errors.New("no common history")
 )
 
+// Exit codes git uses for the cases these functions tell apart.
+const (
+	// exitFatal is git's exit code for a fatal error, such as running
+	// outside any repository or passing a revision that doesn't exist to a
+	// command without --quiet.
+	exitFatal = 128
+	// exitNotFound is what rev-parse --verify --quiet returns when a revision
+	// names nothing, and what merge-base returns when two commits share no
+	// history.
+	exitNotFound = 1
+)
+
 // Repo is a repository's work tree, read with the git command.
 type Repo struct {
 	root string
@@ -32,7 +44,7 @@ func Open(ctx context.Context, path string) (*Repo, error) {
 		return nil, ErrNotRepository
 	}
 	out, err := run(ctx, path, "rev-parse", "--show-toplevel")
-	if exitCode(err) == 128 {
+	if exitCode(err) == exitFatal {
 		return nil, ErrNotRepository
 	}
 	if err != nil {
@@ -45,13 +57,24 @@ func Open(ctx context.Context, path string) (*Repo, error) {
 	return &Repo{root: filepath.Clean(root)}, nil
 }
 
-// Resolve turns any revision git understands into the commit it names.
+// Resolve turns a revision into the full hash of the commit it names. A
+// revision is anything git accepts, such as:
+//
+//	main                  a branch
+//	v1.2.0                a tag; an annotated tag resolves to its commit
+//	HEAD~1                one commit before HEAD
+//	origin/main^2         a merge commit's second parent
+//	4be2c1d               an abbreviated hash
+//
+// It returns ErrUnknownRevision when rev names nothing, or names something
+// that isn't a commit, such as a tree (HEAD^{tree}). rev can't be taken as an
+// option: --all is just a revision that doesn't exist.
 func (r *Repo) Resolve(ctx context.Context, rev string) (core.Commit, error) {
 	if rev == "" {
 		return "", ErrUnknownRevision
 	}
 	out, err := run(ctx, r.root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
-	if exitCode(err) == 1 {
+	if exitCode(err) == exitNotFound {
 		return "", ErrUnknownRevision
 	}
 	if err != nil {
@@ -60,9 +83,14 @@ func (r *Repo) Resolve(ctx context.Context, rev string) (core.Commit, error) {
 	return core.Commit(strings.TrimSpace(string(out))), nil
 }
 
+// MergeBase returns the newest commit that both a and b descend from. For a
+// feature branch and main, that's where the branch forked, so a review that
+// diffs the merge base against the branch shows only the branch's own
+// changes, not what landed on main since. It returns ErrNoMergeBase when a
+// and b share no history, such as an orphan branch.
 func (r *Repo) MergeBase(ctx context.Context, a, b core.Commit) (core.Commit, error) {
 	out, err := run(ctx, r.root, "merge-base", "--end-of-options", string(a), string(b))
-	if exitCode(err) == 1 {
+	if exitCode(err) == exitNotFound {
 		return "", ErrNoMergeBase
 	}
 	if err != nil {
