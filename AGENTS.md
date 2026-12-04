@@ -45,7 +45,7 @@ wrong.
 | `internal/guard` | Recovering panics; the only place a goroutine starts | `internal/logging` |
 | `internal/git` | Reading repositories; implements core's repository interface | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core`, `internal/guard`, `internal/logging` |
-| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; implements core's `Language` interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
 

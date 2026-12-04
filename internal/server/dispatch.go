@@ -12,10 +12,14 @@ import (
 
 type handler func(ctx context.Context, params json.RawMessage) (any, error)
 
-func route(method string) handler {
+func (s *session) route(method string) handler {
 	switch method {
 	case protocol.MethodShutdown:
-		return shutdown
+		return s.shutdown
+	case protocol.MethodReviewOpen:
+		return s.open
+	case protocol.MethodReviewClose:
+		return s.close
 	default:
 		return func(context.Context, json.RawMessage) (any, error) {
 			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)
@@ -23,7 +27,19 @@ func route(method string) handler {
 	}
 }
 
-func shutdown(context.Context, json.RawMessage) (any, error) {
+func (s *session) shutdown(context.Context, json.RawMessage) (any, error) {
+	s.reviews.clear()
+	return nil, nil
+}
+
+func (s *session) close(_ context.Context, raw json.RawMessage) (any, error) {
+	params, err := protocol.ParseCloseParams(raw)
+	if err != nil {
+		return nil, protocol.NewError(protocol.InvalidParams, err.Error())
+	}
+	if !s.reviews.remove(params.Review) {
+		return nil, protocol.NewError(protocol.ReviewNotFound, "no open review "+string(params.Review))
+	}
 	return nil, nil
 }
 

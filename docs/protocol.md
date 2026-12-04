@@ -45,7 +45,9 @@ sequenceDiagram
 - **Cancellation**: `$/cancelRequest` with the request's id, as in LSP. The
   cancelled request answers -32800.
 - **Ending**: `shutdown`, or the connection closing, releases every review the
-  session opened.
+  session opened. Closing the connection also cancels requests still running;
+  on stdio their answers, -32800, are still written. A client that wants every
+  answer waits for them before it closes.
 
 ## Methods
 
@@ -66,6 +68,64 @@ review passes its `review` id.
 A session holds at most a configured number of open reviews, 100 by default.
 New commits on the branch mean closing the review and opening a new one; stable
 hunk ids let a client carry its progress across.
+
+In `initialize`, a language server is `ready` when its command is on the
+server's `PATH`. Once the server starts language servers itself, `ready` will
+also mean it started.
+
+## review/open
+
+```json
+{
+  "review": "r1",
+  "commits": {"base": "9f1c...", "head": "4be2...", "mergeBase": "77a0..."},
+  "files": [
+    {"path": "api/users.go", "status": "modified", "language": "go",
+     "hunks": ["h3f2a9c1d0b7e6a5f", "h0c4e1b2a9f8d7c6e"]},
+    {"path": "docs/new.md", "oldPath": "docs/old.md", "status": "renamed", "hunks": []},
+    {"path": "logo.png", "status": "added", "binary": true, "hunks": []}
+  ],
+  "hunks": [
+    {"id": "h3f2a9c1d0b7e6a5f", "path": "api/users.go",
+     "old": {"start": 4, "count": 1}, "new": {"start": 4, "count": 1}}
+  ],
+  "nodes": [
+    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
+     "status": "changed", "path": "api/users.go", "lines": [3, 5]}
+  ],
+  "ignored": ["vendor/lib/lib.go"]
+}
+```
+
+- **The diff runs from the merge base to the head**, so the review shows what
+  the head adds, not what the base gained since they forked.
+- **Files** come in git's order. `status` is `added`, `modified`, `deleted`,
+  `renamed` or `copied`. `oldPath` appears only when it differs from `path`; a
+  deleted file's `path` is where it was. `language` appears when a supported
+  language claims the file; only those files have nodes. A binary file has no
+  hunks.
+- **Hunks** carry no context lines. `old` is in the base and `new` in the
+  head. A `count` of 0 means the hunk has no lines on that side, and `start`
+  is then the line before the change, 0 at the top of the file.
+- **Hunk ids** come from the file's path and the lines the hunk removes and
+  adds, not its position, so the same change has the same id in a review
+  reopened on newer commits. Identical hunks in one file get `-2`, `-3` and so
+  on.
+- **Nodes** are the functions a hunk touches, on either side: `changed` if the
+  function is in both versions, `added` if only in the head, `deleted` if only
+  in the base. A deleted node's `path` and `lines` are in the base; any other's
+  are in the head. Paths add unchanged nodes with `status` `context`.
+- **Node ids** are the language, the function's directory and its name:
+  `go:internal/api.CreateUser`, or `go:api.Service.Create` for a method. At the
+  repository root the package name stands in for the directory. Repeated
+  `init` functions are `init@file.go#1`, `#2` and so on.
+- **`languages`** narrows the review to those language ids; an unknown id is
+  invalid params.
+- **`ignore`** patterns drop files from `files`, `hunks` and `nodes` and list
+  their paths in `ignored`. A pattern is matched against the path from the
+  repository root with Go's `path.Match`; one with no slash also matches the
+  file name in any directory (`*.pb.go`), and a trailing `/**` matches
+  everything under a directory (`vendor/**`).
 
 ## Notifications
 
