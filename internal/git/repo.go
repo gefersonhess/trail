@@ -1,0 +1,176 @@
+package git
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+)
+
+var (
+	ErrNotRepository   = errors.New("not a git repository")
+	ErrUnknownRevision = errors.New("unknown revision")
+	ErrNoMergeBase     = errors.New("no common history")
+)
+
+// Repo is a repository's work tree, read with the git command.
+type Repo struct {
+	root string
+}
+
+// Open finds the repository that contains path, which may be any directory
+// inside its work tree.
+func Open(ctx context.Context, path string) (*Repo, error) {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return nil, ErrNotRepository
+	}
+	out, err := run(ctx, path, "rev-parse", "--show-toplevel")
+	if exitCode(err) == 128 {
+		return nil, ErrNotRepository
+	}
+	if err != nil {
+		return nil, fmt.Errorf("finding repository root: %w", err)
+	}
+	root := strings.TrimSuffix(string(out), "\n")
+	if root == "" {
+		return nil, ErrNotRepository
+	}
+	return &Repo{root: filepath.Clean(root)}, nil
+}
+
+// Resolve turns any revision git understands into the commit it names.
+func (r *Repo) Resolve(ctx context.Context, rev string) (core.Commit, error) {
+	if rev == "" {
+		return "", ErrUnknownRevision
+	}
+	out, err := run(ctx, r.root, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+"^{commit}")
+	if exitCode(err) == 1 {
+		return "", ErrUnknownRevision
+	}
+	if err != nil {
+		return "", fmt.Errorf("resolving revision: %w", err)
+	}
+	return core.Commit(strings.TrimSpace(string(out))), nil
+}
+
+func (r *Repo) MergeBase(ctx context.Context, a, b core.Commit) (core.Commit, error) {
+	out, err := run(ctx, r.root, "merge-base", "--end-of-options", string(a), string(b))
+	if exitCode(err) == 1 {
+		return "", ErrNoMergeBase
+	}
+	if err != nil {
+		return "", fmt.Errorf("finding merge base: %w", err)
+	}
+	return core.Commit(strings.TrimSpace(string(out))), nil
+}
+
+// Diff lists what changed from one commit to another. The flags pin the
+// output core.ParseDiff expects, whatever the user's git config says.
+func (r *Repo) Diff(ctx context.Context, from, to core.Commit) ([]core.File, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	cmd := command(ctx, r.root, "diff",
+		"--no-color", "--no-ext-diff", "--no-textconv", "--no-relative",
+		"--submodule=short", "-U0", "-M",
+		"--src-prefix=a/", "--dst-prefix=b/",
+		"--end-of-options", string(from), string(to))
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("diffing commits: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("diffing commits: %w", err)
+	}
+
+	files, parseErr := core.ParseDiff(stdout)
+	if parseErr != nil {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if parseErr != nil {
+		return nil, fmt.Errorf("diffing commits: %w", parseErr)
+	}
+	if waitErr != nil {
+		return nil, fmt.Errorf("diffing commits: %w", describe(waitErr, &stderr))
+	}
+	return files, nil
+}
+
+// ReadFile returns a file's contents at a commit. path is relative to the
+// repository root.
+func (r *Repo) ReadFile(ctx context.Context, at core.Commit, path string) ([]byte, error) {
+	out, err := run(ctx, r.root, "cat-file", "blob", string(at)+":"+path)
+	if err != nil {
+		return nil, fmt.Errorf("reading file at commit: %w", err)
+	}
+	return out, nil
+}
+
+func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	cmd := command(ctx, dir, args...)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, describe(err, &stderr)
+	}
+	return stdout.Bytes(), nil
+}
+
+func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	//nolint:gosec // G204: the program is always git; client input only reaches it after --end-of-options or as commit:path.
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.quotePath=true", "--no-pager"}, args...)...)
+	cmd.Env = environment(os.Environ())
+	return cmd
+}
+
+// environment drops inherited GIT_* variables, which could point git at a
+// different repository than the one asked for, such as when the server runs
+// from a git hook.
+func environment(inherited []string) []string {
+	env := make([]string, 0, len(inherited)+2)
+	for _, kv := range inherited {
+		if !strings.HasPrefix(kv, "GIT_") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+}
+
+type commandError struct {
+	err    error
+	stderr string
+}
+
+func (e *commandError) Error() string {
+	if e.stderr == "" {
+		return fmt.Sprintf("git: %v", e.err)
+	}
+	return fmt.Sprintf("git: %v: %s", e.err, e.stderr)
+}
+
+func (e *commandError) Unwrap() error {
+	return e.err
+}
+
+func describe(err error, stderr *bytes.Buffer) error {
+	return &commandError{err: err, stderr: strings.TrimSpace(stderr.String())}
+}
+
+func exitCode(err error) int {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode()
+	}
+	return 0
+}
