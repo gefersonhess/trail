@@ -2,6 +2,7 @@
 
 A long-running server that analyses git changes for code review and serves the
 results over JSON-RPC 2.0 to trail's clients (Neovim plugin, TUI, web UI).
+Written in Go ([ADR 0012](docs/adr/0012-write-the-server-in-go.md)).
 
 ## Check before calling anything done
 
@@ -9,10 +10,11 @@ results over JSON-RPC 2.0 to trail's clients (Neovim plugin, TUI, web UI).
 scripts/check
 ```
 
-It runs `cargo fmt --check`, clippy with `-D warnings`, the tests and
-`cargo deny`. CI runs the same script. Never weaken a lint to make it pass:
-fix the code, or use `#[expect(lint, reason = "...")]` where the lint is
-genuinely wrong.
+It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
+check that every goroutine starts through `spawn`, the tests with `-race`, and
+govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
+the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
+wrong.
 
 ## Commits and pull requests
 
@@ -22,8 +24,8 @@ genuinely wrong.
   `<type>(<scope>): <summary>`, at most 72 characters.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
-  - scopes, optional: the crate without `trail-` (`core`, `protocol`, `git`,
-    `lsp`, `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
+  - scopes, optional: the package (`core`, `protocol`, `git`, `lsp`,
+    `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -33,47 +35,49 @@ genuinely wrong.
   that runs it and refuses commits on `main`; Claude Code sessions do this
   automatically.
 
-## Crates and dependency direction
+## Packages and import direction
 
-| Crate | Owns | May depend on |
+| Package | Owns | May import |
 | --- | --- | --- |
-| `trail-core` | Domain types, analysis (diff, impact walk, paths), and the ports below. No I/O. | nothing trail-specific |
-| `trail-protocol` | Every JSON-RPC message and error code clients see | nothing trail-specific |
-| `trail-git` | Reading repositories; implements core's repository port | `trail-core` |
-| `trail-lsp` | One generic language-server client; implements core's call-finding port | `trail-core` |
-| `trail-lang-*` | One language each: grammar, rules, language-server spec; implements core's `Language` port | `trail-core` |
-| `trail-server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
+| `internal/core` | Domain types, analysis (diff, impact walk, paths), and the interfaces below. No I/O. | nothing trail-specific |
+| `internal/protocol` | Every JSON-RPC message and error code clients see | nothing trail-specific |
+| `internal/git` | Reading repositories; implements core's repository interface | `internal/core` |
+| `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core` |
+| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; implements core's `Language` interface | `internal/core` |
+| `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
+| `cmd/trail-server` | Builds the server and runs it | `internal/server` |
 
-`cargo deny` rejects any other edge between these crates. A language crate
-never talks to `trail-lsp`: it describes its server as data in core's types,
-and `trail-server` hands that spec to the client.
+golangci-lint's `depguard` rejects any other import between these packages. A
+language package never imports `internal/lsp`: it describes its server as data
+in core's types, and `internal/server` hands that spec to the client.
 
 ## Rules that always hold
 
-- **Never panic.** `unwrap`, `expect`, `panic!`, indexing, `unreachable!` and
-  friends are denied outside tests. Return an error instead. Each request runs
-  in its own tokio task, so a panic inside a dependency fails only that request.
-- **stdout carries protocol messages only.** Log with `tracing`, which writes to
-  stderr. `print!` and `eprint!` are denied.
-- **Errors:** `thiserror` types in library crates; `trail-server` maps them to
-  protocol error codes. `anyhow` only inside `trail-server`.
-- **Async:** tokio. Each language server is an actor: one task owns it and serves
-  requests from a channel. Blocking work (git reads, parsing) goes to
-  `spawn_blocking`.
+- **Never crash a session.** Return errors; `panic` is denied outside tests.
+  Start every goroutine with `spawn` in `internal/server`, which recovers
+  panics; a bare `go` statement fails the check. A panic inside a request
+  fails only that request, with -32603.
+- **stdout carries protocol messages only.** Log with `log/slog` to stderr.
+  `fmt.Print*`, `print` and `println` are denied.
+- **Errors:** wrap with `fmt.Errorf("...: %w", err)`; sentinel or typed errors
+  for what callers branch on. `internal/server` maps them to protocol error
+  codes with `errors.Is` and `errors.As`.
+- **Concurrency:** a `context.Context` per request. Each language server is
+  an actor: one goroutine owns it and serves requests from a channel.
 - **Language server first.** If it fails, fall back to name matching only with the
   review marked degraded and the reason sent to the client. Never silently.
-- **Tests** drive public interfaces: the server binary over stdio, or a crate's
-  public API. Mock only at system boundaries. A bug fix starts with a test that
-  fails without it.
+- **Tests** drive public interfaces: the server binary over stdio, or a
+  package's exported API. Mock only at system boundaries. A bug fix starts with
+  a test that fails without it.
 - **No comments that narrate code.** Comment only non-obvious reasons.
 
 ## Design documents
 
-- [`docs/architecture.md`](docs/architecture.md): the crates, a review end to end, paths by entry point, the runtime
+- [`docs/architecture.md`](docs/architecture.md): the packages, a review end to end, paths by entry point, the runtime
 - [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
 - [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
-Detailed Rust conventions live in `.claude/rules/rust.md`.
+Detailed Go conventions live in `.claude/rules/go.md`.

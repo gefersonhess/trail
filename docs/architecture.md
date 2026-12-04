@@ -6,38 +6,41 @@ functions, walks the call graph with each language's server, and streams review
 paths to clients over [JSON-RPC 2.0](protocol.md). The Neovim plugin, the TUI and
 the web UI are clients; they draw the screens and keep their own review state.
 
-## Crates
+## Packages
 
 ```mermaid
 flowchart TD
-  clients["Clients: TUI, Neovim plugin, web UI"] -->|JSON-RPC: stdio, WebSocket| server
-  server[trail-server] --> protocol[trail-protocol]
-  server --> git[trail-git]
-  server --> lsp[trail-lsp]
-  server --> go[trail-lang-go]
-  server --> rust[trail-lang-rust]
+  clients["Clients: TUI, Neovim plugin, web UI"] -->|JSON-RPC: stdio, WebSocket| cmd
+  cmd[cmd/trail-server] --> server
+  server[internal/server] --> protocol[internal/protocol]
+  server --> git[internal/git]
+  server --> lsp[internal/lsp]
+  server --> go[internal/lang/golang]
+  server --> rust[internal/lang/rust]
   server --> core
-  git --> core[trail-core]
+  git --> core[internal/core]
   lsp --> core
   go --> core
   rust --> core
 ```
 
-Arrows point from a crate to what it depends on.
+Arrows point from a package to what it imports.
 
-| Crate | Owns |
+| Package | Owns |
 | --- | --- |
-| `trail-core` | The domain (reviews, hunks, nodes, edges, paths), the analysis (diffing into hunks, the impact walk, paths by entry point) and the ports the other crates implement. No I/O. |
-| `trail-protocol` | Every request, answer, notification and error code clients see. |
-| `trail-git` | Reading repositories: commits, merge bases, trees, file contents. Implements the repository port. |
-| `trail-lsp` | One generic language-server client: starting servers, LSP framing, waiting for a workspace to load, call hierarchy, timeouts, restarts. Implements the call-finding port. |
-| `trail-lang-*` | One language each: tree-sitter grammar and queries, qualified names, test-file rules, and its language server described as data. Implements the `Language` port. |
-| `trail-server` | Transports, sessions, review handles, the per-request tasks, and wiring adapters into core. Maps errors to protocol codes. |
+| `internal/core` | The domain (reviews, hunks, nodes, edges, paths), the analysis (diffing into hunks, the impact walk, paths by entry point) and the interfaces the other packages implement. No I/O. |
+| `internal/protocol` | Every request, answer, notification and error code clients see. |
+| `internal/git` | Reading repositories: commits, merge bases, trees, file contents. Implements the repository interface. |
+| `internal/lsp` | One generic language-server client: starting servers, LSP framing, waiting for a workspace to load, call hierarchy, timeouts, restarts. Implements the call-finding interface. |
+| `internal/lang/<language>` | One language each: tree-sitter grammar and queries, qualified names, test-file rules, and its language server described as data. Implements the `Language` interface. |
+| `internal/server` | Transports, sessions, review handles, the per-request goroutines, and wiring adapters into core. Maps errors to protocol codes. |
+| `cmd/trail-server` | Builds the server, sets up logging, and runs it on stdio. |
 
-The compiler stops `trail-core` from reaching up. `cargo deny` stops the adapter
-crates from depending on each other: only `trail-server` may use them. A language
-crate never talks to `trail-lsp`; it fills core's language-server spec, and the
-server hands that spec to the client.
+Go rejects import cycles. golangci-lint's `depguard` stops `internal/core` and
+`internal/protocol` from importing any other trail package, and stops the
+adapter packages from importing each other: only `internal/server` may use
+them. A language package never imports `internal/lsp`; it fills core's
+language-server spec, and the server hands that spec to the client.
 
 ## A review, end to end
 
@@ -73,14 +76,19 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
 
 ## Runtime
 
-- **tokio.** Each request runs in its own task, so a panic in a dependency fails
-  that request (answered with -32603) and never the server.
-- **Actors for language servers.** One task owns each language server and serves
-  requests from a channel; there is one server per language and worktree.
-- **Blocking work** (git reads, tree-sitter parsing, diffing) runs in
-  `spawn_blocking`.
-- **Never panic.** Every way our code can panic is denied by lint outside tests.
-- **stdout is the protocol.** Logs go through `tracing` to stderr.
+- **A goroutine per request**, each with its own `context`, so a request can be
+  cancelled. Every goroutine starts through `spawn`, which recovers a panic:
+  a panic in a dependency fails that request (answered with -32603) and never
+  the server.
+- **Actors for language servers.** One goroutine owns each language server and
+  serves requests from a channel; there is one server per language and
+  worktree.
+- **One writer.** A single goroutine owns stdout, so answers never interleave.
+  Its queue is bounded: when a client stops reading, requests wait instead of
+  piling up in memory.
+- **Never panic.** `panic` is denied outside tests, nilaway looks for nil
+  dereferences, and tests run with the race detector.
+- **stdout is the protocol.** Logs go through `log/slog` to stderr.
 - **Long jobs** can be cancelled, stream their results, and are cached by repo,
   base and head, together with the engine version and the options in effect.
 

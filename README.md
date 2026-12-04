@@ -5,9 +5,10 @@ It reads a git change, finds the changed functions, walks the call graph with
 each language's server, and streams review paths to trail's clients over
 JSON-RPC 2.0.
 
-Work in progress. See `AGENTS.md` for the crates, the rules they follow and the
-design documents.
+Work in progress, written in Go. See `AGENTS.md` for the packages, the rules
+they follow and the design documents.
 
 ```sh
-scripts/check   # fmt, clippy, tests, cargo deny: the same gate CI runs
+go run ./cmd/trail-server   # speaks JSON-RPC on stdin and stdout
+scripts/check               # format, lint, nilaway, race tests, govulncheck: the gate CI runs
 ```
