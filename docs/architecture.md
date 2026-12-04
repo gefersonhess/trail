@@ -33,13 +33,16 @@ Arrows point from a package to what it imports.
 | `internal/git` | Reading repositories: commits, merge bases, trees, file contents. Implements the repository interface. |
 | `internal/lsp` | One generic language-server client: starting servers, LSP framing, waiting for a workspace to load, call hierarchy, timeouts, restarts. Implements the call-finding interface. |
 | `internal/lang/<language>` | One language each: tree-sitter grammar and queries, qualified names, test-file rules, and its language server described as data. Implements the `Language` interface. |
+| `internal/logging` | Carrying a logger in a `context.Context`. |
+| `internal/guard` | Recovering panics. The only package that starts goroutines. |
 | `internal/server` | Transports, sessions, review handles, the per-request goroutines, and wiring adapters into core. Maps errors to protocol codes. |
 | `cmd/trail-server` | Builds the server, sets up logging, and runs it on stdio. |
 
 Go rejects import cycles. golangci-lint's `depguard` stops `internal/core` and
 `internal/protocol` from importing any other trail package, and stops the
 adapter packages from importing each other: only `internal/server` may use
-them. A language package never imports `internal/lsp`; it fills core's
+them. `internal/guard` and `internal/logging` are small leaves any adapter may
+use. A language package never imports `internal/lsp`; it fills core's
 language-server spec, and the server hands that spec to the client.
 
 ## A review, end to end
@@ -77,15 +80,17 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
 ## Runtime
 
 - **A goroutine per request**, each with its own `context`, so a request can be
-  cancelled. Every goroutine starts through `spawn`, which recovers a panic:
-  a panic in a dependency fails that request (answered with -32603) and never
-  the server.
+  cancelled. Every goroutine starts through `guard.Go` and every request runs
+  through `guard.Call`, which recover a panic: a panic in a dependency fails
+  that request (answered with -32603) and never the server.
+- **Shutdown.** End of input, SIGINT or SIGTERM cancels the running requests;
+  their answers are written before the process exits.
 - **Actors for language servers.** One goroutine owns each language server and
   serves requests from a channel; there is one server per language and
   worktree.
 - **One writer.** A single goroutine owns stdout, so answers never interleave.
-  Its queue is bounded: when a client stops reading, requests wait instead of
-  piling up in memory.
+  Answers go to it over an unbuffered channel: when a client stops reading,
+  requests wait instead of piling up in memory.
 - **Never panic.** `panic` is denied outside tests, nilaway looks for nil
   dereferences, and tests run with the race detector.
 - **stdout is the protocol.** Logs go through `log/slog` to stderr.

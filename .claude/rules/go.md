@@ -7,7 +7,8 @@ paths:
 
 # Go conventions for trail
 
-Sources: Effective Go, the Go Code Review Comments and Uber's Go style guide.
+Sources: Effective Go, the Go Code Review Comments, Uber's Go style guide and
+the go-dev, go-safety, go-concurrency, go-testing and go-wiring skills.
 `.golangci.yml`, nilaway and `scripts/check` enforce what they can; these are
 the rest.
 
@@ -15,7 +16,8 @@ the rest.
 
 - Named types over primitives: `NodeID`, `HunkID`, `Commit`, `Line`, never a
   bare `string` or `int` for them.
-- A named type with constants for states, not boolean flags. Switch over it
+- A named type with constants for states, not boolean flags. With `iota`,
+  the zero value is an explicit unset state, never a real one. Switch over it
   without a `default` case, so `exhaustive` flags every switch a new state must
   reach.
 - Make the zero value useful, or unexported so it can't be built wrong.
@@ -25,7 +27,10 @@ the rest.
 ## Errors and panics
 
 - Return errors; wrap with `%w` and say what was being done:
-  `fmt.Errorf("read tree %s: %w", commit, err)`.
+  `fmt.Errorf("reading tree: %w", err)`. Lowercase, no "failed", and no
+  values in the message; put those in the log line.
+- Log or return an error, never both.
+- Sentinel errors only when a caller branches on them; unexported otherwise.
 - No panics in our code (`panic` is denied). A broken invariant is an error
   with a message that says what was expected.
 - Never discard an error; handle it or return it. Never return a typed nil
@@ -35,8 +40,11 @@ the rest.
 
 ## Concurrency
 
-- Start goroutines only through `spawn` (enforced). Every goroutine has an
-  owner that waits for it.
+- Start goroutines only through `guard.Go` (enforced). Every goroutine has an
+  owner that waits for it; call `Add` before the goroutine starts, which
+  `guard.Go` does.
+- Channels are unbuffered unless a measurement says otherwise. A send that can
+  outlive its receiver also selects on a done channel.
 - Pass `context.Context` as the first parameter of anything that blocks or
   runs long, and stop when it is done.
 - Share by communicating: one goroutine owns a resource and others send it
@@ -49,6 +57,9 @@ the rest.
 - Early returns; keep the happy path unindented.
 - Short names, scoped to their use; don't repeat the package name
   (`protocol.Version`, not `protocol.ProtocolVersion`).
+- Doc comments only where the name and signature don't say it all.
+- Compile-time checks for the interfaces a type must satisfy:
+  `var _ json.Marshaler = ID{}`.
 - Accept interfaces, return concrete types. Define an interface where it is
   used, and only when there are two implementations or a test needs one.
 - Named constants for limits and timeouts, with a comment saying why the value.
@@ -66,12 +77,19 @@ the rest.
 
 - `log/slog` with named attributes and dot-separated messages:
   `log.Info("impact.walked", "review", id, "changes", n)`.
+- Get the logger with `logging.From(ctx)`; add request attributes with
+  `logging.With(ctx, log.With(...))`. Never store a logger in a struct.
 - Never log file contents or tokens.
 
 ## Tests
 
-- Black-box through exported APIs (`package foo_test`) or the binary;
-  mock only at system boundaries.
+- Black-box only: exported APIs from `package foo_test`, or the binary. Never
+  `package foo` in a test file.
+- Table-driven with a `name` per case, each a `t.Run` subtest with
+  `t.Parallel()`.
+- testify: `require` when the test can't go on, `assert` otherwise.
+- `goleak.VerifyTestMain` in every package that starts goroutines.
+- Mock only at system boundaries, with hand-written stubs.
 - Fuzz tests (`go test -fuzz`) for diff parsing, hunk ids and other pure
   transformations. Commit the corpus entries a fuzz run finds.
 - No tests that restate constants or mirror the implementation.

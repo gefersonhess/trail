@@ -5,32 +5,44 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var binary string
 
 func TestMain(m *testing.M) {
+	os.Exit(buildAndRun(m))
+}
+
+func buildAndRun(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "trail-server-test")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return 1
 	}
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
+
 	binary = filepath.Join(dir, "trail-server")
 	build := exec.Command("go", "build", "-race", "-o", binary, ".")
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
-		os.Exit(1)
+		return 1
 	}
-	code := m.Run()
-	if err := os.RemoveAll(dir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-	}
-	os.Exit(code)
+	return m.Run()
 }
 
 type answer struct {
@@ -43,31 +55,37 @@ type answer struct {
 	} `json:"error"`
 }
 
+func command(env ...string) *exec.Cmd {
+	server := exec.Command(binary)
+	server.Env = append(os.Environ(), append([]string{"GORACE=atexit_sleep_ms=0"}, env...)...)
+	return server
+}
+
 // exchange sends lines to a fresh server, closes its stdin, and returns every
-// line it wrote to stdout, each parsed as an answer.
+// line it wrote to stdout, each parsed strictly as an answer.
 func exchange(t *testing.T, lines ...string) []answer {
 	t.Helper()
-	server := exec.Command(binary)
-	server.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0")
+	server := command()
 	server.Stdin = strings.NewReader(strings.Join(lines, "\n") + "\n")
 	var stdout bytes.Buffer
 	server.Stdout = &stdout
-	if err := server.Run(); err != nil {
-		t.Fatalf("server exited with %v", err)
-	}
+	require.NoError(t, server.Run())
 
 	var answers []answer
 	scanner := bufio.NewScanner(&stdout)
 	for scanner.Scan() {
-		decoder := json.NewDecoder(bytes.NewReader(scanner.Bytes()))
-		decoder.DisallowUnknownFields()
-		var a answer
-		if err := decoder.Decode(&a); err != nil {
-			t.Fatalf("stdout line is not an answer: %s: %v", scanner.Text(), err)
-		}
-		answers = append(answers, a)
+		answers = append(answers, parse(t, scanner.Bytes()))
 	}
 	return answers
+}
+
+func parse(t *testing.T, line []byte) answer {
+	t.Helper()
+	decoder := json.NewDecoder(bytes.NewReader(line))
+	decoder.DisallowUnknownFields()
+	var a answer
+	require.NoError(t, decoder.Decode(&a), "stdout line is not an answer: %s", line)
+	return a
 }
 
 func initialize(id int, version string) string {
@@ -85,126 +103,137 @@ func find(t *testing.T, answers []answer, id string) answer {
 			return a
 		}
 	}
-	t.Fatalf("no answer to %s in %+v", id, answers)
+	require.FailNow(t, "no answer", "id %s in %+v", id, answers)
 	return answer{}
 }
 
-func errorCode(t *testing.T, a answer) int {
-	t.Helper()
-	if a.Error == nil {
-		t.Fatalf("answer %s is not an error: %s", a.ID, a.Result)
-	}
-	return a.Error.Code
-}
+func TestInitialize_ReportsTheProtocolAndServer(t *testing.T) {
+	t.Parallel()
 
-func TestInitializeReportsTheProtocolAndServer(t *testing.T) {
 	answers := exchange(t, initialize(1, "1.0"))
 
-	if len(answers) != 1 {
-		t.Fatalf("got %d answers", len(answers))
-	}
+	require.Len(t, answers, 1)
 	var result struct {
 		ProtocolVersion string            `json:"protocolVersion"`
 		Server          map[string]string `json:"server"`
 		Languages       []any             `json:"languages"`
 	}
-	if err := json.Unmarshal(find(t, answers, "1").Result, &result); err != nil {
-		t.Fatal(err)
+	require.NoError(t, json.Unmarshal(find(t, answers, "1").Result, &result))
+	assert.Equal(t, "1.0", result.ProtocolVersion)
+	assert.Equal(t, "trail-server", result.Server["name"])
+	assert.NotNil(t, result.Languages)
+	assert.Empty(t, result.Languages)
+}
+
+func TestSession_Answers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		lines    []string
+		id       string
+		wantCode int
+	}{
+		{
+			name:     "a request before initialize is refused",
+			lines:    []string{request(1, "shutdown")},
+			id:       "1",
+			wantCode: -32002,
+		},
+		{
+			name:  "initialize after a refused request succeeds",
+			lines: []string{request(1, "shutdown"), initialize(2, "1.0")},
+			id:    "2",
+		},
+		{
+			name:     "a different major version is refused",
+			lines:    []string{initialize(1, "2.0")},
+			id:       "1",
+			wantCode: 1005,
+		},
+		{
+			name:  "initialize can be retried after a version mismatch",
+			lines: []string{initialize(1, "2.0"), initialize(2, "1.0")},
+			id:    "2",
+		},
+		{
+			name:  "a newer minor version is accepted",
+			lines: []string{initialize(1, "1.9")},
+			id:    "1",
+		},
+		{
+			name:     "an unreadable version is invalid params",
+			lines:    []string{initialize(1, "one")},
+			id:       "1",
+			wantCode: -32602,
+		},
+		{
+			name:     "missing client is invalid params",
+			lines:    []string{`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1.0"}}`},
+			id:       "1",
+			wantCode: -32602,
+		},
+		{
+			name:     "missing params is invalid params",
+			lines:    []string{`{"jsonrpc":"2.0","id":1,"method":"initialize"}`},
+			id:       "1",
+			wantCode: -32602,
+		},
+		{
+			name:     "a second initialize is an invalid request",
+			lines:    []string{initialize(1, "1.0"), initialize(2, "1.0")},
+			id:       "2",
+			wantCode: -32600,
+		},
+		{
+			name:     "an unknown method is not found",
+			lines:    []string{initialize(1, "1.0"), request(2, "review/nope")},
+			id:       "2",
+			wantCode: -32601,
+		},
+		{
+			name:  "string ids come back unchanged",
+			lines: []string{strings.Replace(initialize(0, "1.0"), `"id":0`, `"id":"first"`, 1)},
+			id:    `"first"`,
+		},
 	}
-	if result.ProtocolVersion != "1.0" || result.Server["name"] != "trail-server" || result.Languages == nil || len(result.Languages) != 0 {
-		t.Fatalf("got %+v", result)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := find(t, exchange(t, tt.lines...), tt.id)
+
+			if tt.wantCode == 0 {
+				assert.Nil(t, got.Error)
+				return
+			}
+			require.NotNil(t, got.Error)
+			assert.Equal(t, tt.wantCode, got.Error.Code)
+		})
 	}
 }
 
-func TestRequestsBeforeInitializeAreRefused(t *testing.T) {
-	answers := exchange(t, request(1, "shutdown"), initialize(2, "1.0"))
+func TestShutdown_AnswersNull(t *testing.T) {
+	t.Parallel()
 
-	if code := errorCode(t, find(t, answers, "1")); code != -32002 {
-		t.Fatalf("got %d", code)
-	}
-	if find(t, answers, "2").Error != nil {
-		t.Fatal("initialize after a refused request failed")
-	}
+	got := find(t, exchange(t, initialize(1, "1.0"), request(2, "shutdown")), "2")
+
+	assert.Nil(t, got.Error)
+	assert.JSONEq(t, "null", string(got.Result))
 }
 
-func TestADifferentMajorVersionIsRefusedAndInitializeCanBeRetried(t *testing.T) {
-	answers := exchange(t, initialize(1, "2.0"), initialize(2, "1.0"))
+func TestNotifications_GetNoAnswer(t *testing.T) {
+	t.Parallel()
 
-	if code := errorCode(t, find(t, answers, "1")); code != 1005 {
-		t.Fatalf("got %d", code)
-	}
-	if find(t, answers, "2").Error != nil {
-		t.Fatal("retried initialize failed")
-	}
-}
-
-func TestANewerMinorVersionIsAccepted(t *testing.T) {
-	answers := exchange(t, initialize(1, "1.9"))
-
-	if find(t, answers, "1").Error != nil {
-		t.Fatal("1.9 was refused")
-	}
-}
-
-func TestMalformedInitializeParamsAreInvalidParams(t *testing.T) {
-	answers := exchange(t,
-		initialize(1, "one"),
-		`{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"1.0"}}`,
-		`{"jsonrpc":"2.0","id":3,"method":"initialize"}`,
-	)
-
-	for _, id := range []string{"1", "2", "3"} {
-		if code := errorCode(t, find(t, answers, id)); code != -32602 {
-			t.Fatalf("answer %s: got %d", id, code)
-		}
-	}
-}
-
-func TestASecondInitializeIsAnInvalidRequest(t *testing.T) {
-	answers := exchange(t, initialize(1, "1.0"), initialize(2, "1.0"))
-
-	if code := errorCode(t, find(t, answers, "2")); code != -32600 {
-		t.Fatalf("got %d", code)
-	}
-}
-
-func TestShutdownAnswersNullAndUnknownMethodsAreNotFound(t *testing.T) {
-	answers := exchange(t, initialize(1, "1.0"), request(2, "shutdown"), request(3, "review/nope"))
-
-	if shutdown := find(t, answers, "2"); shutdown.Error != nil || string(shutdown.Result) != "null" {
-		t.Fatalf("shutdown answered %+v", shutdown)
-	}
-	if code := errorCode(t, find(t, answers, "3")); code != -32601 {
-		t.Fatalf("got %d", code)
-	}
-}
-
-func TestStringIDsComeBackUnchanged(t *testing.T) {
-	answers := exchange(t, `{"jsonrpc":"2.0","id":"first","method":"initialize","params":{"protocolVersion":"1.0","client":{"name":"t","version":"0"}}}`)
-
-	if string(answers[0].ID) != `"first"` {
-		t.Fatalf("got id %s", answers[0].ID)
-	}
-}
-
-func TestNotificationsGetNoAnswer(t *testing.T) {
 	answers := exchange(t, initialize(1, "1.0"), `{"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":9}}`)
 
-	if len(answers) != 1 {
-		t.Fatalf("got %d answers", len(answers))
-	}
+	assert.Len(t, answers, 1)
 }
 
-func TestLinesThatAreNotJSONAreParseErrorsWithANullID(t *testing.T) {
-	answers := exchange(t, "{not json")
+func TestMalformedMessages_AreAnsweredWithTheIDWhenItCanBeRead(t *testing.T) {
+	t.Parallel()
 
-	if code := errorCode(t, answers[0]); code != -32700 || string(answers[0].ID) != "null" {
-		t.Fatalf("got %d with id %s", code, answers[0].ID)
-	}
-}
-
-func TestJSONThatIsNotARequestIsAnInvalidRequest(t *testing.T) {
 	answers := exchange(t,
+		`{not json`,
 		`[1,2]`,
 		`{"jsonrpc":"1.0","id":1,"method":"initialize"}`,
 		`{"jsonrpc":"2.0","id":2}`,
@@ -212,19 +241,27 @@ func TestJSONThatIsNotARequestIsAnInvalidRequest(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1.5,"method":"initialize"}`,
 	)
 
-	var ids []string
+	type got struct {
+		ID   string
+		Code int
+	}
+	var all []got
 	for _, a := range answers {
-		if code := errorCode(t, a); code != -32600 {
-			t.Fatalf("answer %s: got %d", a.ID, code)
-		}
-		ids = append(ids, string(a.ID))
+		require.NotNil(t, a.Error)
+		all = append(all, got{ID: string(a.ID), Code: a.Error.Code})
 	}
-	if got := strings.Join(ids, " "); got != "null 1 2 null null" {
-		t.Fatalf("got ids %s", got)
-	}
+	assert.Equal(t, []got{
+		{ID: "null", Code: -32700},
+		{ID: "null", Code: -32600},
+		{ID: "1", Code: -32600},
+		{ID: "2", Code: -32600},
+		{ID: "null", Code: -32600},
+		{ID: "null", Code: -32600},
+	}, all)
 }
 
-func TestEveryRequestGetsExactlyOneAnswer(t *testing.T) {
+func TestEveryRequest_GetsExactlyOneAnswer(t *testing.T) {
+	t.Parallel()
 	lines := []string{initialize(0, "1.0")}
 	for id := 1; id <= 200; id++ {
 		lines = append(lines, request(id, "shutdown"))
@@ -232,14 +269,54 @@ func TestEveryRequestGetsExactlyOneAnswer(t *testing.T) {
 
 	answers := exchange(t, lines...)
 
-	if len(answers) != 201 {
-		t.Fatalf("got %d answers", len(answers))
-	}
+	require.Len(t, answers, 201)
 	seen := map[string]bool{}
 	for _, a := range answers {
-		if a.JSONRPC != "2.0" || (a.Result == nil) == (a.Error == nil) || seen[string(a.ID)] {
-			t.Fatalf("bad answer %+v", a)
-		}
+		assert.Equal(t, "2.0", a.JSONRPC)
+		assert.NotEqual(t, a.Result == nil, a.Error == nil, "exactly one of result and error")
+		assert.False(t, seen[string(a.ID)], "id %s answered twice", a.ID)
 		seen[string(a.ID)] = true
+	}
+}
+
+func TestInvalidLogLevel_ExitsBeforeServing(t *testing.T) {
+	t.Parallel()
+	server := command("TRAIL_LOG=loud")
+	var stderr bytes.Buffer
+	server.Stderr = &stderr
+
+	err := server.Run()
+
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	assert.Equal(t, 2, exit.ExitCode())
+	assert.Contains(t, stderr.String(), "TRAIL_LOG must be debug, info, warn or error")
+}
+
+func TestSIGTERM_StopsTheServerCleanly(t *testing.T) {
+	t.Parallel()
+	server := command()
+	stdin, err := server.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := server.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, server.Start())
+	t.Cleanup(func() { _ = stdin.Close() })
+
+	_, err = io.WriteString(stdin, initialize(1, "1.0")+"\n")
+	require.NoError(t, err)
+	line, err := bufio.NewReader(stdout).ReadBytes('\n')
+	require.NoError(t, err)
+	assert.Nil(t, parse(t, line).Error)
+	require.NoError(t, server.Process.Signal(syscall.SIGTERM))
+
+	exited := make(chan error, 1)
+	go func() { exited <- server.Wait() }()
+	select {
+	case err := <-exited:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		_ = server.Process.Kill()
+		require.FailNow(t, "server did not stop within 5s of SIGTERM")
 	}
 }

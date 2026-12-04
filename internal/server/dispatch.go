@@ -1,54 +1,64 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
-	"log/slog"
-	"runtime/debug"
-	"sync"
+	"errors"
 
+	"github.com/gefersonhess/trail-server/internal/guard"
+	"github.com/gefersonhess/trail-server/internal/logging"
 	"github.com/gefersonhess/trail-server/internal/protocol"
 )
 
-type handler func(params json.RawMessage) (any, *protocol.ErrorObject)
+type handler func(ctx context.Context, params json.RawMessage) (any, error)
 
 func route(method string) handler {
 	switch method {
 	case protocol.MethodShutdown:
-		return func(json.RawMessage) (any, *protocol.ErrorObject) { return nil, nil }
+		return shutdown
 	default:
-		return func(json.RawMessage) (any, *protocol.ErrorObject) {
-			return nil, failure(protocol.MethodNotFound, "unknown method "+method)
+		return func(context.Context, json.RawMessage) (any, error) {
+			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)
 		}
 	}
 }
 
-// call answers req with h. A panic inside h, from a dependency, fails this
-// request with an internal error and leaves the session running.
-func (s *session) call(req request, h handler) (response protocol.Response) {
-	defer func() {
-		if r := recover(); r != nil {
-			s.log.Error("request.crashed", "method", req.method, "panic", r, "stack", string(debug.Stack()))
-			response = protocol.Failure(req.id, protocol.NewError(protocol.InternalError, "the server failed while handling this request"))
-		}
-	}()
-	result, err := h(req.params)
+func shutdown(context.Context, json.RawMessage) (any, error) {
+	return nil, nil
+}
+
+func call(ctx context.Context, req request, h handler) protocol.Response {
+	result, err := guard.Call(func() (any, error) { return h(ctx, req.params) })
 	if err != nil {
-		return protocol.Failure(req.id, *err)
+		return protocol.Failure(req.id, answerFor(ctx, err))
 	}
-	return reply(req.id, result)
+	return reply(ctx, req.id, result)
 }
 
-// spawn is the only way the server starts a goroutine. A panic that escapes
-// work is logged instead of ending the process.
-func spawn(wg *sync.WaitGroup, log *slog.Logger, work func()) {
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				log.Error("goroutine.crashed", "panic", r, "stack", string(debug.Stack()))
-			}
-		}()
-		work()
-	}()
+// answerFor maps an error to what the client sees. Protocol errors pass
+// through; anything else is our failure, logged here and answered with
+// -32603 so internal details stay out of the answer.
+func answerFor(ctx context.Context, err error) protocol.ErrorObject {
+	var answer protocol.ErrorObject
+	var crash *guard.PanicError
+	switch {
+	case errors.As(err, &answer):
+		return answer
+	case errors.Is(err, context.Canceled):
+		return protocol.NewError(protocol.Cancelled, "request cancelled")
+	case errors.As(err, &crash):
+		logging.From(ctx).Error("request.crashed", "panic", crash.Value, "stack", string(crash.Stack))
+	default:
+		logging.From(ctx).Error("request.failed", "error", err)
+	}
+	return protocol.NewError(protocol.InternalError, "the server failed while handling this request")
+}
+
+func reply(ctx context.Context, id protocol.ID, result any) protocol.Response {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		logging.From(ctx).Error("result.unencodable", "error", err)
+		return protocol.Failure(id, protocol.NewError(protocol.InternalError, "the answer could not be encoded"))
+	}
+	return protocol.Result(id, json.RawMessage(raw))
 }

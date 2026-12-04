@@ -11,7 +11,7 @@ scripts/check
 ```
 
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
-check that every goroutine starts through `spawn`, the tests with `-race`, and
+check that every goroutine starts through `guard.Go`, the tests with `-race`, and
 govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
@@ -41,9 +41,11 @@ wrong.
 | --- | --- | --- |
 | `internal/core` | Domain types, analysis (diff, impact walk, paths), and the interfaces below. No I/O. | nothing trail-specific |
 | `internal/protocol` | Every JSON-RPC message and error code clients see | nothing trail-specific |
-| `internal/git` | Reading repositories; implements core's repository interface | `internal/core` |
-| `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core` |
-| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; implements core's `Language` interface | `internal/core` |
+| `internal/logging` | Carrying a logger in a `context.Context` | nothing trail-specific |
+| `internal/guard` | Recovering panics; the only place a goroutine starts | `internal/logging` |
+| `internal/git` | Reading repositories; implements core's repository interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; implements core's `Language` interface | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
 
@@ -54,20 +56,25 @@ in core's types, and `internal/server` hands that spec to the client.
 ## Rules that always hold
 
 - **Never crash a session.** Return errors; `panic` is denied outside tests.
-  Start every goroutine with `spawn` in `internal/server`, which recovers
-  panics; a bare `go` statement fails the check. A panic inside a request
-  fails only that request, with -32603.
+  Start every goroutine with `guard.Go`, which recovers panics; a bare `go`
+  statement fails the check. Requests run through `guard.Call`, so a panic
+  inside one fails only that request, with -32603.
 - **stdout carries protocol messages only.** Log with `log/slog` to stderr.
-  `fmt.Print*`, `print` and `println` are denied.
+  `fmt.Print*`, `print` and `println` are denied. The logger travels in the
+  context: `logging.From(ctx)`, never a struct field.
 - **Errors:** wrap with `fmt.Errorf("...: %w", err)`; sentinel or typed errors
-  for what callers branch on. `internal/server` maps them to protocol error
-  codes with `errors.Is` and `errors.As`.
-- **Concurrency:** a `context.Context` per request. Each language server is
-  an actor: one goroutine owns it and serves requests from a channel.
+  only for what callers branch on. A handler returns a `protocol.ErrorObject`
+  to choose the code the client sees; `internal/server` answers anything else
+  with -32603 and logs it. Log or return an error, never both.
+- **Concurrency:** a `context.Context` per request, cancelled when the client
+  disconnects or the server gets SIGINT or SIGTERM. Each language server is an
+  actor: one goroutine owns it and serves requests from a channel.
 - **Language server first.** If it fails, fall back to name matching only with the
   review marked degraded and the reason sent to the client. Never silently.
-- **Tests** drive public interfaces: the server binary over stdio, or a
-  package's exported API. Mock only at system boundaries. A bug fix starts with
+- **Tests** are black-box: the server binary over stdio, or a package's
+  exported API from `package foo_test`. Table-driven with named subtests,
+  `t.Parallel()`, testify's `require` and `assert`, and goleak in any package
+  that starts goroutines. Mock only at system boundaries. A bug fix starts with
   a test that fails without it.
 - **No comments that narrate code.** Comment only non-obvious reasons.
 

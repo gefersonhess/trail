@@ -21,6 +21,30 @@ linters:
           deny:
             - pkg: github.com/gefersonhess/trail-server/
               desc: core and protocol depend on nothing trail-specific
+        logging:
+          files:
+            - "**/internal/logging/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/
+              desc: logging is a leaf every package may use
+        guard:
+          files:
+            - "**/internal/guard/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail-server/internal/core
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/protocol
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/git
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/lsp
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/lang
+              desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/server
+              desc: guard depends on logging only
         adapters:
           files:
             - "**/internal/git/**"
@@ -29,15 +53,15 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/gefersonhess/trail-server/internal/protocol
-              desc: adapters depend on core only
+              desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail-server/internal/git
-              desc: adapters depend on core only
+              desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail-server/internal/lsp
-              desc: adapters depend on core only; a language describes its server as data in core's types
+              desc: adapters depend on core, guard and logging only; a language describes its server as data in core's types
             - pkg: github.com/gefersonhess/trail-server/internal/lang
-              desc: adapters depend on core only
+              desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail-server/internal/server
-              desc: adapters depend on core only
+              desc: adapters depend on core, guard and logging only
     exhaustive:
       default-signifies-exhaustive: false
     forbidigo:

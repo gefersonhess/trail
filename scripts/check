@@ -19,10 +19,10 @@ scripts/lint run ./...
 step "nilaway"
 go run "$nilaway" -test=false -include-pkgs=github.com/gefersonhess/trail-server ./...
 
-step "goroutines start through spawn"
-if bare=$(grep -rnE --include='*.go' --exclude='*_test.go' '(^|[{;])[[:space:]]*go[[:space:]]+[[:alnum:]_(]' cmd internal | grep -v '^internal/server/dispatch.go:'); then
+step "goroutines start through guard.Go"
+if bare=$(grep -rnE --include='*.go' --exclude='*_test.go' '(^|[{;])[[:space:]]*go[[:space:]]+[[:alnum:]_(]' cmd internal | grep -v '^internal/guard/guard.go:'); then
   printf '%s\n' "$bare" >&2
-  echo "Start goroutines with spawn in internal/server, which recovers panics." >&2
+  echo "Start goroutines with guard.Go, which recovers panics." >&2
   exit 1
 fi
 

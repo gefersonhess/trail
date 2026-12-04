@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"encoding"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,7 +9,6 @@ import (
 	"strings"
 )
 
-// Methods that start and end a session.
 const (
 	MethodInitialize = "initialize"
 	MethodShutdown   = "shutdown"
@@ -17,37 +17,44 @@ const (
 // Current is the protocol version this package describes.
 var Current = Version{Major: 1, Minor: 0}
 
-// Version is written MAJOR.MINOR on the wire. A minor version only
-// adds, so a client and server agree when their major versions match.
+// Version is written MAJOR.MINOR on the wire. A minor version only adds, so a
+// client and server agree when their major versions match.
 type Version struct {
 	Major uint32
 	Minor uint32
 }
 
+var (
+	_ encoding.TextMarshaler   = Version{}
+	_ encoding.TextUnmarshaler = (*Version)(nil)
+)
+
+var (
+	errInvalidVersion = errors.New("protocol version must be MAJOR.MINOR")
+	errMissingField   = errors.New("missing field")
+)
+
 func (v Version) String() string {
 	return fmt.Sprintf("%d.%d", v.Major, v.Minor)
 }
 
-// ParseVersion reads MAJOR.MINOR, two whole numbers.
 func ParseVersion(text string) (Version, error) {
 	major, minor, ok := strings.Cut(text, ".")
 	if !ok {
-		return Version{}, fmt.Errorf("protocol version %q is not MAJOR.MINOR", text)
+		return Version{}, errInvalidVersion
 	}
 	m, errMajor := strconv.ParseUint(major, 10, 32)
 	n, errMinor := strconv.ParseUint(minor, 10, 32)
 	if errMajor != nil || errMinor != nil {
-		return Version{}, fmt.Errorf("protocol version %q is not MAJOR.MINOR", text)
+		return Version{}, errInvalidVersion
 	}
 	return Version{Major: uint32(m), Minor: uint32(n)}, nil
 }
 
-// MarshalText writes MAJOR.MINOR.
 func (v Version) MarshalText() ([]byte, error) {
 	return []byte(v.String()), nil
 }
 
-// UnmarshalText reads MAJOR.MINOR.
 func (v *Version) UnmarshalText(text []byte) error {
 	parsed, err := ParseVersion(string(text))
 	if err != nil {
@@ -57,21 +64,19 @@ func (v *Version) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// Peer is a client or server naming itself.
 type Peer struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
 }
 
-// InitializeParams are the params of initialize.
 type InitializeParams struct {
 	ProtocolVersion Version
 	Client          Peer
 }
 
-// ParseInitializeParams reads initialize's params and rejects any that leave
-// out a field the protocol requires. Unknown fields are ignored, so newer
-// minor versions of a client still initialize.
+// ParseInitializeParams rejects params that leave out a field the protocol
+// requires, which the JSON decoder alone would fill with zero values. Unknown
+// fields are ignored, so newer minor versions of a client still initialize.
 func ParseInitializeParams(raw json.RawMessage) (InitializeParams, error) {
 	var wire struct {
 		ProtocolVersion *Version `json:"protocolVersion"`
@@ -82,18 +87,18 @@ func ParseInitializeParams(raw json.RawMessage) (InitializeParams, error) {
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &wire); err != nil {
-			return InitializeParams{}, err
+			return InitializeParams{}, fmt.Errorf("decoding initialize params: %w", err)
 		}
 	}
 	switch {
 	case wire.ProtocolVersion == nil:
-		return InitializeParams{}, errors.New("missing protocolVersion")
+		return InitializeParams{}, fmt.Errorf("%w: protocolVersion", errMissingField)
 	case wire.Client == nil:
-		return InitializeParams{}, errors.New("missing client")
+		return InitializeParams{}, fmt.Errorf("%w: client", errMissingField)
 	case wire.Client.Name == nil:
-		return InitializeParams{}, errors.New("missing client.name")
+		return InitializeParams{}, fmt.Errorf("%w: client.name", errMissingField)
 	case wire.Client.Version == nil:
-		return InitializeParams{}, errors.New("missing client.version")
+		return InitializeParams{}, fmt.Errorf("%w: client.version", errMissingField)
 	}
 	return InitializeParams{
 		ProtocolVersion: *wire.ProtocolVersion,
@@ -101,29 +106,24 @@ func ParseInitializeParams(raw json.RawMessage) (InitializeParams, error) {
 	}, nil
 }
 
-// InitializeResult is the result of initialize.
 type InitializeResult struct {
 	ProtocolVersion Version    `json:"protocolVersion"`
 	Server          Peer       `json:"server"`
 	Languages       []Language `json:"languages"`
 }
 
-// Language is a language this build of the server supports.
 type Language struct {
 	ID             string              `json:"id"`
 	LanguageServer LanguageServerState `json:"languageServer"`
 }
 
-// LanguageServerState says whether a language's server can be used.
 type LanguageServerState struct {
 	State   ServerState `json:"state"`
 	Message string      `json:"message,omitempty"`
 }
 
-// ServerState is whether a language server is installed and starts.
 type ServerState string
 
-// The states of a language server.
 const (
 	ServerReady   ServerState = "ready"
 	ServerMissing ServerState = "missing"

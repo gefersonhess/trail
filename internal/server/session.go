@@ -1,7 +1,7 @@
 // Package server runs client sessions: JSON-RPC messages in, answers out.
 //
-// Lines are read in order. initialize is answered before the next line is
-// read, so nothing can overtake it; every other request runs in its own
+// Lines are handled in order on one goroutine, so initialize is answered
+// before the next line is looked at. Every other request runs in its own
 // goroutine. A single writer goroutine owns the output, so answers never
 // interleave.
 package server
@@ -9,123 +9,153 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"log/slog"
 	"sync"
 
+	"github.com/gefersonhess/trail-server/internal/guard"
+	"github.com/gefersonhess/trail-server/internal/logging"
 	"github.com/gefersonhess/trail-server/internal/protocol"
 )
 
-// outboxSize bounds the answers waiting for the client to read them. When a
-// client stops reading, requests wait here instead of piling up in memory.
-const outboxSize = 64
-
 const serverName = "trail-server"
 
-// Config is what a session needs from the process that runs it.
 type Config struct {
-	Logger  *slog.Logger
 	Version string
 }
 
-// Serve runs one session until in ends, then waits for running requests and
-// writes their answers before returning.
-func Serve(in io.Reader, out io.Writer, cfg Config) error {
+// Serve runs one session until in ends or ctx is cancelled. Either way it
+// cancels the requests still running, writes their answers and returns; after
+// a cancellation the error wraps ctx.Err().
+//
+// Reading in can't be interrupted, so after a cancellation the goroutine
+// reading it ends only at the next line or at EOF. Serve doesn't wait for it.
+func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	s := &session{
-		log:     cfg.Logger,
-		version: cfg.Version,
-		outbox:  make(chan []byte, outboxSize),
+		version:    cfg.Version,
+		phase:      phaseStarting,
+		outbox:     make(chan []byte),
+		writerDone: make(chan struct{}),
 	}
 
 	var writer sync.WaitGroup
 	var writeErr error
-	spawn(&writer, s.log, func() { writeErr = writeLines(out, s.outbox) })
+	guard.Go(ctx, &writer, func() {
+		defer close(s.writerDone)
+		writeErr = writeLines(out, s.outbox)
+	})
 
-	readErr := s.readAll(in)
+	var reader sync.WaitGroup
+	lines := make(chan []byte)
+	var readErr error
+	guard.Go(ctx, &reader, func() {
+		defer close(lines)
+		readErr = readLines(ctx, in, lines)
+	})
 
+	err := s.loop(ctx, lines)
+	if err == nil {
+		reader.Wait()
+		err = readErr
+	}
+
+	cancel()
 	s.requests.Wait()
 	close(s.outbox)
 	writer.Wait()
-	return errors.Join(readErr, writeErr)
+	return errors.Join(err, writeErr)
 }
 
 type phase int
 
 const (
-	starting phase = iota
-	initialized
+	phaseUnset phase = iota
+	phaseStarting
+	phaseInitialized
 )
 
 type session struct {
-	log      *slog.Logger
-	version  string
-	phase    phase
-	outbox   chan []byte
-	requests sync.WaitGroup
+	version    string
+	phase      phase
+	outbox     chan []byte
+	writerDone chan struct{}
+	requests   sync.WaitGroup
 }
 
-func (s *session) readAll(in io.Reader) error {
-	reader := bufio.NewReader(in)
+func (s *session) loop(ctx context.Context, lines <-chan []byte) error {
 	for {
-		line, err := reader.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 {
-			s.handle(line)
-		}
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		if err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("serving session: %w", ctx.Err())
+		case line, ok := <-lines:
+			if !ok {
+				return nil
+			}
+			s.handle(ctx, line)
 		}
 	}
 }
 
-func (s *session) handle(line []byte) {
-	req, invalid := decode(line)
-	if invalid != nil {
-		s.log.Warn("message.invalid", "error", invalid.Message)
-		s.send(protocol.Failure(req.id, *invalid))
+func (s *session) handle(ctx context.Context, line []byte) {
+	log := logging.From(ctx)
+	req, err := decode(line)
+	if err != nil {
+		log.Warn("message.invalid", "error", err)
+		s.send(ctx, protocol.Failure(req.id, answerFor(ctx, err)))
 		return
 	}
 	if req.notification {
-		s.log.Debug("notification.ignored", "method", req.method)
+		log.Debug("notification.ignored", "method", req.method)
 		return
 	}
+	ctx = logging.With(ctx, log.With("request", req.id.String(), "method", req.method))
 
 	switch s.phase {
-	case starting:
-		if req.method != protocol.MethodInitialize {
-			s.send(protocol.Failure(req.id, protocol.NewError(protocol.NotInitialized, req.method+" sent before initialize")))
-			return
-		}
-		result, rejected := s.initialize(req.params)
-		if rejected != nil {
-			s.send(protocol.Failure(req.id, *rejected))
-			return
-		}
-		s.phase = initialized
-		s.send(reply(req.id, result))
-	case initialized:
+	case phaseUnset:
+		s.send(ctx, protocol.Failure(req.id, protocol.NewError(protocol.InternalError, "session not started")))
+	case phaseStarting:
+		s.start(ctx, req)
+	case phaseInitialized:
 		if req.method == protocol.MethodInitialize {
-			s.send(protocol.Failure(req.id, protocol.NewError(protocol.InvalidRequest, "already initialized")))
+			s.send(ctx, protocol.Failure(req.id, protocol.NewError(protocol.InvalidRequest, "already initialized")))
 			return
 		}
-		spawn(&s.requests, s.log, func() { s.send(s.call(req, route(req.method))) })
+		guard.Go(ctx, &s.requests, func() {
+			s.send(ctx, call(ctx, req, route(req.method)))
+		})
 	}
 }
 
-func (s *session) initialize(raw json.RawMessage) (protocol.InitializeResult, *protocol.ErrorObject) {
+func (s *session) start(ctx context.Context, req request) {
+	if req.method != protocol.MethodInitialize {
+		s.send(ctx, protocol.Failure(req.id, protocol.NewError(protocol.NotInitialized, req.method+" sent before initialize")))
+		return
+	}
+	result, err := s.initialize(ctx, req.params)
+	if err != nil {
+		s.send(ctx, protocol.Failure(req.id, answerFor(ctx, err)))
+		return
+	}
+	s.phase = phaseInitialized
+	s.send(ctx, reply(ctx, req.id, result))
+}
+
+func (s *session) initialize(ctx context.Context, raw json.RawMessage) (protocol.InitializeResult, error) {
 	params, err := protocol.ParseInitializeParams(raw)
 	if err != nil {
-		return protocol.InitializeResult{}, failure(protocol.InvalidParams, err.Error())
+		return protocol.InitializeResult{}, protocol.NewError(protocol.InvalidParams, err.Error())
 	}
 	if params.ProtocolVersion.Major != protocol.Current.Major {
-		return protocol.InitializeResult{}, failure(protocol.VersionMismatch,
+		return protocol.InitializeResult{}, protocol.NewError(protocol.VersionMismatch,
 			"client speaks protocol "+params.ProtocolVersion.String()+", server speaks "+protocol.Current.String())
 	}
-	s.log.Info("session.initialized", "client", params.Client.Name, "client_version", params.Client.Version)
+	logging.From(ctx).Info("session.initialized", "client", params.Client.Name, "client_version", params.Client.Version)
 	return protocol.InitializeResult{
 		ProtocolVersion: protocol.Current,
 		Server:          protocol.Peer{Name: serverName, Version: s.version},
@@ -133,32 +163,53 @@ func (s *session) initialize(raw json.RawMessage) (protocol.InitializeResult, *p
 	}, nil
 }
 
-func (s *session) send(response protocol.Response) {
+// send hands response to the writer. It doesn't watch ctx: a cancelled
+// request still gets its answer. It stops waiting only if the writer is gone.
+func (s *session) send(ctx context.Context, response protocol.Response) {
 	line, err := json.Marshal(response)
 	if err != nil {
-		s.log.Error("response.unencodable", "error", err)
+		logging.From(ctx).Error("response.unencodable", "error", err)
 		return
 	}
-	s.outbox <- line
+	select {
+	case s.outbox <- line:
+	case <-s.writerDone:
+		logging.From(ctx).Warn("response.dropped", "reason", "output closed")
+	}
 }
 
-func reply(id protocol.ID, result any) protocol.Response {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return protocol.Failure(id, protocol.NewError(protocol.InternalError, "the answer could not be encoded"))
+func readLines(ctx context.Context, in io.Reader, lines chan<- []byte) error {
+	reader := bufio.NewReader(in)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			select {
+			case lines <- line:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading input: %w", err)
+		}
 	}
-	return protocol.Result(id, json.RawMessage(raw))
 }
 
 func writeLines(out io.Writer, lines <-chan []byte) error {
-	var failed error
+	w := bufio.NewWriter(out)
 	for line := range lines {
-		if failed != nil {
-			continue
+		if _, err := w.Write(line); err != nil {
+			return fmt.Errorf("writing answer: %w", err)
 		}
-		if _, err := out.Write(append(line, '\n')); err != nil {
-			failed = err
+		if err := w.WriteByte('\n'); err != nil {
+			return fmt.Errorf("writing answer: %w", err)
+		}
+		if err := w.Flush(); err != nil {
+			return fmt.Errorf("writing answer: %w", err)
 		}
 	}
-	return failed
+	return nil
 }
