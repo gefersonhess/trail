@@ -11,8 +11,8 @@ scripts/check
 ```
 
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
-check that every goroutine starts through `guard.Go`, the tests with `-race`, and
-govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
+check that every goroutine starts through `guard.Go`, the tests with `-race`
+and `-tags=integration`, and govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
@@ -74,7 +74,8 @@ in core's types, and `internal/server` hands that spec to the client.
 - **Tests** are black-box: the server binary over stdio, or a package's
   exported API from `package foo_test`. Table-driven with named subtests,
   `t.Parallel()`, testify's `require` and `assert`, and goleak in any package
-  that starts goroutines. Mock only at system boundaries. A bug fix starts with
+  that starts goroutines. Tests that run git or another program live in
+  `*_integration_test.go` behind `//go:build integration`. Mock only at system boundaries. A bug fix starts with
   a test that fails without it.
 - **No comments that narrate code.** Comment only non-obvious reasons.
 
