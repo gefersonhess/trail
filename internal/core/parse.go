@@ -84,19 +84,41 @@ type hunkParser struct {
 func (p *parser) line(line string) error {
 	if rest, ok := strings.CutPrefix(line, "diff --git "); ok {
 		if err := p.endFile(); err != nil {
-			return err
+			return fmt.Errorf("starting next file: %w", err)
 		}
 		before, after, err := splitGitPaths(rest)
 		if err != nil {
-			return err
+			return fmt.Errorf("reading diff --git paths: %w", err)
 		}
 		p.file = &fileParser{gitOld: before, gitNew: after, ids: map[HunkID]int{}}
 		return nil
 	}
-	if p.file == nil {
+	f := p.file
+	if f == nil {
 		return errUnexpectedLine
 	}
-	return p.file.line(line)
+	if f.hunk != nil && (f.hunk.oldLeft > 0 || f.hunk.newLeft > 0) {
+		if err := f.hunkLine(line); err != nil {
+			return fmt.Errorf("reading hunk line: %w", err)
+		}
+		return nil
+	}
+	if strings.HasPrefix(line, `\`) {
+		return nil
+	}
+	if strings.HasPrefix(line, "@@ ") {
+		if err := f.startHunk(line); err != nil {
+			return fmt.Errorf("starting hunk: %w", err)
+		}
+		return nil
+	}
+	if f.hunk != nil {
+		return errUnexpectedLine
+	}
+	if err := f.header(line); err != nil {
+		return fmt.Errorf("reading file header: %w", err)
+	}
+	return nil
 }
 
 func (p *parser) endFile() error {
@@ -105,27 +127,11 @@ func (p *parser) endFile() error {
 	}
 	file, err := p.file.finish()
 	if err != nil {
-		return err
+		return fmt.Errorf("finishing file: %w", err)
 	}
 	p.files = append(p.files, file)
 	p.file = nil
 	return nil
-}
-
-func (f *fileParser) line(line string) error {
-	if f.hunk != nil && (f.hunk.oldLeft > 0 || f.hunk.newLeft > 0) {
-		return f.hunkLine(line)
-	}
-	if strings.HasPrefix(line, `\`) {
-		return nil
-	}
-	if strings.HasPrefix(line, "@@ ") {
-		return f.startHunk(line)
-	}
-	if f.hunk != nil {
-		return errUnexpectedLine
-	}
-	return f.header(line)
 }
 
 func (f *fileParser) header(line string) error {
@@ -152,15 +158,18 @@ func (f *fileParser) header(line string) error {
 	case strings.HasPrefix(line, "Binary files "), line == "GIT binary patch":
 		f.binary = true
 	case strings.HasPrefix(line, "@@"):
-		err = errHunkHeader
+		return errHunkHeader
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("reading path: %w", err)
+	}
+	return nil
 }
 
 func (f *fileParser) startHunk(line string) error {
 	before, after, err := parseHunkHeader(line)
 	if err != nil {
-		return err
+		return fmt.Errorf("parsing ranges: %w", err)
 	}
 	if before.Count == 0 && after.Count == 0 {
 		return errHunkHeader
@@ -286,10 +295,10 @@ func parseHunkHeader(line string) (before, after Span, err error) {
 		return Span{}, Span{}, errHunkHeader
 	}
 	if before, err = parseSpan(minus); err != nil {
-		return Span{}, Span{}, err
+		return Span{}, Span{}, fmt.Errorf("parsing old range: %w", err)
 	}
 	if after, err = parseSpan(plus); err != nil {
-		return Span{}, Span{}, err
+		return Span{}, Span{}, fmt.Errorf("parsing new range: %w", err)
 	}
 	return before, after, nil
 }
@@ -298,12 +307,12 @@ func parseSpan(text string) (Span, error) {
 	startText, countText, hasCount := strings.Cut(text, ",")
 	start, err := parseCount(startText)
 	if err != nil {
-		return Span{}, err
+		return Span{}, fmt.Errorf("parsing start: %w", err)
 	}
 	count := 1
 	if hasCount {
 		if count, err = parseCount(countText); err != nil {
-			return Span{}, err
+			return Span{}, fmt.Errorf("parsing count: %w", err)
 		}
 	}
 	return Span{Start: Line(start), Count: count}, nil
@@ -315,7 +324,12 @@ func parseCount(text string) (int, error) {
 	}
 	n, err := strconv.Atoi(text)
 	if err != nil {
-		return 0, errHunkHeader
+		// NumError's message quotes the input; its Err alone keeps values out.
+		var numErr *strconv.NumError
+		if errors.As(err, &numErr) {
+			err = numErr.Err
+		}
+		return 0, fmt.Errorf("parsing number: %w", err)
 	}
 	return n, nil
 }
@@ -327,11 +341,11 @@ func splitGitPaths(rest string) (before, after string, err error) {
 	if strings.HasPrefix(rest, `"`) {
 		first, remainder, err := cutQuoted(rest)
 		if err != nil {
-			return "", "", err
+			return "", "", fmt.Errorf("reading old path: %w", err)
 		}
 		second, err := unquote(strings.TrimPrefix(remainder, " "))
 		if err != nil {
-			return "", "", err
+			return "", "", fmt.Errorf("reading new path: %w", err)
 		}
 		return strings.TrimPrefix(first, "a/"), strings.TrimPrefix(second, "b/"), nil
 	}
@@ -358,7 +372,7 @@ func sidePath(text, prefix string) (path string, devNull bool, err error) {
 	}
 	path, err = unquote(text)
 	if err != nil {
-		return "", false, err
+		return "", false, fmt.Errorf("unquoting path: %w", err)
 	}
 	return strings.TrimPrefix(path, prefix), false, nil
 }
@@ -371,7 +385,7 @@ func cutQuoted(text string) (quoted, rest string, err error) {
 		case '"':
 			path, err := strconv.Unquote(text[:i+1])
 			if err != nil {
-				return "", "", errPath
+				return "", "", fmt.Errorf("unescaping path: %w", err)
 			}
 			return path, text[i+1:], nil
 		}
@@ -386,7 +400,10 @@ func unquote(text string) (string, error) {
 		return text, nil
 	}
 	path, rest, err := cutQuoted(text)
-	if err != nil || rest != "" {
+	if err != nil {
+		return "", fmt.Errorf("reading quoted path: %w", err)
+	}
+	if rest != "" {
 		return "", errPath
 	}
 	return path, nil
