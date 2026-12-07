@@ -83,6 +83,7 @@ in core's types, and `internal/server` hands that spec to the client.
 
 - [`docs/architecture.md`](docs/architecture.md): the packages, a review end to end, paths by entry point, the runtime
 - [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
+- [`docs/diff.md`](docs/diff.md): how a review's diff is read into files and hunks, with real git output and what the parser returns
 - [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 
