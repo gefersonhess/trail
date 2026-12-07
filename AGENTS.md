@@ -85,6 +85,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
 - [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
+- [`docs/changed-functions.md`](docs/changed-functions.md): how hunks become the changed functions (nodes), with real git output and what `Functions` and `ChangedNodes` return
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
