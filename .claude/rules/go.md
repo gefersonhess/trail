@@ -90,6 +90,8 @@ the rest.
 - testify: `require` when the test can't go on, `assert` otherwise.
 - `goleak.VerifyTestMain` in every package that starts goroutines.
 - Mock only at system boundaries, with hand-written stubs.
+- Tests that run git or another program go in `*_integration_test.go` with
+  `//go:build integration`; `scripts/check` runs them.
 - Fuzz tests (`go test -fuzz`) for diff parsing, hunk ids and other pure
   transformations. Commit the corpus entries a fuzz run finds.
 - No tests that restate constants or mirror the implementation.

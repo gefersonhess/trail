@@ -11,8 +11,8 @@ scripts/check
 ```
 
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
-check that every goroutine starts through `guard.Go`, the tests with `-race`, and
-govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
+check that every goroutine starts through `guard.Go`, the tests with `-race`
+and `-tags=integration`, and govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
@@ -74,7 +74,8 @@ in core's types, and `internal/server` hands that spec to the client.
 - **Tests** are black-box: the server binary over stdio, or a package's
   exported API from `package foo_test`. Table-driven with named subtests,
   `t.Parallel()`, testify's `require` and `assert`, and goleak in any package
-  that starts goroutines. Mock only at system boundaries. A bug fix starts with
+  that starts goroutines. Tests that run git or another program live in
+  `*_integration_test.go` behind `//go:build integration`. Mock only at system boundaries. A bug fix starts with
   a test that fails without it.
 - **No comments that narrate code.** Comment only non-obvious reasons.
 
@@ -82,6 +83,7 @@ in core's types, and `internal/server` hands that spec to the client.
 
 - [`docs/architecture.md`](docs/architecture.md): the packages, a review end to end, paths by entry point, the runtime
 - [`docs/protocol.md`](docs/protocol.md): protocol v1, the contract every client codes against
+- [`docs/diff.md`](docs/diff.md): how a review's diff is read into files and hunks, with real git output and what the parser returns
 - [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 
