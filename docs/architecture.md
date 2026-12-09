@@ -14,11 +14,13 @@ flowchart TD
   cmd[cmd/trail-server] --> server
   server[internal/server] --> protocol[internal/protocol]
   server --> git[internal/git]
+  server --> difft[internal/difftastic]
   server --> lsp[internal/lsp]
   server --> go[internal/lang/golang]
   server --> rust[internal/lang/rust]
   server --> core
   git --> core[internal/core]
+  difft --> core
   lsp --> core
   go --> core
   rust --> core
@@ -31,6 +33,7 @@ Arrows point from a package to what it imports.
 | `internal/core` | The domain (reviews, hunks, nodes, edges, paths), the analysis (diffing into hunks, the impact walk, paths by entry point) and the interfaces the other packages implement. No I/O. |
 | `internal/protocol` | Every request, answer, notification and error code clients see. |
 | `internal/git` | Reading repositories: commits, merge bases, trees, file contents. Implements the repository interface. |
+| `internal/difftastic` | Lining up a file's two versions for the side-by-side view with difftastic, which marks the syntax that changed. `internal/server` falls back to core's line diff when it can't run. |
 | `internal/lsp` | One generic language-server client: starting servers, LSP framing, waiting for a workspace to load, call hierarchy, timeouts, restarts. Implements the call-finding interface. |
 | `internal/lang/<language>` | One language each: tree-sitter grammar, qualified names, test-file rules, and its language server described as data. Satisfies the `language` interface `internal/server` defines where it uses it. |
 | `internal/logging` | Carrying a logger in a `context.Context`. |

@@ -132,6 +132,55 @@ also mean it started.
   file name in any directory (`*.pb.go`), and a trailing `/**` matches
   everything under a directory (`vendor/**`).
 
+## review/fileDiff
+
+Both versions of one file in a review, lined up row by row for a side-by-side
+view. [file-diff.md](file-diff.md) follows a real request through both
+engines.
+
+```json
+{"jsonrpc": "2.0", "id": 3, "method": "review/fileDiff",
+ "params": {"review": "r1", "path": "api/users.go"}}
+```
+
+```json
+{
+  "engine": "difftastic",
+  "oldLines": ["package api", "", "func CreateUser(name string) error {", "\treturn nil", "}", "", "func DeleteUser() {}"],
+  "newLines": ["package api", "", "// CreateUser checks the name first.", "func CreateUser(name string) error {", "\treturn validate(name)", "}"],
+  "rows": [[1, 1], [2, 2], [null, 3], [3, 4], [4, 5], [5, 6], [6, null], [7, null]],
+  "oldChanges": [{"line": 4, "spans": [[8, 11]]},
+                 {"line": 7, "spans": [[0, 4], [5, 15], [15, 16], [16, 17], [18, 19], [19, 20]]}],
+  "newChanges": [{"line": 3, "spans": [[0, 36]]},
+                 {"line": 5, "spans": [[8, 16], [16, 17], [17, 21], [21, 22]]}]
+}
+```
+
+- **`path`** is a file's `path` from the `review/open` answer: the head path,
+  or the base path for a deleted file. A file the review doesn't hold,
+  including an ignored one, is error 1007; a binary file is 1008.
+- **The base side is the merge base**, as in `review/open`.
+- **`oldLines` and `newLines`** are each version's lines without their line
+  endings (`\n` or `\r\n`). An added file has no old lines, a deleted one no
+  new lines.
+- **`rows`** pair a 1-based old line with a 1-based new line, `null` on a side
+  with no line there. Every line of each version is in exactly one row, in
+  order.
+- **`oldChanges` and `newChanges`** list each version's changed lines in order,
+  each with the byte ranges `[start, end)` of what changed. A changed line can
+  have no ranges: it changed, but there is nothing in it to mark, such as a
+  blank line or a line whose tokens moved elsewhere.
+- **`engine`** is `difftastic` when [difftastic](https://difftastic.wilfred.me.uk/)
+  lined the versions up and marked the syntax that changed, or `line` when the
+  server fell back to git's line diff: difftastic isn't installed, failed, or
+  the file isn't valid UTF-8; and always for an added or deleted file, which
+  has nothing to compare. The line diff marks every line in a hunk, from its
+  first non-space byte to its end.
+- **A change to formatting only**, which difftastic finds no change in, has its
+  rows lined up by the hunks and no changed lines.
+- **Text is sent as JSON strings**, so bytes that aren't valid UTF-8 become
+  U+FFFD and byte ranges on such lines may not match what the client shows.
+
 ## Notifications
 
 After `review/open` answers, the server pushes these to the client that opened
@@ -232,6 +281,8 @@ Every error has a message a client can show, and details in `data`.
 | 1004 | Review not found | An unknown or closed `review` id |
 | 1005 | Version mismatch | A different major `protocolVersion` at `initialize` |
 | 1006 | Too many reviews | The session already holds the maximum number of open reviews |
+| 1007 | File not in review | `review/fileDiff` names a path the review doesn't hold, such as an ignored file |
+| 1008 | Binary file | `review/fileDiff` names a binary file, which has no lines to line up |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

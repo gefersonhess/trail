@@ -116,4 +116,6 @@ const (
 	ReviewNotFound      ErrorCode = 1004
 	VersionMismatch     ErrorCode = 1005
 	TooManyReviews      ErrorCode = 1006
+	FileNotInReview     ErrorCode = 1007
+	BinaryFile          ErrorCode = 1008
 )

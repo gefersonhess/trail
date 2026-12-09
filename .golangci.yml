@@ -43,6 +43,8 @@ linters:
               desc: guard depends on logging only
             - pkg: github.com/gefersonhess/trail-server/internal/git
               desc: guard depends on logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/difftastic
+              desc: guard depends on logging only
             - pkg: github.com/gefersonhess/trail-server/internal/lsp
               desc: guard depends on logging only
             - pkg: github.com/gefersonhess/trail-server/internal/lang
@@ -52,6 +54,7 @@ linters:
         adapters:
           files:
             - "**/internal/git/**"
+            - "**/internal/difftastic/**"
             - "**/internal/lsp/**"
             - "**/internal/lang/**"
             - "!$test"
@@ -59,6 +62,8 @@ linters:
             - pkg: github.com/gefersonhess/trail-server/internal/protocol
               desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail-server/internal/git
+              desc: adapters depend on core, guard and logging only
+            - pkg: github.com/gefersonhess/trail-server/internal/difftastic
               desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail-server/internal/lsp
               desc: adapters depend on core, guard and logging only; a language describes its server as data in core's types

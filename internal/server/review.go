@@ -57,6 +57,16 @@ func (r *reviews) add(rv *review) (protocol.ReviewID, error) {
 	return id, nil
 }
 
+func (r *reviews) get(id protocol.ReviewID) (*review, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	rv, ok := r.open[id]
+	if !ok || rv == nil {
+		return nil, false
+	}
+	return rv, true
+}
+
 func (r *reviews) remove(id protocol.ReviewID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
