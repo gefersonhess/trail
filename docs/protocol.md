@@ -247,7 +247,7 @@ A real answer:
 
 ## review/peek
 
-The definitions of a name the reader sees in the code, so a client can show
+[review-peek.md](review-peek.md) follows a real session. The definitions of a name the reader sees in the code, so a client can show
 one without leaving the review. It finds functions and methods by name, not
 by type: a call `d.Save()` asks for every `Save`, ranked by what the reader
 wrote and where they are.
