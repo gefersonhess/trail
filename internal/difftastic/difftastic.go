@@ -86,6 +86,7 @@ func write(dir, side, name string, content []byte) (string, error) {
 }
 
 func run(ctx context.Context, oldPath, newPath string) ([]byte, error) {
+	//nolint:gosec // G204: the program is always difft, and its only variable arguments are files this package wrote to its scratch directory.
 	cmd := exec.CommandContext(ctx, "difft", "--display", "json", "--color", "never", oldPath, newPath)
 	// The JSON display is unstable in difftastic and refused without this.
 	cmd.Env = append(os.Environ(), "DFT_UNSTABLE=yes")
