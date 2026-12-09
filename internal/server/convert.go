@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/gefersonhess/trail-server/internal/core"
 	"github.com/gefersonhess/trail-server/internal/protocol"
@@ -12,7 +13,7 @@ var errUnknownStatus = errors.New("file has no status")
 func toFile(file core.File, lang language) (protocol.File, error) {
 	status, err := fileStatus(file.Status)
 	if err != nil {
-		return protocol.File{}, err
+		return protocol.File{}, fmt.Errorf("converting status: %w", err)
 	}
 	converted := protocol.File{
 		Path:   file.Path,

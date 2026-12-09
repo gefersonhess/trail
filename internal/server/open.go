@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 
@@ -35,16 +36,16 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 	}
 	languages, err := s.pick(params.Languages)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("picking languages: %w", err)
 	}
 	ignored, err := newIgnore(params.Ignore)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading ignore patterns: %w", err)
 	}
 
 	rv, err := s.read(ctx, params)
 	if err != nil {
-		return nil, stopped(ctx, err)
+		return nil, fmt.Errorf("reading the review: %w", stopped(ctx, err))
 	}
 	var kept []core.File
 	var skipped []string
@@ -68,11 +69,11 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 		lang := detect(languages, file)
 		nodes, err := changedNodes(ctx, rv, lang, file)
 		if err != nil {
-			return nil, stopped(ctx, err)
+			return nil, fmt.Errorf("finding changed functions: %w", stopped(ctx, err))
 		}
 		converted, err := toFile(file, lang)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("converting file: %w", err)
 		}
 		result.Files = append(result.Files, converted)
 		result.Hunks = append(result.Hunks, toHunks(file)...)
@@ -81,7 +82,7 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 
 	id, err := s.reviews.add(rv)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("registering the review: %w", err)
 	}
 	result.Review = id
 	logging.From(ctx).Info("review.opened", "review", id, "files", len(result.Files), "nodes", len(result.Nodes))
@@ -96,26 +97,26 @@ func (s *session) read(ctx context.Context, params protocol.OpenParams) (*review
 		return nil, protocol.NewError(protocol.RepoNotFound, "not a git repository: "+params.RepoPath)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("opening repository: %w", err)
 	}
 	base, err := resolve(ctx, repo, "base", params.Base)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolving base: %w", err)
 	}
 	head, err := resolve(ctx, repo, "head", params.Head)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolving head: %w", err)
 	}
 	mergeBase, err := repo.MergeBase(ctx, base, head)
 	if errors.Is(err, git.ErrNoMergeBase) {
 		return nil, protocol.NewError(protocol.CommitNotFound, "base and head share no history")
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("finding merge base: %w", err)
 	}
 	files, err := repo.Diff(ctx, mergeBase, head)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("diffing: %w", err)
 	}
 	return &review{repo: repo, base: base, head: head, mergeBase: mergeBase, files: files}, nil
 }
@@ -125,7 +126,10 @@ func resolve(ctx context.Context, repo *git.Repo, side, rev string) (core.Commit
 	if errors.Is(err, git.ErrUnknownRevision) {
 		return "", protocol.NewError(protocol.CommitNotFound, side+" not found: "+rev)
 	}
-	return commit, err
+	if err != nil {
+		return "", fmt.Errorf("resolving revision: %w", err)
+	}
+	return commit, nil
 }
 
 // changedNodes reads both versions of file and maps its hunks to the
@@ -139,14 +143,14 @@ func changedNodes(ctx context.Context, rv *review, lang language, file core.File
 	if file.Status != core.FileAdded {
 		functions, err := functionsAt(ctx, rv, lang, rv.mergeBase, file.OldPath)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("finding base functions: %w", err)
 		}
 		base = functions
 	}
 	if file.Status != core.FileDeleted {
 		functions, err := functionsAt(ctx, rv, lang, rv.head, file.Path)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("finding head functions: %w", err)
 		}
 		head = functions
 	}
@@ -156,7 +160,7 @@ func changedNodes(ctx context.Context, rv *review, lang language, file core.File
 func functionsAt(ctx context.Context, rv *review, lang language, at core.Commit, file string) ([]core.Function, error) {
 	src, err := rv.repo.ReadFile(ctx, at, file)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading file: %w", err)
 	}
 	functions, err := lang.Functions(file, src)
 	if err != nil {
@@ -198,8 +202,8 @@ func (s *session) pick(ids []string) ([]language, error) {
 // stopped reports a cancelled request as cancelled, whatever error the work
 // it interrupted happened to return.
 func stopped(ctx context.Context, err error) error {
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("request stopped: %w", err)
 	}
 	return err
 }
