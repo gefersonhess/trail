@@ -67,6 +67,9 @@ type Node struct {
 	End     Line
 	NameAt  Position
 	Status  NodeStatus
+	// Hunks are the hunks that touch the node, in diff order: what a reviewer
+	// must see before the node counts as reviewed.
+	Hunks []HunkID
 }
 
 // ServerSpec is how to start a language's server, described as data so the
@@ -82,16 +85,21 @@ type ServerSpec struct {
 // changed if it exists in both versions, added if only in the head, deleted if
 // only in the base. Nodes come in head order, deleted ones last in base order.
 func ChangedNodes(file File, base, head []Function) []Node {
-	touched := map[NodeID]bool{}
+	touched := map[NodeID][]HunkID{}
+	touch := func(id NodeID, hunk HunkID) {
+		if !slices.Contains(touched[id], hunk) {
+			touched[id] = append(touched[id], hunk)
+		}
+	}
 	for _, hunk := range file.Hunks {
 		for _, f := range base {
 			if overlaps(f, hunk.Old) {
-				touched[f.ID] = true
+				touch(f.ID, hunk.ID)
 			}
 		}
 		for _, f := range head {
 			if overlaps(f, hunk.New) {
-				touched[f.ID] = true
+				touch(f.ID, hunk.ID)
 			}
 		}
 	}
@@ -103,7 +111,7 @@ func ChangedNodes(file File, base, head []Function) []Node {
 	var nodes []Node
 	seen := map[NodeID]bool{}
 	for _, f := range head {
-		if !touched[f.ID] || seen[f.ID] {
+		if len(touched[f.ID]) == 0 || seen[f.ID] {
 			continue
 		}
 		seen[f.ID] = true
@@ -111,15 +119,19 @@ func ChangedNodes(file File, base, head []Function) []Node {
 		if inBase[f.ID] {
 			status = NodeChanged
 		}
-		nodes = append(nodes, nodeOf(f, file.Path, status))
+		node := nodeOf(f, file.Path, status)
+		node.Hunks = touched[f.ID]
+		nodes = append(nodes, node)
 	}
 	var deleted []Node
 	for _, f := range base {
-		if !touched[f.ID] || seen[f.ID] {
+		if len(touched[f.ID]) == 0 || seen[f.ID] {
 			continue
 		}
 		seen[f.ID] = true
-		deleted = append(deleted, nodeOf(f, file.OldPath, NodeDeleted))
+		node := nodeOf(f, file.OldPath, NodeDeleted)
+		node.Hunks = touched[f.ID]
+		deleted = append(deleted, node)
 	}
 
 	byStart := func(a, b Node) int { return cmp.Compare(a.Start, b.Start) }

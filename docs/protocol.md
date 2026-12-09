@@ -91,7 +91,8 @@ also mean it started.
   ],
   "nodes": [
     {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
-     "status": "changed", "path": "api/users.go", "lines": [3, 5]}
+     "status": "changed", "path": "api/users.go", "lines": [3, 5],
+     "hunks": ["h3f2a9c1d0b7e6a5f"]}
   ],
   "ignored": ["vendor/lib/lib.go"]
 }
@@ -115,6 +116,10 @@ also mean it started.
   function is in both versions, `added` if only in the head, `deleted` if only
   in the base. A deleted node's `path` and `lines` are in the base; any other's
   are in the head. Paths add unchanged nodes with `status` `context`.
+- **A node's `hunks`** are the hunks that touch it, on either side, in diff
+  order: what a reviewer must see before the node counts as reviewed. One hunk
+  can touch several nodes, such as a hunk that removes one function and adds
+  another. Context nodes have none.
 - **Node ids** are the language, the function's directory and its name:
   `go:internal/api.CreateUser`, or `go:api.Service.Create` for a method. At the
   repository root the package name stands in for the directory. Repeated
@@ -170,7 +175,8 @@ What the server sends today:
   "final": false,
   "nodes": [
     {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
-     "status": "context", "path": "api/users.go", "lines": [12, 40]}
+     "status": "context", "path": "api/users.go", "lines": [12, 40],
+     "hunks": []}
   ],
   "paths": [
     {
