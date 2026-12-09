@@ -26,10 +26,11 @@ import (
 
 const (
 	// loadTimeout bounds how long a server may take to load a workspace
-	// before the review falls back to name matching. The first engine waited
-	// up to five minutes for gopls; two keeps a review from looking stuck
-	// while still covering most modules. ADR 0009 leaves the number open.
-	loadTimeout = 2 * time.Minute
+	// before the review falls back to name matching. Five minutes, for every
+	// language, as decided for the first engine: gopls and rust-analyzer
+	// take minutes on large work repositories, and a review that waits is
+	// better than one that guesses by name.
+	loadTimeout = 5 * time.Minute
 	// settle is how long a server must have no work in progress before its
 	// workspace counts as loaded. Servers announce loading with progress
 	// notifications, but not always the moment initialize returns.

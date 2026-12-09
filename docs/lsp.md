@@ -40,8 +40,10 @@ Both goroutines start through `guard.Go`, and `Close` waits for both.
    been in progress for one second (`settle`), so a server that announces
    loading a moment after `initialized` is still waited for.
 
-A server gets two minutes (`loadTimeout`) to get there. ADR 0009 left the
-number open; the first engine waited up to five. If it isn't there by then, or
+A server gets five minutes (`loadTimeout`) to get there, for every language,
+as decided for the first engine: gopls and rust-analyzer take minutes on large
+work repositories, and a review that waits is better than one that guesses by
+name. If it isn't there by then, or
 the command isn't installed, or it exits, `Start` returns an error. The server
 falls back to name matching and tells the client why.
 
