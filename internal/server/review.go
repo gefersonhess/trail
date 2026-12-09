@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
@@ -21,6 +22,10 @@ type review struct {
 	head      core.Commit
 	mergeBase core.Commit
 	files     []core.File
+	nodes     []core.Node
+	languages []language
+	// cancel stops the review's impact walk when the review is closed.
+	cancel context.CancelFunc
 }
 
 // reviews is a session's open reviews. Requests run concurrently, so every
@@ -55,7 +60,10 @@ func (r *reviews) add(rv *review) (protocol.ReviewID, error) {
 func (r *reviews) remove(id protocol.ReviewID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	_, ok := r.open[id]
+	rv, ok := r.open[id]
+	if ok {
+		rv.cancel()
+	}
 	delete(r.open, id)
 	return ok
 }
@@ -63,5 +71,8 @@ func (r *reviews) remove(id protocol.ReviewID) bool {
 func (r *reviews) clear() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, rv := range r.open {
+		rv.cancel()
+	}
 	clear(r.open)
 }

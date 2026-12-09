@@ -43,12 +43,24 @@ func (s *session) close(_ context.Context, raw json.RawMessage) (any, error) {
 	return nil, nil
 }
 
-func call(ctx context.Context, req request, h handler) protocol.Response {
+// followUp is a handler's result with work to start once the answer has
+// been sent, so nothing the work sends can reach the client before the
+// answer it follows.
+type followUp struct {
+	result any
+	then   func()
+}
+
+func call(ctx context.Context, req request, h handler) (protocol.Response, func()) {
 	result, err := guard.Call(func() (any, error) { return h(ctx, req.params) })
 	if err != nil {
-		return protocol.Failure(req.id, answerFor(ctx, err))
+		return protocol.Failure(req.id, answerFor(ctx, err)), nil
 	}
-	return reply(ctx, req.id, result)
+	var then func()
+	if f, ok := result.(followUp); ok {
+		result, then = f.result, f.then
+	}
+	return reply(ctx, req.id, result), then
 }
 
 // answerFor maps an error to what the client sees. Protocol errors pass

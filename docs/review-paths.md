@@ -1,0 +1,128 @@
+# Review paths
+
+[`review/open`](review-open.md) answers with the diff and the changed
+functions. The paths, how each change is reached from an entry point, follow
+as notifications while the server walks the code in the background. This
+document follows one real review from the answer to the last notification,
+once with gopls and once without.
+
+## What the server does
+
+After `review/open` has answered, a goroutine owned by the session walks the
+review. Closing the review, `shutdown`, or the end of the session cancels it.
+
+1. **Group** the changed functions by language. A review with none sends an
+   empty `final` batch and stops.
+2. **Export the head** into a temporary directory with `git archive`. The
+   language server and name matching read that directory, so they see exactly
+   the head commit, never the user's work tree. The directory is removed when
+   the walk ends.
+3. **Load the language server** ([lsp.md](lsp.md)): `review/progress` with
+   phase `loading`.
+4. **Walk** ([impact-walk.md](impact-walk.md)), asking the server for each
+   function's callers: `review/progress` with phase `walking`, a few times a
+   second at most. Each caller the server reports, a file and a line, becomes
+   a node by finding which function in that file is declared there.
+5. **Fall back** if the server can't start or fails during the walk: send
+   `review/degraded` with the reason, index every file of the language
+   ([name-match.md](name-match.md)), and walk again.
+6. **Send** the paths in one `final` `review/paths` batch, with the unchanged
+   nodes they name. If the walk fails, send `review/failed`.
+
+The language server is stopped when the walk ends.
+
+## A real review
+
+The module from the tests: `api.CreateUser` and `api.AdminCreateUser` call
+`svc.Create`, which calls `svc.validate`, which the feature branch changes.
+`svc_test.go` calls `svc.Create` too. Driven over stdio, each line is one
+message from the server (the answer is cut to its nodes).
+
+### With gopls
+
+```text
+answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "status": "changed", "path": "svc/svc.go", "lines": [7, 7], ...}]}
+review/progress {"review": "r1", "phase": "loading", "language": "go", "done": 0, "total": 0}
+review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 1, "total": 2}
+review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 4, "total": 4}
+review/paths    {"review": "r1", "final": true, "nodes": [...], "paths": [...]}
+```
+
+The `review/paths` batch, formatted:
+
+```json
+{
+  "review": "r1",
+  "final": true,
+  "nodes": [
+    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
+     "status": "context", "path": "api/users.go", "lines": [5, 5]},
+    {"id": "go:api.AdminCreateUser", "short": "AdminCreateUser", "package": "api",
+     "status": "context", "path": "api/users.go", "lines": [7, 9]},
+    {"id": "go:svc.Create", "short": "Create", "package": "svc",
+     "status": "context", "path": "svc/svc.go", "lines": [3, 5]}
+  ],
+  "paths": [
+    {
+      "id": "p1",
+      "entries": ["go:api.CreateUser", "go:api.AdminCreateUser"],
+      "changes": ["go:svc.validate"],
+      "rows": [
+        {"node": "go:api.CreateUser", "depth": 0},
+        {"node": "go:svc.Create", "depth": 1},
+        {"node": "go:svc.validate", "depth": 2}
+      ],
+      "edges": [
+        {"from": "go:api.CreateUser", "to": "go:svc.Create", "source": "lsp"},
+        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp"}
+      ],
+      "truncated": false
+    }
+  ]
+}
+```
+
+What to notice:
+
+- The answer came first, then the notifications. The server only starts the
+  walk after the answer is sent.
+- The walk asked four functions for their callers: `validate`, `Create`, then
+  the two handlers. `total` grew from 2 to 4 as callers were found.
+  `TestCreate` was found as a caller of `Create` and left out, since it's in a
+  test file.
+- Both handlers reach the same change, so they share `p1`, which shows the
+  first one's tree.
+- `nodes` holds only what the answer didn't: the three unchanged functions.
+
+### Without gopls
+
+The same review with `gopls` missing from `PATH`:
+
+```text
+answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "status": "changed", ...}]}
+review/progress {"review": "r1", "phase": "loading", "language": "go", "done": 0, "total": 0}
+review/degraded {"review": "r1", "language": "go", "reason": "language server didn't start: finding language server: exec: \"gopls\": executable file not found in $PATH"}
+review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 1, "total": 2}
+review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 4, "total": 4}
+review/paths    {"review": "r1", "final": true, ...}
+```
+
+The paths are the same here, but every edge says `"source": "name_match"`,
+and the client was told why. On a real codebase, name matching guesses wrong
+for common names (see [name-match.md](name-match.md)), which is why a client
+must show the degraded notice.
+
+## Testing it
+
+- `cmd/trail-server/paths_integration_test.go`, the binary over stdio:
+  - the shop review with gopls: notifications in order, `lsp` edges, the
+    merged path, the context nodes
+  - the same with a `PATH` that has only `git`: `review/degraded` naming
+    gopls, and `name_match` edges
+  - a review with no Go changes: one empty `final` batch and nothing else
+- `internal/server`, in process: 100 opens and closes on one session, each
+  answered and then followed by its paths. The concurrent-limit test still
+  passes with walks running.
+- `internal/git`: `Export` writes the commit's files, not the work tree's,
+  keeps executable bits, leaves out symbolic links, and fails on a missing
+  directory.

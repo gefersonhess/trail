@@ -73,6 +73,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 
 	cancel()
 	s.requests.Wait()
+	s.walks.Wait()
 	close(s.outbox)
 	writer.Wait()
 	return errors.Join(err, writeErr)
@@ -94,6 +95,7 @@ type session struct {
 	outbox     chan []byte
 	writerDone chan struct{}
 	requests   sync.WaitGroup
+	walks      sync.WaitGroup
 }
 
 func (s *session) loop(ctx context.Context, lines <-chan []byte) error {
@@ -135,7 +137,11 @@ func (s *session) handle(ctx context.Context, line []byte) {
 			return
 		}
 		guard.Go(ctx, &s.requests, func() {
-			s.send(ctx, call(ctx, req, s.route(req.method)))
+			response, then := call(ctx, req, s.route(req.method))
+			s.send(ctx, response)
+			if then != nil {
+				then()
+			}
 		})
 	}
 }
@@ -173,8 +179,9 @@ func (s *session) initialize(ctx context.Context, raw json.RawMessage) (protocol
 
 // send hands response to the writer. It doesn't watch ctx: a cancelled
 // request still gets its answer. It stops waiting only if the writer is gone.
-func (s *session) send(ctx context.Context, response protocol.Response) {
-	line, err := json.Marshal(response)
+// send hands a message to the writer: an answer or a notification.
+func (s *session) send(ctx context.Context, msg json.Marshaler) {
+	line, err := json.Marshal(msg)
 	if err != nil {
 		logging.From(ctx).Error("response.unencodable", "error", err)
 		return
