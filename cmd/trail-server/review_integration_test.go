@@ -1,0 +1,262 @@
+//go:build integration
+
+package main_test
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// client is a session kept open while it waits for each answer, as a real
+// client does: closing stdin ends the session and cancels running requests.
+type client struct {
+	t      *testing.T
+	stdin  io.WriteCloser
+	stdout *bufio.Reader
+}
+
+func startClient(t *testing.T) *client {
+	t.Helper()
+	server := command()
+	stdin, err := server.StdinPipe()
+	require.NoError(t, err)
+	stdout, err := server.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, server.Start())
+	t.Cleanup(func() {
+		_ = stdin.Close()
+		_ = server.Wait()
+	})
+	c := &client{t: t, stdin: stdin, stdout: bufio.NewReader(stdout)}
+	require.Nil(t, c.call(initialize(0, "1.0")).Error)
+	return c
+}
+
+func (c *client) call(line string) answer {
+	c.t.Helper()
+	_, err := io.WriteString(c.stdin, line+"\n")
+	require.NoError(c.t, err)
+	reply, err := c.stdout.ReadBytes('\n')
+	require.NoError(c.t, err)
+	return parse(c.t, reply)
+}
+
+type repo struct {
+	t   *testing.T
+	dir string
+}
+
+func newRepo(t *testing.T) *repo {
+	t.Helper()
+	r := &repo{t: t, dir: t.TempDir()}
+	r.git("init", "-q", "-b", "main")
+	return r
+}
+
+func (r *repo) git(args ...string) string {
+	r.t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", r.dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	out, err := cmd.CombinedOutput()
+	require.NoError(r.t, err, "git %v: %s", args, out)
+	return strings.TrimSpace(string(out))
+}
+
+func (r *repo) write(files map[string]string) {
+	r.t.Helper()
+	for name, content := range files {
+		full := filepath.Join(r.dir, name)
+		require.NoError(r.t, os.MkdirAll(filepath.Dir(full), 0o755))
+		require.NoError(r.t, os.WriteFile(full, []byte(content), 0o644))
+	}
+}
+
+func (r *repo) commit(message string) string {
+	r.t.Helper()
+	r.git("add", "-A")
+	r.git("commit", "-q", "--allow-empty", "-m", message)
+	return r.git("rev-parse", "HEAD")
+}
+
+const usersBase = `package api
+
+func CreateUser() error {
+	return nil
+}
+
+func DeleteUser() {}
+
+func Keep() {}
+`
+
+const usersFeature = `package api
+
+func CreateUser() error {
+	return validate()
+}
+
+func NewUser() {}
+
+func Keep() {}
+`
+
+const usersMainLater = `package api
+
+func CreateUser() error {
+	return nil
+}
+
+func DeleteUser() {}
+
+func Keep() { _ = 1 }
+`
+
+// forked builds main and a feature branch from it, then moves main on, so a
+// review that diffed against main instead of the merge base would show Keep.
+func forked(t *testing.T) (r *repo, fork, feature string) {
+	t.Helper()
+	r = newRepo(t)
+	r.write(map[string]string{"api/users.go": usersBase, "README.md": "hello\n", "vendor/lib/lib.go": "package lib\n\nfunc L() {}\n"})
+	fork = r.commit("fork point")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(map[string]string{"api/users.go": usersFeature, "README.md": "hello, reviewer\n", "vendor/lib/lib.go": "package lib\n\nfunc L() { _ = 2 }\n"})
+	feature = r.commit("feature")
+	r.git("checkout", "-q", "main")
+	r.write(map[string]string{"api/users.go": usersMainLater})
+	r.commit("main moves on")
+	return r, fork, feature
+}
+
+func open(id int, params map[string]any) string {
+	raw, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "review/open", "params": params})
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
+
+func closeReview(id int, review string) string {
+	return fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"review/close","params":{"review":%q}}`, id, review)
+}
+
+type openResult struct {
+	Review  string            `json:"review"`
+	Commits map[string]string `json:"commits"`
+	Files   []struct {
+		Path     string   `json:"path"`
+		Status   string   `json:"status"`
+		Language string   `json:"language"`
+		Hunks    []string `json:"hunks"`
+	} `json:"files"`
+	Hunks []struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+	} `json:"hunks"`
+	Nodes []struct {
+		ID     string `json:"id"`
+		Short  string `json:"short"`
+		Status string `json:"status"`
+		Path   string `json:"path"`
+		Lines  [2]int `json:"lines"`
+	} `json:"nodes"`
+	Ignored []string `json:"ignored"`
+}
+
+func TestReviewOpen_ReturnsTheChangeSinceTheMergeBase(t *testing.T) {
+	t.Parallel()
+	r, fork, feature := forked(t)
+
+	got := startClient(t).call(open(2, map[string]any{
+		"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "ignore": []string{"vendor/**"},
+	}))
+
+	require.Nil(t, got.Error, "%+v", got.Error)
+	var result openResult
+	require.NoError(t, json.Unmarshal(got.Result, &result))
+	assert.Equal(t, "r1", result.Review)
+	assert.Equal(t, fork, result.Commits["mergeBase"])
+	assert.Equal(t, feature, result.Commits["head"])
+	assert.Equal(t, []string{"vendor/lib/lib.go"}, result.Ignored)
+
+	files := map[string]string{}
+	hunkCount := 0
+	for _, f := range result.Files {
+		files[f.Path] = f.Status + " " + f.Language
+		hunkCount += len(f.Hunks)
+	}
+	assert.Equal(t, map[string]string{"README.md": "modified ", "api/users.go": "modified go"}, files)
+	assert.Len(t, result.Hunks, hunkCount)
+
+	nodes := map[string]string{}
+	for _, n := range result.Nodes {
+		nodes[n.ID] = n.Status
+	}
+	assert.Equal(t, map[string]string{
+		"go:api.CreateUser": "changed",
+		"go:api.NewUser":    "added",
+		"go:api.DeleteUser": "deleted",
+	}, nodes)
+}
+
+func TestReviewOpen_Errors(t *testing.T) {
+	t.Parallel()
+	r, _, _ := forked(t)
+	r.git("checkout", "-q", "--orphan", "unrelated")
+	r.commit("no shared history")
+	path := map[string]string{"path": r.dir}
+
+	tests := []struct {
+		name     string
+		params   map[string]any
+		wantCode int
+	}{
+		{name: "not a repository", params: map[string]any{"repo": map[string]string{"path": t.TempDir()}, "base": "main", "head": "feature"}, wantCode: 1001},
+		{name: "a repo kind this server can't handle", params: map[string]any{"repo": map[string]string{"url": "https://example.com/r.git"}, "base": "main", "head": "feature"}, wantCode: 1002},
+		{name: "unknown base", params: map[string]any{"repo": path, "base": "nope", "head": "feature"}, wantCode: 1003},
+		{name: "unknown head", params: map[string]any{"repo": path, "base": "main", "head": "nope"}, wantCode: 1003},
+		{name: "no shared history", params: map[string]any{"repo": path, "base": "main", "head": "unrelated"}, wantCode: 1003},
+		{name: "missing head", params: map[string]any{"repo": path, "base": "main"}, wantCode: -32602},
+		{name: "unknown language", params: map[string]any{"repo": path, "base": "main", "head": "feature", "languages": []string{"cobol"}}, wantCode: -32602},
+		{name: "bad ignore pattern", params: map[string]any{"repo": path, "base": "main", "head": "feature", "ignore": []string{"[x"}}, wantCode: -32602},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := startClient(t).call(open(2, tt.params))
+
+			require.NotNil(t, got.Error)
+			assert.Equal(t, tt.wantCode, got.Error.Code, got.Error.Message)
+		})
+	}
+}
+
+func TestReviewClose(t *testing.T) {
+	t.Parallel()
+	r, _, _ := forked(t)
+	params := map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature"}
+
+	c := startClient(t)
+	require.Nil(t, c.call(open(2, params)).Error)
+
+	closed := c.call(closeReview(3, "r1"))
+	again := c.call(closeReview(4, "r1"))
+	unknown := c.call(closeReview(5, "r9"))
+
+	assert.Nil(t, closed.Error)
+	assert.JSONEq(t, "null", string(closed.Result))
+	for _, got := range []answer{again, unknown} {
+		require.NotNil(t, got.Error)
+		assert.Equal(t, 1004, got.Error.Code)
+	}
+}

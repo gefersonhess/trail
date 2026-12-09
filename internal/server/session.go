@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"sync"
 
 	"github.com/gefersonhess/trail-server/internal/guard"
@@ -25,6 +26,9 @@ const serverName = "trail-server"
 
 type Config struct {
 	Version string
+	// MaxReviews is how many reviews the session may hold open; 0 means
+	// the protocol's default of 100.
+	MaxReviews int
 }
 
 // Serve runs one session until in ends or ctx is cancelled. Either way it
@@ -39,6 +43,8 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 
 	s := &session{
 		version:    cfg.Version,
+		languages:  builtinLanguages(),
+		reviews:    newReviews(cfg.MaxReviews),
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
 		writerDone: make(chan struct{}),
@@ -82,6 +88,8 @@ const (
 
 type session struct {
 	version    string
+	languages  []language
+	reviews    *reviews
 	phase      phase
 	outbox     chan []byte
 	writerDone chan struct{}
@@ -127,7 +135,7 @@ func (s *session) handle(ctx context.Context, line []byte) {
 			return
 		}
 		guard.Go(ctx, &s.requests, func() {
-			s.send(ctx, call(ctx, req, route(req.method)))
+			s.send(ctx, call(ctx, req, s.route(req.method)))
 		})
 	}
 }
@@ -159,7 +167,7 @@ func (s *session) initialize(ctx context.Context, raw json.RawMessage) (protocol
 	return protocol.InitializeResult{
 		ProtocolVersion: protocol.Current,
 		Server:          protocol.Peer{Name: serverName, Version: s.version},
-		Languages:       []protocol.Language{},
+		Languages:       s.describeLanguages(),
 	}, nil
 }
 
@@ -212,4 +220,19 @@ func writeLines(out io.Writer, lines <-chan []byte) error {
 		}
 	}
 	return nil
+}
+
+// describeLanguages reports each language and whether its server is
+// installed. Until the language-server client lands, ready means the command
+// is on PATH, not that it has started.
+func (s *session) describeLanguages() []protocol.Language {
+	described := make([]protocol.Language, 0, len(s.languages))
+	for _, lang := range s.languages {
+		state := protocol.LanguageServerState{State: protocol.ServerReady}
+		if _, err := exec.LookPath(lang.Server().Command); err != nil {
+			state = protocol.LanguageServerState{State: protocol.ServerMissing}
+		}
+		described = append(described, protocol.Language{ID: lang.ID(), LanguageServer: state})
+	}
+	return described
 }

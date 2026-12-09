@@ -1,0 +1,96 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail-server/internal/protocol"
+)
+
+var errUnknownStatus = errors.New("file has no status")
+
+func toFile(file core.File, lang language) (protocol.File, error) {
+	status, err := fileStatus(file.Status)
+	if err != nil {
+		return protocol.File{}, fmt.Errorf("converting status: %w", err)
+	}
+	converted := protocol.File{
+		Path:   file.Path,
+		Status: status,
+		Binary: file.Binary,
+		Hunks:  []string{},
+	}
+	if file.OldPath != file.Path {
+		converted.OldPath = file.OldPath
+	}
+	if lang != nil {
+		converted.Language = lang.ID()
+	}
+	for _, h := range file.Hunks {
+		converted.Hunks = append(converted.Hunks, string(h.ID))
+	}
+	return converted, nil
+}
+
+func fileStatus(s core.FileStatus) (protocol.FileStatus, error) {
+	switch s {
+	case core.FileAdded:
+		return protocol.FileAdded, nil
+	case core.FileModified:
+		return protocol.FileModified, nil
+	case core.FileDeleted:
+		return protocol.FileDeleted, nil
+	case core.FileRenamed:
+		return protocol.FileRenamed, nil
+	case core.FileCopied:
+		return protocol.FileCopied, nil
+	case core.FileStatusUnknown:
+	}
+	return "", errUnknownStatus
+}
+
+func toHunks(file core.File) []protocol.Hunk {
+	hunks := make([]protocol.Hunk, 0, len(file.Hunks))
+	for _, h := range file.Hunks {
+		hunks = append(hunks, protocol.Hunk{
+			ID:   string(h.ID),
+			Path: file.Path,
+			Old:  protocol.Span{Start: int(h.Old.Start), Count: h.Old.Count},
+			New:  protocol.Span{Start: int(h.New.Start), Count: h.New.Count},
+		})
+	}
+	return hunks
+}
+
+func toNodes(nodes []core.Node) []protocol.Node {
+	converted := make([]protocol.Node, 0, len(nodes))
+	for _, n := range nodes {
+		status, ok := nodeStatus(n.Status)
+		if !ok {
+			continue
+		}
+		converted = append(converted, protocol.Node{
+			ID:      string(n.ID),
+			Short:   n.Short,
+			Package: n.Package,
+			Status:  status,
+			Path:    n.Path,
+			Lines:   [2]int{int(n.Start), int(n.End)},
+		})
+	}
+	return converted
+}
+
+func nodeStatus(s core.NodeStatus) (protocol.NodeStatus, bool) {
+	switch s {
+	case core.NodeAdded:
+		return protocol.NodeAdded, true
+	case core.NodeChanged:
+		return protocol.NodeChanged, true
+	case core.NodeDeleted:
+		return protocol.NodeDeleted, true
+	case core.NodeStatusUnknown:
+	}
+	return "", false
+}

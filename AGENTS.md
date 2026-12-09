@@ -45,7 +45,7 @@ wrong.
 | `internal/guard` | Recovering panics; the only place a goroutine starts | `internal/logging` |
 | `internal/git` | Reading repositories; implements core's repository interface | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core`, `internal/guard`, `internal/logging` |
-| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; implements core's `Language` interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
 
@@ -87,6 +87,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/adr/`](docs/adr/): why the design is this way, as RFCs in the Rust RFC format. These decisions are
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 - [`docs/changed-functions.md`](docs/changed-functions.md): how hunks become the changed functions (nodes), with real git output and what `Functions` and `ChangedNodes` return
+- [`docs/review-open.md`](docs/review-open.md): one real `review/open` session, from the request through the git commands the server runs to the answer and its errors
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 

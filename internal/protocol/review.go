@@ -1,0 +1,147 @@
+package protocol
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+const (
+	MethodReviewOpen  = "review/open"
+	MethodReviewClose = "review/close"
+)
+
+// ErrRepoKind is a repo object this protocol version doesn't know, such as a
+// URL; the server answers it with RepoKindUnsupported.
+var ErrRepoKind = errors.New("repo must be {\"path\": ...}")
+
+type ReviewID string
+
+type OpenParams struct {
+	RepoPath  string
+	Base      string
+	Head      string
+	Languages []string
+	Ignore    []string
+}
+
+func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
+	var wire struct {
+		Repo      *map[string]json.RawMessage `json:"repo"`
+		Base      *string                     `json:"base"`
+		Head      *string                     `json:"head"`
+		Languages []string                    `json:"languages"`
+		Ignore    []string                    `json:"ignore"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			return OpenParams{}, fmt.Errorf("decoding review/open params: %w", err)
+		}
+	}
+	switch {
+	case wire.Repo == nil:
+		return OpenParams{}, fmt.Errorf("%w: repo", errMissingField)
+	case wire.Base == nil:
+		return OpenParams{}, fmt.Errorf("%w: base", errMissingField)
+	case wire.Head == nil:
+		return OpenParams{}, fmt.Errorf("%w: head", errMissingField)
+	}
+	rawPath, ok := (*wire.Repo)["path"]
+	if !ok {
+		return OpenParams{}, ErrRepoKind
+	}
+	var path string
+	if err := json.Unmarshal(rawPath, &path); err != nil || path == "" {
+		return OpenParams{}, errors.New("repo.path must be a non-empty string")
+	}
+	return OpenParams{
+		RepoPath:  path,
+		Base:      *wire.Base,
+		Head:      *wire.Head,
+		Languages: wire.Languages,
+		Ignore:    wire.Ignore,
+	}, nil
+}
+
+type OpenResult struct {
+	Review  ReviewID `json:"review"`
+	Commits Commits  `json:"commits"`
+	Files   []File   `json:"files"`
+	Hunks   []Hunk   `json:"hunks"`
+	Nodes   []Node   `json:"nodes"`
+	Ignored []string `json:"ignored"`
+}
+
+type Commits struct {
+	Base      string `json:"base"`
+	Head      string `json:"head"`
+	MergeBase string `json:"mergeBase"`
+}
+
+type File struct {
+	Path     string     `json:"path"`
+	OldPath  string     `json:"oldPath,omitempty"`
+	Status   FileStatus `json:"status"`
+	Binary   bool       `json:"binary,omitempty"`
+	Language string     `json:"language,omitempty"`
+	Hunks    []string   `json:"hunks"`
+}
+
+type FileStatus string
+
+const (
+	FileAdded    FileStatus = "added"
+	FileModified FileStatus = "modified"
+	FileDeleted  FileStatus = "deleted"
+	FileRenamed  FileStatus = "renamed"
+	FileCopied   FileStatus = "copied"
+)
+
+type Hunk struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+	Old  Span   `json:"old"`
+	New  Span   `json:"new"`
+}
+
+type Span struct {
+	Start int `json:"start"`
+	Count int `json:"count"`
+}
+
+type Node struct {
+	ID      string     `json:"id"`
+	Short   string     `json:"short"`
+	Package string     `json:"package"`
+	Status  NodeStatus `json:"status"`
+	Path    string     `json:"path"`
+	Lines   [2]int     `json:"lines"`
+}
+
+type NodeStatus string
+
+const (
+	NodeAdded   NodeStatus = "added"
+	NodeChanged NodeStatus = "changed"
+	NodeDeleted NodeStatus = "deleted"
+	NodeContext NodeStatus = "context"
+)
+
+type CloseParams struct {
+	Review ReviewID
+}
+
+func ParseCloseParams(raw json.RawMessage) (CloseParams, error) {
+	var wire struct {
+		Review *ReviewID `json:"review"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			return CloseParams{}, fmt.Errorf("decoding review/close params: %w", err)
+		}
+	}
+	if wire.Review == nil {
+		return CloseParams{}, fmt.Errorf("%w: review", errMissingField)
+	}
+	return CloseParams{Review: *wire.Review}, nil
+}

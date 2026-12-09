@@ -116,13 +116,19 @@ func TestInitialize_ReportsTheProtocolAndServer(t *testing.T) {
 	var result struct {
 		ProtocolVersion string            `json:"protocolVersion"`
 		Server          map[string]string `json:"server"`
-		Languages       []any             `json:"languages"`
+		Languages       []struct {
+			ID             string `json:"id"`
+			LanguageServer struct {
+				State string `json:"state"`
+			} `json:"languageServer"`
+		} `json:"languages"`
 	}
 	require.NoError(t, json.Unmarshal(find(t, answers, "1").Result, &result))
 	assert.Equal(t, "1.0", result.ProtocolVersion)
 	assert.Equal(t, "trail-server", result.Server["name"])
-	assert.NotNil(t, result.Languages)
-	assert.Empty(t, result.Languages)
+	require.Len(t, result.Languages, 1)
+	assert.Equal(t, "go", result.Languages[0].ID)
+	assert.Contains(t, []string{"ready", "missing"}, result.Languages[0].LanguageServer.State)
 }
 
 func TestSession_Answers(t *testing.T) {

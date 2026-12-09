@@ -32,7 +32,7 @@ Arrows point from a package to what it imports.
 | `internal/protocol` | Every request, answer, notification and error code clients see. |
 | `internal/git` | Reading repositories: commits, merge bases, trees, file contents. Implements the repository interface. |
 | `internal/lsp` | One generic language-server client: starting servers, LSP framing, waiting for a workspace to load, call hierarchy, timeouts, restarts. Implements the call-finding interface. |
-| `internal/lang/<language>` | One language each: tree-sitter grammar and queries, qualified names, test-file rules, and its language server described as data. Implements the `Language` interface. |
+| `internal/lang/<language>` | One language each: tree-sitter grammar, qualified names, test-file rules, and its language server described as data. Satisfies the `language` interface `internal/server` defines where it uses it. |
 | `internal/logging` | Carrying a logger in a `context.Context`. |
 | `internal/guard` | Recovering panics. The only package that starts goroutines. |
 | `internal/server` | Transports, sessions, review handles, the per-request goroutines, and wiring adapters into core. Maps errors to protocol codes. |
