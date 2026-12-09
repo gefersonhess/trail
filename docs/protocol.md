@@ -183,7 +183,7 @@ engines.
 
 ## review/commits
 
-The commits the review covers: those reachable from the head but not from the
+[review-commits.md](review-commits.md) follows a real session. The commits the review covers: those reachable from the head but not from the
 merge base, oldest first. A commit `base` gained after the branch forked isn't
 one of them. A client lists them so the reviewer can narrow the review to some,
 which means opening a new review with that range.
