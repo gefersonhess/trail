@@ -26,6 +26,8 @@ type Hunk struct {
 	New Span
 }
 
+// FileStatus is what happened to a file between the base and the head. Its
+// zero value, FileStatusUnknown, means the diff didn't say.
 type FileStatus int
 
 const (
@@ -37,6 +39,8 @@ const (
 	FileCopied
 )
 
+// String names the status in lowercase, as in logs: FileRenamed gives
+// "renamed".
 func (s FileStatus) String() string {
 	switch s {
 	case FileStatusUnknown:
