@@ -1,7 +1,7 @@
 # Name matching
 
 When the language server can't run (it isn't installed, it crashes, or it
-takes longer than [two minutes](lsp.md) to load), ADR 0009 says the review
+takes longer than [five minutes](lsp.md) to load), ADR 0009 says the review
 falls back to name matching, marked degraded, and the client is told. Name
 matching finds callers by reading code, not by resolving it: a function named
 `Create` is called wherever the code says `Create(`.
