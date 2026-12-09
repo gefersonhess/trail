@@ -109,8 +109,16 @@ func TestReviews_AreLimitedPerSessionEvenWhenOpenedConcurrently(t *testing.T) {
 	require.NoError(t, json.Unmarshal(reopened.Result, &result))
 	assert.Equal(t, "r4", result.Review, "ids are never reused")
 
+	drained := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, answers)
+		drained <- err
+	}()
+
 	require.NoError(t, inWriter.Close())
 	require.NoError(t, <-done)
+	require.NoError(t, outWriter.Close())
+	require.NoError(t, <-drained)
 }
 
 func TestReviewPaths_EachOpenGetsItsAnswerThenItsPaths(t *testing.T) {
