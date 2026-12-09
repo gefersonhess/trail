@@ -116,6 +116,7 @@ type Node struct {
 	Status  NodeStatus `json:"status"`
 	Path    string     `json:"path"`
 	Lines   [2]int     `json:"lines"`
+	Hunks   []string   `json:"hunks"`
 }
 
 type NodeStatus string
