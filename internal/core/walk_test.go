@@ -1,0 +1,358 @@
+package core_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+)
+
+// graph is a stub language server: for each callee, the calls into it.
+type graph struct {
+	nodes map[core.NodeID]core.Node
+	calls map[core.NodeID][]core.Call
+	fail  map[core.NodeID]error
+	asked []core.NodeID
+}
+
+func newGraph() *graph {
+	return &graph{nodes: map[core.NodeID]core.Node{}, calls: map[core.NodeID][]core.Call{}, fail: map[core.NodeID]error{}}
+}
+
+func (g *graph) node(id string, path string, start core.Line) core.Node {
+	n := core.Node{ID: core.NodeID(id), Short: id, Package: "p", Path: path, Start: start, End: start + 5, Status: core.NodeContext}
+	g.nodes[n.ID] = n
+	return n
+}
+
+// call records that caller calls callee at a line inside caller.
+func (g *graph) call(caller, callee string, at core.Line) {
+	g.calls[core.NodeID(callee)] = append(g.calls[core.NodeID(callee)], core.Call{
+		Caller: g.nodes[core.NodeID(caller)],
+		At:     at,
+		Source: core.EdgeLSP,
+	})
+}
+
+func (g *graph) Callers(_ context.Context, fn core.Node) ([]core.Call, error) {
+	g.asked = append(g.asked, fn.ID)
+	if err := g.fail[fn.ID]; err != nil {
+		return nil, err
+	}
+	return g.calls[fn.ID], nil
+}
+
+func changed(n core.Node) core.Node {
+	n.Status = core.NodeChanged
+	return n
+}
+
+type pathShape struct {
+	Entries   string
+	Changes   string
+	Rows      string
+	Truncated bool
+}
+
+// shape writes a path compactly: rows as "name" indented by depth with dots.
+func shape(p core.Path) pathShape {
+	ids := func(list []core.NodeID) string {
+		parts := make([]string, len(list))
+		for i, id := range list {
+			parts[i] = string(id)
+		}
+		return strings.Join(parts, ",")
+	}
+	rows := make([]string, len(p.Rows))
+	for i, r := range p.Rows {
+		rows[i] = strings.Repeat(".", r.Depth) + string(r.Node)
+	}
+	return pathShape{Entries: ids(p.Entries), Changes: ids(p.Changes), Rows: strings.Join(rows, " "), Truncated: p.Truncated}
+}
+
+func shapes(impact core.Impact) []pathShape {
+	out := []pathShape{}
+	for _, p := range impact.Paths {
+		out = append(out, shape(p))
+	}
+	return out
+}
+
+func TestWalk(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		build   func(g *graph) []core.Node
+		opts    core.WalkOptions
+		want    []pathShape
+		context string
+	}{
+		{
+			name: "a chain from a handler down to a change",
+			build: func(g *graph) []core.Node {
+				g.node("Handler", "api/h.go", 1)
+				g.node("Service", "svc/s.go", 1)
+				store := g.node("Store", "store/s.go", 1)
+				g.call("Handler", "Service", 3)
+				g.call("Service", "Store", 4)
+				return []core.Node{changed(store)}
+			},
+			want:    []pathShape{{Entries: "Handler", Changes: "Store", Rows: "Handler .Service ..Store"}},
+			context: "Handler,Service",
+		},
+		{
+			name: "entry points that reach the same changes share a path",
+			build: func(g *graph) []core.Node {
+				g.node("CreateUser", "api/a.go", 1)
+				g.node("AdminCreateUser", "api/b.go", 1)
+				create := g.node("Create", "svc/s.go", 1)
+				g.call("CreateUser", "Create", 2)
+				g.call("AdminCreateUser", "Create", 2)
+				return []core.Node{changed(create)}
+			},
+			want:    []pathShape{{Entries: "CreateUser,AdminCreateUser", Changes: "Create", Rows: "CreateUser .Create"}},
+			context: "CreateUser,AdminCreateUser",
+		},
+		{
+			name: "entry points that reach different changes get their own paths, most changes first",
+			build: func(g *graph) []core.Node {
+				g.node("Sync", "jobs/sync.go", 1)
+				g.node("Create", "api/a.go", 1)
+				save := g.node("Save", "store/s.go", 1)
+				validate := g.node("Validate", "svc/v.go", 1)
+				g.call("Create", "Validate", 2)
+				g.call("Create", "Save", 3)
+				g.call("Sync", "Save", 2)
+				return []core.Node{changed(save), changed(validate)}
+			},
+			want: []pathShape{
+				{Entries: "Create", Changes: "Validate,Save", Rows: "Create .Validate .Save"},
+				{Entries: "Sync", Changes: "Save", Rows: "Sync .Save"},
+			},
+		},
+		{
+			name: "children follow the order the caller's body calls them",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "main.go", 1)
+				late := g.node("Late", "b.go", 1)
+				early := g.node("Early", "a.go", 1)
+				g.call("Main", "Late", 9)
+				g.call("Main", "Early", 2)
+				return []core.Node{changed(late), changed(early)}
+			},
+			want: []pathShape{{Entries: "Main", Changes: "Early,Late", Rows: "Main .Early .Late"}},
+		},
+		{
+			name: "a function reached from two callers appears under each",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "main.go", 1)
+				g.node("A", "a.go", 1)
+				g.node("B", "b.go", 1)
+				shared := g.node("Shared", "s.go", 1)
+				g.call("Main", "A", 2)
+				g.call("Main", "B", 3)
+				g.call("A", "Shared", 2)
+				g.call("B", "Shared", 2)
+				return []core.Node{changed(shared)}
+			},
+			want: []pathShape{{Entries: "Main", Changes: "Shared", Rows: "Main .A ..Shared .B ..Shared"}},
+		},
+		{
+			name: "a changed function that calls another change",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "main.go", 1)
+				outer := g.node("Outer", "o.go", 1)
+				inner := g.node("Inner", "i.go", 1)
+				g.call("Main", "Outer", 2)
+				g.call("Outer", "Inner", 2)
+				return []core.Node{changed(inner), changed(outer)}
+			},
+			want: []pathShape{{Entries: "Main", Changes: "Outer,Inner", Rows: "Main .Outer ..Inner"}},
+		},
+		{
+			name: "a change nothing calls is its own entry point",
+			build: func(g *graph) []core.Node {
+				return []core.Node{changed(g.node("Handler", "api/h.go", 1))}
+			},
+			want: []pathShape{{Entries: "Handler", Changes: "Handler", Rows: "Handler"}},
+		},
+		{
+			name: "calls from tests are left out",
+			build: func(g *graph) []core.Node {
+				g.node("TestCreate", "api/a_test.go", 1)
+				create := g.node("Create", "api/a.go", 1)
+				g.call("TestCreate", "Create", 2)
+				return []core.Node{changed(create)}
+			},
+			opts: core.WalkOptions{IsTest: func(path string) bool { return strings.HasSuffix(path, "_test.go") }},
+			want: []pathShape{{Entries: "Create", Changes: "Create", Rows: "Create"}},
+		},
+		{
+			name: "a change inside a cycle no entry point reaches starts its own path",
+			build: func(g *graph) []core.Node {
+				ping := g.node("Ping", "p.go", 1)
+				g.node("Pong", "q.go", 1)
+				g.call("Ping", "Pong", 2)
+				g.call("Pong", "Ping", 2)
+				return []core.Node{changed(ping)}
+			},
+			want: []pathShape{{Entries: "Ping", Changes: "Ping", Rows: "Ping .Pong"}},
+		},
+		{
+			name: "recursion doesn't make a function its own caller",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "main.go", 1)
+				walk := g.node("Walk", "w.go", 1)
+				g.call("Main", "Walk", 2)
+				g.call("Walk", "Walk", 3)
+				return []core.Node{changed(walk)}
+			},
+			want: []pathShape{{Entries: "Main", Changes: "Walk", Rows: "Main .Walk"}},
+		},
+		{
+			name: "deleted functions aren't walked",
+			build: func(g *graph) []core.Node {
+				gone := g.node("Gone", "g.go", 1)
+				gone.Status = core.NodeDeleted
+				return []core.Node{gone}
+			},
+			want: []pathShape{},
+		},
+		{
+			name: "a change the row limit hides from every entry point gets its own path",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "main.go", 1)
+				g.node("A", "a.go", 1)
+				deep := g.node("Deep", "d.go", 1)
+				g.call("Main", "A", 2)
+				g.call("A", "Deep", 2)
+				return []core.Node{changed(deep)}
+			},
+			opts: core.WalkOptions{Limits: core.Limits{MaxRows: 2}},
+			want: []pathShape{{Entries: "Deep", Changes: "Deep", Rows: "Deep", Truncated: true}},
+		},
+		{
+			name: "a walk past the node limit marks its paths truncated",
+			build: func(g *graph) []core.Node {
+				g.node("Far", "f.go", 1)
+				g.node("Near", "n.go", 1)
+				target := g.node("Target", "t.go", 1)
+				g.call("Near", "Target", 2)
+				g.call("Far", "Near", 2)
+				return []core.Node{changed(target)}
+			},
+			opts: core.WalkOptions{Limits: core.Limits{MaxNodes: 2}},
+			want: []pathShape{{Entries: "Near", Changes: "Target", Rows: "Near .Target", Truncated: true}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			g := newGraph()
+			changes := tt.build(g)
+
+			impact, err := core.Walk(context.Background(), changes, g, tt.opts)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, shapes(impact))
+			if tt.context != "" {
+				var ids []string
+				for _, n := range impact.Context {
+					assert.Equal(t, core.NodeContext, n.Status)
+					ids = append(ids, string(n.ID))
+				}
+				assert.Equal(t, tt.context, strings.Join(ids, ","))
+			}
+		})
+	}
+}
+
+func TestWalk_RowLimitKeepsWhatFitsAndEveryChange(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	g.node("Main", "main.go", 1)
+	first := g.node("First", "a.go", 1)
+	second := g.node("Second", "b.go", 1)
+	g.call("Main", "First", 2)
+	g.call("Main", "Second", 3)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(first), changed(second)}, g, core.WalkOptions{Limits: core.Limits{MaxRows: 2}})
+
+	require.NoError(t, err)
+	assert.Equal(t, []pathShape{
+		{Entries: "Main", Changes: "First", Rows: "Main .First", Truncated: true},
+		{Entries: "Second", Changes: "Second", Rows: "Second", Truncated: true},
+	}, shapes(impact))
+}
+
+func TestWalk_Edges(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	g.node("Main", "main.go", 1)
+	g.node("A", "a.go", 1)
+	shared := g.node("Shared", "s.go", 1)
+	g.call("Main", "A", 2)
+	g.calls["Shared"] = append(g.calls["Shared"],
+		core.Call{Caller: g.nodes["A"], At: 4, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
+		core.Call{Caller: g.nodes["A"], At: 7, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
+	)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(shared)}, g, core.WalkOptions{})
+
+	require.NoError(t, err)
+	require.Len(t, impact.Paths, 1)
+	assert.Equal(t, []core.Edge{
+		{From: "Main", To: "A", Source: core.EdgeLSP},
+		{From: "A", To: "Shared", Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
+	}, impact.Paths[0].Edges)
+}
+
+func TestWalk_ReportsProgress(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	g.node("Main", "main.go", 1)
+	leaf := g.node("Leaf", "l.go", 1)
+	g.call("Main", "Leaf", 2)
+	var reports [][2]int
+
+	_, err := core.Walk(context.Background(), []core.Node{changed(leaf)}, g, core.WalkOptions{
+		Progress: func(done, found int) { reports = append(reports, [2]int{done, found}) },
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, [][2]int{{1, 2}, {2, 2}}, reports)
+}
+
+func TestWalk_Errors(t *testing.T) {
+	t.Parallel()
+	broken := errors.New("language server went away")
+
+	t.Run("a finder error stops the walk and is wrapped", func(t *testing.T) {
+		t.Parallel()
+		g := newGraph()
+		leaf := g.node("Leaf", "l.go", 1)
+		g.fail[leaf.ID] = broken
+
+		_, err := core.Walk(context.Background(), []core.Node{changed(leaf)}, g, core.WalkOptions{})
+
+		require.ErrorIs(t, err, broken)
+		assert.Contains(t, err.Error(), "finding callers")
+	})
+	t.Run("a cancelled context stops before asking", func(t *testing.T) {
+		t.Parallel()
+		g := newGraph()
+		leaf := g.node("Leaf", "l.go", 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		_, err := core.Walk(ctx, []core.Node{changed(leaf)}, g, core.WalkOptions{})
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Empty(t, g.asked)
+	})
+}

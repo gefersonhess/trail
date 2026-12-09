@@ -1,0 +1,132 @@
+# The impact walk
+
+[`ChangedNodes`](changed-functions.md) says which functions a review changes.
+A reviewer also needs to know how those changes are reached: which handler,
+job or command leads to them, and which unchanged functions sit on the way.
+The impact walk answers that. Its result is the paths of
+[ADR 0010](adr/0010-paths-by-entry-point.md): one call tree per entry point,
+down to every change it reaches.
+
+`core.Walk(ctx, changed, finder, opts)` does the walk. It's pure apart from
+the `CallFinder` it's given, which is where the calls come from:
+
+- the language server, precisely (`source` `lsp`), or
+- name matching, when the language server can't run (`source` `name_match`,
+  and the review is degraded).
+
+`CallFinder` has one method, `Callers(ctx, fn)`. It returns each call into
+`fn`: the calling function, the line of the call inside it, the source and,
+when known, the interface method the call goes through. The walk never asks
+for callees. The call lines are enough to order each function's children the
+way its body calls them.
+
+## How it walks
+
+1. **Climb.** Starting from the changed nodes, ask for the callers of each
+   function the walk has found, breadth first, until every function found has
+   been asked once. Deleted nodes are skipped: nothing in the head can call
+   them. A function calling itself is ignored, and so are calls from test
+   files (`opts.IsTest`).
+2. **Entry points.** A walked function nothing calls is an entry point. They're
+   ordered by file and line. A change that no entry point reaches is inside a
+   cycle of calls, and it becomes an entry point itself.
+3. **Trees.** Each entry point's tree goes depth first through the calls found
+   in step 1, children in call order. A function reached from several callers
+   appears under each. A call back into a function already on the way down is
+   left out, so a cycle ends.
+4. **Merge.** Entry points whose trees reach the same set of changes share one
+   path. The path keeps the first entry point's tree and lists every entry
+   point.
+5. **Order.** Paths with more changes come first.
+
+Every node in a tree leads to a change, because the walk only ever found
+functions by climbing up from one.
+
+## Limits
+
+One change to a widely used function could otherwise make the walk visit most
+of the repository, or lay out a tree no one can read. `opts.Limits` bounds it:
+
+| Limit | Default | When it's hit |
+| --- | --- | --- |
+| `MaxNodes` | 2000 functions | The climb stops adding callers, and every path is marked `truncated`, because a function whose callers were dropped can look like an entry point. |
+| `MaxRows` | 1000 rows per path | That path's tree stops growing and is marked `truncated`. |
+
+A change must never go missing. If the row limit cuts every tree before it
+reaches some change, that change starts a path of its own, marked `truncated`.
+Time is bounded by `ctx`: the walk checks it before each question.
+
+`opts.Progress` hears how many functions have been asked, out of how many
+found so far, for the client's `review/progress`.
+
+## A full example
+
+The shop service from ADR 0010. The calls, as a language server would report
+them (caller, callee, and the line of the call in the caller):
+
+```text
+api.CreateUser       (api/users.go)      calls svc.Service.Create   at 12
+api.AdminCreateUser  (api/admin.go)      calls svc.Service.Create   at 11
+api.TestCreateUser   (api/users_test.go) calls svc.Service.Create   at 5
+api.UpdateUser       (api/users.go)      calls svc.Service.Update   at 42
+svc.Service.Create                       calls svc.validateEmail    at 21
+svc.Service.Create                       calls svc.hashPassword     at 22
+svc.Service.Create                       calls store.Store.Save     at 24
+svc.Service.Update                       calls svc.validateEmail    at 51
+svc.Service.Update                       calls store.Store.Save     at 53
+jobs.SyncJob         (jobs/sync.go)      calls store.Store.Save     at 7
+store.Store.Save                         calls store.buildInsert    at 13
+```
+
+The review changes `Service.Create`, `Service.Update`, `validateEmail`,
+`hashPassword` and `buildInsert`. What `Walk` returns, from a run of exactly
+this graph:
+
+```text
+path 1 entries=[go:api.AdminCreateUser go:api.CreateUser]
+       changes=[go:svc.Service.Create go:svc.validateEmail go:svc.hashPassword go:store.buildInsert]
+  go:api.AdminCreateUser
+    go:svc.Service.Create
+      go:svc.validateEmail
+      go:svc.hashPassword
+      go:store.Store.Save
+        go:store.buildInsert
+path 2 entries=[go:api.UpdateUser]
+       changes=[go:svc.Service.Update go:svc.validateEmail go:store.buildInsert]
+  go:api.UpdateUser
+    go:svc.Service.Update
+      go:svc.validateEmail
+      go:store.Store.Save
+        go:store.buildInsert
+path 3 entries=[go:jobs.SyncJob]
+       changes=[go:store.buildInsert]
+  go:jobs.SyncJob
+    go:store.Store.Save
+      go:store.buildInsert
+context: go:api.AdminCreateUser, go:api.CreateUser, go:store.Store.Save,
+         go:api.UpdateUser, go:jobs.SyncJob
+```
+
+What to notice:
+
+- `CreateUser` and `AdminCreateUser` reach the same four changes, so they
+  share path 1. `api/admin.go` sorts before `api/users.go`, so the tree shown is
+  `AdminCreateUser`'s.
+- `TestCreateUser` is in a test file, so its call doesn't count:
+  `Service.Create` still has its two real callers, and the test is no entry
+  point.
+- `Store.Save` is unchanged, but it's on the way to `buildInsert`, so it's a
+  row, and it's in `context` so the client can show it.
+- Under `Service.Create`, the children follow its body: `validateEmail` at line
+  21, `hashPassword` at 22, `Store.Save` at 24.
+- `buildInsert` appears in all three paths. Progress is per function (ADR
+  0010), so reviewing it once marks it done in each.
+- The walk asked for callers 10 times: the five changes, then `Store.Save` and
+  the four entry points.
+
+## What it doesn't do yet
+
+- Stream paths as they finish. `Walk` returns them together; the server sends
+  them as one final `review/paths` batch.
+- Fill `via`. The language server's call hierarchy doesn't say when a call
+  goes through an interface, so `via` stays empty until a finder can tell.

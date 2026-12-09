@@ -16,6 +16,8 @@ const (
 	NodeAdded
 	NodeChanged
 	NodeDeleted
+	// NodeContext is an unchanged function a path passes through.
+	NodeContext
 )
 
 func (s NodeStatus) String() string {
@@ -28,6 +30,8 @@ func (s NodeStatus) String() string {
 		return "changed"
 	case NodeDeleted:
 		return "deleted"
+	case NodeContext:
+		return "context"
 	}
 	return "unknown"
 }

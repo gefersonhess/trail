@@ -90,6 +90,8 @@ func nodeStatus(s core.NodeStatus) (protocol.NodeStatus, bool) {
 		return protocol.NodeChanged, true
 	case core.NodeDeleted:
 		return protocol.NodeDeleted, true
+	case core.NodeContext:
+		return protocol.NodeContext, true
 	case core.NodeStatusUnknown:
 	}
 	return "", false
