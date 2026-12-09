@@ -77,6 +77,7 @@ func toNodes(nodes []core.Node) []protocol.Node {
 			Status:  status,
 			Path:    n.Path,
 			Lines:   [2]int{int(n.Start), int(n.End)},
+			Hunks:   hunkIDs(n.Hunks),
 		})
 	}
 	return converted
@@ -95,4 +96,12 @@ func nodeStatus(s core.NodeStatus) (protocol.NodeStatus, bool) {
 	case core.NodeStatusUnknown:
 	}
 	return "", false
+}
+
+func hunkIDs(hunks []core.HunkID) []string {
+	ids := make([]string, len(hunks))
+	for i, h := range hunks {
+		ids[i] = string(h)
+	}
+	return ids
 }
