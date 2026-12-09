@@ -1,0 +1,134 @@
+package core
+
+import (
+	"cmp"
+	"slices"
+)
+
+// NodeID is a language id and a qualified name, such as go:internal/api.CreateUser,
+// so the same function has the same id in every version and every review.
+type NodeID string
+
+type NodeStatus int
+
+const (
+	NodeStatusUnknown NodeStatus = iota
+	NodeAdded
+	NodeChanged
+	NodeDeleted
+)
+
+func (s NodeStatus) String() string {
+	switch s {
+	case NodeStatusUnknown:
+		return "unknown"
+	case NodeAdded:
+		return "added"
+	case NodeChanged:
+		return "changed"
+	case NodeDeleted:
+		return "deleted"
+	}
+	return "unknown"
+}
+
+// Function is a function or method a language found in one version of a file.
+type Function struct {
+	ID      NodeID
+	Short   string
+	Package string
+	Start   Line
+	End     Line
+}
+
+// Node is a function in a review: where it is, and how the change affects it.
+// A deleted node is where it was in the base; any other, where it is in the
+// head.
+type Node struct {
+	ID      NodeID
+	Short   string
+	Package string
+	Path    string
+	Start   Line
+	End     Line
+	Status  NodeStatus
+}
+
+// ServerSpec is how to start a language's server, described as data so the
+// language package never depends on the client that runs it.
+type ServerSpec struct {
+	Command string
+	Args    []string
+}
+
+// ChangedNodes finds the functions a file's hunks touch. base and head are
+// the functions in each version of the file; either is empty when the file
+// doesn't exist on that side. A function a hunk touches on either side is
+// changed if it exists in both versions, added if only in the head, deleted if
+// only in the base. Nodes come in head order, deleted ones last in base order.
+func ChangedNodes(file File, base, head []Function) []Node {
+	touched := map[NodeID]bool{}
+	for _, hunk := range file.Hunks {
+		for _, f := range base {
+			if overlaps(f, hunk.Old) {
+				touched[f.ID] = true
+			}
+		}
+		for _, f := range head {
+			if overlaps(f, hunk.New) {
+				touched[f.ID] = true
+			}
+		}
+	}
+
+	inBase := map[NodeID]bool{}
+	for _, f := range base {
+		inBase[f.ID] = true
+	}
+	var nodes []Node
+	seen := map[NodeID]bool{}
+	for _, f := range head {
+		if !touched[f.ID] || seen[f.ID] {
+			continue
+		}
+		seen[f.ID] = true
+		status := NodeAdded
+		if inBase[f.ID] {
+			status = NodeChanged
+		}
+		nodes = append(nodes, nodeOf(f, file.Path, status))
+	}
+	var deleted []Node
+	for _, f := range base {
+		if !touched[f.ID] || seen[f.ID] {
+			continue
+		}
+		seen[f.ID] = true
+		deleted = append(deleted, nodeOf(f, file.OldPath, NodeDeleted))
+	}
+
+	byStart := func(a, b Node) int { return cmp.Compare(a.Start, b.Start) }
+	slices.SortStableFunc(nodes, byStart)
+	slices.SortStableFunc(deleted, byStart)
+	return append(nodes, deleted...)
+}
+
+func overlaps(f Function, s Span) bool {
+	if s.Count == 0 {
+		return false
+	}
+	last := s.Start + Line(s.Count) - 1
+	return s.Start <= f.End && last >= f.Start
+}
+
+func nodeOf(f Function, path string, status NodeStatus) Node {
+	return Node{
+		ID:      f.ID,
+		Short:   f.Short,
+		Package: f.Package,
+		Path:    path,
+		Start:   f.Start,
+		End:     f.End,
+		Status:  status,
+	}
+}
