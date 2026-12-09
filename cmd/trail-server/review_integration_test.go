@@ -23,11 +23,18 @@ type client struct {
 	t      *testing.T
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
+	notes  []notification
 }
 
-func startClient(t *testing.T) *client {
+// notification is a message the server sent without being asked.
+type notification struct {
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+}
+
+func startClient(t *testing.T, env ...string) *client {
 	t.Helper()
-	server := command()
+	server := command(env...)
 	stdin, err := server.StdinPipe()
 	require.NoError(t, err)
 	stdout, err := server.StdoutPipe()
@@ -42,13 +49,54 @@ func startClient(t *testing.T) *client {
 	return c
 }
 
+// call sends a request and returns its answer. Notifications that arrive
+// first are kept for until.
 func (c *client) call(line string) answer {
 	c.t.Helper()
 	_, err := io.WriteString(c.stdin, line+"\n")
 	require.NoError(c.t, err)
-	reply, err := c.stdout.ReadBytes('\n')
+	for {
+		raw := c.read()
+		if n, ok := asNotification(raw); ok {
+			c.notes = append(c.notes, n)
+			continue
+		}
+		return parse(c.t, raw)
+	}
+}
+
+// until returns the notifications received up to and including the first
+// with method, reading more as needed.
+func (c *client) until(method string) []notification {
+	c.t.Helper()
+	for i, n := range c.notes {
+		if n.Method == method {
+			return c.notes[:i+1]
+		}
+	}
+	for {
+		n, ok := asNotification(c.read())
+		require.True(c.t, ok, "an answer arrived while waiting for %s", method)
+		c.notes = append(c.notes, n)
+		if n.Method == method {
+			return c.notes
+		}
+	}
+}
+
+func (c *client) read() []byte {
+	c.t.Helper()
+	line, err := c.stdout.ReadBytes('\n')
 	require.NoError(c.t, err)
-	return parse(c.t, reply)
+	return line
+}
+
+func asNotification(line []byte) (notification, bool) {
+	var n notification
+	if json.Unmarshal(line, &n) != nil || n.Method == "" {
+		return notification{}, false
+	}
+	return n, true
 }
 
 type repo struct {

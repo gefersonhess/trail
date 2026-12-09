@@ -288,3 +288,56 @@ func TestInheritedGitVariablesAreIgnored(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, head, got)
 }
+
+func TestExport(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("a.txt", "old\n")
+	base := f.commit("base")
+	f.write("a.txt", "new\n")
+	f.write("deep/er/b.go", "package er\n")
+	f.write("run.sh", "#!/bin/sh\n")
+	require.NoError(t, os.Chmod(filepath.Join(f.dir, "run.sh"), 0o755))
+	require.NoError(t, os.Symlink("a.txt", filepath.Join(f.dir, "link")))
+	head := f.commit("head")
+	f.write("a.txt", "uncommitted\n")
+	repo := f.open(context.Background())
+
+	t.Run("writes the commit's files, not the work tree's", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+
+		require.NoError(t, repo.Export(context.Background(), head, dir))
+
+		read := func(name string) string {
+			content, err := os.ReadFile(filepath.Join(dir, name))
+			require.NoError(t, err)
+			return string(content)
+		}
+		assert.Equal(t, "new\n", read("a.txt"))
+		assert.Equal(t, "package er\n", read("deep/er/b.go"))
+		info, err := os.Stat(filepath.Join(dir, "run.sh"))
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode().Perm()&0o100, "executable bit kept")
+		_, err = os.Lstat(filepath.Join(dir, "link"))
+		assert.ErrorIs(t, err, os.ErrNotExist, "symbolic links are left out")
+	})
+	t.Run("an older commit", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+
+		require.NoError(t, repo.Export(context.Background(), base, dir))
+
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		assert.Equal(t, "a.txt", entries[0].Name())
+	})
+	t.Run("a directory that doesn't exist", func(t *testing.T) {
+		t.Parallel()
+
+		err := repo.Export(context.Background(), head, filepath.Join(t.TempDir(), "missing"))
+
+		require.Error(t, err)
+	})
+}

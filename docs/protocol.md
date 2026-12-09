@@ -142,6 +142,26 @@ the review. None expects an answer.
 A cached review sends its paths as one `final` batch right after `review/open`
 answers.
 
+What the server sends today:
+
+- **`review/open` answers first.** No notification about a review is sent
+  before its answer.
+- **`review/progress`**: `{"review", "phase", "language", "done", "total"}`.
+  `phase` is `loading` while the language server loads, then `walking`; while
+  walking, `done` counts functions whose callers have been found, out of
+  `total` found so far, so `total` grows. Both are 0 while loading.
+- **`review/degraded`**: `{"review", "language", "reason"}`, sent when the
+  language server can't start or fails during the walk, before the walk runs
+  again with name matching. `reason` is the error, for a person to read.
+- **`review/paths`**: all paths come in one `final` batch for now; streaming
+  them as they finish comes later. Path ids are `p1`, `p2` and so on, per
+  review. A review with no changed functions gets an empty `final` batch.
+- **`review/failed`**: `{"review", "error"}`, where `error` is an error object
+  (`code` -32603 and a `message`).
+- **Closing a review stops its walk.** A notification already on its way can
+  still arrive just after `review/close` answers; clients ignore
+  notifications for reviews they closed.
+
 ## Path shape
 
 ```json

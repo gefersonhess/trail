@@ -92,6 +92,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/impact-walk.md`](docs/impact-walk.md): how the impact walk climbs callers to entry points and lays out paths, its limits, and a full example of what `Walk` returns
 - [`docs/lsp.md`](docs/lsp.md): the language-server client: the actor, starting and loading, a real gopls session over the wire, and what `IncomingCalls` returns
 - [`docs/name-match.md`](docs/name-match.md): the fallback when no language server can run: call sites, how a call is matched by name, and how close it gets to gopls on this repository
+- [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/gefersonhess/trail-server/internal/core"
 	"github.com/gefersonhess/trail-server/internal/git"
+	"github.com/gefersonhess/trail-server/internal/guard"
 	"github.com/gefersonhess/trail-server/internal/lang/golang"
 	"github.com/gefersonhess/trail-server/internal/logging"
 	"github.com/gefersonhess/trail-server/internal/protocol"
@@ -18,7 +19,9 @@ import (
 type language interface {
 	ID() string
 	Matches(file string) bool
+	IsTest(file string) bool
 	Functions(file string, src []byte) ([]core.Function, error)
+	CallSites(file string, src []byte) ([]core.CallSite, error)
 	Server() core.ServerSpec
 }
 
@@ -78,15 +81,25 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 		result.Files = append(result.Files, converted)
 		result.Hunks = append(result.Hunks, toHunks(file)...)
 		result.Nodes = append(result.Nodes, toNodes(nodes)...)
+		rv.nodes = append(rv.nodes, nodes...)
 	}
+	rv.languages = languages
 
+	walkCtx, cancel := context.WithCancel(ctx)
+	rv.cancel = cancel
 	id, err := s.reviews.add(rv)
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("registering the review: %w", err)
 	}
 	result.Review = id
 	logging.From(ctx).Info("review.opened", "review", id, "files", len(result.Files), "nodes", len(result.Nodes))
-	return result, nil
+	return followUp{
+		result: result,
+		then: func() {
+			guard.Go(walkCtx, &s.walks, func() { s.walk(walkCtx, id, rv) })
+		},
+	}, nil
 }
 
 // read resolves the review's commits and diffs the head against the merge
