@@ -5,9 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/gefersonhess/trail-server/internal/core"
@@ -19,6 +21,9 @@ var (
 	ErrNoMergeBase     = errors.New("no common history")
 
 	errLogFields = errors.New("git log wrote an incomplete commit")
+	// ErrFileNotFound means no file is at a path in a commit: nothing is
+	// there, or a directory or a submodule is.
+	ErrFileNotFound = errors.New("no file at that path")
 )
 
 // Exit codes git uses for the cases these functions tell apart.
@@ -168,6 +173,33 @@ func (r *Repo) Log(ctx context.Context, from, to core.Commit) ([]core.CommitInfo
 		})
 	}
 	return commits, nil
+}
+
+// Stat returns the size in bytes of the file at path in a commit, or
+// ErrFileNotFound. path is a slash-separated path from the repository root.
+func (r *Repo) Stat(ctx context.Context, at core.Commit, path string) (int64, error) {
+	// Only a clean path from the root names one file: git would read "./" and
+	// "../" from its working directory.
+	if !fs.ValidPath(path) || strings.ContainsAny(path, "\n\r") {
+		return 0, ErrFileNotFound
+	}
+	cmd := command(ctx, r.root, "cat-file", "--batch-check=%(objecttype) %(objectsize)")
+	cmd.Stdin = strings.NewReader(string(at) + ":" + path + "\n")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return 0, fmt.Errorf("checking file at commit: %w", describe(err, &stderr))
+	}
+	kind, size, ok := strings.Cut(strings.TrimSpace(stdout.String()), " ")
+	if kind != "blob" || !ok {
+		return 0, ErrFileNotFound
+	}
+	n, err := strconv.ParseInt(size, 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("reading file size: %w", err)
+	}
+	return n, nil
 }
 
 // ReadFile returns a file's contents at a commit. path is relative to the

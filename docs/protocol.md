@@ -61,7 +61,7 @@ review passes its `review` id.
 | `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `languages` (narrow to these) and `ignore` patterns | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
-| `review/file` | `review`, `side` (`base` or `head`), `path`, optional line range | The text |
+| `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
 | `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | Matching definitions, ranked, each with path, range and text |
 | `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
 
@@ -183,10 +183,11 @@ engines.
 
 ## review/commits
 
-[review-commits.md](review-commits.md) follows a real session. The commits the review covers: those reachable from the head but not from the
-merge base, oldest first. A commit `base` gained after the branch forked isn't
-one of them. A client lists them so the reviewer can narrow the review to some,
-which means opening a new review with that range.
+[review-commits.md](review-commits.md) follows a real session. The commits the
+review covers: those reachable from the head but not from the merge base,
+oldest first. A commit `base` gained after the branch forked isn't one of
+them. A client lists them so the reviewer can narrow the review to some, which
+means opening a new review with that range.
 
 ```json
 {"jsonrpc": "2.0", "id": 3, "method": "review/commits", "params": {"review": "r1"}}
@@ -213,6 +214,36 @@ third:
 - **`subject`** is the first line of the message.
 - **`date`** is the committer date in strict ISO 8601, with its offset.
 - Merge commits on the branch are listed too.
+
+## review/file
+
+Any file at either side of the review, whole or a range of lines. It needn't
+be one the review changes: a client shows the code around a call, or the file
+a definition is in. File contents always travel this way, never by a path on
+the server's disk, so a client works the same against a remote server.
+
+```json
+{"jsonrpc": "2.0", "id": 3, "method": "review/file",
+ "params": {"review": "r1", "side": "head", "path": "api/users.go", "lines": [3, 5]}}
+```
+
+A real answer:
+
+```json
+{"lines": ["// CreateUser checks the name first.", "func CreateUser(name string) error {", "\treturn validate(name)"],
+ "first": 3, "total": 6}
+```
+
+- **`side`** is `base`, the merge base as in every method, or `head`.
+- **`path`** is a clean path from the repository root: `api/users.go`, never
+  `./api/users.go` or `../x`. Anything else is error 1009, as are a path with
+  no file at that side, a directory and a submodule.
+- **`lines`**, optional, is `[first, last]`, 1-based and inclusive. A range
+  that runs past the end returns what the file has of it, maybe nothing;
+  `total` says how many lines there are. Without `lines`, the whole file.
+- **Lines** have no line endings, as in `review/fileDiff`.
+- **Binary files** (a NUL byte in the first 8000, git's test) are error 1008.
+  Files over 16 MiB are error 1010.
 
 ## Notifications
 
@@ -325,7 +356,9 @@ Every error has a message a client can show, and details in `data`.
 | 1005 | Version mismatch | A different major `protocolVersion` at `initialize` |
 | 1006 | Too many reviews | The session already holds the maximum number of open reviews |
 | 1007 | File not in review | `review/fileDiff` names a path the review doesn't hold, such as an ignored file |
-| 1008 | Binary file | `review/fileDiff` names a binary file, which has no lines to line up |
+| 1008 | Binary file | `review/fileDiff` or `review/file` names a binary file, which has no lines |
+| 1009 | File not found | `review/file` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
+| 1010 | File too large | `review/file` names a file over 16 MiB |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.
