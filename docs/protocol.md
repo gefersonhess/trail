@@ -217,7 +217,7 @@ third:
 
 ## review/file
 
-Any file at either side of the review, whole or a range of lines. It needn't
+[review-file.md](review-file.md) follows a real session. Any file at either side of the review, whole or a range of lines. It needn't
 be one the review changes: a client shows the code around a call, or the file
 a definition is in. File contents always travel this way, never by a path on
 the server's disk, so a client works the same against a remote server.
