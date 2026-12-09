@@ -59,7 +59,8 @@ type pathShape struct {
 	Truncated bool
 }
 
-// shape writes a path compactly: rows as "name" indented by depth with dots.
+// shape writes a path compactly: rows as "name" indented by depth with dots,
+// and "^" after a join.
 func shape(p core.Path) pathShape {
 	ids := func(list []core.NodeID) string {
 		parts := make([]string, len(list))
@@ -71,6 +72,9 @@ func shape(p core.Path) pathShape {
 	rows := make([]string, len(p.Rows))
 	for i, r := range p.Rows {
 		rows[i] = strings.Repeat(".", r.Depth) + string(r.Node)
+		if r.Join {
+			rows[i] += "^"
+		}
 	}
 	return pathShape{Entries: ids(p.Entries), Changes: ids(p.Changes), Rows: strings.Join(rows, " "), Truncated: p.Truncated}
 }
@@ -92,6 +96,55 @@ func TestWalk(t *testing.T) {
 		want    []pathShape
 		context string
 	}{
+		{
+			name: "a later entry point's tree stops where it joins an earlier one",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "a/main.go", 1)
+				g.node("Cron", "b/cron.go", 1)
+				g.node("A", "c/a.go", 1)
+				g.node("B", "c/b.go", 1)
+				shared := g.node("Shared", "d/s.go", 1)
+				g.call("Main", "A", 2)
+				g.call("A", "Shared", 3)
+				g.call("Cron", "B", 2)
+				g.call("B", "A", 3)
+				return []core.Node{changed(shared)}
+			},
+			want:    []pathShape{{Entries: "Main,Cron", Changes: "Shared", Rows: "Main .A ..Shared Cron .B ..A^"}},
+			context: "Main,Cron,A,B",
+		},
+		{
+			name: "a function reached twice inside one tree repeats there, without a join",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "a/main.go", 1)
+				g.node("A", "c/a.go", 1)
+				g.node("B", "c/b.go", 1)
+				shared := g.node("Shared", "d/s.go", 1)
+				g.call("Main", "A", 2)
+				g.call("Main", "B", 3)
+				g.call("A", "Shared", 3)
+				g.call("B", "Shared", 3)
+				return []core.Node{changed(shared)}
+			},
+			want:    []pathShape{{Entries: "Main", Changes: "Shared", Rows: "Main .A ..Shared .B ..Shared"}},
+			context: "Main,A,B",
+		},
+		{
+			name: "the row limit covers every tree of a path",
+			build: func(g *graph) []core.Node {
+				g.node("Main", "a/main.go", 1)
+				g.node("Cron", "b/cron.go", 1)
+				g.node("B", "c/b.go", 1)
+				shared := g.node("Shared", "d/s.go", 1)
+				g.call("Main", "Shared", 2)
+				g.call("Cron", "B", 2)
+				g.call("B", "Shared", 3)
+				return []core.Node{changed(shared)}
+			},
+			opts:    core.WalkOptions{Limits: core.Limits{MaxRows: 3}},
+			want:    []pathShape{{Entries: "Main,Cron", Changes: "Shared", Rows: "Main .Shared Cron", Truncated: true}},
+			context: "Main,Cron",
+		},
 		{
 			name: "a chain from a handler down to a change",
 			build: func(g *graph) []core.Node {
@@ -115,7 +168,7 @@ func TestWalk(t *testing.T) {
 				g.call("AdminCreateUser", "Create", 2)
 				return []core.Node{changed(create)}
 			},
-			want:    []pathShape{{Entries: "CreateUser,AdminCreateUser", Changes: "Create", Rows: "CreateUser .Create"}},
+			want:    []pathShape{{Entries: "CreateUser,AdminCreateUser", Changes: "Create", Rows: "CreateUser .Create AdminCreateUser .Create^"}},
 			context: "CreateUser,AdminCreateUser",
 		},
 		{

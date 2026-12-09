@@ -66,6 +66,9 @@ type Path struct {
 type Row struct {
 	Node  string `json:"node"`
 	Depth int    `json:"depth"`
+	// Join is true on a node an earlier tree of the path already showed; its
+	// calls aren't repeated under it.
+	Join bool `json:"join"`
 }
 
 type EdgeSource string

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -45,9 +46,12 @@ type CallFinder interface {
 }
 
 // Row is one line of a path's tree: a node at a depth below the entry point.
+// A join is a node an earlier tree of the path already showed, so its calls
+// aren't repeated.
 type Row struct {
 	Node  NodeID
 	Depth int
+	Join  bool
 }
 
 type Edge struct {
@@ -59,9 +63,9 @@ type Edge struct {
 	Lines []Line
 }
 
-// Path is the call tree from one or more entry points down to every change
-// they reach. Entry points that reach the same changes share a path; its
-// rows are the tree of the first.
+// Path is the call trees from one or more entry points down to every change
+// they reach. Entry points that reach the same changes share a path; its rows
+// are a tree for each, in order, the later ones ending in joins.
 type Path struct {
 	Entries   []NodeID
 	Changes   []NodeID
@@ -240,7 +244,7 @@ func (w *walker) layOut() Impact {
 		paths = append(paths, t)
 	}
 	for _, entry := range w.entries() {
-		add(entry, w.tree(entry))
+		add(entry, w.trees([]NodeID{entry}))
 	}
 	// The row limit can cut every tree before it reaches a change. Such a
 	// change starts a path of its own, marked truncated, so no change is
@@ -256,12 +260,15 @@ func (w *walker) layOut() Impact {
 		if covered[id] {
 			continue
 		}
-		t := w.tree(id)
+		t := w.trees([]NodeID{id})
 		t.Truncated = true
 		add(id, t)
 	}
-	for i := range paths {
-		paths[i].Truncated = paths[i].Truncated || w.cut
+	for i, p := range paths {
+		laid := w.trees(p.Entries)
+		laid.Entries = p.Entries
+		laid.Truncated = laid.Truncated || p.Truncated || w.cut
+		paths[i] = laid
 	}
 	slices.SortStableFunc(paths, func(a, b Path) int {
 		return cmp.Compare(len(b.Changes), len(a.Changes))
@@ -320,13 +327,17 @@ func (w *walker) byPosition(a, b NodeID) int {
 	)
 }
 
-// tree lays out entry's calls depth first. A function reached from several
-// callers appears under each; a call back into a function already on the
-// way down is left out, so cycles end.
-func (w *walker) tree(entry NodeID) Path {
+// trees lays out a path: one tree per entry point, each going depth first
+// through the calls. A function reached from several callers appears under
+// each; a call back into a function already on the way down is left out, so
+// cycles end. A later tree stops at a function an earlier one showed: its row
+// is a join, with nothing under it.
+func (w *walker) trees(entries []NodeID) Path {
 	var p Path
 	seenChange := map[NodeID]bool{}
 	seenEdge := map[[2]NodeID]bool{}
+	shown := map[NodeID]bool{}
+	var earlier map[NodeID]bool
 	onWay := map[NodeID]bool{}
 	var visit func(id NodeID, depth int)
 	visit = func(id NodeID, depth int) {
@@ -334,10 +345,15 @@ func (w *walker) tree(entry NodeID) Path {
 			p.Truncated = true
 			return
 		}
-		p.Rows = append(p.Rows, Row{Node: id, Depth: depth})
+		join := depth > 0 && earlier[id]
+		p.Rows = append(p.Rows, Row{Node: id, Depth: depth, Join: join})
+		shown[id] = true
 		if w.changed[id] && !seenChange[id] {
 			seenChange[id] = true
 			p.Changes = append(p.Changes, id)
+		}
+		if join {
+			return
 		}
 		onWay[id] = true
 		for _, c := range w.children[id] {
@@ -352,7 +368,10 @@ func (w *walker) tree(entry NodeID) Path {
 		}
 		delete(onWay, id)
 	}
-	visit(entry, 0)
+	for _, entry := range entries {
+		earlier = maps.Clone(shown)
+		visit(entry, 0)
+	}
 	return p
 }
 

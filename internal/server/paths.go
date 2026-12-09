@@ -183,7 +183,7 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 			Truncated: p.Truncated,
 		}
 		for _, r := range p.Rows {
-			path.Rows = append(path.Rows, protocol.Row{Node: string(r.Node), Depth: r.Depth})
+			path.Rows = append(path.Rows, protocol.Row{Node: string(r.Node), Depth: r.Depth, Join: r.Join})
 		}
 		for _, e := range p.Edges {
 			path.Edges = append(path.Edges, protocol.Edge{
