@@ -12,8 +12,8 @@ scripts/check
 
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
 check that every goroutine starts through `guard.Go`, the tests with `-race`
-and `-tags=integration`, and govulncheck. The integration tests run `git` and
-`gopls`, so both must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
+and `-tags=integration`, and govulncheck. The integration tests run `git`,
+`gopls` and difftastic's `difft`, so all three must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
@@ -25,8 +25,8 @@ wrong.
   `<type>(<scope>): <summary>`, at most 72 characters.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
-  - scopes, optional: the package (`core`, `protocol`, `git`, `lsp`,
-    `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
+  - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
+    `lsp`, `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -45,6 +45,7 @@ wrong.
 | `internal/logging` | Carrying a logger in a `context.Context` | nothing trail-specific |
 | `internal/guard` | Recovering panics; the only place a goroutine starts | `internal/logging` |
 | `internal/git` | Reading repositories; implements core's repository interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/difftastic` | Lining up a file's two versions with difftastic's `difft` | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lsp` | One generic language-server client: starts a server, waits for its workspace, asks for callers by file and line; `internal/server` turns its answers into core's `CallFinder` | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
@@ -92,6 +93,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/impact-walk.md`](docs/impact-walk.md): how the impact walk climbs callers to entry points and lays out paths, its limits, and a full example of what `Walk` returns
 - [`docs/lsp.md`](docs/lsp.md): the language-server client: the actor, starting and loading, a real gopls session over the wire, and what `IncomingCalls` returns
 - [`docs/name-match.md`](docs/name-match.md): the fallback when no language server can run: call sites, how a call is matched by name, and how close it gets to gopls on this repository
+- [`docs/file-diff.md`](docs/file-diff.md): how `review/fileDiff` lines up a file's two versions, with real difftastic output, the line-diff fallback, and what a client receives from each
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 
 A change to the protocol updates `docs/protocol.md` in the same PR.

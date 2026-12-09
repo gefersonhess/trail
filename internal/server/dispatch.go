@@ -20,6 +20,8 @@ func (s *session) route(method string) handler {
 		return s.open
 	case protocol.MethodReviewClose:
 		return s.close
+	case protocol.MethodReviewFileDiff:
+		return s.fileDiff
 	default:
 		return func(context.Context, json.RawMessage) (any, error) {
 			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)
