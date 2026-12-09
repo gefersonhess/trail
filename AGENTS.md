@@ -88,6 +88,7 @@ in core's types, and `internal/server` hands that spec to the client.
   settled: don't reopen one in code; write a new one from `docs/adr/0000-template.md` that supersedes it.
 - [`docs/changed-functions.md`](docs/changed-functions.md): how hunks become the changed functions (nodes), with real git output and what `Functions` and `ChangedNodes` return
 - [`docs/review-open.md`](docs/review-open.md): one real `review/open` session, from the request through the git commands the server runs to the answer and its errors
+- [`docs/impact-walk.md`](docs/impact-walk.md): how the impact walk climbs callers to entry points and lays out paths, its limits, and a full example of what `Walk` returns
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
