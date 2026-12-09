@@ -133,11 +133,14 @@ The result, formatted:
   ],
   "nodes": [
     {"id": "go:internal/api.CreateUser", "short": "CreateUser", "package": "api",
-     "status": "changed", "path": "internal/api/users.go", "lines": [3, 8]},
+     "status": "changed", "path": "internal/api/users.go", "lines": [3, 8],
+     "hunks": ["hceb957c1cc979565"]},
     {"id": "go:internal/api.NewUser", "short": "NewUser", "package": "api",
-     "status": "added", "path": "internal/api/users.go", "lines": [10, 12]},
+     "status": "added", "path": "internal/api/users.go", "lines": [10, 12],
+     "hunks": ["h2e145b223151ec46"]},
     {"id": "go:internal/api.DeleteUser", "short": "DeleteUser", "package": "api",
-     "status": "deleted", "path": "internal/api/users.go", "lines": [7, 9]}
+     "status": "deleted", "path": "internal/api/users.go", "lines": [7, 9],
+     "hunks": ["h2e145b223151ec46"]}
   ],
   "ignored": ["vendor/lib/lib.go"]
 }
@@ -183,7 +186,8 @@ the vendored code into the review:
 {"path": "vendor/lib/lib.go", "status": "modified", "language": "go", "hunks": ["h60b93a9bba9a93d4"]}
 ...
 {"id": "go:vendor/lib.Helper", "short": "Helper", "package": "lib",
- "status": "changed", "path": "vendor/lib/lib.go", "lines": [3, 3]}
+ "status": "changed", "path": "vendor/lib/lib.go", "lines": [3, 3],
+ "hunks": ["h60b93a9bba9a93d4"]}
 ```
 
 Generated and vendored code is rarely what a reviewer wants to read, and once

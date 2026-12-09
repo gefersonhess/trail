@@ -211,11 +211,12 @@ type openResult struct {
 		Path string `json:"path"`
 	} `json:"hunks"`
 	Nodes []struct {
-		ID     string `json:"id"`
-		Short  string `json:"short"`
-		Status string `json:"status"`
-		Path   string `json:"path"`
-		Lines  [2]int `json:"lines"`
+		ID     string   `json:"id"`
+		Short  string   `json:"short"`
+		Status string   `json:"status"`
+		Path   string   `json:"path"`
+		Lines  [2]int   `json:"lines"`
+		Hunks  []string `json:"hunks"`
 	} `json:"nodes"`
 	Ignored []string `json:"ignored"`
 }
@@ -246,8 +247,20 @@ func TestReviewOpen_ReturnsTheChangeSinceTheMergeBase(t *testing.T) {
 	assert.Len(t, result.Hunks, hunkCount)
 
 	nodes := map[string]string{}
+	fileHunks := map[string]bool{}
+	for _, f := range result.Files {
+		if f.Path == "api/users.go" {
+			for _, h := range f.Hunks {
+				fileHunks[h] = true
+			}
+		}
+	}
 	for _, n := range result.Nodes {
 		nodes[n.ID] = n.Status
+		require.NotEmpty(t, n.Hunks, "node %s has no hunks", n.ID)
+		for _, h := range n.Hunks {
+			assert.True(t, fileHunks[h], "node %s lists hunk %s, which isn't one of its file's", n.ID, h)
+		}
 	}
 	assert.Equal(t, map[string]string{
 		"go:api.CreateUser": "changed",

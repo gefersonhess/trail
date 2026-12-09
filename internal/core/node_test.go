@@ -132,3 +132,25 @@ func TestChangedNodes(t *testing.T) {
 		})
 	}
 }
+
+func TestChangedNodes_ListEachNodesHunks(t *testing.T) {
+	t.Parallel()
+	first := core.Hunk{ID: "h1", Old: span(4, 1), New: span(4, 1)}
+	second := core.Hunk{ID: "h2", Old: span(6, 0), New: span(7, 2)}
+	across := core.Hunk{ID: "h3", Old: span(11, 3), New: span(12, 2)}
+	file := core.File{Path: "a.go", OldPath: "a.go", Status: core.FileModified, Hunks: []core.Hunk{first, second, across}}
+	base := []core.Function{fn("A", 3, 7), fn("B", 10, 12), fn("Old", 13, 15)}
+	head := []core.Function{fn("A", 3, 9), fn("B", 11, 13)}
+
+	nodes := core.ChangedNodes(file, base, head)
+
+	hunks := map[core.NodeID][]core.HunkID{}
+	for _, n := range nodes {
+		hunks[n.ID] = n.Hunks
+	}
+	assert.Equal(t, map[core.NodeID][]core.HunkID{
+		"A":   {"h1", "h2"},
+		"B":   {"h3"},
+		"Old": {"h3"},
+	}, hunks)
+}
