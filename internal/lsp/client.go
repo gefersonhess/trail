@@ -1,0 +1,664 @@
+package lsp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail-server/internal/guard"
+	"github.com/gefersonhess/trail-server/internal/logging"
+)
+
+const (
+	// loadTimeout bounds how long a server may take to load a workspace
+	// before the review falls back to name matching. The first engine waited
+	// up to five minutes for gopls; two keeps a review from looking stuck
+	// while still covering most modules. ADR 0009 leaves the number open.
+	loadTimeout = 2 * time.Minute
+	// settle is how long a server must have no work in progress before its
+	// workspace counts as loaded. Servers announce loading with progress
+	// notifications, but not always the moment initialize returns.
+	settle = time.Second
+	// stopTimeout bounds a polite shutdown before the process is killed.
+	stopTimeout = 5 * time.Second
+	// stderrTail is how much of the server's stderr is kept to explain why
+	// it stopped.
+	stderrTail = 4 << 10
+)
+
+var (
+	errStopped       = errors.New("language server stopped")
+	errNoHierarchy   = errors.New("language server can't find callers")
+	errNoFunction    = errors.New("no function at that position")
+	errOutsideOfRoot = errors.New("file outside the workspace")
+)
+
+// Client talks to one language server process. One goroutine owns the
+// process and is the only one that writes to it; requests reach it over a
+// channel, so callers on any goroutine can use a Client.
+type Client struct {
+	root      string
+	utf16     bool
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	stderr    *tail
+	outbox    chan outgoing
+	quit      chan struct{}
+	stopped   chan struct{}
+	loaded    chan struct{}
+	workers   sync.WaitGroup
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// outgoing is a message for the actor to send. A request gets its answer on
+// reply; a notification learns on written that it went out, so a caller
+// such as Close knows it may close the pipe after it.
+type outgoing struct {
+	method  string
+	params  any
+	reply   chan<- response
+	written chan<- error
+}
+
+type response struct {
+	result json.RawMessage
+	err    error
+}
+
+// Position is a place in a file: a line, and a column counted in bytes from
+// the start of the line, as tree-sitter and Go count them.
+type Position struct {
+	Line   core.Line
+	Column int
+}
+
+// Caller is a function that calls the one asked about. File is relative to
+// the workspace root. Line is where the caller is declared: servers differ on
+// how much of a function their range covers (gopls gives only the line with
+// its name), so use Line to find the function, not to measure it. Calls are
+// the lines of each call inside the caller.
+type Caller struct {
+	File  string
+	Name  string
+	Line  core.Line
+	Calls []core.Line
+}
+
+// Start runs the server spec describes with root as its workspace, and
+// returns once the server has loaded it.
+func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, error) {
+	program, err := exec.LookPath(spec.Command)
+	if err != nil {
+		return nil, fmt.Errorf("finding language server: %w", err)
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolving workspace root: %w", err)
+	}
+	cmd := exec.Command(program, spec.Args...) //nolint:gosec // G204: the command is the language's own spec, compiled in.
+	cmd.Dir = root
+	stderr := &tail{}
+	cmd.Stderr = stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("connecting to language server: %w", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("connecting to language server: %w", err)
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("starting language server: %w", err)
+	}
+
+	c := &Client{
+		root:    root,
+		cmd:     cmd,
+		stdin:   stdin,
+		stderr:  stderr,
+		outbox:  make(chan outgoing),
+		quit:    make(chan struct{}),
+		stopped: make(chan struct{}),
+		loaded:  make(chan struct{}),
+	}
+	background := context.WithoutCancel(ctx)
+	incoming := make(chan message)
+	guard.Go(background, &c.workers, func() { c.read(bufio.NewReader(stdout), incoming) })
+	guard.Go(background, &c.workers, func() { c.serve(background, incoming) })
+
+	if err := c.handshake(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("initializing language server: %w", err), c.abandon(background))
+	}
+	if err := c.awaitLoad(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("loading workspace: %w", err), c.abandon(background))
+	}
+	return c, nil
+}
+
+func (c *Client) handshake(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, loadTimeout)
+	defer cancel()
+	rootURI := fileURI(c.root)
+	params := map[string]any{
+		"processId":        os.Getpid(),
+		"rootUri":          rootURI,
+		"workspaceFolders": []map[string]string{{"uri": rootURI, "name": filepath.Base(c.root)}},
+		"clientInfo":       map[string]string{"name": "trail-server"},
+		"capabilities": map[string]any{
+			"general":      map[string]any{"positionEncodings": []string{"utf-8", "utf-16"}},
+			"window":       map[string]any{"workDoneProgress": true},
+			"textDocument": map[string]any{"callHierarchy": map[string]any{"dynamicRegistration": false}},
+			"workspace":    map[string]any{"configuration": true, "workspaceFolders": true},
+		},
+	}
+	var result struct {
+		Capabilities struct {
+			PositionEncoding      string          `json:"positionEncoding"`
+			CallHierarchyProvider json.RawMessage `json:"callHierarchyProvider"`
+		} `json:"capabilities"`
+	}
+	if err := c.request(ctx, "initialize", params, &result); err != nil {
+		return fmt.Errorf("sending initialize: %w", err)
+	}
+	provider := strings.TrimSpace(string(result.Capabilities.CallHierarchyProvider))
+	if provider == "" || provider == "null" || provider == "false" {
+		return errNoHierarchy
+	}
+	c.utf16 = result.Capabilities.PositionEncoding != "utf-8"
+	if err := c.notify(ctx, "initialized", map[string]any{}); err != nil {
+		return fmt.Errorf("sending initialized: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) awaitLoad(ctx context.Context) error {
+	timer := time.NewTimer(loadTimeout)
+	defer timer.Stop()
+	select {
+	case <-c.loaded:
+		return nil
+	case <-c.stopped:
+		return c.exitError()
+	case <-timer.C:
+		return fmt.Errorf("workspace not loaded after %s: %w", loadTimeout, context.DeadlineExceeded)
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for workspace: %w", ctx.Err())
+	}
+}
+
+// IncomingCalls lists the functions that call the function whose name is at
+// at in file. Callers outside the workspace, such as in the module cache,
+// are left out.
+func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([]Caller, error) {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	column, err := c.column(file, at)
+	if err != nil {
+		return nil, fmt.Errorf("locating function: %w", err)
+	}
+	var items []json.RawMessage
+	prepare := map[string]any{
+		"textDocument": map[string]string{"uri": fileURI(path)},
+		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
+	}
+	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
+		return nil, fmt.Errorf("preparing call hierarchy: %w", err)
+	}
+	if len(items) == 0 {
+		return nil, errNoFunction
+	}
+	var calls []struct {
+		From struct {
+			Name  string   `json:"name"`
+			URI   string   `json:"uri"`
+			Range lspRange `json:"range"`
+		} `json:"from"`
+		FromRanges []lspRange `json:"fromRanges"`
+	}
+	if err := c.request(ctx, "callHierarchy/incomingCalls", map[string]any{"item": items[0]}, &calls); err != nil {
+		return nil, fmt.Errorf("asking for incoming calls: %w", err)
+	}
+
+	callers := make([]Caller, 0, len(calls))
+	for _, call := range calls {
+		rel, err := c.relative(call.From.URI)
+		if errors.Is(err, errOutsideOfRoot) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading caller location: %w", err)
+		}
+		caller := Caller{
+			File: rel,
+			Name: call.From.Name,
+			Line: call.From.Range.Start.line(),
+		}
+		for _, r := range call.FromRanges {
+			caller.Calls = append(caller.Calls, r.Start.line())
+		}
+		slices.Sort(caller.Calls)
+		caller.Calls = slices.Compact(caller.Calls)
+		callers = append(callers, caller)
+	}
+	return callers, nil
+}
+
+// Close shuts the server down, politely first, and waits for it and the
+// client's goroutines to end. It's safe to call more than once.
+func (c *Client) Close(ctx context.Context) error {
+	c.closeOnce.Do(func() { c.closeErr = c.stop(ctx, true) })
+	return c.closeErr
+}
+
+// abandon stops a server that never got ready: one that didn't answer
+// initialize won't answer shutdown either, so it's killed at once.
+func (c *Client) abandon(ctx context.Context) error {
+	c.closeOnce.Do(func() { c.closeErr = c.stop(ctx, false) })
+	return c.closeErr
+}
+
+func (c *Client) stop(ctx context.Context, polite bool) error {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	if polite {
+		if err := c.request(ctx, "shutdown", nil, nil); err == nil {
+			_ = c.notify(ctx, "exit", nil)
+		}
+	} else {
+		cancel()
+	}
+	close(c.quit)
+	closeErr := c.stdin.Close()
+
+	var waiter sync.WaitGroup
+	waited := make(chan struct{})
+	guard.Go(ctx, &waiter, func() {
+		_ = c.cmd.Wait()
+		close(waited)
+	})
+	select {
+	case <-waited:
+	case <-ctx.Done():
+		if err := c.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			closeErr = errors.Join(closeErr, fmt.Errorf("killing language server: %w", err))
+		}
+		<-waited
+	}
+	waiter.Wait()
+	c.workers.Wait()
+	if closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
+		return fmt.Errorf("closing language server: %w", closeErr)
+	}
+	return nil
+}
+
+func (c *Client) request(ctx context.Context, method string, params, result any) error {
+	reply := make(chan response, 1)
+	select {
+	case c.outbox <- outgoing{method: method, params: params, reply: reply}:
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("sending %s: %w", method, ctx.Err())
+	}
+	select {
+	case r := <-reply:
+		if r.err != nil {
+			return fmt.Errorf("answering %s: %w", method, r.err)
+		}
+		if result == nil || len(r.result) == 0 || string(r.result) == "null" {
+			return nil
+		}
+		if err := json.Unmarshal(r.result, result); err != nil {
+			return fmt.Errorf("decoding %s answer: %w", method, err)
+		}
+		return nil
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for %s: %w", method, ctx.Err())
+	}
+}
+
+func (c *Client) notify(ctx context.Context, method string, params any) error {
+	written := make(chan error, 1)
+	select {
+	case c.outbox <- outgoing{method: method, params: params, written: written}:
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("sending %s: %w", method, ctx.Err())
+	}
+	select {
+	case err := <-written:
+		if err != nil {
+			return fmt.Errorf("sending %s: %w", method, err)
+		}
+		return nil
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("sending %s: %w", method, ctx.Err())
+	}
+}
+
+// read passes every message from the server to the actor until the server
+// closes its output or the client stops.
+func (c *Client) read(r *bufio.Reader, incoming chan<- message) {
+	defer close(incoming)
+	for {
+		msg, err := readMessage(r)
+		if err != nil {
+			return
+		}
+		select {
+		case incoming <- msg:
+		case <-c.quit:
+			return
+		}
+	}
+}
+
+// serve is the actor: the only goroutine that writes to the server. It
+// matches answers to the requests waiting for them, answers the server's own
+// requests, and tracks the server's work in progress to tell when the
+// workspace has loaded.
+func (c *Client) serve(ctx context.Context, incoming <-chan message) {
+	defer close(c.stopped)
+	log := logging.From(ctx)
+	pending := map[int64]chan<- response{}
+	var next int64
+	working := map[string]bool{}
+	quiet := time.NewTimer(settle)
+	quiet.Stop()
+	defer quiet.Stop()
+	loaded := false
+	failAll := func(err error) {
+		for id, reply := range pending {
+			reply <- response{err: err}
+			delete(pending, id)
+		}
+	}
+
+	for {
+		select {
+		case <-c.quit:
+			failAll(errStopped)
+			return
+		case msg, ok := <-incoming:
+			if !ok {
+				failAll(c.exitError())
+				return
+			}
+			log.Debug("lsp.received", "method", msg.Method, "id", rawID(msg.ID), "params", summary(msg.Params))
+			switch {
+			case msg.Method != "" && msg.ID != nil:
+				c.answer(ctx, msg)
+			case msg.Method == "$/progress":
+				if progressing(msg, working) {
+					quiet.Stop()
+				} else if len(working) == 0 && !loaded {
+					quiet.Reset(settle)
+				}
+			case msg.Method != "":
+			default:
+				var id int64
+				if msg.ID == nil || json.Unmarshal(*msg.ID, &id) != nil {
+					continue
+				}
+				reply, ok := pending[id]
+				if !ok {
+					continue
+				}
+				delete(pending, id)
+				if msg.Error != nil {
+					reply <- response{err: msg.Error}
+					continue
+				}
+				reply <- response{result: msg.Result}
+			}
+		case out := <-c.outbox:
+			msg := message{Method: out.method}
+			if out.params != nil {
+				params, err := json.Marshal(out.params)
+				if err != nil {
+					out.done(fmt.Errorf("encoding params: %w", err))
+					continue
+				}
+				msg.Params = params
+			}
+			if out.reply != nil {
+				next++
+				id := json.RawMessage(fmt.Sprint(next))
+				msg.ID = &id
+				pending[next] = out.reply
+			}
+			if err := writeMessage(c.stdin, msg); err != nil {
+				log.Warn("lsp.write_failed", "method", out.method, "error", err)
+				if out.reply != nil {
+					delete(pending, next)
+				}
+				out.done(fmt.Errorf("%w: %w", errStopped, err))
+				continue
+			}
+			log.Debug("lsp.sent", "method", out.method, "id", rawID(msg.ID))
+			if out.written != nil {
+				out.written <- nil
+			}
+			if out.method == "initialized" {
+				quiet.Reset(settle)
+			}
+		case <-quiet.C:
+			if len(working) == 0 && !loaded {
+				loaded = true
+				close(c.loaded)
+				log.Debug("lsp.loaded")
+			}
+		}
+	}
+}
+
+// done reports a failure to send out to whoever waits for it.
+func (out outgoing) done(err error) {
+	switch {
+	case out.reply != nil:
+		out.reply <- response{err: err}
+	case out.written != nil:
+		out.written <- err
+	}
+}
+
+// progressing records a $/progress notification and reports whether work
+// is still in progress afterwards.
+func progressing(msg message, working map[string]bool) bool {
+	var p struct {
+		Token json.RawMessage `json:"token"`
+		Value struct {
+			Kind string `json:"kind"`
+		} `json:"value"`
+	}
+	if json.Unmarshal(msg.Params, &p) != nil {
+		return len(working) > 0
+	}
+	token := string(p.Token)
+	switch p.Value.Kind {
+	case "begin":
+		working[token] = true
+	case "end":
+		delete(working, token)
+	}
+	return len(working) > 0
+}
+
+// answer replies to a request from the server. Servers wait for these
+// answers, so leaving one unanswered can stall the server.
+func (c *Client) answer(ctx context.Context, msg message) {
+	reply := message{ID: msg.ID}
+	switch msg.Method {
+	case "workspace/configuration":
+		var params struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		_ = json.Unmarshal(msg.Params, &params)
+		reply.Result = json.RawMessage("[" + strings.TrimSuffix(strings.Repeat("null,", len(params.Items)), ",") + "]")
+	case "workspace/workspaceFolders":
+		folders, err := json.Marshal([]map[string]string{{"uri": fileURI(c.root), "name": filepath.Base(c.root)}})
+		if err != nil {
+			reply.Error = &ResponseError{Code: -32603, Message: err.Error()}
+			break
+		}
+		reply.Result = folders
+	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability", "window/showMessageRequest":
+		reply.Result = json.RawMessage("null")
+	default:
+		reply.Error = &ResponseError{Code: -32601, Message: "method not supported by trail-server"}
+	}
+	if err := writeMessage(c.stdin, reply); err != nil {
+		logging.From(ctx).Warn("lsp.answer_failed", "method", msg.Method, "error", err)
+	}
+}
+
+func (c *Client) exitError() error {
+	if text := strings.TrimSpace(c.stderr.String()); text != "" {
+		return fmt.Errorf("%w: %s", errStopped, lastLine(text))
+	}
+	return errStopped
+}
+
+// column converts at's byte column to the unit the server counts in. Most
+// servers count UTF-16 code units unless the client and server agree on
+// UTF-8.
+func (c *Client) column(file string, at Position) (int, error) {
+	if !c.utf16 {
+		return at.Column, nil
+	}
+	src, err := c.readFile(file)
+	if err != nil {
+		return 0, fmt.Errorf("reading file: %w", err)
+	}
+	lines := bytes.Split(src, []byte("\n"))
+	index := int(at.Line) - 1
+	if index < 0 || index >= len(lines) {
+		return 0, errNoFunction
+	}
+	line := lines[index]
+	if at.Column > len(line) {
+		return 0, errNoFunction
+	}
+	units := 0
+	for prefix := line[:at.Column]; len(prefix) > 0; {
+		r, size := utf8.DecodeRune(prefix)
+		units += len(utf16.Encode([]rune{r}))
+		prefix = prefix[size:]
+	}
+	return units, nil
+}
+
+// readFile reads a file inside the workspace; os.Root refuses a path that
+// would leave it.
+func (c *Client) readFile(file string) ([]byte, error) {
+	root, err := os.OpenRoot(c.root)
+	if err != nil {
+		return nil, fmt.Errorf("opening workspace: %w", err)
+	}
+	f, err := root.Open(filepath.FromSlash(file))
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("opening file: %w", err), root.Close())
+	}
+	src, readErr := io.ReadAll(f)
+	if err := errors.Join(readErr, f.Close(), root.Close()); err != nil {
+		return nil, fmt.Errorf("reading file: %w", err)
+	}
+	return src, nil
+}
+
+func (c *Client) relative(uri string) (string, error) {
+	parsed, err := url.Parse(uri)
+	if err != nil {
+		return "", fmt.Errorf("parsing uri: %w", err)
+	}
+	rel, err := filepath.Rel(c.root, filepath.FromSlash(parsed.Path))
+	if err != nil {
+		return "", fmt.Errorf("relating path to workspace: %w", err)
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errOutsideOfRoot
+	}
+	return filepath.ToSlash(rel), nil
+}
+
+type lspRange struct {
+	Start lspPosition `json:"start"`
+	End   lspPosition `json:"end"`
+}
+
+type lspPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+func (p lspPosition) line() core.Line {
+	return core.Line(p.Line + 1)
+}
+
+func fileURI(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
+}
+
+func rawID(id *json.RawMessage) string {
+	if id == nil {
+		return ""
+	}
+	return string(*id)
+}
+
+// summary keeps log lines short: progress and logs from a server can be long.
+func summary(params json.RawMessage) string {
+	const keep = 120
+	if len(params) <= keep {
+		return string(params)
+	}
+	return string(params[:keep]) + "..."
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(text, "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
+// tail keeps the end of what a server writes to stderr.
+type tail struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.buf = append(t.buf, p...)
+	if over := len(t.buf) - stderrTail; over > 0 {
+		t.buf = slices.Clone(t.buf[over:])
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.buf)
+}

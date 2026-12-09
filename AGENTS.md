@@ -12,7 +12,8 @@ scripts/check
 
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
 check that every goroutine starts through `guard.Go`, the tests with `-race`
-and `-tags=integration`, and govulncheck. CI runs the same script. Never weaken a lint to make it pass: fix
+and `-tags=integration`, and govulncheck. The integration tests run `git` and
+`gopls`, so both must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
@@ -44,7 +45,7 @@ wrong.
 | `internal/logging` | Carrying a logger in a `context.Context` | nothing trail-specific |
 | `internal/guard` | Recovering panics; the only place a goroutine starts | `internal/logging` |
 | `internal/git` | Reading repositories; implements core's repository interface | `internal/core`, `internal/guard`, `internal/logging` |
-| `internal/lsp` | One generic language-server client; implements core's call-finding interface | `internal/core`, `internal/guard`, `internal/logging` |
+| `internal/lsp` | One generic language-server client: starts a server, waits for its workspace, asks for callers by file and line; `internal/server` turns its answers into core's `CallFinder` | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
@@ -89,6 +90,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/changed-functions.md`](docs/changed-functions.md): how hunks become the changed functions (nodes), with real git output and what `Functions` and `ChangedNodes` return
 - [`docs/review-open.md`](docs/review-open.md): one real `review/open` session, from the request through the git commands the server runs to the answer and its errors
 - [`docs/impact-walk.md`](docs/impact-walk.md): how the impact walk climbs callers to entry points and lays out paths, its limits, and a full example of what `Walk` returns
+- [`docs/lsp.md`](docs/lsp.md): the language-server client: the actor, starting and loading, a real gopls session over the wire, and what `IncomingCalls` returns
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
