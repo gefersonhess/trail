@@ -22,6 +22,8 @@ func (s *session) route(method string) handler {
 		return s.close
 	case protocol.MethodReviewFileDiff:
 		return s.fileDiff
+	case protocol.MethodReviewCommits:
+		return s.commits
 	default:
 		return func(context.Context, json.RawMessage) (any, error) {
 			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)
@@ -35,7 +37,7 @@ func (s *session) shutdown(context.Context, json.RawMessage) (any, error) {
 }
 
 func (s *session) close(_ context.Context, raw json.RawMessage) (any, error) {
-	params, err := protocol.ParseCloseParams(raw)
+	params, err := protocol.ParseReviewParams(raw)
 	if err != nil {
 		return nil, protocol.NewError(protocol.InvalidParams, err.Error())
 	}

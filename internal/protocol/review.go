@@ -128,21 +128,23 @@ const (
 	NodeContext NodeStatus = "context"
 )
 
-type CloseParams struct {
+// ReviewParams are the params of a method that names only a review, such as
+// review/close and review/commits.
+type ReviewParams struct {
 	Review ReviewID
 }
 
-func ParseCloseParams(raw json.RawMessage) (CloseParams, error) {
+func ParseReviewParams(raw json.RawMessage) (ReviewParams, error) {
 	var wire struct {
 		Review *ReviewID `json:"review"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &wire); err != nil {
-			return CloseParams{}, fmt.Errorf("decoding review/close params: %w", err)
+			return ReviewParams{}, fmt.Errorf("decoding params: %w", err)
 		}
 	}
 	if wire.Review == nil {
-		return CloseParams{}, fmt.Errorf("%w: review", errMissingField)
+		return ReviewParams{}, fmt.Errorf("%w: review", errMissingField)
 	}
-	return CloseParams{Review: *wire.Review}, nil
+	return ReviewParams{Review: *wire.Review}, nil
 }

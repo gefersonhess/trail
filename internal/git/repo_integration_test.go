@@ -341,3 +341,38 @@ func TestExport(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestLog(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	base := f.commit("base")
+	first := f.commit("add 100% of the café")
+	second := f.commit("fix: second\n\nwith a body that isn't part of the subject")
+	repo := f.open(context.Background())
+
+	tests := []struct {
+		name     string
+		from, to core.Commit
+		want     []core.CommitInfo
+	}{
+		{
+			name: "oldest first, from just after from up to to",
+			from: base, to: second,
+			want: []core.CommitInfo{
+				{ID: first, Short: f.git("rev-parse", "--short", string(first)), Subject: "add 100% of the café", Author: "test", Date: f.git("show", "-s", "--format=%cI", string(first))},
+				{ID: second, Short: f.git("rev-parse", "--short", string(second)), Subject: "fix: second", Author: "test", Date: f.git("show", "-s", "--format=%cI", string(second))},
+			},
+		},
+		{name: "no commits between a commit and itself", from: second, to: second, want: []core.CommitInfo{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repo.Log(context.Background(), tt.from, tt.to)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
