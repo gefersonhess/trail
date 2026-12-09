@@ -52,3 +52,44 @@ func TestParseFileParams(t *testing.T) {
 		})
 	}
 }
+
+func TestParsePeekParams(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		raw     string
+		want    protocol.PeekParams
+		wantErr bool
+	}{
+		{
+			name: "with a qualifier",
+			raw:  `{"review": "r1", "side": "head", "name": "Save", "qualifier": "store", "fromPath": "api/a.go"}`,
+			want: protocol.PeekParams{Review: "r1", Side: protocol.SideHead, Name: "Save", Qualifier: "store", FromPath: "api/a.go"},
+		},
+		{
+			name: "without one",
+			raw:  `{"review": "r1", "side": "base", "name": "save_2", "fromPath": "api/a.go"}`,
+			want: protocol.PeekParams{Review: "r1", Side: protocol.SideBase, Name: "save_2", FromPath: "api/a.go"},
+		},
+		{name: "no name", raw: `{"review": "r1", "side": "head", "fromPath": "a.go"}`, wantErr: true},
+		{name: "no fromPath", raw: `{"review": "r1", "side": "head", "name": "Save"}`, wantErr: true},
+		{name: "no side", raw: `{"review": "r1", "name": "Save", "fromPath": "a.go"}`, wantErr: true},
+		{name: "an empty name", raw: `{"review": "r1", "side": "head", "name": "", "fromPath": "a.go"}`, wantErr: true},
+		{name: "a name that isn't an identifier", raw: `{"review": "r1", "side": "head", "name": "a.Save", "fromPath": "a.go"}`, wantErr: true},
+		{name: "a name that looks like an option", raw: `{"review": "r1", "side": "head", "name": "--all", "fromPath": "a.go"}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := protocol.ParsePeekParams(json.RawMessage(tt.raw))
+
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

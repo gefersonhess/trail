@@ -202,6 +202,26 @@ func (r *Repo) Stat(ctx context.Context, at core.Commit, path string) (int64, er
 	return n, nil
 }
 
+// FilesContaining lists, in path order, the files at a commit that contain
+// word as a whole word.
+func (r *Repo) FilesContaining(ctx context.Context, at core.Commit, word string) ([]string, error) {
+	// The word follows -e, which takes the next argument as the pattern
+	// whatever it looks like; at is a resolved commit, never client input.
+	out, err := run(ctx, r.root, "grep", "-l", "-z", "-F", "-w", "-I", "--no-color", "-e", word, string(at), "--")
+	if exitCode(err) == exitNotFound {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("searching files: %w", err)
+	}
+	prefix := string(at) + ":"
+	files := []string{}
+	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		files = append(files, strings.TrimPrefix(name, prefix))
+	}
+	return files, nil
+}
+
 // ReadFile returns a file's contents at a commit. path is relative to the
 // repository root.
 func (r *Repo) ReadFile(ctx context.Context, at core.Commit, path string) ([]byte, error) {
@@ -224,7 +244,7 @@ func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 }
 
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	//nolint:gosec // G204: the program is always git; client input only reaches it after --end-of-options or as commit:path.
+	//nolint:gosec // G204: the program is always git; client input only reaches it after --end-of-options or -e, or as commit:path.
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.quotePath=true", "--no-pager"}, args...)...)
 	cmd.Env = environment(os.Environ())
 	return cmd
