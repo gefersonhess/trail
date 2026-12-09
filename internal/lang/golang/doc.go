@@ -1,3 +1,3 @@
-// Package golang holds what is specific to Go: grammar, rules and the
-// language server to start. It implements core's Language interface.
+// Package golang is the Go language: which files are Go, the functions in a
+// file, and how to start gopls.
 package golang
