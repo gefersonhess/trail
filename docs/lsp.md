@@ -1,0 +1,126 @@
+# Asking a language server for callers
+
+The [impact walk](impact-walk.md) needs to know who calls each function.
+ADR 0009 says the language server answers that first, because it resolves
+calls the way the compiler does. `internal/lsp` is the one client that talks
+to any language server: a language describes its server as data
+(`core.ServerSpec`, gopls for Go) and the client does the rest.
+
+```go
+client, err := lsp.Start(ctx, golang.Language{}.Server(), workspace)
+callers, err := client.IncomingCalls(ctx, "svc/svc.go", lsp.Position{Line: 3, Column: 5})
+err = client.Close(ctx)
+```
+
+## How it's built
+
+The client is an actor, as AGENTS.md requires:
+
+- **One goroutine owns the process** and is the only one that writes to it.
+  `IncomingCalls` and the rest send it messages over a channel, so a `Client`
+  can be used from any goroutine without locks.
+- **A second goroutine reads** the server's output, one framed message at a
+  time (`Content-Length` header, then JSON), and hands each to the actor.
+- **The actor matches answers to requests** by id. It also **answers the
+  server's own requests**, such as `workspace/configuration`: a server waits
+  for those, and one left unanswered can stall it.
+
+Both goroutines start through `guard.Go`, and `Close` waits for both.
+
+## Starting
+
+`Start` runs the command with the workspace as its directory, then:
+
+1. Sends `initialize`. It offers UTF-8 positions, since tree-sitter and Go
+   count bytes, and accepts UTF-16 too, converting columns when the server
+   insists. It refuses a server with no call hierarchy.
+2. Sends `initialized`.
+3. Waits for the workspace to load. Servers announce loading with
+   `$/progress` notifications. The workspace counts as loaded once no work has
+   been in progress for one second (`settle`), so a server that announces
+   loading a moment after `initialized` is still waited for.
+
+A server gets two minutes (`loadTimeout`) to get there. ADR 0009 left the
+number open; the first engine waited up to five. If it isn't there by then, or
+the command isn't installed, or it exits, `Start` returns an error. The server
+falls back to name matching and tells the client why.
+
+A server that never got ready is killed at once, since one that didn't answer
+`initialize` won't answer `shutdown`. `Close` on a working server is polite:
+`shutdown`, then `exit`, then up to five seconds before a kill.
+
+## What goes over the wire
+
+A real session with gopls v0.20.0, on a module where `api.CreateUser` and
+`api.AdminCreateUser` call `svc.Create`. These are the client's debug logs,
+with `TRAIL_LOG=debug` (long params cut):
+
+```text
+msg=lsp.sent     method=initialize id=1
+msg=lsp.received method="" id=1
+msg=lsp.sent     method=initialized
+msg=lsp.received method=window/workDoneProgress/create id=1
+msg=lsp.received method=$/progress params={"token":"2144977544430403517","value":{"kind":"begin","title":"Setting up workspace","message":"Loading packages..."}}
+msg=lsp.received method=workspace/configuration id=2 params={"items":[{"scopeUri":"file:///tmp/.../001","section":"gopls"}]}
+msg=lsp.received method=window/logMessage params={"type":3,"message":"... Created View (#1) ..."}
+msg=lsp.received method=window/logMessage params={"type":3,"message":"... go/packages.Load #1 ..."}
+msg=lsp.received method=$/progress params={"token":"2144977544430403517","value":{"kind":"end","message":"Finished loading packages."}}
+msg=lsp.loaded
+msg=lsp.sent     method=textDocument/prepareCallHierarchy id=2
+msg=lsp.received method="" id=2
+msg=lsp.sent     method=callHierarchy/incomingCalls id=3
+msg=lsp.received method="" id=3
+msg=lsp.sent     method=shutdown id=4
+msg=lsp.received method="" id=4
+msg=lsp.sent     method=exit
+```
+
+What to notice:
+
+- gopls asks the client two things before it loads: a progress token, and its
+  configuration. The client answers both (`null`, and one `null` per item).
+- Loading is the `begin`/`end` pair. `lsp.loaded` comes one `settle` after
+  `end`.
+- Ids are per direction: the client's request 2 and gopls's request 2 are
+  different messages.
+
+And what `IncomingCalls` returned for `svc.Create`:
+
+```text
+{File:api/users.go Name:CreateUser      Line:5 Calls:[5]}
+{File:api/users.go Name:AdminCreateUser Line:7 Calls:[9]}
+```
+
+## Callers
+
+`IncomingCalls(ctx, file, at)` asks two questions:
+`textDocument/prepareCallHierarchy` at the function's name, then
+`callHierarchy/incomingCalls` for what that returns. Each caller has:
+
+- `File`, relative to the workspace. Callers outside it, such as in the
+  module cache, are left out.
+- `Line`, where the caller is declared. It's for finding the caller, not
+  measuring it: gopls's range covers only the line with the name.
+  `AdminCreateUser` above spans lines 7 to 10, and gopls reports line 7.
+- `Calls`, the lines of each call inside the caller, sorted. The walk orders
+  children by them.
+
+Tests calling a function show up as callers too (`TestCreate` in
+`svc/svc_test.go`). The walk leaves them out with the language's test rule.
+
+## Testing it
+
+The tests run a real gopls, so they're integration tests
+(`client_integration_test.go`). CI installs gopls v0.24.0; locally, gopls must
+be on `PATH`. They cover:
+
+- callers across packages, tests included
+- two calls from one caller
+- a method whose line has non-ASCII text before its name
+- an entry point with no callers
+- a position that isn't on a function, and a cancelled request
+- a command that isn't installed (`no-such-language-server`), one that exits
+  at once (`false`), and one that never answers (`sleep`)
+- a polite close, logged without any failed write, and closing twice
+
+goleak checks that every goroutine the client started has ended.
