@@ -36,13 +36,23 @@ func (s NodeStatus) String() string {
 	return "unknown"
 }
 
-// Function is a function or method a language found in one version of a file.
+// Position is a place in a file: a line, and a column counted in bytes
+// from the start of the line.
+type Position struct {
+	Line   Line
+	Column int
+}
+
+// Function is a function or method a language found in one version of a
+// file. NameAt is where its name is, which is where a language server is
+// asked about it.
 type Function struct {
 	ID      NodeID
 	Short   string
 	Package string
 	Start   Line
 	End     Line
+	NameAt  Position
 }
 
 // Node is a function in a review: where it is, and how the change affects it.
@@ -55,6 +65,7 @@ type Node struct {
 	Path    string
 	Start   Line
 	End     Line
+	NameAt  Position
 	Status  NodeStatus
 }
 
@@ -133,6 +144,7 @@ func nodeOf(f Function, path string, status NodeStatus) Node {
 		Path:    path,
 		Start:   f.Start,
 		End:     f.End,
+		NameAt:  f.NameAt,
 		Status:  status,
 	}
 }

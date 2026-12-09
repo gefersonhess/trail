@@ -107,7 +107,38 @@ func Map[T, U any](in []T, f func(T) U) []U { return nil }
 			got, err := golang.Language{}.Functions(tt.file, []byte(tt.src))
 
 			require.NoError(t, err)
+			for i := range got {
+				got[i].NameAt = core.Position{}
+			}
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestFunctions_NameAt(t *testing.T) {
+	t.Parallel()
+	src := "package a\n\nfunc Plain() {}\n\nfunc (s *Stack[T]) Push(v T) {}\n\nfunc (c *Café) Brew() {}\n"
+	tests := []struct {
+		name string
+		id   core.NodeID
+		want core.Position
+	}{
+		{name: "a function", id: "go:a.Plain", want: core.Position{Line: 3, Column: 5}},
+		{name: "a method with a generic receiver", id: "go:a.Stack.Push", want: core.Position{Line: 5, Column: 19}},
+		{name: "a method after non-ASCII text counts bytes", id: "go:a.Café.Brew", want: core.Position{Line: 7, Column: 16}},
+	}
+	functions, err := golang.Language{}.Functions("a/a.go", []byte(src))
+	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			for _, fn := range functions {
+				if fn.ID == tt.id {
+					assert.Equal(t, tt.want, fn.NameAt)
+					return
+				}
+			}
+			require.FailNow(t, "no such function", tt.id)
 		})
 	}
 }
@@ -122,6 +153,135 @@ func FuzzFunctions(f *testing.F) {
 		for _, fn := range functions {
 			assert.LessOrEqual(t, fn.Start, fn.End)
 			assert.Positive(t, int(fn.Start))
+		}
+	})
+}
+
+func TestIsTest(t *testing.T) {
+	t.Parallel()
+	var lang golang.Language
+
+	assert.True(t, lang.IsTest("svc/svc_test.go"))
+	assert.False(t, lang.IsTest("svc/svc.go"))
+	assert.False(t, lang.IsTest("svc/testdata.go"))
+}
+
+func TestCallSites(t *testing.T) {
+	t.Parallel()
+	type site struct {
+		Caller    core.NodeID
+		Name      string
+		Qualified bool
+		Line      core.Line
+	}
+	tests := []struct {
+		name string
+		src  string
+		want []site
+	}{
+		{
+			name: "bare, package and method calls",
+			src: `package svc
+
+func Create(s *Service) {
+	validate()
+	store.Save()
+	s.store.Insert()
+}
+`,
+			want: []site{
+				{Caller: "go:svc.Create", Name: "validate", Line: 4},
+				{Caller: "go:svc.Create", Name: "Save", Qualified: true, Line: 5},
+				{Caller: "go:svc.Create", Name: "Insert", Qualified: true, Line: 6},
+			},
+		},
+		{
+			name: "calls inside arguments, defer, go and function literals",
+			src: `package svc
+
+func Run() {
+	outer(inner())
+	defer cleanup()
+	go worker()
+	f := func() { hidden() }
+	f()
+}
+`,
+			want: []site{
+				{Caller: "go:svc.Run", Name: "outer", Line: 4},
+				{Caller: "go:svc.Run", Name: "inner", Line: 4},
+				{Caller: "go:svc.Run", Name: "cleanup", Line: 5},
+				{Caller: "go:svc.Run", Name: "worker", Line: 6},
+				{Caller: "go:svc.Run", Name: "hidden", Line: 7},
+				{Caller: "go:svc.Run", Name: "f", Line: 8},
+			},
+		},
+		{
+			name: "generic and parenthesized calls",
+			src: `package svc
+
+func Use() {
+	Map[int](nil)
+	(validate)()
+	slices.Sorted[int](nil)
+}
+`,
+			want: []site{
+				{Caller: "go:svc.Use", Name: "Map", Line: 4},
+				{Caller: "go:svc.Use", Name: "validate", Line: 5},
+				{Caller: "go:svc.Use", Name: "Sorted", Qualified: true, Line: 6},
+			},
+		},
+		{
+			name: "methods are callers too, and calls outside functions are left out",
+			src: `package svc
+
+var ready = setup()
+
+func (s *Service) Create() { s.check() }
+`,
+			want: []site{{Caller: "go:svc.Service.Create", Name: "check", Qualified: true, Line: 5}},
+		},
+		{
+			name: "a function literal called at once has no name to match",
+			src:  "package svc\n\nfunc Now() { func() {}() }\n",
+			want: []site{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := golang.Language{}.CallSites("svc/svc.go", []byte(tt.src))
+
+			require.NoError(t, err)
+			sites := []site{}
+			for _, s := range got {
+				sites = append(sites, site{Caller: s.Caller, Name: s.Name, Qualified: s.Qualified, Line: s.Line})
+			}
+			assert.Equal(t, tt.want, sites)
+		})
+	}
+}
+
+func FuzzCallSites(f *testing.F) {
+	f.Add("package a\n\nfunc A() { b(c()); x.y.Z() }\n")
+	f.Add("package a\n\nfunc A() { Map[int](nil); (f)() }\n")
+	f.Add("package a\n\nfunc A() { b(\n")
+	f.Fuzz(func(t *testing.T, src string) {
+		functions, err := golang.Language{}.Functions("a/a.go", []byte(src))
+		require.NoError(t, err)
+		sites, err := golang.Language{}.CallSites("a/a.go", []byte(src))
+		require.NoError(t, err)
+		ranges := map[core.NodeID][2]core.Line{}
+		for _, fn := range functions {
+			ranges[fn.ID] = [2]core.Line{fn.Start, fn.End}
+		}
+		for _, s := range sites {
+			r, ok := ranges[s.Caller]
+			require.True(t, ok, "call site in an unknown function %s", s.Caller)
+			assert.NotEmpty(t, s.Name)
+			assert.True(t, s.Line >= r[0] && s.Line <= r[1], "call on line %d outside %s %v", s.Line, s.Caller, r)
 		}
 	})
 }
