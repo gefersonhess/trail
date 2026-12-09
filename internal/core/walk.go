@@ -55,6 +55,8 @@ type Edge struct {
 	To     NodeID
 	Source EdgeSource
 	Via    NodeID
+	// Lines are where From calls To, in From's file, in order.
+	Lines []Line
 }
 
 // Path is the call tree from one or more entry points down to every change
@@ -117,9 +119,11 @@ func Walk(ctx context.Context, changed []Node, finder CallFinder, opts WalkOptio
 	return w.layOut(), nil
 }
 
+// child is a function a caller calls. Its lines, never empty, are where the
+// caller calls it, in order; the first orders a caller's children.
 type child struct {
 	id     NodeID
-	at     Line
+	lines  []Line
 	source EdgeSource
 	via    NodeID
 }
@@ -197,19 +201,21 @@ func (w *walker) addCall(callee NodeID, call Call) {
 	w.hasCaller[callee] = true
 	for i, existing := range w.children[caller] {
 		if existing.id == callee {
-			if call.At < existing.at {
-				w.children[caller][i].at = call.At
+			c := &w.children[caller][i]
+			if !slices.Contains(c.lines, call.At) {
+				c.lines = append(c.lines, call.At)
+				slices.Sort(c.lines)
 			}
 			return
 		}
 	}
-	w.children[caller] = append(w.children[caller], child{id: callee, at: call.At, source: call.Source, via: call.Via})
+	w.children[caller] = append(w.children[caller], child{id: callee, lines: []Line{call.At}, source: call.Source, via: call.Via})
 }
 
 func (w *walker) layOut() Impact {
 	for caller := range w.children {
 		slices.SortStableFunc(w.children[caller], func(a, b child) int {
-			return cmp.Or(cmp.Compare(a.at, b.at), strings.Compare(string(a.id), string(b.id)))
+			return cmp.Or(cmp.Compare(a.lines[0], b.lines[0]), strings.Compare(string(a.id), string(b.id)))
 		})
 	}
 
@@ -340,7 +346,7 @@ func (w *walker) tree(entry NodeID) Path {
 			}
 			if edge := [2]NodeID{id, c.id}; !seenEdge[edge] {
 				seenEdge[edge] = true
-				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Source: c.source, Via: c.via})
+				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Source: c.source, Via: c.via, Lines: slices.Clone(c.lines)})
 			}
 			visit(c.id, depth+1)
 		}

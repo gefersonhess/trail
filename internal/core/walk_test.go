@@ -298,6 +298,7 @@ func TestWalk_Edges(t *testing.T) {
 	shared := g.node("Shared", "s.go", 1)
 	g.call("Main", "A", 2)
 	g.calls["Shared"] = append(g.calls["Shared"],
+		core.Call{Caller: g.nodes["A"], At: 7, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
 		core.Call{Caller: g.nodes["A"], At: 4, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
 		core.Call{Caller: g.nodes["A"], At: 7, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
 	)
@@ -307,8 +308,8 @@ func TestWalk_Edges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, impact.Paths, 1)
 	assert.Equal(t, []core.Edge{
-		{From: "Main", To: "A", Source: core.EdgeLSP},
-		{From: "A", To: "Shared", Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
+		{From: "Main", To: "A", Source: core.EdgeLSP, Lines: []core.Line{2}},
+		{From: "A", To: "Shared", Source: core.EdgeNameMatch, Via: "go:svc.Store.Save", Lines: []core.Line{4, 7}},
 	}, impact.Paths[0].Edges)
 }
 

@@ -34,14 +34,15 @@ The language server is stopped when the walk ends.
 ## A real review
 
 The module from the tests: `api.CreateUser` and `api.AdminCreateUser` call
-`svc.Create`, which calls `svc.validate`, which the feature branch changes.
+`svc.Create`, which calls `svc.validate` twice, on lines 4 and 5, and the
+feature branch changes `svc.validate`.
 `svc_test.go` calls `svc.Create` too. Driven over stdio, each line is one
 message from the server (the answer is cut to its nodes).
 
 ### With gopls
 
 ```text
-answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "status": "changed", "path": "svc/svc.go", "lines": [7, 7], ...}]}
+answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "status": "changed", "path": "svc/svc.go", "lines": [8, 8], ...}]}
 review/progress {"review": "r1", "phase": "loading", "language": "go", "done": 0, "total": 0}
 review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 1, "total": 2}
 review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 4, "total": 4}
@@ -56,11 +57,11 @@ The `review/paths` batch, formatted:
   "final": true,
   "nodes": [
     {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
-     "status": "context", "path": "api/users.go", "lines": [5, 5]},
+     "status": "context", "path": "api/users.go", "lines": [5, 5], "hunks": []},
     {"id": "go:api.AdminCreateUser", "short": "AdminCreateUser", "package": "api",
-     "status": "context", "path": "api/users.go", "lines": [7, 9]},
+     "status": "context", "path": "api/users.go", "lines": [7, 9], "hunks": []},
     {"id": "go:svc.Create", "short": "Create", "package": "svc",
-     "status": "context", "path": "svc/svc.go", "lines": [3, 5]}
+     "status": "context", "path": "svc/svc.go", "lines": [3, 6], "hunks": []}
   ],
   "paths": [
     {
@@ -73,8 +74,8 @@ The `review/paths` batch, formatted:
         {"node": "go:svc.validate", "depth": 2}
       ],
       "edges": [
-        {"from": "go:api.CreateUser", "to": "go:svc.Create", "source": "lsp"},
-        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp"}
+        {"from": "go:api.CreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [5]},
+        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp", "lines": [4, 5]}
       ],
       "truncated": false
     }
@@ -93,6 +94,9 @@ What to notice:
 - Both handlers reach the same change, so they share `p1`, which shows the
   first one's tree.
 - `nodes` holds only what the answer didn't: the three unchanged functions.
+- Each edge lists every line where the caller makes the call, in the caller's
+  file: `svc.Create` calls `svc.validate` on lines 4 and 5, so a client can
+  show both and jump to either.
 
 ### Without gopls
 
@@ -107,7 +111,8 @@ review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 4
 review/paths    {"review": "r1", "final": true, ...}
 ```
 
-The paths are the same here, but every edge says `"source": "name_match"`,
+The paths and their lines are the same here, but every edge says
+`"source": "name_match"`,
 and the client was told why. On a real codebase, name matching guesses wrong
 for common names (see [name-match.md](name-match.md)), which is why a client
 must show the degraded notice.

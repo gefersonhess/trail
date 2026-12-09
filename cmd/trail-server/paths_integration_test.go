@@ -4,6 +4,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,7 @@ const shopSvc = `package svc
 
 func Create() {
 	validate()
+	validate()
 }
 
 func validate() {}
@@ -38,6 +40,7 @@ func validate() {}
 const shopSvcChanged = `package svc
 
 func Create() {
+	validate()
 	validate()
 }
 
@@ -83,6 +86,7 @@ type pathsBatch struct {
 			From   string `json:"from"`
 			To     string `json:"to"`
 			Source string `json:"source"`
+			Lines  []int  `json:"lines"`
 		} `json:"edges"`
 		Truncated bool `json:"truncated"`
 	} `json:"paths"`
@@ -125,9 +129,15 @@ func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
 		rows = append(rows, row.Node)
 	}
 	assert.Equal(t, []string{"go:api.CreateUser", "go:svc.Create", "go:svc.validate"}, rows)
+	var edges []string
 	for _, e := range path.Edges {
 		assert.Equal(t, source, e.Source, "%s to %s", e.From, e.To)
+		edges = append(edges, fmt.Sprintf("%s>%s%v", e.From, e.To, e.Lines))
 	}
+	assert.Equal(t, []string{
+		"go:api.CreateUser>go:svc.Create[5]",
+		"go:svc.Create>go:svc.validate[4 5]",
+	}, edges, "every line where the caller makes the call")
 	nodes := map[string]string{}
 	for _, n := range batch.Nodes {
 		nodes[n.ID] = n.Status
