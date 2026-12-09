@@ -80,6 +80,8 @@ type Edge struct {
 	To     string     `json:"to"`
 	Source EdgeSource `json:"source"`
 	Via    string     `json:"via,omitempty"`
+	// Lines are where From calls To, in From's file at the head, in order.
+	Lines []int `json:"lines"`
 }
 
 type Degraded struct {

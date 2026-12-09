@@ -41,7 +41,10 @@ func (f *lspFinder) Callers(ctx context.Context, fn core.Node) ([]core.Call, err
 			logging.From(ctx).Debug("caller.unknown", "path", c.File, "line", c.Line, "name", c.Name)
 			continue
 		}
-		calls = append(calls, core.Call{Caller: contextNode(caller, c.File), At: c.Calls[0], Source: core.EdgeLSP})
+		node := contextNode(caller, c.File)
+		for _, at := range c.Calls {
+			calls = append(calls, core.Call{Caller: node, At: at, Source: core.EdgeLSP})
+		}
 	}
 	return calls, nil
 }

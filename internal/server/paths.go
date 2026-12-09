@@ -191,6 +191,7 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 				To:     string(e.To),
 				Source: protocol.EdgeSource(e.Source.String()),
 				Via:    string(e.Via),
+				Lines:  lines(e.Lines),
 			})
 		}
 		batch.Paths = append(batch.Paths, path)
@@ -202,6 +203,14 @@ func ids(list []core.NodeID) []string {
 	out := make([]string, len(list))
 	for i, id := range list {
 		out[i] = string(id)
+	}
+	return out
+}
+
+func lines(ls []core.Line) []int {
+	out := make([]int, len(ls))
+	for i, l := range ls {
+		out[i] = int(l)
 	}
 	return out
 }

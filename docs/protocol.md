@@ -238,9 +238,10 @@ What the server sends today:
         {"node": "go:store.DB.Save", "depth": 2}
       ],
       "edges": [
-        {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "source": "lsp"},
+        {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "source": "lsp",
+         "lines": [14]},
         {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "source": "lsp",
-         "via": "go:svc.Store.Save"}
+         "via": "go:svc.Store.Save", "lines": [31, 40]}
       ],
       "truncated": false
     }
@@ -258,7 +259,9 @@ What the server sends today:
 - **`changes`** are the path's changed nodes in row order: its steps.
 - **`edges`** has one entry per call. A row's edge runs from the nearest row
   above it with depth one less. `source` is `lsp`, or `name_match` in a degraded
-  review; `via` names the interface or trait the call goes through.
+  review; `via` names the interface or trait the call goes through. `lines`
+  are every line where `from` calls `to`, in `from`'s file at the head, in
+  order; there is at least one.
 - **`truncated`** is true when a size or time limit cut the walk short.
 
 ## Errors
