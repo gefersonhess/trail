@@ -81,6 +81,7 @@ type pathsBatch struct {
 		Rows    []struct {
 			Node  string `json:"node"`
 			Depth int    `json:"depth"`
+			Join  bool   `json:"join"`
 		} `json:"rows"`
 		Edges []struct {
 			From   string `json:"from"`
@@ -126,9 +127,15 @@ func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
 	assert.Equal(t, []string{"go:svc.validate"}, path.Changes)
 	var rows []string
 	for _, row := range path.Rows {
-		rows = append(rows, row.Node)
+		rows = append(rows, fmt.Sprintf("%d %s join=%t", row.Depth, row.Node, row.Join))
 	}
-	assert.Equal(t, []string{"go:api.CreateUser", "go:svc.Create", "go:svc.validate"}, rows)
+	assert.Equal(t, []string{
+		"0 go:api.CreateUser join=false",
+		"1 go:svc.Create join=false",
+		"2 go:svc.validate join=false",
+		"0 go:api.AdminCreateUser join=false",
+		"1 go:svc.Create join=true",
+	}, rows, "the second handler's tree stops where it joins the first")
 	var edges []string
 	for _, e := range path.Edges {
 		assert.Equal(t, source, e.Source, "%s to %s", e.From, e.To)
@@ -137,7 +144,8 @@ func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
 	assert.Equal(t, []string{
 		"go:api.CreateUser>go:svc.Create[5]",
 		"go:svc.Create>go:svc.validate[4 5]",
-	}, edges, "every line where the caller makes the call")
+		"go:api.AdminCreateUser>go:svc.Create[8]",
+	}, edges, "every line where the caller makes the call, and the call into the join")
 	nodes := map[string]string{}
 	for _, n := range batch.Nodes {
 		nodes[n.ID] = n.Status

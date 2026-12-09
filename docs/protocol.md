@@ -233,15 +233,19 @@ What the server sends today:
       "entries": ["go:api.CreateUser", "go:api.AdminCreateUser"],
       "changes": ["go:svc.Service.Create", "go:store.DB.Save"],
       "rows": [
-        {"node": "go:api.CreateUser", "depth": 0},
-        {"node": "go:svc.Service.Create", "depth": 1},
-        {"node": "go:store.DB.Save", "depth": 2}
+        {"node": "go:api.CreateUser", "depth": 0, "join": false},
+        {"node": "go:svc.Service.Create", "depth": 1, "join": false},
+        {"node": "go:store.DB.Save", "depth": 2, "join": false},
+        {"node": "go:api.AdminCreateUser", "depth": 0, "join": false},
+        {"node": "go:svc.Service.Create", "depth": 1, "join": true}
       ],
       "edges": [
         {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "source": "lsp",
          "lines": [14]},
         {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "source": "lsp",
-         "via": "go:svc.Store.Save", "lines": [31, 40]}
+         "via": "go:svc.Store.Save", "lines": [31, 40]},
+        {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "source": "lsp",
+         "lines": [9]}
       ],
       "truncated": false
     }
@@ -254,8 +258,11 @@ What the server sends today:
 - **Nodes are sent once per review.** `review/open` sends the changed ones; each
   batch adds the unchanged nodes its paths introduce. Clients keep one table,
   keyed by id.
-- **Rows** are the tree in display order. Depth 0 is an entry point; a node may
-  appear in several rows when several callers reach it.
+- **Rows** are one tree per entry point, in `entries` order, each in display
+  order. Depth 0 is an entry point. A later tree stops where it reaches a node
+  an earlier tree of the path showed: that row has `join` true and nothing
+  under it. Within one tree a node may appear in several rows when several
+  callers reach it.
 - **`changes`** are the path's changed nodes in row order: its steps.
 - **`edges`** has one entry per call. A row's edge runs from the nearest row
   above it with depth one less. `source` is `lsp`, or `name_match` in a degraded

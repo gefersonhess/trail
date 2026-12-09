@@ -69,13 +69,16 @@ The `review/paths` batch, formatted:
       "entries": ["go:api.CreateUser", "go:api.AdminCreateUser"],
       "changes": ["go:svc.validate"],
       "rows": [
-        {"node": "go:api.CreateUser", "depth": 0},
-        {"node": "go:svc.Create", "depth": 1},
-        {"node": "go:svc.validate", "depth": 2}
+        {"node": "go:api.CreateUser", "depth": 0, "join": false},
+        {"node": "go:svc.Create", "depth": 1, "join": false},
+        {"node": "go:svc.validate", "depth": 2, "join": false},
+        {"node": "go:api.AdminCreateUser", "depth": 0, "join": false},
+        {"node": "go:svc.Create", "depth": 1, "join": true}
       ],
       "edges": [
         {"from": "go:api.CreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [5]},
-        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp", "lines": [4, 5]}
+        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp", "lines": [4, 5]},
+        {"from": "go:api.AdminCreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [8]}
       ],
       "truncated": false
     }
@@ -91,8 +94,9 @@ What to notice:
   the two handlers. `total` grew from 2 to 4 as callers were found.
   `TestCreate` was found as a caller of `Create` and left out, since it's in a
   test file.
-- Both handlers reach the same change, so they share `p1`, which shows the
-  first one's tree.
+- Both handlers reach the same change, so they share `p1`. The first one's
+  tree goes all the way down; the second stops at `svc.Create`, which the
+  first already showed, and that row is a join.
 - `nodes` holds only what the answer didn't: the three unchanged functions.
 - Each edge lists every line where the caller makes the call, in the caller's
   file: `svc.Create` calls `svc.validate` on lines 4 and 5, so a client can

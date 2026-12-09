@@ -35,8 +35,10 @@ way its body calls them.
    appears under each. A call back into a function already on the way down is
    left out, so a cycle ends.
 4. **Merge.** Entry points whose trees reach the same set of changes share one
-   path. The path keeps the first entry point's tree and lists every entry
-   point.
+   path. Its rows are each entry point's tree in turn. A later tree stops at a
+   function an earlier tree showed, in a row marked as a join, so the path
+   shows every way in without repeating what's below. The row limit covers
+   all of a path's trees.
 5. **Order.** Paths with more changes come first.
 
 Every node in a tree leads to a change, because the walk only ever found
@@ -91,6 +93,8 @@ path 1 entries=[go:api.AdminCreateUser go:api.CreateUser]
       go:svc.hashPassword
       go:store.Store.Save
         go:store.buildInsert
+  go:api.CreateUser
+    go:svc.Service.Create  (join)
 path 2 entries=[go:api.UpdateUser]
        changes=[go:svc.Service.Update go:svc.validateEmail go:store.buildInsert]
   go:api.UpdateUser
@@ -110,8 +114,9 @@ context: go:api.AdminCreateUser, go:api.CreateUser, go:store.Store.Save,
 What to notice:
 
 - `CreateUser` and `AdminCreateUser` reach the same four changes, so they
-  share path 1. `api/admin.go` sorts before `api/users.go`, so the tree shown is
-  `AdminCreateUser`'s.
+  share path 1. `api/admin.go` sorts before `api/users.go`, so
+  `AdminCreateUser`'s tree comes first and goes all the way down.
+  `CreateUser`'s stops at `Service.Create`, a join.
 - `TestCreateUser` is in a test file, so its call doesn't count:
   `Service.Create` still has its two real callers, and the test is no entry
   point.
