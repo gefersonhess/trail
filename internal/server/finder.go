@@ -114,6 +114,7 @@ func contextNode(fn core.Function, path string) core.Node {
 		Package: fn.Package,
 		Kind:    fn.Kind,
 		Path:    path,
+		Test:    fn.Test,
 		Start:   fn.Start,
 		End:     fn.End,
 		NameAt:  fn.NameAt,

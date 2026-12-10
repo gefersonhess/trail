@@ -74,6 +74,7 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 		qualifier = pkg
 	}
 	var functions []core.Function
+	test := Language{}.IsTest(file)
 	inits := 0
 	for i := range root.NamedChildCount() {
 		decl := root.NamedChild(i)
@@ -103,6 +104,7 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				Start:   start,
 				End:     end,
 				NameAt:  nameAt,
+				Test:    test,
 			})
 		}
 	}

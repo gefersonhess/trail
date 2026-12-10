@@ -95,6 +95,12 @@ func Map[T, U any](in []T, f func(T) U) []U { return nil }
 			},
 		},
 		{
+			name: "everything in a _test.go file is a test",
+			file: "a/a_test.go",
+			src:  "package a\n\nfunc TestA(t *testing.T) {}\n",
+			want: []core.Function{{ID: "go:a.TestA", Short: "TestA", Package: "a", Kind: core.KindFunction, Start: 3, End: 3, Test: true}},
+		},
+		{
 			name: "types, constants and variables, one per name",
 			file: "a/types.go",
 			src: `package a

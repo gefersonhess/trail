@@ -1,0 +1,282 @@
+// Package rust is the Rust language: its declarations, read with tree-sitter,
+// its test rules, and rust-analyzer as its language server.
+package rust
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"path"
+	"strings"
+	"unicode"
+
+	sitter "github.com/tree-sitter/go-tree-sitter"
+	grammar "github.com/tree-sitter/tree-sitter-rust/bindings/go"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+)
+
+const id = "rust"
+
+var errParse = errors.New("rust source could not be parsed")
+
+// Language is Rust. The zero value is ready to use, and safe for concurrent
+// use: each call parses with its own parser.
+type Language struct{}
+
+func (Language) ID() string {
+	return id
+}
+
+func (Language) Matches(file string) bool {
+	return strings.HasSuffix(file, ".rs")
+}
+
+// IsTest reports whether file is a test file by its path, as Cargo and
+// common practice lay them out: anything under a tests/ folder, and files
+// named tests.rs, *_test.rs or *_tests.rs. Tests inside other files are told
+// by their attributes, in Functions.
+func (Language) IsTest(file string) bool {
+	if strings.HasPrefix(file, "tests/") || strings.Contains(file, "/tests/") {
+		return true
+	}
+	base := path.Base(file)
+	return base == "tests.rs" || strings.HasSuffix(base, "_test.rs") || strings.HasSuffix(base, "_tests.rs")
+}
+
+func (Language) Server() core.ServerSpec {
+	return core.ServerSpec{Command: "rust-analyzer"}
+}
+
+// Functions lists the functions, methods, and the structs, enums, unions,
+// traits, type aliases, constants and statics declared in src, the contents
+// of file, at the top level or in inline modules. A declaration's id is
+// qualified by its file's module path, src/auth/hash for src/auth/hash.rs and
+// src/auth for src/auth/mod.rs, since a Rust module is a file. Methods are
+// Type.method; one in a trait impl has the trait in its id, so Display's and
+// Debug's fmt for one type stay apart. A function is a test if it has a test
+// attribute (#[test], #[tokio::test], #[rstest], #[test_case]), sits in a
+// #[cfg(test)] module or one named tests, or is in a test file.
+func (l Language) Functions(file string, src []byte) ([]core.Function, error) {
+	parser := sitter.NewParser()
+	defer parser.Close()
+	if err := parser.SetLanguage(sitter.NewLanguage(grammar.Language())); err != nil {
+		return nil, fmt.Errorf("loading rust grammar: %w", err)
+	}
+	tree := parser.Parse(src, nil)
+	if tree == nil {
+		return nil, errParse
+	}
+	defer tree.Close()
+	root := tree.RootNode()
+	if root == nil {
+		return nil, errParse
+	}
+	module := strings.TrimSuffix(strings.TrimSuffix(file, ".rs"), "/mod")
+	r := reader{src: src, qualifier: module, pkg: packageOf(module)}
+	if err := r.items(root, scope{test: l.IsTest(file)}); err != nil {
+		return nil, fmt.Errorf("listing rust functions: %w", err)
+	}
+	return r.out, nil
+}
+
+type reader struct {
+	src       []byte
+	qualifier string
+	pkg       string
+	out       []core.Function
+}
+
+// scope is where an item sits: the inline modules and type or trait above it,
+// and whether everything in it is a test.
+type scope struct {
+	modules []string
+	owner   string
+	idOwner string
+	test    bool
+}
+
+func (r *reader) items(list *sitter.Node, in scope) error {
+	testAttribute := false
+	for i := range list.NamedChildCount() {
+		item := list.NamedChild(i)
+		if item == nil {
+			continue
+		}
+		switch item.Kind() {
+		case "attribute_item":
+			testAttribute = testAttribute || isTestAttribute(r.text(item.NamedChild(0)))
+			continue
+		case "line_comment", "block_comment":
+			continue
+		}
+		test := in.test || testAttribute
+		testAttribute = false
+		if err := r.item(item, in, test); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *reader) item(item *sitter.Node, in scope, test bool) error {
+	name := item.ChildByFieldName("name")
+	switch item.Kind() {
+	case "function_item":
+		kind := core.KindFunction
+		if in.owner != "" {
+			kind = core.KindMethod
+		}
+		return r.add(item, name, in, kind, test)
+	case "struct_item", "enum_item", "union_item", "type_item":
+		return r.add(item, name, in, core.KindType, test)
+	case "const_item":
+		return r.add(item, name, in, core.KindConst, test)
+	case "static_item":
+		return r.add(item, name, in, core.KindVar, test)
+	case "trait_item":
+		if err := r.add(item, name, in, core.KindType, test); err != nil {
+			return err
+		}
+		if name == nil {
+			return nil
+		}
+		trait := r.text(name)
+		return r.body(item, scope{modules: in.modules, owner: trait, idOwner: trait, test: test})
+	case "impl_item":
+		typ := baseType(item.ChildByFieldName("type"))
+		if typ == nil {
+			return nil
+		}
+		owner := r.text(typ)
+		idOwner := owner
+		if trait := item.ChildByFieldName("trait"); trait != nil {
+			idOwner = owner + "<" + strings.Join(strings.Fields(r.text(trait)), "") + ">"
+		}
+		return r.body(item, scope{modules: in.modules, owner: owner, idOwner: idOwner, test: test})
+	case "mod_item":
+		if name == nil {
+			return nil
+		}
+		module := r.text(name)
+		inner := scope{modules: append(in.modules[:len(in.modules):len(in.modules)], module), test: test || module == "tests"}
+		return r.body(item, inner)
+	}
+	return nil
+}
+
+func (r *reader) body(item *sitter.Node, in scope) error {
+	body := item.ChildByFieldName("body")
+	if body == nil {
+		return nil
+	}
+	return r.items(body, in)
+}
+
+func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test bool) error {
+	if name == nil || name.IsMissing() {
+		return nil
+	}
+	prefix := strings.Join(in.modules, ".")
+	short, idShort := r.text(name), r.text(name)
+	if in.owner != "" {
+		short, idShort = in.owner+"."+short, in.idOwner+"."+idShort
+	}
+	if prefix != "" {
+		short, idShort = prefix+"."+short, prefix+"."+idShort
+	}
+	start, startOK := line(item.StartPosition().Row)
+	end, endOK := line(item.EndPosition().Row)
+	nameAt, nameOK := position(name.StartPosition())
+	if !startOK || !endOK || !nameOK {
+		return errParse
+	}
+	r.out = append(r.out, core.Function{
+		ID:      core.NodeID(id + ":" + r.qualifier + "." + idShort),
+		Short:   short,
+		Package: r.pkg,
+		Kind:    kind,
+		Start:   start,
+		End:     end,
+		NameAt:  nameAt,
+		Test:    test,
+	})
+	return nil
+}
+
+func (r *reader) text(n *sitter.Node) string {
+	if n == nil {
+		return ""
+	}
+	return n.Utf8Text(r.src)
+}
+
+// baseType finds the named type an impl is for: Store in &Store, Store<T>,
+// or crate::store::Store.
+func baseType(n *sitter.Node) *sitter.Node {
+	for n != nil {
+		switch n.Kind() {
+		case "reference_type", "pointer_type", "generic_type":
+			n = n.ChildByFieldName("type")
+		case "scoped_type_identifier":
+			n = n.ChildByFieldName("name")
+		default:
+			return n
+		}
+	}
+	return nil
+}
+
+// isTestAttribute is true for test, tokio::test, rstest, test_case(..) and
+// cfg(test), given an attribute's text inside #[...]; cfg(not(test)) is not.
+func isTestAttribute(attribute string) bool {
+	name, arguments, _ := strings.Cut(attribute, "(")
+	name = strings.TrimSpace(name)
+	if name == "cfg" {
+		words := strings.FieldsFunc(arguments, func(r rune) bool {
+			return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		})
+		hasTest, hasNot := false, false
+		for _, w := range words {
+			hasTest = hasTest || w == "test"
+			hasNot = hasNot || w == "not"
+		}
+		return hasTest && !hasNot
+	}
+	if i := strings.LastIndex(name, "::"); i >= 0 {
+		name = name[i+len("::"):]
+	}
+	return name == "test" || name == "rstest" || name == "test_case"
+}
+
+// packageOf names a module for display: the file's own name, or for lib.rs
+// and main.rs the crate's folder, "crate" at the repository root.
+func packageOf(module string) string {
+	base := path.Base(module)
+	if base != "lib" && base != "main" {
+		return base
+	}
+	dir := path.Dir(module)
+	if path.Base(dir) == "src" {
+		dir = path.Dir(dir)
+	}
+	if dir == "." || dir == "/" {
+		return "crate"
+	}
+	return path.Base(dir)
+}
+
+func line(row uint) (core.Line, bool) {
+	if row >= math.MaxInt32 {
+		return 0, false
+	}
+	return core.Line(row) + 1, true
+}
+
+func position(p sitter.Point) (core.Position, bool) {
+	at, ok := line(p.Row)
+	if !ok || p.Column >= math.MaxInt32 {
+		return core.Position{}, false
+	}
+	return core.Position{Line: at, Column: int(p.Column)}, true
+}

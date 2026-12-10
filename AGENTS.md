@@ -13,7 +13,7 @@ scripts/check
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
 check that every goroutine starts through `guard.Go`, the tests with `-race`
 and `-tags=integration`, and govulncheck. The integration tests run `git`,
-`gopls` and difftastic's `difft`, so all three must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
+`gopls`, `rust-analyzer` and difftastic's `difft`, so all four must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
@@ -98,6 +98,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/file-diff.md`](docs/file-diff.md): how `review/fileDiff` lines up a file's two versions, with real difftastic output, the line-diff fallback, and what a client receives from each
 - [`docs/review-file.md`](docs/review-file.md): `review/file` in one real session: the git commands it runs, ranges, the merge base, and every way it says no
 - [`docs/review-peek.md`](docs/review-peek.md): `review/peek` in one real session: the `git grep` and reads it runs, how definitions are ranked, the base side, and the 300-file limit
+- [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 
 A change to the protocol updates `docs/protocol.md` in the same PR.

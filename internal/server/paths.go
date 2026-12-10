@@ -112,7 +112,6 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang l
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
 	opts := core.WalkOptions{
-		IsTest:   lang.IsTest,
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
 	client, err := lsp.Start(ctx, lang.Server(), head.Name())
