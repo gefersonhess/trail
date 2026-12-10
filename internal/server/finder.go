@@ -68,7 +68,7 @@ func (f *lspFinder) functionAt(file string, line core.Line) (core.Function, bool
 		f.functions[file] = functions
 	}
 	for _, fn := range functions {
-		if fn.Start <= line && line <= fn.End {
+		if fn.Kind.Callable() && fn.Start <= line && line <= fn.End {
 			return fn, true, nil
 		}
 	}
@@ -114,6 +114,7 @@ func contextNode(fn core.Function, path string) core.Node {
 		ID:      fn.ID,
 		Short:   fn.Short,
 		Package: fn.Package,
+		Kind:    fn.Kind,
 		Path:    path,
 		Start:   fn.Start,
 		End:     fn.End,

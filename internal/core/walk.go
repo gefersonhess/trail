@@ -192,12 +192,14 @@ func (w *walker) climb(ctx context.Context, finder CallFinder) error {
 			return fmt.Errorf("walk stopped: %w", err)
 		}
 		callee := w.queue[i]
-		calls, err := finder.Callers(ctx, w.nodes[callee])
-		if err != nil {
-			return fmt.Errorf("finding callers: %w", err)
-		}
-		for _, call := range calls {
-			w.addCall(callee, call)
+		if w.nodes[callee].Kind.Callable() {
+			calls, err := finder.Callers(ctx, w.nodes[callee])
+			if err != nil {
+				return fmt.Errorf("finding callers: %w", err)
+			}
+			for _, call := range calls {
+				w.addCall(callee, call)
+			}
 		}
 		if w.opts.Progress != nil {
 			w.opts.Progress(i+1, len(w.queue))

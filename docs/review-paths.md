@@ -56,13 +56,13 @@ The `review/paths` batch, formatted:
   "review": "r1",
   "final": true,
   "nodes": [
-    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
+    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
      "status": "context", "path": "api/users.go", "lines": [5, 5], "hunks": []},
-    {"id": "go:api.AdminCreateUser", "short": "AdminCreateUser", "package": "api",
+    {"id": "go:api.AdminCreateUser", "short": "AdminCreateUser", "package": "api", "kind": "function",
      "status": "context", "path": "api/users.go", "lines": [7, 9], "hunks": []},
-    {"id": "go:svc.Create", "short": "Create", "package": "svc",
+    {"id": "go:svc.Create", "short": "Create", "package": "svc", "kind": "function",
      "status": "context", "path": "svc/svc.go", "lines": [3, 6], "hunks": []},
-    {"id": "go:svc.TestCreate", "short": "TestCreate", "package": "svc",
+    {"id": "go:svc.TestCreate", "short": "TestCreate", "package": "svc", "kind": "function",
      "status": "context", "path": "svc/svc_test.go", "lines": [5, 5], "hunks": []}
   ],
   "paths": [

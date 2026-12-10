@@ -36,6 +36,42 @@ func (s NodeStatus) String() string {
 	return "unknown"
 }
 
+// Kind is what a declaration declares.
+type Kind int
+
+const (
+	KindUnknown Kind = iota
+	KindFunction
+	KindMethod
+	KindType
+	KindConst
+	KindVar
+)
+
+func (k Kind) String() string {
+	switch k {
+	case KindUnknown:
+		return "unknown"
+	case KindFunction:
+		return "function"
+	case KindMethod:
+		return "method"
+	case KindType:
+		return "type"
+	case KindConst:
+		return "const"
+	case KindVar:
+		return "var"
+	}
+	return "unknown"
+}
+
+// Callable is true for functions and methods: what calls other code and can
+// be called.
+func (k Kind) Callable() bool {
+	return k == KindFunction || k == KindMethod
+}
+
 // Position is a place in a file: a line, and a column counted in bytes
 // from the start of the line.
 type Position struct {
@@ -43,25 +79,27 @@ type Position struct {
 	Column int
 }
 
-// Function is a function or method a language found in one version of a
-// file. NameAt is where its name is, which is where a language server is
+// Function is a declaration a language found in one version of a file: a
+// function or method, or a top-level type, constant or variable. NameAt is where its name is, which is where a language server is
 // asked about it.
 type Function struct {
 	ID      NodeID
 	Short   string
 	Package string
+	Kind    Kind
 	Start   Line
 	End     Line
 	NameAt  Position
 }
 
-// Node is a function in a review: where it is, and how the change affects it.
+// Node is a declaration in a review: where it is, and how the change affects it.
 // A deleted node is where it was in the base; any other, where it is in the
 // head.
 type Node struct {
 	ID      NodeID
 	Short   string
 	Package string
+	Kind    Kind
 	Path    string
 	Start   Line
 	End     Line
@@ -166,6 +204,7 @@ func nodeOf(f Function, path string, status NodeStatus) Node {
 		ID:      f.ID,
 		Short:   f.Short,
 		Package: f.Package,
+		Kind:    f.Kind,
 		Path:    path,
 		Start:   f.Start,
 		End:     f.End,

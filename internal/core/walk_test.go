@@ -25,7 +25,7 @@ func newGraph() *graph {
 }
 
 func (g *graph) node(id string, path string, start core.Line) core.Node {
-	n := core.Node{ID: core.NodeID(id), Short: id, Package: "p", Path: path, Start: start, End: start + 5, Status: core.NodeContext}
+	n := core.Node{ID: core.NodeID(id), Short: id, Package: "p", Kind: core.KindFunction, Path: path, Start: start, End: start + 5, Status: core.NodeContext}
 	g.nodes[n.ID] = n
 	return n
 }
@@ -409,6 +409,22 @@ func TestWalk_Errors(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, g.asked)
 	})
+}
+
+func TestWalk_TypesAndConstantsAreTheirOwnEntries(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	user := g.node("User", "u.go", 1)
+	user.Kind = core.KindType
+	g.nodes[user.ID] = user
+	g.node("Handler", "h.go", 1)
+	g.call("Handler", "User", 3)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(user)}, g, core.WalkOptions{})
+
+	require.NoError(t, err)
+	assert.Empty(t, g.asked, "a type has no callers to ask for")
+	assert.Equal(t, []pathShape{{Entries: "User", Changes: "User", Rows: "User"}}, shapes(impact))
 }
 
 func TestWalk_Tests(t *testing.T) {
