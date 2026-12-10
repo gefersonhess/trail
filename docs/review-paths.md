@@ -61,7 +61,9 @@ The `review/paths` batch, formatted:
     {"id": "go:api.AdminCreateUser", "short": "AdminCreateUser", "package": "api",
      "status": "context", "path": "api/users.go", "lines": [7, 9], "hunks": []},
     {"id": "go:svc.Create", "short": "Create", "package": "svc",
-     "status": "context", "path": "svc/svc.go", "lines": [3, 6], "hunks": []}
+     "status": "context", "path": "svc/svc.go", "lines": [3, 6], "hunks": []},
+    {"id": "go:svc.TestCreate", "short": "TestCreate", "package": "svc",
+     "status": "context", "path": "svc/svc_test.go", "lines": [5, 5], "hunks": []}
   ],
   "paths": [
     {
@@ -80,7 +82,11 @@ The `review/paths` batch, formatted:
         {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp", "lines": [4, 5]},
         {"from": "go:api.AdminCreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [8]}
       ],
-      "truncated": false
+      "truncated": false,
+      "tests": [
+        {"test": "go:svc.TestCreate", "calls": "go:svc.Create", "lines": [5]}
+      ],
+      "untested": []
     }
   ]
 }
@@ -92,12 +98,14 @@ What to notice:
   walk after the answer is sent.
 - The walk asked four functions for their callers: `validate`, `Create`, then
   the two handlers. `total` grew from 2 to 4 as callers were found.
-  `TestCreate` was found as a caller of `Create` and left out, since it's in a
-  test file.
+  `TestCreate` was found as a caller of `Create`. It's in a test file, so it
+  isn't asked for its own callers and isn't an entry point. It's the path's
+  test instead, and since `validate` is below `Create`, nothing is `untested`.
 - Both handlers reach the same change, so they share `p1`. The first one's
   tree goes all the way down; the second stops at `svc.Create`, which the
   first already showed, and that row is a join.
-- `nodes` holds only what the answer didn't: the three unchanged functions.
+- `nodes` holds only what the answer didn't: the three unchanged functions
+  on the way, and the test that calls into them.
 - Each edge lists every line where the caller makes the call, in the caller's
   file: `svc.Create` calls `svc.validate` on lines 4 and 5, so a client can
   show both and jump to either.

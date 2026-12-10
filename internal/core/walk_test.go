@@ -410,3 +410,45 @@ func TestWalk_Errors(t *testing.T) {
 		assert.Empty(t, g.asked)
 	})
 }
+
+func TestWalk_Tests(t *testing.T) {
+	t.Parallel()
+	isTest := func(path string) bool { return strings.HasSuffix(path, "_test.go") }
+	g := newGraph()
+	g.node("Main", "cmd/main.go", 1)
+	g.node("A", "svc/a.go", 1)
+	g.node("B", "svc/b.go", 1)
+	create := g.node("Create", "svc/create.go", 1)
+	update := g.node("Update", "svc/update.go", 1)
+	del := g.node("Delete", "svc/delete.go", 1)
+	g.node("TestA", "svc/a_test.go", 1)
+	g.node("TestCreate", "svc/create_test.go", 1)
+	g.call("Main", "A", 2)
+	g.call("Main", "B", 3)
+	g.call("A", "Create", 2)
+	g.call("A", "Delete", 3)
+	g.call("B", "Update", 2)
+	g.call("TestA", "A", 7)
+	g.call("TestA", "A", 5)
+	g.call("TestCreate", "Create", 9)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(create), changed(update), changed(del)}, g, core.WalkOptions{IsTest: isTest})
+
+	require.NoError(t, err)
+	require.Len(t, impact.Paths, 1)
+	path := impact.Paths[0]
+	assert.Equal(t, pathShape{Entries: "Main", Changes: "Create,Delete,Update", Rows: "Main .A ..Create ..Delete .B ..Update"}, shape(path),
+		"tests don't make a function stop being an entry point")
+	assert.Equal(t, []core.TestCall{
+		{Test: "TestA", Calls: "A", Lines: []core.Line{5, 7}},
+		{Test: "TestCreate", Calls: "Create", Lines: []core.Line{9}},
+	}, path.Tests, "every test calling a node of the path, in row order")
+	assert.Equal(t, []core.NodeID{"Update"}, path.Untested, "TestA reaches Delete through A; no test reaches Update, even through B")
+	var context []string
+	for _, n := range impact.Context {
+		context = append(context, string(n.ID))
+		assert.Equal(t, core.NodeContext, n.Status, n.ID)
+	}
+	assert.Equal(t, []string{"Main", "A", "B", "TestA", "TestCreate"}, context, "tests are context nodes, after the rows'")
+	assert.NotContains(t, g.asked, core.NodeID("TestA"), "a test's own callers are never asked for")
+}

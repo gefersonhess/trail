@@ -358,7 +358,11 @@ What the server sends today:
         {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "source": "lsp",
          "lines": [9]}
       ],
-      "truncated": false
+      "truncated": false,
+      "tests": [
+        {"test": "go:svc.TestServiceCreate", "calls": "go:svc.Service.Create", "lines": [18, 25]}
+      ],
+      "untested": ["go:store.DB.Save"]
     }
   ]
 }
@@ -381,6 +385,15 @@ What the server sends today:
   are every line where `from` calls `to`, in `from`'s file at the head, in
   order; there is at least one.
 - **`truncated`** is true when a size or time limit cut the walk short.
+- **`tests`** are the calls from tests into the path's rows, in row order: the
+  test, the node it calls, and the lines in the test's file where it calls it.
+  A test is any function in a file the language calls a test file, such as
+  `_test.go` in Go. A test calling a function doesn't make it stop being an
+  entry point, and tests never get trees of their own. The test functions are
+  in `nodes`, with `status` `context`.
+- **`untested`** are the path's changes no test reaches, directly or through
+  the functions above them. A change is reached when a test calls it, or calls
+  any function the change is below in the walk.
 
 ## Errors
 

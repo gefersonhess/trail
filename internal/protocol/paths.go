@@ -61,6 +61,19 @@ type Path struct {
 	Rows      []Row    `json:"rows"`
 	Edges     []Edge   `json:"edges"`
 	Truncated bool     `json:"truncated"`
+	// Tests are the tests that call a node in Rows, in row order.
+	Tests []TestCall `json:"tests"`
+	// Untested are the changes no test reaches, directly or through the
+	// functions above them.
+	Untested []string `json:"untested"`
+}
+
+// TestCall is a test calling a node of the path, on the lines where it calls
+// it, in the test's file.
+type TestCall struct {
+	Test  string `json:"test"`
+	Calls string `json:"calls"`
+	Lines []int  `json:"lines"`
 }
 
 type Row struct {

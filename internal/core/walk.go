@@ -72,6 +72,19 @@ type Path struct {
 	Rows      []Row
 	Edges     []Edge
 	Truncated bool
+	// Tests are the tests that call a node in Rows, in row order.
+	Tests []TestCall
+	// Untested are the Changes no test reaches, directly or through the
+	// functions above them.
+	Untested []NodeID
+}
+
+// TestCall is a test calling a node, on the lines where it calls it. A test
+// is any function in a file WalkOptions.IsTest claims.
+type TestCall struct {
+	Test  NodeID
+	Calls NodeID
+	Lines []Line
 }
 
 type Impact struct {
@@ -100,9 +113,9 @@ const (
 
 type WalkOptions struct {
 	Limits Limits
-	// IsTest reports whether a file holds tests. Calls from tests are left
-	// out, so a function only tests call is an entry point. Nil means no
-	// file is a test.
+	// IsTest reports whether a file holds tests. Calls from tests don't make
+	// callers, so a function only tests call is an entry point; they're kept
+	// as each path's Tests instead. Nil means no file is a test.
 	IsTest func(path string) bool
 	// Progress, when set, hears how many functions have had their callers
 	// found, out of how many the walk has found so far.
@@ -140,6 +153,10 @@ type walker struct {
 	hasCaller map[NodeID]bool
 	children  map[NodeID][]child
 	cut       bool
+	// tests are the test functions that call walked nodes, and testCalls
+	// their calls, by the node called.
+	tests     map[NodeID]Node
+	testCalls map[NodeID][]TestCall
 }
 
 func newWalker(changed []Node, opts WalkOptions) *walker {
@@ -155,6 +172,8 @@ func newWalker(changed []Node, opts WalkOptions) *walker {
 		changed:   map[NodeID]bool{},
 		hasCaller: map[NodeID]bool{},
 		children:  map[NodeID][]child{},
+		tests:     map[NodeID]Node{},
+		testCalls: map[NodeID][]TestCall{},
 	}
 	for _, n := range changed {
 		if n.Status == NodeDeleted || w.changed[n.ID] {
@@ -189,7 +208,11 @@ func (w *walker) climb(ctx context.Context, finder CallFinder) error {
 
 func (w *walker) addCall(callee NodeID, call Call) {
 	caller := call.Caller.ID
-	if caller == callee || (w.opts.IsTest != nil && w.opts.IsTest(call.Caller.Path)) {
+	if caller == callee {
+		return
+	}
+	if w.opts.IsTest != nil && w.opts.IsTest(call.Caller.Path) {
+		w.addTestCall(callee, call)
 		return
 	}
 	if _, known := w.nodes[caller]; !known {
@@ -274,6 +297,7 @@ func (w *walker) layOut() Impact {
 		return cmp.Compare(len(b.Changes), len(a.Changes))
 	})
 
+	w.addTests(paths)
 	return Impact{Paths: paths, Context: w.context(paths)}
 }
 
@@ -375,6 +399,65 @@ func (w *walker) trees(entries []NodeID) Path {
 	return p
 }
 
+func (w *walker) addTestCall(callee NodeID, call Call) {
+	test := call.Caller
+	test.Status = NodeContext
+	w.tests[test.ID] = test
+	calls := w.testCalls[callee]
+	for i := range calls {
+		if calls[i].Test == test.ID {
+			if !slices.Contains(calls[i].Lines, call.At) {
+				calls[i].Lines = append(calls[i].Lines, call.At)
+				slices.Sort(calls[i].Lines)
+			}
+			return
+		}
+	}
+	w.testCalls[callee] = append(calls, TestCall{Test: test.ID, Calls: callee, Lines: []Line{call.At}})
+}
+
+// addTests fills in each path's Tests and Untested. A test reaches every
+// change below the node it calls, so one walk down from all the nodes tests
+// call finds every change a test reaches.
+func (w *walker) addTests(paths []Path) {
+	reached := map[NodeID]bool{}
+	var down func(id NodeID)
+	down = func(id NodeID) {
+		if reached[id] {
+			return
+		}
+		reached[id] = true
+		for _, c := range w.children[id] {
+			down(c.id)
+		}
+	}
+	for id := range w.testCalls {
+		down(id)
+	}
+	for i := range paths {
+		p := &paths[i]
+		p.Tests, p.Untested = []TestCall{}, []NodeID{}
+		listed := map[NodeID]bool{}
+		for _, r := range p.Rows {
+			if listed[r.Node] {
+				continue
+			}
+			listed[r.Node] = true
+			calls := slices.Clone(w.testCalls[r.Node])
+			slices.SortFunc(calls, func(a, b TestCall) int { return cmp.Compare(a.Test, b.Test) })
+			for _, c := range calls {
+				c.Lines = slices.Clone(c.Lines)
+				p.Tests = append(p.Tests, c)
+			}
+		}
+		for _, id := range p.Changes {
+			if !reached[id] {
+				p.Untested = append(p.Untested, id)
+			}
+		}
+	}
+}
+
 func (w *walker) context(paths []Path) []Node {
 	var nodes []Node
 	seen := map[NodeID]bool{}
@@ -391,6 +474,14 @@ func (w *walker) context(paths []Path) []Node {
 		}
 		for _, r := range p.Rows {
 			add(r.Node)
+		}
+	}
+	for _, p := range paths {
+		for _, c := range p.Tests {
+			if !seen[c.Test] {
+				seen[c.Test] = true
+				nodes = append(nodes, w.tests[c.Test])
+			}
 		}
 	}
 	return nodes
