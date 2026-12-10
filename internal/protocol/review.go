@@ -90,6 +90,8 @@ type File struct {
 	Binary   bool       `json:"binary,omitempty"`
 	Language string     `json:"language,omitempty"`
 	Hunks    []string   `json:"hunks"`
+	// Test is true for a file its language calls a test file.
+	Test bool `json:"test"`
 }
 
 type FileStatus string
@@ -121,7 +123,10 @@ type Node struct {
 	Status  NodeStatus `json:"status"`
 	Path    string     `json:"path"`
 	Lines   [2]int     `json:"lines"`
-	Hunks   []string   `json:"hunks"`
+	// BaseLines are where a changed or deleted node was in the merge base.
+	BaseLines *[2]int  `json:"baseLines,omitempty"`
+	Hunks     []string `json:"hunks"`
+	Test      bool     `json:"test"`
 }
 
 type NodeStatus string
