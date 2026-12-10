@@ -58,7 +58,7 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these) and `ignore` patterns | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns and `languageServer` (`false` to find callers by name only) | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications, with edges from the language server or from name matching. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -100,6 +100,11 @@ also mean it started.
 
 - **The diff runs from the merge base to the head**, so the review shows what
   the head adds, not what the base gained since they forked.
+- **`languageServer`**, optional and `true` by default, is `false` to find
+  callers by name only, without starting any language server: quicker and
+  less exact, for a client whose user turned the language server off. The
+  edges then say `"source": "name_match"`, and no `review/degraded` is sent,
+  since nothing failed.
 - **`fetch`**, optional, names a remote of the repository, such as `origin`.
   The server fetches `base` and `head` from it before resolving them, so a
   client can open a pull request the repository hasn't fetched:

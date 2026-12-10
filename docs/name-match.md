@@ -4,7 +4,9 @@ When the language server can't run (it isn't installed, it crashes, or it
 takes longer than [five minutes](lsp.md) to load), ADR 0009 says the review
 falls back to name matching, marked degraded, and the client is told. Name
 matching finds callers by reading code, not by resolving it: a function named
-`Create` is called wherever the code says `Create(`.
+`Create` is called wherever the code says `Create(`. A client can also ask for
+it: `review/open` with `"languageServer": false` starts no language server and
+matches names from the start, with no degraded notice, since nothing failed.
 
 Two parts take part:
 

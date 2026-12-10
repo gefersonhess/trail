@@ -142,7 +142,7 @@ func (s *session) read(ctx context.Context, params protocol.OpenParams) (*review
 	if err != nil {
 		return nil, fmt.Errorf("diffing: %w", err)
 	}
-	return &review{repo: repo, base: base, head: head, mergeBase: mergeBase, files: files}, nil
+	return &review{repo: repo, base: base, head: head, mergeBase: mergeBase, files: files, nameMatchOnly: !params.LanguageServer}, nil
 }
 
 func resolve(ctx context.Context, repo *git.Repo, side, rev string) (core.Commit, error) {

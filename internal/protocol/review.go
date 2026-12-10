@@ -26,16 +26,20 @@ type OpenParams struct {
 	Head      string
 	Languages []string
 	Ignore    []string
+	// LanguageServer is false to find callers by name only, without starting
+	// the languages' servers.
+	LanguageServer bool
 }
 
 func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	var wire struct {
-		Repo      *map[string]json.RawMessage `json:"repo"`
-		Fetch     string                      `json:"fetch"`
-		Base      *string                     `json:"base"`
-		Head      *string                     `json:"head"`
-		Languages []string                    `json:"languages"`
-		Ignore    []string                    `json:"ignore"`
+		Repo           *map[string]json.RawMessage `json:"repo"`
+		Fetch          string                      `json:"fetch"`
+		Base           *string                     `json:"base"`
+		Head           *string                     `json:"head"`
+		Languages      []string                    `json:"languages"`
+		Ignore         []string                    `json:"ignore"`
+		LanguageServer *bool                       `json:"languageServer"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &wire); err != nil {
@@ -59,12 +63,13 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 		return OpenParams{}, errors.New("repo.path must be a non-empty string")
 	}
 	return OpenParams{
-		RepoPath:  path,
-		Fetch:     wire.Fetch,
-		Base:      *wire.Base,
-		Head:      *wire.Head,
-		Languages: wire.Languages,
-		Ignore:    wire.Ignore,
+		RepoPath:       path,
+		Fetch:          wire.Fetch,
+		Base:           *wire.Base,
+		Head:           *wire.Head,
+		Languages:      wire.Languages,
+		Ignore:         wire.Ignore,
+		LanguageServer: wire.LanguageServer == nil || *wire.LanguageServer,
 	}, nil
 }
 

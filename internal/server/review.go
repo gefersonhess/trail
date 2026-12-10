@@ -24,6 +24,8 @@ type review struct {
 	files     []core.File
 	nodes     []core.Node
 	languages []language
+	// nameMatchOnly is true when the client asked for callers by name only.
+	nameMatchOnly bool
 	// cancel stops the review's impact walk when the review is closed.
 	cancel context.CancelFunc
 }

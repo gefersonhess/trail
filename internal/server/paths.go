@@ -88,7 +88,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		if len(nodes) == 0 {
 			continue
 		}
-		found, err := s.walkLanguage(ctx, id, lang, head, nodes)
+		found, err := s.walkLanguage(ctx, id, lang, head, nodes, rv.nameMatchOnly)
 		if err != nil {
 			return core.Impact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
@@ -101,7 +101,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 // walkLanguage asks the language server first. If it can't start, or fails
 // during the walk, the client is told why and the walk runs again with name
 // matching: never silently.
-func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang language, head *os.Root, nodes []core.Node) (core.Impact, error) {
+func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang language, head *os.Root, nodes []core.Node, nameMatchOnly bool) (core.Impact, error) {
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
 	opts := core.WalkOptions{
@@ -109,21 +109,23 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang l
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
 
-	impact, reason := s.walkWithServer(ctx, lang, head, nodes, opts)
-	if ctx.Err() != nil {
-		return core.Impact{}, fmt.Errorf("walk stopped: %w", ctx.Err())
-	}
-	if reason == nil {
-		return impact, nil
+	if !nameMatchOnly {
+		impact, reason := s.walkWithServer(ctx, lang, head, nodes, opts)
+		if ctx.Err() != nil {
+			return core.Impact{}, fmt.Errorf("walk stopped: %w", ctx.Err())
+		}
+		if reason == nil {
+			return impact, nil
+		}
+		logging.From(ctx).Warn("review.degraded", "language", lang.ID(), "reason", reason)
+		s.send(ctx, protocol.Notify(protocol.NotifyDegraded, protocol.Degraded{Review: id, Language: lang.ID(), Reason: reason.Error()}))
 	}
 
-	logging.From(ctx).Warn("review.degraded", "language", lang.ID(), "reason", reason)
-	s.send(ctx, protocol.Notify(protocol.NotifyDegraded, protocol.Degraded{Review: id, Language: lang.ID(), Reason: reason.Error()}))
 	index, err := nameIndex(ctx, lang, head.FS())
 	if err != nil {
 		return core.Impact{}, fmt.Errorf("indexing names: %w", err)
 	}
-	impact, err = core.Walk(ctx, nodes, index, opts)
+	impact, err := core.Walk(ctx, nodes, index, opts)
 	if err != nil {
 		return core.Impact{}, fmt.Errorf("matching names: %w", err)
 	}

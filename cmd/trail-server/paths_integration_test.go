@@ -233,3 +233,23 @@ func TestReviewPaths_NothingToWalk(t *testing.T) {
 	assert.Empty(t, batch.Paths)
 	assert.NotNil(t, batch.Paths)
 }
+
+func TestReviewPaths_NameMatchingOnRequest(t *testing.T) {
+	t.Parallel()
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	bin := t.TempDir()
+	require.NoError(t, os.Symlink(git, filepath.Join(bin, "git")))
+	started := filepath.Join(t.TempDir(), "gopls-started")
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gopls"), []byte("#!/bin/sh\ntouch "+started+"\nexit 1\n"), 0o755))
+	r := shop(t)
+	c := startClient(t, "PATH="+bin)
+
+	got := c.call(open(1, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "languageServer": false}))
+	require.Nil(t, got.Error, "%+v", got.Error)
+	notes := c.until("review/paths")
+
+	assert.Equal(t, []string{"review/progress", "review/paths"}, methods(notes), "asked for, so nothing is degraded")
+	assertShopPaths(t, lastPaths(t, notes), "name_match")
+	assert.NoFileExists(t, started, "the language server never starts")
+}
