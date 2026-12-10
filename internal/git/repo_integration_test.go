@@ -417,3 +417,36 @@ func TestStat(t *testing.T) {
 		})
 	}
 }
+
+func TestFilesContaining(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("a.go", "func Save() {}\n")
+	f.write("dir/b.go", "x.Save(1)\n")
+	f.write("dir/c.go", "SaveAll()\n")
+	f.write("with space.go", "// Save it\n")
+	at := f.commit("files")
+	f.write("later.go", "Save()\n")
+	f.commit("later")
+	repo := f.open(context.Background())
+
+	tests := []struct {
+		name string
+		word string
+		want []string
+	}{
+		{name: "whole words only, at the commit asked for", word: "Save", want: []string{"a.go", "dir/b.go", "with space.go"}},
+		{name: "no file has it", word: "Load", want: []string{}},
+		{name: "a word that looks like an option", word: "--all", want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repo.FilesContaining(context.Background(), at, tt.word)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

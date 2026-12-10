@@ -62,7 +62,7 @@ review passes its `review` id.
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
-| `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | Matching definitions, ranked, each with path, range and text |
+| `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | The functions and methods with that name, best first, each with its id, path, lines and text |
 | `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
 
 A session holds at most a configured number of open reviews, 100 by default.
@@ -244,6 +244,53 @@ A real answer:
 - **Lines** have no line endings, as in `review/fileDiff`.
 - **Binary files** (a NUL byte in the first 8000, git's test) are error 1008.
   Files over 16 MiB are error 1010.
+
+## review/peek
+
+[review-peek.md](review-peek.md) follows a real session. The definitions of a name the reader sees in the code, so a client can show
+one without leaving the review. It finds functions and methods by name, not
+by type: a call `d.Save()` asks for every `Save`, ranked by what the reader
+wrote and where they are.
+
+```json
+{"jsonrpc": "2.0", "id": 3, "method": "review/peek",
+ "params": {"review": "r1", "side": "head", "name": "Save", "qualifier": "store",
+            "fromPath": "api/users.go"}}
+```
+
+A real answer, for a module with a method `store.DB.Save`, a function
+`cache.Save`, and a function `api.Save` in the reader's own file:
+
+```json
+{
+  "definitions": [
+    {"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "path": "store/db.go",
+     "lines": [5, 10],
+     "text": ["func (d *DB) Save() error {", "\tif d == nil {", "\t\treturn nil", "\t}", "\treturn nil", "}"]},
+    {"id": "go:api.Save", "short": "Save", "package": "api", "path": "api/users.go",
+     "lines": [10, 10], "text": ["func Save() {}"]},
+    {"id": "go:cache.Save", "short": "Save", "package": "cache", "path": "cache/cache.go",
+     "lines": [3, 3], "text": ["func Save() {}"]}
+  ],
+  "truncated": false
+}
+```
+
+- **`name`** is an identifier: letters, digits and underscores. **`qualifier`**
+  is what was written before it, such as `store` in `store.Save` or `DB` in
+  `DB.Save`, if anything.
+- **`fromPath`** is the file the name was read in. It picks the language, so a
+  path no language of the review reads is error -32602, and it ranks nearer
+  definitions first.
+- **Ranking:** first the definitions the qualifier names, by the method's
+  type, the package, or the package's directory; then those in `fromPath`;
+  then those in its directory; then by path and line. A qualifier that names
+  nothing, such as the variable `d` in `d.Save()`, changes nothing.
+- **Search:** the files at that side holding `name` as a whole word, nearest
+  to `fromPath` first, at most 300 of them. `truncated` is true when more had
+  it, so a common name may miss definitions far away.
+- **`lines`** are 1-based and inclusive, and `text` is those lines.
+- **`side`** is `base`, the merge base, or `head`.
 
 ## Notifications
 
