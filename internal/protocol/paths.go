@@ -5,7 +5,6 @@ import "encoding/json"
 const (
 	NotifyProgress = "review/progress"
 	NotifyPaths    = "review/paths"
-	NotifyDegraded = "review/degraded"
 	NotifyFailed   = "review/failed"
 )
 
@@ -84,26 +83,23 @@ type Row struct {
 	Join bool `json:"join"`
 }
 
-type EdgeSource string
+// EdgeKind says whether From calls To, a function or method, or uses it, a
+// type, constant or variable.
+type EdgeKind string
 
 const (
-	EdgeLSP       EdgeSource = "lsp"
-	EdgeNameMatch EdgeSource = "name_match"
+	EdgeCall EdgeKind = "call"
+	EdgeUse  EdgeKind = "use"
 )
 
 type Edge struct {
-	From   string     `json:"from"`
-	To     string     `json:"to"`
-	Source EdgeSource `json:"source"`
-	Via    string     `json:"via,omitempty"`
-	// Lines are where From calls To, in From's file at the head, in order.
+	From string   `json:"from"`
+	To   string   `json:"to"`
+	Kind EdgeKind `json:"kind"`
+	Via  string   `json:"via,omitempty"`
+	// Lines are where From calls or uses To, in From's file at the head, in
+	// order.
 	Lines []int `json:"lines"`
-}
-
-type Degraded struct {
-	Review   ReviewID `json:"review"`
-	Language string   `json:"language"`
-	Reason   string   `json:"reason"`
 }
 
 type Failed struct {

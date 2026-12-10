@@ -315,7 +315,6 @@ the review. None expects an answer.
 | --- | --- | --- |
 | `review/progress` | `review`, `phase` (loading the language server, walking), `language`, counts done and total | While the impact walk runs, a few times a second at most |
 | `review/paths` | `review`, the `nodes` these paths introduce, a batch of finished `paths`, `final` | As paths finish; `final: true` on the last batch, which may be empty |
-| `review/degraded` | `review`, `language`, `reason` | A language server failed and that language fell back to name matching. Clients must show it. |
 | `review/failed` | `review`, `error` | The analysis stopped after `review/open` answered. The diff stays usable; no more paths come. |
 
 A cached review sends its paths as one `final` batch right after `review/open`
@@ -327,16 +326,16 @@ What the server sends today:
   before its answer.
 - **`review/progress`**: `{"review", "phase", "language", "done", "total"}`.
   `phase` is `loading` while the language server loads, then `walking`; while
-  walking, `done` counts functions whose callers have been found, out of
+  walking, `done` counts nodes whose callers or users have been found, out of
   `total` found so far, so `total` grows. Both are 0 while loading.
-- **`review/degraded`**: `{"review", "language", "reason"}`, sent when the
-  language server can't start or fails during the walk, before the walk runs
-  again with name matching. `reason` is the error, for a person to read.
 - **`review/paths`**: all paths come in one `final` batch for now; streaming
   them as they finish comes later. Path ids are `p1`, `p2` and so on, per
   review. A review with no changed functions gets an empty `final` batch.
-- **`review/failed`**: `{"review", "error"}`, where `error` is an error object
-  (`code` -32603 and a `message`).
+- **`review/failed`**: `{"review", "error"}`, where `error` is an error object:
+  `code` 1012 when the language server didn't start or stopped answering
+  (paths need it; there is no guess by name, per
+  [ADR 0014](adr/0014-always-a-language-server.md)), -32603 for anything
+  else, and a `message` saying why.
 - **Closing a review stops its walk.** A notification already on its way can
   still arrive just after `review/close` answers; clients ignore
   notifications for reviews they closed.
@@ -365,11 +364,11 @@ What the server sends today:
         {"node": "go:svc.Service.Create", "depth": 1, "join": true}
       ],
       "edges": [
-        {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "source": "lsp",
+        {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "kind": "call",
          "lines": [14]},
-        {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "source": "lsp",
+        {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "kind": "call",
          "via": "go:svc.Store.Save", "lines": [31, 40]},
-        {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "source": "lsp",
+        {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "kind": "call",
          "lines": [9]}
       ],
       "truncated": false,
@@ -393,10 +392,11 @@ What the server sends today:
   under it. Within one tree a node may appear in several rows when several
   callers reach it.
 - **`changes`** are the path's changed nodes in row order: its steps.
-- **`edges`** has one entry per call. A row's edge runs from the nearest row
-  above it with depth one less. `source` is `lsp`, or `name_match` in a degraded
-  review; `via` names the interface or trait the call goes through. `lines`
-  are every line where `from` calls `to`, in `from`'s file at the head, in
+- **`edges`** has one entry per call or use. A row's edge runs from the
+  nearest row above it with depth one less. `kind` is `call` when `from`
+  calls `to`, a function or method, and `use` when `from` mentions `to`, a
+  type, constant or variable; `via` names the interface or trait the call goes through. `lines`
+  are every line where `from` calls or uses `to`, in `from`'s file at the head, in
   order; there is at least one.
 - **`truncated`** is true when a size or time limit cut the walk short.
 - **`tests`** are the calls from tests into the path's rows, in row order: the
@@ -434,6 +434,7 @@ Every error has a message a client can show, and details in `data`.
 | 1009 | File not found | `review/file` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
 | 1010 | File too large | `review/file` names a file over 16 MiB |
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
+| 1012 | Language server failed | In `review/failed`: the language server didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

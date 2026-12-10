@@ -84,10 +84,10 @@ type pathsBatch struct {
 			Join  bool   `json:"join"`
 		} `json:"rows"`
 		Edges []struct {
-			From   string `json:"from"`
-			To     string `json:"to"`
-			Source string `json:"source"`
-			Lines  []int  `json:"lines"`
+			From  string `json:"from"`
+			To    string `json:"to"`
+			Kind  string `json:"kind"`
+			Lines []int  `json:"lines"`
 		} `json:"edges"`
 		Truncated bool `json:"truncated"`
 		Tests     []struct {
@@ -122,7 +122,7 @@ func methods(notes []notification) []string {
 	return out
 }
 
-func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
+func assertShopPaths(t *testing.T, batch pathsBatch) {
 	t.Helper()
 	assert.Equal(t, "r1", batch.Review)
 	assert.True(t, batch.Final)
@@ -144,7 +144,7 @@ func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
 	}, rows, "the second handler's tree stops where it joins the first")
 	var edges []string
 	for _, e := range path.Edges {
-		assert.Equal(t, source, e.Source, "%s to %s", e.From, e.To)
+		assert.Equal(t, "call", e.Kind, "%s to %s", e.From, e.To)
 		edges = append(edges, fmt.Sprintf("%s>%s%v", e.From, e.To, e.Lines))
 	}
 	assert.Equal(t, []string{
@@ -182,10 +182,10 @@ func TestReviewPaths_FromTheLanguageServer(t *testing.T) {
 	notes := c.until("review/paths")
 
 	assert.Equal(t, []string{"review/progress", "review/paths"}, methods(notes))
-	assertShopPaths(t, lastPaths(t, notes), "lsp")
+	assertShopPaths(t, lastPaths(t, notes))
 }
 
-func TestReviewPaths_FallBackToNameMatchingAndSaySo(t *testing.T) {
+func TestReviewPaths_FailWithoutTheLanguageServer(t *testing.T) {
 	t.Parallel()
 	git, err := exec.LookPath("git")
 	require.NoError(t, err)
@@ -195,23 +195,23 @@ func TestReviewPaths_FallBackToNameMatchingAndSaySo(t *testing.T) {
 	c := startClient(t, "PATH="+bin)
 
 	openShop(t, c, r)
-	notes := c.until("review/paths")
+	notes := c.until("review/failed")
 
-	assert.Equal(t, []string{"review/progress", "review/degraded", "review/progress", "review/paths"}, methods(notes))
-	var degraded struct {
-		Review   string `json:"review"`
-		Language string `json:"language"`
-		Reason   string `json:"reason"`
+	assert.Equal(t, []string{"review/progress", "review/failed"}, methods(notes), "no paths, and no guess at them")
+	var failed struct {
+		Review string `json:"review"`
+		Error  struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	for _, n := range notes {
-		if n.Method == "review/degraded" {
-			require.NoError(t, json.Unmarshal(n.Params, &degraded))
-		}
-	}
-	assert.Equal(t, "r1", degraded.Review)
-	assert.Equal(t, "go", degraded.Language)
-	assert.Contains(t, degraded.Reason, "gopls")
-	assertShopPaths(t, lastPaths(t, notes), "name_match")
+	require.NoError(t, json.Unmarshal(notes[len(notes)-1].Params, &failed))
+	assert.Equal(t, "r1", failed.Review)
+	assert.Equal(t, 1012, failed.Error.Code)
+	assert.Contains(t, failed.Error.Message, "gopls")
+
+	got := c.call(fileDiff(2, "r1", "svc/svc.go"))
+	assert.Nil(t, got.Error, "the review stays open for everything but paths")
 }
 
 func TestReviewPaths_NothingToWalk(t *testing.T) {

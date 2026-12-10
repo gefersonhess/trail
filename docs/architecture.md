@@ -64,9 +64,10 @@ language-server spec, and the server hands that spec to the client.
 5. `review/close`, `shutdown` or the connection closing releases the review and
    cancels its work.
 
-If a language server fails, that language falls back to matching calls by name.
-The server sends `review/degraded` with the reason, and every edge carries its
-source, so a degraded result can never pass for a full one.
+Paths come only from the language servers
+([ADR 0014](adr/0014-always-a-language-server.md)). If one doesn't start or
+stops answering, the walk sends `review/failed` with code 1012 and the
+reason; the rest of the review keeps working.
 
 ## Paths by entry point
 

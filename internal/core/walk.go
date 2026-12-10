@@ -9,38 +9,41 @@ import (
 	"strings"
 )
 
-type EdgeSource int
+// EdgeKind is how a caller depends on what it reaches: it calls a function
+// or method, or it uses a type, constant or variable.
+type EdgeKind int
 
 const (
-	EdgeSourceUnknown EdgeSource = iota
-	EdgeLSP
-	EdgeNameMatch
+	EdgeKindUnknown EdgeKind = iota
+	EdgeCall
+	EdgeUse
 )
 
-func (s EdgeSource) String() string {
-	switch s {
-	case EdgeSourceUnknown:
+func (k EdgeKind) String() string {
+	switch k {
+	case EdgeKindUnknown:
 		return "unknown"
-	case EdgeLSP:
-		return "lsp"
-	case EdgeNameMatch:
-		return "name_match"
+	case EdgeCall:
+		return "call"
+	case EdgeUse:
+		return "use"
 	}
 	return "unknown"
 }
 
-// Call is one call into a function. At is the line of the call inside the
-// caller, which orders a function's children the way its body calls them.
-// Via is the interface or trait method the call goes through, when known.
+// Call is one call into a function, or one use of a type or value. At is its
+// line inside the caller, which orders a function's children the way its
+// body reaches them. Via is the interface or trait method the call goes
+// through, when known.
 type Call struct {
 	Caller Node
 	At     Line
-	Source EdgeSource
+	Kind   EdgeKind
 	Via    NodeID
 }
 
-// CallFinder finds the calls into a function. The language server finds them
-// precisely; name matching finds them when it can't.
+// CallFinder finds what reaches a node: the calls into a function, or the
+// functions that use a type or value.
 type CallFinder interface {
 	Callers(ctx context.Context, fn Node) ([]Call, error)
 }
@@ -55,10 +58,10 @@ type Row struct {
 }
 
 type Edge struct {
-	From   NodeID
-	To     NodeID
-	Source EdgeSource
-	Via    NodeID
+	From NodeID
+	To   NodeID
+	Kind EdgeKind
+	Via  NodeID
 	// Lines are where From calls To, in From's file, in order.
 	Lines []Line
 }
@@ -139,10 +142,10 @@ func Walk(ctx context.Context, changed []Node, finder CallFinder, opts WalkOptio
 // child is a function a caller calls. Its lines, never empty, are where the
 // caller calls it, in order; the first orders a caller's children.
 type child struct {
-	id     NodeID
-	lines  []Line
-	source EdgeSource
-	via    NodeID
+	id    NodeID
+	lines []Line
+	kind  EdgeKind
+	via   NodeID
 }
 
 type walker struct {
@@ -192,14 +195,12 @@ func (w *walker) climb(ctx context.Context, finder CallFinder) error {
 			return fmt.Errorf("walk stopped: %w", err)
 		}
 		callee := w.queue[i]
-		if w.nodes[callee].Kind.Callable() {
-			calls, err := finder.Callers(ctx, w.nodes[callee])
-			if err != nil {
-				return fmt.Errorf("finding callers: %w", err)
-			}
-			for _, call := range calls {
-				w.addCall(callee, call)
-			}
+		calls, err := finder.Callers(ctx, w.nodes[callee])
+		if err != nil {
+			return fmt.Errorf("finding callers: %w", err)
+		}
+		for _, call := range calls {
+			w.addCall(callee, call)
 		}
 		if w.opts.Progress != nil {
 			w.opts.Progress(i+1, len(w.queue))
@@ -238,7 +239,7 @@ func (w *walker) addCall(callee NodeID, call Call) {
 			return
 		}
 	}
-	w.children[caller] = append(w.children[caller], child{id: callee, lines: []Line{call.At}, source: call.Source, via: call.Via})
+	w.children[caller] = append(w.children[caller], child{id: callee, lines: []Line{call.At}, kind: call.Kind, via: call.Via})
 }
 
 func (w *walker) layOut() Impact {
@@ -388,7 +389,7 @@ func (w *walker) trees(entries []NodeID) Path {
 			}
 			if edge := [2]NodeID{id, c.id}; !seenEdge[edge] {
 				seenEdge[edge] = true
-				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Source: c.source, Via: c.via, Lines: slices.Clone(c.lines)})
+				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Kind: c.kind, Via: c.via, Lines: slices.Clone(c.lines)})
 			}
 			visit(c.id, depth+1)
 		}

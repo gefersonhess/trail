@@ -44,8 +44,9 @@ A server gets five minutes (`loadTimeout`) to get there, for every language,
 as decided for the first engine: gopls and rust-analyzer take minutes on large
 work repositories, and a review that waits is better than one that guesses by
 name. If it isn't there by then, or
-the command isn't installed, or it exits, `Start` returns an error. The server
-falls back to name matching and tells the client why.
+the command isn't installed, or it exits, `Start` returns an error. The walk
+fails with `review/failed`, code 1012, and the reason
+([ADR 0014](adr/0014-always-a-language-server.md)).
 
 A server that never got ready is killed at once, since one that didn't answer
 `initialize` won't answer `shutdown`. `Close` on a working server is polite:
@@ -110,6 +111,18 @@ And what `IncomingCalls` returned for `svc.Create`:
 Tests calling a function show up as callers too (`TestCreate` in
 `svc/svc_test.go`). The walk leaves them out with the language's test rule.
 
+## References
+
+A type, constant or variable has no callers: gopls answers
+`prepareCallHierarchy` on a type with nothing. `References(ctx, file, at)`
+asks `textDocument/references` at its name instead, with
+`includeDeclaration` false, and returns each `File` and `Line`, sorted and
+once per line. In the test module, `Café` (declared on line 3 of
+`svc/cafe.go`) comes back as lines 5 and 7: the receiver of `Brew`, and
+`Order` building one. The server's finder maps each line to the function
+declared around it, the same way as a caller's, and leaves out lines outside
+any function.
+
 ## Testing it
 
 The tests run a real gopls, so they're integration tests
@@ -120,6 +133,7 @@ be on `PATH`. They cover:
 - two calls from one caller
 - a method whose line has non-ASCII text before its name
 - an entry point with no callers
+- references to a type, without its declaration, and to a function
 - a position that isn't on a function, and a cancelled request
 - a command that isn't installed (`no-such-language-server`), one that exits
   at once (`false`), and one that never answers (`sleep`)
