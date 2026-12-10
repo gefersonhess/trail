@@ -58,7 +58,7 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `languages` (narrow to these) and `ignore` patterns | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these) and `ignore` patterns | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -100,6 +100,16 @@ also mean it started.
 
 - **The diff runs from the merge base to the head**, so the review shows what
   the head adds, not what the base gained since they forked.
+- **`fetch`**, optional, names a remote of the repository, such as `origin`.
+  The server fetches `base` and `head` from it before resolving them, so a
+  client can open a pull request the repository hasn't fetched:
+  `"fetch": "origin", "base": "main", "head": "refs/pull/123/head"`. A full
+  commit id is fetched as is; any other name lands in the server's own
+  `refs/trail/fetch/<remote>/`, never in a branch, a remote-tracking ref, a
+  tag or `HEAD`. A private GitHub repository over HTTPS needs the server's
+  token ([ADR 0013](adr/0013-fetch-with-a-read-only-token.md)); a failed
+  fetch is error 1011. [review-fetch.md](review-fetch.md) follows a real
+  session.
 - **Files** come in git's order. `status` is `added`, `modified`, `deleted`,
   `renamed` or `copied`. `oldPath` appears only when it differs from `path`; a
   deleted file's `path` is where it was. `language` appears when a supported
@@ -419,6 +429,7 @@ Every error has a message a client can show, and details in `data`.
 | 1008 | Binary file | `review/fileDiff` or `review/file` names a binary file, which has no lines |
 | 1009 | File not found | `review/file` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
 | 1010 | File too large | `review/file` names a file over 16 MiB |
+| 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

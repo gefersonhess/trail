@@ -18,7 +18,10 @@ var ErrRepoKind = errors.New("repo must be {\"path\": ...}")
 type ReviewID string
 
 type OpenParams struct {
-	RepoPath  string
+	RepoPath string
+	// Fetch names a remote to fetch Base and Head from before resolving
+	// them, or is empty to resolve them as the repository has them.
+	Fetch     string
 	Base      string
 	Head      string
 	Languages []string
@@ -28,6 +31,7 @@ type OpenParams struct {
 func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	var wire struct {
 		Repo      *map[string]json.RawMessage `json:"repo"`
+		Fetch     string                      `json:"fetch"`
 		Base      *string                     `json:"base"`
 		Head      *string                     `json:"head"`
 		Languages []string                    `json:"languages"`
@@ -56,6 +60,7 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	}
 	return OpenParams{
 		RepoPath:  path,
+		Fetch:     wire.Fetch,
 		Base:      *wire.Base,
 		Head:      *wire.Head,
 		Languages: wire.Languages,

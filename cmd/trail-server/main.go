@@ -37,9 +37,14 @@ func run() int {
 	defer stop()
 	ctx = logging.With(ctx, log)
 
+	token, err := githubToken()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail-server: %v\n", err)
+		return exitFailed
+	}
 	version := buildVersion()
-	log.Info("server.started", "version", version)
-	err = server.Serve(ctx, os.Stdin, os.Stdout, server.Config{Version: version})
+	log.Info("server.started", "version", version, "github_token", token != "")
+	err = server.Serve(ctx, os.Stdin, os.Stdout, server.Config{Version: version, GitHubToken: token})
 	switch {
 	case errors.Is(err, context.Canceled):
 		log.Info("server.stopped", "reason", "signal")
@@ -50,6 +55,17 @@ func run() int {
 		log.Info("server.stopped", "reason", "input closed")
 	}
 	return exitOK
+}
+
+// githubToken reads TRAIL_GITHUB_TOKEN and removes it from the environment,
+// so the language servers, git and difftastic the server starts don't
+// inherit it. Git gets it only for a fetch (ADR 0013).
+func githubToken() (string, error) {
+	token := os.Getenv("TRAIL_GITHUB_TOKEN")
+	if err := os.Unsetenv("TRAIL_GITHUB_TOKEN"); err != nil {
+		return "", fmt.Errorf("clearing TRAIL_GITHUB_TOKEN: %w", err)
+	}
+	return token, nil
 }
 
 func newLogger(level string) (*slog.Logger, error) {
