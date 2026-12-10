@@ -95,6 +95,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/lsp.md`](docs/lsp.md): the language-server client: the actor, starting and loading, a real gopls session over the wire, and what `IncomingCalls` returns
 - [`docs/name-match.md`](docs/name-match.md): the fallback when no language server can run: call sites, how a call is matched by name, and how close it gets to gopls on this repository
 - [`docs/file-diff.md`](docs/file-diff.md): how `review/fileDiff` lines up a file's two versions, with real difftastic output, the line-diff fallback, and what a client receives from each
+- [`docs/review-file.md`](docs/review-file.md): `review/file` in one real session: the git commands it runs, ranges, the merge base, and every way it says no
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 
 A change to the protocol updates `docs/protocol.md` in the same PR.

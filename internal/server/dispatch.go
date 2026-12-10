@@ -24,6 +24,8 @@ func (s *session) route(method string) handler {
 		return s.fileDiff
 	case protocol.MethodReviewCommits:
 		return s.commits
+	case protocol.MethodReviewFile:
+		return s.file
 	default:
 		return func(context.Context, json.RawMessage) (any, error) {
 			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)

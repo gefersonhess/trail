@@ -118,4 +118,6 @@ const (
 	TooManyReviews      ErrorCode = 1006
 	FileNotInReview     ErrorCode = 1007
 	BinaryFile          ErrorCode = 1008
+	FileNotFound        ErrorCode = 1009
+	FileTooLarge        ErrorCode = 1010
 )

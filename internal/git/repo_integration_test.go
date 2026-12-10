@@ -376,3 +376,44 @@ func TestLog(t *testing.T) {
 		})
 	}
 }
+
+func TestStat(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write("a.txt", "four")
+	f.write("dir/b.txt", "")
+	f.write("with space.txt", "x")
+	at := f.commit("files")
+	repo := f.open(context.Background())
+
+	tests := []struct {
+		name    string
+		path    string
+		want    int64
+		wantErr error
+	}{
+		{name: "a file", path: "a.txt", want: 4},
+		{name: "an empty file in a directory", path: "dir/b.txt", want: 0},
+		{name: "a name with a space", path: "with space.txt", want: 1},
+		{name: "a missing path", path: "nope.txt", wantErr: git.ErrFileNotFound},
+		{name: "a directory", path: "dir", wantErr: git.ErrFileNotFound},
+		{name: "a path with a newline", path: "a.txt\nb", wantErr: git.ErrFileNotFound},
+		{name: "a path out of the repository", path: "../a.txt", wantErr: git.ErrFileNotFound},
+		{name: "a path that isn't clean", path: "./a.txt", wantErr: git.ErrFileNotFound},
+		{name: "an absolute path", path: "/a.txt", wantErr: git.ErrFileNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repo.Stat(context.Background(), at, tt.path)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
