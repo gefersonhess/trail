@@ -96,7 +96,6 @@ type Edge struct {
 	From string   `json:"from"`
 	To   string   `json:"to"`
 	Kind EdgeKind `json:"kind"`
-	Via  string   `json:"via,omitempty"`
 	// Lines are where From calls or uses To, in From's file at the head, in
 	// order.
 	Lines []int `json:"lines"`

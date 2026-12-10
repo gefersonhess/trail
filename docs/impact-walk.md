@@ -148,5 +148,3 @@ What to notice:
 
 - Stream paths as they finish. `Walk` returns them together; the server sends
   them as one final `review/paths` batch ([review-paths.md](review-paths.md)).
-- Fill `via`. The language server's call hierarchy doesn't say when a call
-  goes through an interface, so `via` stays empty until a finder can tell.

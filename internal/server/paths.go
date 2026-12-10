@@ -174,7 +174,6 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 				From:  string(e.From),
 				To:    string(e.To),
 				Kind:  protocol.EdgeKind(e.Kind.String()),
-				Via:   string(e.Via),
 				Lines: lines(e.Lines),
 			})
 		}
