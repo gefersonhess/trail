@@ -104,9 +104,10 @@ also mean it started.
   The server fetches `base` and `head` from it before resolving them, so a
   client can open a pull request the repository hasn't fetched:
   `"fetch": "origin", "base": "main", "head": "refs/pull/123/head"`. A full
-  commit id is fetched as is; any other name lands in the server's own
-  `refs/trail/fetch/<remote>/`, never in a branch, a remote-tracking ref, a
-  tag or `HEAD`. A private GitHub repository over HTTPS needs the server's
+  commit id is fetched as is; any other name lands in a ref of the server's
+  own under `refs/trail/fetch/` just long enough to be resolved, then is
+  deleted. No branch, remote-tracking ref, tag or `HEAD` changes, and no ref
+  is left behind. A private GitHub repository over HTTPS needs the server's
   token ([ADR 0013](adr/0013-fetch-with-a-read-only-token.md)); a failed
   fetch is error 1011. [review-fetch.md](review-fetch.md) follows a real
   session.

@@ -18,15 +18,16 @@ A repository playing GitHub has `main` and pull request 123's head, which
 like on GitHub is a ref under `refs/pull/` that no branch points at:
 
 ```
-4a9d551 commit  refs/heads/main
-83fad65 commit  refs/pull/123/head
+a7615fd commit  refs/heads/main
+f73ce71 commit  refs/pull/123/head
 ```
 
 The reviewer's clone has it as `origin` and has only `main`:
 
 ```
-4a9d551 commit  refs/heads/main
-4a9d551 commit  refs/remotes/origin/main
+a7615fd commit  refs/heads/main
+a7615fd commit  refs/remotes/origin/HEAD
+a7615fd commit  refs/remotes/origin/main
 ```
 
 The server runs with a token, as it would for a private repository:
@@ -59,11 +60,12 @@ git -C <repo> -c core.quotePath=true --no-pager remote
 
 Then, for each name, that git can store it where it will go. A name starting
 with `-` or `+` is refused before this, since git would read it as an option or
-a forced refspec:
+a forced refspec. `70c10bfb9340275d` names this one fetch: it's random,
+so two reviews fetching `main` at once each have their own refs:
 
 ```sh
-git -C <repo> ... check-ref-format refs/trail/fetch/origin/main
-git -C <repo> ... check-ref-format refs/trail/fetch/origin/pull/123/head
+git -C <repo> ... check-ref-format refs/trail/fetch/70c10bfb9340275d/origin/main
+git -C <repo> ... check-ref-format refs/trail/fetch/70c10bfb9340275d/origin/pull/123/head
 ```
 
 Then one fetch for both:
@@ -73,13 +75,12 @@ git -C <repo> -c core.quotePath=true --no-pager \
   -c credential.helper= \
   -c 'credential.https://github.com.helper=!f() { test "$1" = get || return 0; echo username=x-access-token; echo "password=$TRAIL_GIT_TOKEN"; }; f' \
   fetch --quiet --no-tags --no-write-fetch-head --refmap= --end-of-options origin \
-  +main:refs/trail/fetch/origin/main \
-  +refs/pull/123/head:refs/trail/fetch/origin/pull/123/head
+  +main:refs/trail/fetch/70c10bfb9340275d/origin/main \
+  +refs/pull/123/head:refs/trail/fetch/70c10bfb9340275d/origin/pull/123/head
 ```
 
-- **The refspecs** store each name under `refs/trail/fetch/origin/`, with a
-  leading `refs/` dropped. `+` lets a later fetch move them when the pull
-  request is pushed again.
+- **The refspecs** store each name under `refs/trail/fetch/70c10bfb9340275d/origin/`,
+  with a leading `refs/` dropped, only until they're resolved below.
 - **`--refmap=`**, empty, stops git from also updating
   `refs/remotes/origin/main`, which it otherwise does for a name the remote's
   configured refspec covers. **`--no-tags`** fetches no tags, and
@@ -92,12 +93,20 @@ git -C <repo> -c core.quotePath=true --no-pager \
   machine can see. GitHub takes any username with a token as the password.
   For any other remote, here a directory on disk, the helper isn't asked.
 
-Then the review resolves the fetched refs and goes on as usual:
+Then it resolves the fetched refs to commits and deletes them, both in one
+`update-ref --stdin` (`delete <ref>` per line), and the review goes on from
+the commits as usual:
 
 ```sh
-git -C <repo> ... rev-parse --verify --quiet --end-of-options refs/trail/fetch/origin/main^{commit}
-git -C <repo> ... rev-parse --verify --quiet --end-of-options refs/trail/fetch/origin/pull/123/head^{commit}
+git -C <repo> ... rev-parse --verify --quiet --end-of-options refs/trail/fetch/70c10bfb9340275d/origin/main^{commit}
+git -C <repo> ... rev-parse --verify --quiet --end-of-options refs/trail/fetch/70c10bfb9340275d/origin/pull/123/head^{commit}
+git -C <repo> ... update-ref --stdin
+git -C <repo> ... rev-parse --verify --quiet --end-of-options a7615fdc522dee18ba6edf82e643710a635810dd^{commit}
+git -C <repo> ... rev-parse --verify --quiet --end-of-options f73ce71e4421196337ce400d872f99bbb0844fa9^{commit}
 ```
+
+The refs are deleted whether the fetch worked or not; if deleting them fails,
+the server logs `fetch.refs_not_deleted` and the review goes on.
 
 ### The answer
 
@@ -105,9 +114,9 @@ The same as any `review/open`, here:
 
 ```json
 {"review": "r1",
- "commits": {"base": "4a9d551ee399ea0c78737920aef06400810d0371",
-             "head": "83fad654aefddca648cb28706babaaa24dc04421",
-             "mergeBase": "4a9d551ee399ea0c78737920aef06400810d0371"},
+ "commits": {"base": "a7615fdc522dee18ba6edf82e643710a635810dd",
+             "head": "f73ce71e4421196337ce400d872f99bbb0844fa9",
+             "mergeBase": "a7615fdc522dee18ba6edf82e643710a635810dd"},
  "files": [{"path": "api/users.go", ...}],
  "nodes": [{"id": "go:api.CreateUser", ...}], ...}
 ```
@@ -115,15 +124,18 @@ The same as any `review/open`, here:
 ### What changed in the repository
 
 ```
-4a9d551 commit  refs/heads/main
-4a9d551 commit  refs/remotes/origin/main
-4a9d551 commit  refs/trail/fetch/origin/main
-83fad65 commit  refs/trail/fetch/origin/pull/123/head
+a7615fd commit  refs/heads/main
+a7615fd commit  refs/remotes/origin/HEAD
+a7615fd commit  refs/remotes/origin/main
 ```
 
-Two refs under `refs/trail/fetch/`, and the objects they need. The branch,
-the remote-tracking ref, the tags, the work tree and `HEAD` are as they were.
-The refs stay until removed: `git for-each-ref refs/trail/` lists them, and
+No refs: only the objects of the fetched commits were added. The branch,
+the remote-tracking refs, the tags, the work tree and `HEAD` are as they
+were. Nothing points at the pull request's commits now, but git keeps
+unreachable objects for two weeks before `git gc` prunes them
+(`gc.pruneExpire`), far longer than a review; reopening a review fetches
+them again anyway. Servers before this change left their refs under
+`refs/trail/fetch/<remote>/`; `git for-each-ref refs/trail/` lists them and
 `git update-ref -d <ref>` removes one.
 
 ## The token
