@@ -70,6 +70,12 @@ type Node struct {
 	// Hunks are the hunks that touch the node, in diff order: what a reviewer
 	// must see before the node counts as reviewed.
 	Hunks []HunkID
+	// BaseStart and BaseEnd are where the node was in the base: set for a
+	// changed node, the same as Start and End for a deleted one, and zero for
+	// an added or context node.
+	BaseStart, BaseEnd Line
+	// Test is true when the node is in a test file.
+	Test bool
 }
 
 // ServerSpec is how to start a language's server, described as data so the
@@ -104,9 +110,11 @@ func ChangedNodes(file File, base, head []Function) []Node {
 		}
 	}
 
-	inBase := map[NodeID]bool{}
+	inBase := map[NodeID]Function{}
 	for _, f := range base {
-		inBase[f.ID] = true
+		if _, ok := inBase[f.ID]; !ok {
+			inBase[f.ID] = f
+		}
 	}
 	var nodes []Node
 	seen := map[NodeID]bool{}
@@ -116,11 +124,15 @@ func ChangedNodes(file File, base, head []Function) []Node {
 		}
 		seen[f.ID] = true
 		status := NodeAdded
-		if inBase[f.ID] {
+		old, changed := inBase[f.ID]
+		if changed {
 			status = NodeChanged
 		}
 		node := nodeOf(f, file.Path, status)
 		node.Hunks = touched[f.ID]
+		if changed {
+			node.BaseStart, node.BaseEnd = old.Start, old.End
+		}
 		nodes = append(nodes, node)
 	}
 	var deleted []Node
@@ -131,6 +143,7 @@ func ChangedNodes(file File, base, head []Function) []Node {
 		seen[f.ID] = true
 		node := nodeOf(f, file.OldPath, NodeDeleted)
 		node.Hunks = touched[f.ID]
+		node.BaseStart, node.BaseEnd = f.Start, f.End
 		deleted = append(deleted, node)
 	}
 

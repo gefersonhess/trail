@@ -154,3 +154,26 @@ func TestChangedNodes_ListEachNodesHunks(t *testing.T) {
 		"Old": {"h3"},
 	}, hunks)
 }
+
+func TestChangedNodes_KeepWhereEachNodeWasInTheBase(t *testing.T) {
+	t.Parallel()
+	file := core.File{Path: "a.go", OldPath: "a.go", Status: core.FileModified, Hunks: []core.Hunk{
+		{ID: "h1", Old: span(4, 1), New: span(6, 1)},
+		{ID: "h2", Old: span(10, 1), New: span(12, 0)},
+		{ID: "h3", Old: span(12, 0), New: span(15, 2)},
+	}}
+	base := []core.Function{fn("Changed", 3, 5), fn("Gone", 9, 11)}
+	head := []core.Function{fn("Changed", 5, 8), fn("New", 14, 17)}
+
+	nodes := core.ChangedNodes(file, base, head)
+
+	ranges := map[core.NodeID][4]core.Line{}
+	for _, n := range nodes {
+		ranges[n.ID] = [4]core.Line{n.Start, n.End, n.BaseStart, n.BaseEnd}
+	}
+	assert.Equal(t, map[core.NodeID][4]core.Line{
+		"Changed": {5, 8, 3, 5},
+		"New":     {14, 17, 0, 0},
+		"Gone":    {9, 11, 9, 11},
+	}, ranges, "a changed node has both ranges, an added one only the head's, a deleted one the base's twice")
+}
