@@ -1,4 +1,6 @@
 local engine = require("trail.engine")
+local github = require("trail.github")
+local worktree = require("trail.worktree")
 local diffview = require("trail.diffview")
 local help = require("trail.help")
 local peek = require("trail.peek")
@@ -240,7 +242,7 @@ local function open_definition(match, side, filetype)
     peek.open_lines(match, filetype, string.format(" base  %s:%d  ·  read-only, no LSP  ·  :q closes ", match.path, match.start))
     return
   end
-  engine.request("checkout", { repo = state.repo, commit = state.review.head_commit }, function(err, checkout)
+  worktree.checkout({ repo = state.repo, commit = state.review.head_commit }, function(err, checkout)
     if err then
       vim.notify("trail: " .. err.message, vim.log.levels.ERROR)
       return
@@ -682,7 +684,7 @@ end
 ---Posts a reply to a review thread and resolves or reopens it, either or both.
 local function update_thread(t, body, change, done)
   local replying = state
-  engine.request("update_thread", {
+  github.request("update_thread", {
     repo = state.repo,
     url = state.pr_url,
     number = state.pr,
@@ -713,7 +715,7 @@ local function post_now(c, done)
     return update_thread({ id = c.reply_to, path = c.file, line = c.line }, c.body, nil, done)
   end
   local posting = state
-  engine.request("post_comment", {
+  github.request("post_comment", {
     repo = state.repo,
     url = state.pr_url,
     number = state.pr,
@@ -823,7 +825,7 @@ load_threads = function()
     return
   end
   local loading = state
-  engine.request("review_threads", { repo = state.repo, url = state.pr_url, number = state.pr }, function(err, list)
+  github.request("review_threads", { repo = state.repo, url = state.pr_url, number = state.pr }, function(err, list)
     if state ~= loading then
       return
     end
@@ -889,7 +891,7 @@ local function submit_review(done)
     local commit = state.full_head or state.review.head_commit
     local submitting = state
     vim.notify("trail: submitting the review…", vim.log.levels.INFO)
-    engine.request("submit_review", {
+    github.request("submit_review", {
       repo = state.repo,
       url = state.pr_url,
       number = state.pr,
@@ -1417,7 +1419,7 @@ local function load()
     return review_range()
   end
   local loading = state
-  engine.request("pull_request", { repo = state.repo, number = state.pr }, function(err, pr)
+  github.request("pull_request", { repo = state.repo, number = state.pr }, function(err, pr)
     if state ~= loading then
       return
     end
@@ -1438,13 +1440,13 @@ end
 local function pick_pull_request(root)
   if vim.g.trail_app then
     return require("trail.pulls").show(function(cb)
-      engine.request("pull_requests", { repo = root }, cb)
+      github.request("pull_requests", { repo = root }, cb)
     end, function(number)
       M.open("#" .. number)
     end)
   end
   vim.notify("trail: listing open pull requests…", vim.log.levels.INFO)
-  engine.request("pull_requests", { repo = root }, function(err, list)
+  github.request("pull_requests", { repo = root }, function(err, list)
     if err then
       vim.notify("trail: " .. err.message, vim.log.levels.ERROR)
       return

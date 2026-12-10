@@ -1567,7 +1567,7 @@ end
 -- An engine that stops while working out the impact: the screen says so instead of waiting forever.
 -- Submitting a pull request review to GitHub from the send screen.
 do
-  local eng = require("trail.engine")
+  local eng = require("trail.github")
   local real_request = eng.request
   local function rev(ref)
     return vim.trim(vim.fn.system({ "git", "-C", repo, "rev-parse", ref }))
