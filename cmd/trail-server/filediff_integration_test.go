@@ -182,3 +182,27 @@ func TestReviewFileDiff_Errors(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewFileDiff_FileTooLarge(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x\n", 9<<20)
+	r := newRepo(t)
+	r.write(map[string]string{"grown.txt": "x\n", "shrunk.txt": big})
+	r.commit("base")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(map[string]string{"grown.txt": big, "shrunk.txt": "x\n"})
+	r.commit("feature")
+	c := startClient(t)
+	got := c.call(open(1, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature"}))
+	require.Nil(t, got.Error, "%+v", got.Error)
+
+	for i, path := range []string{"grown.txt", "shrunk.txt"} {
+		t.Run(path, func(t *testing.T) {
+			got := c.call(fileDiff(i+2, "r1", path))
+
+			require.NotNil(t, got.Error)
+			assert.Equal(t, 1010, got.Error.Code, got.Error.Message)
+			assert.Contains(t, got.Error.Message, path)
+		})
+	}
+}
