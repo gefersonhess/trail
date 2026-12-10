@@ -3,6 +3,16 @@ package core
 // Commit is a full git object id.
 type Commit string
 
+// CommitInfo describes a commit in a list of them. Date is the committer
+// date in strict ISO 8601, as git writes it.
+type CommitInfo struct {
+	ID      Commit
+	Short   string
+	Subject string
+	Author  string
+	Date    string
+}
+
 // Line is a 1-based line number.
 type Line int
 

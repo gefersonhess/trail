@@ -17,6 +17,8 @@ var (
 	ErrNotRepository   = errors.New("not a git repository")
 	ErrUnknownRevision = errors.New("unknown revision")
 	ErrNoMergeBase     = errors.New("no common history")
+
+	errLogFields = errors.New("git log wrote an incomplete commit")
 )
 
 // Exit codes git uses for the cases these functions tell apart.
@@ -132,6 +134,40 @@ func (r *Repo) Diff(ctx context.Context, from, to core.Commit) ([]core.File, err
 		return nil, fmt.Errorf("diffing commits: %w", describe(waitErr, &stderr))
 	}
 	return files, nil
+}
+
+// logFormat writes logFields fields per commit.
+const (
+	logFormat = "tformat:%H%x00%h%x00%s%x00%an%x00%cI"
+	logFields = 5
+)
+
+// Log lists the commits reachable from to but not from from, oldest first.
+// Fields and commits are separated by NUL, which a commit message can't hold.
+func (r *Repo) Log(ctx context.Context, from, to core.Commit) ([]core.CommitInfo, error) {
+	out, err := run(ctx, r.root, "log", "-z", "--reverse", "--no-color", "--format="+logFormat,
+		"--end-of-options", string(from)+".."+string(to))
+	if err != nil {
+		return nil, fmt.Errorf("listing commits: %w", err)
+	}
+	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+	if len(out) == 0 {
+		fields = nil
+	}
+	if len(fields)%logFields != 0 {
+		return nil, fmt.Errorf("listing commits: %w", errLogFields)
+	}
+	commits := make([]core.CommitInfo, 0, len(fields)/logFields)
+	for i := 0; i < len(fields); i += logFields {
+		commits = append(commits, core.CommitInfo{
+			ID:      core.Commit(fields[i]),
+			Short:   fields[i+1],
+			Subject: fields[i+2],
+			Author:  fields[i+3],
+			Date:    fields[i+4],
+		})
+	}
+	return commits, nil
 }
 
 // ReadFile returns a file's contents at a commit. path is relative to the

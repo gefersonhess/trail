@@ -63,7 +63,7 @@ review passes its `review` id.
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional line range | The text |
 | `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | Matching definitions, ranked, each with path, range and text |
-| `review/commits` | `review` | The commits between base and head. Reviewing a range of them means opening a new review. |
+| `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
 
 A session holds at most a configured number of open reviews, 100 by default.
 New commits on the branch mean closing the review and opening a new one; stable
@@ -180,6 +180,39 @@ engines.
   rows lined up by the hunks and no changed lines.
 - **Text is sent as JSON strings**, so bytes that aren't valid UTF-8 become
   U+FFFD and byte ranges on such lines may not match what the client shows.
+
+## review/commits
+
+[review-commits.md](review-commits.md) follows a real session. The commits the review covers: those reachable from the head but not from the
+merge base, oldest first. A commit `base` gained after the branch forked isn't
+one of them. A client lists them so the reviewer can narrow the review to some,
+which means opening a new review with that range.
+
+```json
+{"jsonrpc": "2.0", "id": 3, "method": "review/commits", "params": {"review": "r1"}}
+```
+
+A real answer for a branch with two commits, while `main` moved on with a
+third:
+
+```json
+{
+  "commits": [
+    {"id": "99bcc176881ec660fc59e9d518f1a702f251235e", "short": "99bcc17",
+     "subject": "feat(api): validate user names", "author": "Ana Lima",
+     "date": "2026-12-09T21:07:13+00:00"},
+    {"id": "748f82cc3af38961213628471fa8756f9a51f16e", "short": "748f82c",
+     "subject": "test(api): cover empty names", "author": "Ana Lima",
+     "date": "2026-12-09T21:07:13+00:00"}
+  ]
+}
+```
+
+- **`short`** is git's abbreviation, at least 7 characters and longer when the
+  repository needs it to stay unique.
+- **`subject`** is the first line of the message.
+- **`date`** is the committer date in strict ISO 8601, with its offset.
+- Merge commits on the branch are listed too.
 
 ## Notifications
 
