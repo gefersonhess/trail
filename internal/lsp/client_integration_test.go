@@ -94,6 +94,19 @@ func (café *Café) Brew() {}
 func Order() { (&Café{}).Brew() }
 `
 
+const storeSource = `package svc
+
+type Saver interface {
+	Save() error
+}
+
+type Store struct{}
+
+func (s *Store) Save() error { return nil }
+
+func Handle(s Saver) error { return s.Save() }
+`
+
 func TestClient_WithGopls(t *testing.T) {
 	t.Parallel()
 	dir := module(t, map[string]string{
@@ -101,6 +114,7 @@ func TestClient_WithGopls(t *testing.T) {
 		"svc/svc_test.go": testSource,
 		"api/users.go":    apiSource,
 		"svc/cafe.go":     unicodeSource,
+		"svc/store.go":    storeSource,
 	})
 	ctx := context.Background()
 	client, err := lsp.Start(ctx, gopls, dir)
@@ -182,6 +196,14 @@ func TestClient_WithGopls(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []lsp.Reference{{File: "svc/svc.go", Line: 4}, {File: "svc/svc.go", Line: 5}}, refs)
+	})
+	t.Run("a call through an interface is an incoming call of the method behind it", func(t *testing.T) {
+		t.Parallel()
+
+		callers, err := client.IncomingCalls(ctx, "svc/store.go", at(t, storeSource, "Save"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []caller{{File: "svc/store.go", Name: "Handle", Line: 11, Calls: []core.Line{11}}}, summarize(callers))
 	})
 	t.Run("a position that isn't on a function", func(t *testing.T) {
 		t.Parallel()

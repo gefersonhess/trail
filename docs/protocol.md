@@ -373,7 +373,7 @@ What the server sends today:
         {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "kind": "call",
          "lines": [14]},
         {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "kind": "call",
-         "via": "go:svc.Store.Save", "lines": [31, 40]},
+         "lines": [31, 40]},
         {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "kind": "call",
          "lines": [9]}
       ],
@@ -401,9 +401,10 @@ What the server sends today:
 - **`edges`** has one entry per call or use. A row's edge runs from the
   nearest row above it with depth one less. `kind` is `call` when `from`
   calls `to`, a function or method, and `use` when `from` mentions `to`, a
-  type, constant or variable; `via` names the interface or trait the call goes through. `lines`
-  are every line where `from` calls or uses `to`, in `from`'s file at the head, in
-  order; there is at least one.
+  type, constant or variable. A call through an interface is an edge to each
+  method behind it that the language server finds, the same as a direct call.
+  `lines` are every line where `from` calls or uses `to`, in `from`'s file at
+  the head, in order; there is at least one.
 - **`truncated`** is true when a size or time limit cut the walk short.
 - **`tests`** are the calls from tests into the path's rows, in row order: the
   test, the node it calls, and the lines in the test's file where it calls it.

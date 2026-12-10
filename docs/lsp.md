@@ -111,6 +111,12 @@ And what `IncomingCalls` returned for `svc.Create`:
 Tests calling a function show up as callers too (`TestCreate` in
 `svc/svc_test.go`). The walk leaves them out with the language's test rule.
 
+Calls through an interface are callers too: gopls counts `s.Save()` on a
+`Saver` as an incoming call of every `Save` method behind it, so a change to
+one implementation is reached from the code calling the interface. In the
+test module, `Handle(s Saver)` (`svc/store.go`, line 11) comes back as a
+caller of `(*Store).Save`.
+
 ## References
 
 A type, constant or variable has no callers: gopls answers
@@ -133,6 +139,7 @@ be on `PATH`. They cover:
 - two calls from one caller
 - a method whose line has non-ASCII text before its name
 - an entry point with no callers
+- a call through an interface, as a caller of the method behind it
 - references to a type, without its declaration, and to a function
 - a position that isn't on a function, and a cancelled request
 - a command that isn't installed (`no-such-language-server`), one that exits

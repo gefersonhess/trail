@@ -351,9 +351,9 @@ func TestWalk_Edges(t *testing.T) {
 	shared := g.node("Shared", "s.go", 1)
 	g.call("Main", "A", 2)
 	g.calls["Shared"] = append(g.calls["Shared"],
-		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
-		core.Call{Caller: g.nodes["A"], At: 4, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
-		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
+		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall},
+		core.Call{Caller: g.nodes["A"], At: 4, Kind: core.EdgeCall},
+		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall},
 	)
 
 	impact, err := core.Walk(context.Background(), []core.Node{changed(shared)}, g, core.WalkOptions{})
@@ -362,7 +362,7 @@ func TestWalk_Edges(t *testing.T) {
 	require.Len(t, impact.Paths, 1)
 	assert.Equal(t, []core.Edge{
 		{From: "Main", To: "A", Kind: core.EdgeCall, Lines: []core.Line{2}},
-		{From: "A", To: "Shared", Kind: core.EdgeCall, Via: "go:svc.Store.Save", Lines: []core.Line{4, 7}},
+		{From: "A", To: "Shared", Kind: core.EdgeCall, Lines: []core.Line{4, 7}},
 	}, impact.Paths[0].Edges)
 }
 
