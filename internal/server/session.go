@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"sync"
 
+	"github.com/gefersonhess/trail-server/internal/git"
 	"github.com/gefersonhess/trail-server/internal/guard"
 	"github.com/gefersonhess/trail-server/internal/logging"
 	"github.com/gefersonhess/trail-server/internal/protocol"
@@ -26,6 +27,9 @@ const serverName = "trail-server"
 
 type Config struct {
 	Version string
+	// GitHubToken authenticates fetches from github.com over HTTPS, for
+	// review/open's fetch. Empty leaves git's own credentials in charge.
+	GitHubToken string
 	// MaxReviews is how many reviews the session may hold open; 0 means
 	// the protocol's default of 100.
 	MaxReviews int
@@ -45,6 +49,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		version:    cfg.Version,
 		languages:  builtinLanguages(),
 		reviews:    newReviews(cfg.MaxReviews),
+		fetchAs:    credentials(cfg.GitHubToken),
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
 		writerDone: make(chan struct{}),
@@ -91,6 +96,7 @@ type session struct {
 	version    string
 	languages  []language
 	reviews    *reviews
+	fetchAs    git.Credentials
 	phase      phase
 	outbox     chan []byte
 	writerDone chan struct{}

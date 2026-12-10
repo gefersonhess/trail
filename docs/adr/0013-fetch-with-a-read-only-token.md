@@ -117,7 +117,8 @@ requests, issues or checks: those calls are the client's.
   client. Other remotes' credentials are git's usual ones.
 - **Errors.** A fetch that fails, such as an unknown remote, a ref the remote
   doesn't have, or credentials it refuses, is error 1011 with git's message.
-  A ref the fetch found but that doesn't resolve is the usual 1001.
+  A ref the fetch found but that doesn't resolve to a commit is the usual
+  1003, commit not found.
 - **Limits.** A fetch is bounded by the request's context, like every git
   command. A missing token doesn't stop the server from starting.
 

@@ -112,11 +112,22 @@ func (s *session) read(ctx context.Context, params protocol.OpenParams) (*review
 	if err != nil {
 		return nil, fmt.Errorf("opening repository: %w", err)
 	}
-	base, err := resolve(ctx, repo, "base", params.Base)
+	baseRev, headRev := params.Base, params.Head
+	if params.Fetch != "" {
+		fetched, err := repo.Fetch(ctx, params.Fetch, []string{params.Base, params.Head}, s.fetchAs)
+		if errors.Is(err, git.ErrUnknownRemote) || errors.Is(err, git.ErrFetchFailed) {
+			return nil, protocol.NewError(protocol.FetchFailed, fmt.Sprintf("fetching from %s: %v", params.Fetch, err))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("fetching: %w", err)
+		}
+		baseRev, headRev = fetched[0], fetched[1]
+	}
+	base, err := resolve(ctx, repo, "base", baseRev)
 	if err != nil {
 		return nil, fmt.Errorf("resolving base: %w", err)
 	}
-	head, err := resolve(ctx, repo, "head", params.Head)
+	head, err := resolve(ctx, repo, "head", headRev)
 	if err != nil {
 		return nil, fmt.Errorf("resolving head: %w", err)
 	}
@@ -264,4 +275,15 @@ func underDir(dir, file string) bool {
 	}
 	matched, _ := path.Match(dir, strings.Join(parts[:depth], "/"))
 	return matched
+}
+
+// githubURL is the host the configured token is for. GitHub Enterprise hosts
+// would need their own setting (ADR 0013).
+const githubURL = "https://github.com"
+
+func credentials(token string) git.Credentials {
+	if token == "" {
+		return git.Credentials{}
+	}
+	return git.Credentials{URL: githubURL, Token: token}
 }

@@ -234,13 +234,21 @@ func (r *Repo) ReadFile(ctx context.Context, at core.Commit, path string) ([]byt
 
 func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := command(ctx, dir, args...)
-	var stdout, stderr bytes.Buffer
+	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, describe(err, &stderr)
+	if err := runCommand(cmd); err != nil {
+		return nil, err
 	}
 	return stdout.Bytes(), nil
+}
+
+func runCommand(cmd *exec.Cmd) error {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return describe(err, &stderr)
+	}
+	return nil
 }
 
 func command(ctx context.Context, dir string, args ...string) *exec.Cmd {

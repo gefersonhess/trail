@@ -12,3 +12,31 @@ they follow and the design documents.
 go run ./cmd/trail-server   # speaks JSON-RPC on stdin and stdout
 scripts/check               # format, lint, nilaway, race tests, govulncheck: the gate CI runs
 ```
+
+## Configuration
+
+The server reads its environment once, at startup.
+
+| Variable | What it does |
+| --- | --- |
+| `TRAIL_LOG` | Log level on stderr: `debug`, `info` (the default), `warn` or `error`. |
+| `TRAIL_GITHUB_TOKEN` | A GitHub personal access token, used only to fetch from private repositories on `github.com` over HTTPS when a client opens a review with `fetch`. Optional: public repositories and SSH remotes need none. The server removes it from its environment at startup, so nothing it starts inherits it. |
+
+### The token's scopes
+
+Create a fine-grained personal access token with:
+
+| Setting | Value |
+| --- | --- |
+| Repository access | Only select repositories: the ones you review |
+| Contents | Read-only |
+| Metadata | Read-only (GitHub adds it automatically) |
+| Every other permission | No access |
+| Expiration | Set one |
+
+That reads code, branches and pull request refs, and can't push, comment or
+approve. A classic token needs the `repo` scope, which can read and write
+every repository you can reach; use one only where a fine-grained token can't
+reach the repository, such as an outside collaborator's access to an
+organization's repository. [ADR 0013](docs/adr/0013-fetch-with-a-read-only-token.md)
+explains the choice.
