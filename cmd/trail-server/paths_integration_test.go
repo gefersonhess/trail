@@ -90,6 +90,12 @@ type pathsBatch struct {
 			Lines  []int  `json:"lines"`
 		} `json:"edges"`
 		Truncated bool `json:"truncated"`
+		Tests     []struct {
+			Test  string `json:"test"`
+			Calls string `json:"calls"`
+			Lines []int  `json:"lines"`
+		} `json:"tests"`
+		Untested []string `json:"untested"`
 	} `json:"paths"`
 }
 
@@ -154,7 +160,15 @@ func assertShopPaths(t *testing.T, batch pathsBatch, source string) {
 		"go:api.CreateUser":      "context",
 		"go:api.AdminCreateUser": "context",
 		"go:svc.Create":          "context",
-	}, nodes)
+		"go:svc.TestCreate":      "context",
+	}, nodes, "the test is a node, so a client can name it")
+	var tests []string
+	for _, c := range path.Tests {
+		tests = append(tests, fmt.Sprintf("%s>%s%v", c.Test, c.Calls, c.Lines))
+	}
+	assert.Equal(t, []string{"go:svc.TestCreate>go:svc.Create[5]"}, tests, "the test calling into the path, not an entry point")
+	assert.Empty(t, path.Untested, "TestCreate reaches validate through Create")
+	assert.NotNil(t, path.Untested, "an empty list, not null")
 }
 
 func TestReviewPaths_FromTheLanguageServer(t *testing.T) {

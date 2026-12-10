@@ -181,6 +181,8 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 			Rows:      make([]protocol.Row, 0, len(p.Rows)),
 			Edges:     make([]protocol.Edge, 0, len(p.Edges)),
 			Truncated: p.Truncated,
+			Tests:     make([]protocol.TestCall, 0, len(p.Tests)),
+			Untested:  ids(p.Untested),
 		}
 		for _, r := range p.Rows {
 			path.Rows = append(path.Rows, protocol.Row{Node: string(r.Node), Depth: r.Depth, Join: r.Join})
@@ -193,6 +195,9 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 				Via:    string(e.Via),
 				Lines:  lines(e.Lines),
 			})
+		}
+		for _, c := range p.Tests {
+			path.Tests = append(path.Tests, protocol.TestCall{Test: string(c.Test), Calls: string(c.Calls), Lines: lines(c.Lines)})
 		}
 		batch.Paths = append(batch.Paths, path)
 	}

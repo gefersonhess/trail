@@ -25,8 +25,9 @@ way its body calls them.
 1. **Climb.** Starting from the changed nodes, ask for the callers of each
    function the walk has found, breadth first, until every function found has
    been asked once. Deleted nodes are skipped: nothing in the head can call
-   them. A function calling itself is ignored, and so are calls from test
-   files (`opts.IsTest`).
+   them. A function calling itself is ignored. A call from a test file
+   (`opts.IsTest`) doesn't make a caller: it's kept as a test call, and the
+   walk never asks for a test's own callers.
 2. **Entry points.** A walked function nothing calls is an entry point. They're
    ordered by file and line. A change that no entry point reaches is inside a
    cycle of calls, and it becomes an entry point itself.
@@ -40,6 +41,9 @@ way its body calls them.
    shows every way in without repeating what's below. The row limit covers
    all of a path's trees.
 5. **Order.** Paths with more changes come first.
+6. **Tests.** Each path lists the test calls into its rows, in row order, and
+   the changes no test reaches. A test reaches every change below the function
+   it calls, so one walk down from all the functions tests call finds them.
 
 Every node in a tree leads to a change, because the walk only ever found
 functions by climbing up from one.
@@ -95,6 +99,8 @@ path 1 entries=[go:api.AdminCreateUser go:api.CreateUser]
         go:store.buildInsert
   go:api.CreateUser
     go:svc.Service.Create  (join)
+       tests=[go:api.TestCreateUser calls go:svc.Service.Create at [5]]
+       untested=[]
 path 2 entries=[go:api.UpdateUser]
        changes=[go:svc.Service.Update go:svc.validateEmail go:store.buildInsert]
   go:api.UpdateUser
@@ -102,13 +108,17 @@ path 2 entries=[go:api.UpdateUser]
       go:svc.validateEmail
       go:store.Store.Save
         go:store.buildInsert
+       tests=[]
+       untested=[go:svc.Service.Update]
 path 3 entries=[go:jobs.SyncJob]
        changes=[go:store.buildInsert]
   go:jobs.SyncJob
     go:store.Store.Save
       go:store.buildInsert
+       tests=[]
+       untested=[]
 context: go:api.AdminCreateUser, go:api.CreateUser, go:store.Store.Save,
-         go:api.UpdateUser, go:jobs.SyncJob
+         go:api.UpdateUser, go:jobs.SyncJob, go:api.TestCreateUser
 ```
 
 What to notice:
@@ -117,9 +127,14 @@ What to notice:
   share path 1. `api/admin.go` sorts before `api/users.go`, so
   `AdminCreateUser`'s tree comes first and goes all the way down.
   `CreateUser`'s stops at `Service.Create`, a join.
-- `TestCreateUser` is in a test file, so its call doesn't count:
+- `TestCreateUser` is in a test file, so its call doesn't make a caller:
   `Service.Create` still has its two real callers, and the test is no entry
-  point.
+  point. It's path 1's test instead, and it's in `context` so a client can
+  name it.
+- `TestCreateUser` reaches every change below `Service.Create`, including
+  `validateEmail` and `buildInsert`. So path 3's only change is tested too,
+  though no test calls into path 3's rows. Path 2's `Service.Update` is the one
+  change no test reaches.
 - `Store.Save` is unchanged, but it's on the way to `buildInsert`, so it's a
   row, and it's in `context` so the client can show it.
 - Under `Service.Create`, the children follow its body: `validateEmail` at line
