@@ -98,8 +98,9 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
 - **Never panic.** `panic` is denied outside tests, nilaway looks for nil
   dereferences, and tests run with the race detector.
 - **stdout is the protocol.** Logs go through `log/slog` to stderr.
-- **Long jobs** can be cancelled, stream their results, and are cached by repo,
-  base and head, together with the engine version and the options in effect.
+- **Long jobs** can be cancelled, and a finished walk is cached for the
+  session by repository, merge base, head, language and `ignore` patterns
+  ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)).
 
 ## Where it runs
 

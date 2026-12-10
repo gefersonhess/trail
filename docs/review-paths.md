@@ -12,7 +12,13 @@ After `review/open` has answered, a goroutine owned by the session walks the
 review. Closing the review, `shutdown`, or the end of the session cancels it.
 
 1. **Group** the changed functions by language. A review with none sends an
-   empty `final` batch and stops.
+   empty `final` batch and stops. A language this session already walked for
+   the same repository, merge base, head and `ignore` patterns comes from the
+   walk cache, and only the others go on to the steps below; when none is
+   left, the paths are sent at once
+   ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)). The
+   cache holds the last 64 finished walks; a failed or cancelled walk is
+   never stored.
 2. **Export the head** into a temporary directory with `git archive`. The
    language server reads that directory as its workspace, so it sees exactly
    the head commit, never the user's work tree. The directory is removed when
@@ -136,6 +142,8 @@ say that paths need gopls.
   reached through `use` edges from the method mentioning them, and on up
   through its caller in another package
   - a review with no Go changes: one empty `final` batch and nothing else
+  - the same review opened twice: the second gets its paths with no progress
+    before them, the same paths; with other `ignore` patterns it walks again
 - `internal/server`, in process: 100 opens and closes on one session, each
   answered and then followed by its paths. The concurrent-limit test still
   passes with walks running.

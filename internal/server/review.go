@@ -24,6 +24,7 @@ type review struct {
 	files     []core.File
 	nodes     []core.Node
 	languages []language
+	ignore    ignore
 	// cancel stops the review's impact walk when the review is closed.
 	cancel context.CancelFunc
 }
