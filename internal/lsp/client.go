@@ -91,10 +91,10 @@ type Position struct {
 }
 
 // Caller is a function that calls the one asked about. File is relative to
-// the workspace root. Line is where the caller is declared: servers differ on
-// how much of a function their range covers (gopls gives only the line with
-// its name), so use Line to find the function, not to measure it. Calls are
-// the lines of each call inside the caller.
+// the workspace root. Line is where the server says the caller starts, which
+// servers disagree on: gopls gives the line with its name, rust-analyzer the
+// first attribute above it. Calls are the lines of each call inside the
+// caller, which are what locate it.
 type Caller struct {
 	File  string
 	Name  string

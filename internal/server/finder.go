@@ -39,7 +39,9 @@ func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, erro
 		if !f.lang.Matches(c.File) || len(c.Calls) == 0 {
 			continue
 		}
-		caller, ok, err := f.functionAt(c.File, c.Line)
+		// A call is always inside its caller, while where a server says the
+		// caller starts varies: rust-analyzer counts its attributes.
+		caller, ok, err := f.functionAt(c.File, c.Calls[0])
 		if err != nil {
 			return nil, fmt.Errorf("finding caller: %w", err)
 		}
