@@ -167,6 +167,22 @@ func TestClient_WithGopls(t *testing.T) {
 		})
 	}
 
+	t.Run("references to a type, without its declaration", func(t *testing.T) {
+		t.Parallel()
+
+		refs, err := client.References(ctx, "svc/cafe.go", lsp.Position{Line: 3, Column: len("type ")})
+
+		require.NoError(t, err)
+		assert.Equal(t, []lsp.Reference{{File: "svc/cafe.go", Line: 5}, {File: "svc/cafe.go", Line: 7}}, refs)
+	})
+	t.Run("references to a function name the lines that call it", func(t *testing.T) {
+		t.Parallel()
+
+		refs, err := client.References(ctx, "svc/svc.go", at(t, svcSource, "validate"))
+
+		require.NoError(t, err)
+		assert.Equal(t, []lsp.Reference{{File: "svc/svc.go", Line: 4}, {File: "svc/svc.go", Line: 5}}, refs)
+	})
 	t.Run("a position that isn't on a function", func(t *testing.T) {
 		t.Parallel()
 

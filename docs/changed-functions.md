@@ -129,8 +129,8 @@ The head version:
 A function's range runs from the `func` line to the closing brace. Top-level
 types, constants and variables are listed too, one entry per name, each
 spanning its own spec: `maxName` is line 5. `Kind` tells them apart. A changed
-type or constant is a node like any other, but the impact walk doesn't yet
-find the code that uses it, so it starts a path of its own.
+type or constant is a node like any other; the impact walk reaches it through
+the functions that mention it.
 
 ### What `ChangedNodes` returns
 

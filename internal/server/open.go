@@ -21,7 +21,6 @@ type language interface {
 	Matches(file string) bool
 	IsTest(file string) bool
 	Functions(file string, src []byte) ([]core.Function, error)
-	CallSites(file string, src []byte) ([]core.CallSite, error)
 	Server() core.ServerSpec
 }
 

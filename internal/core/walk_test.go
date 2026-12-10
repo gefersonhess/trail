@@ -35,7 +35,7 @@ func (g *graph) call(caller, callee string, at core.Line) {
 	g.calls[core.NodeID(callee)] = append(g.calls[core.NodeID(callee)], core.Call{
 		Caller: g.nodes[core.NodeID(caller)],
 		At:     at,
-		Source: core.EdgeLSP,
+		Kind:   core.EdgeCall,
 	})
 }
 
@@ -351,9 +351,9 @@ func TestWalk_Edges(t *testing.T) {
 	shared := g.node("Shared", "s.go", 1)
 	g.call("Main", "A", 2)
 	g.calls["Shared"] = append(g.calls["Shared"],
-		core.Call{Caller: g.nodes["A"], At: 7, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
-		core.Call{Caller: g.nodes["A"], At: 4, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
-		core.Call{Caller: g.nodes["A"], At: 7, Source: core.EdgeNameMatch, Via: "go:svc.Store.Save"},
+		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
+		core.Call{Caller: g.nodes["A"], At: 4, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
+		core.Call{Caller: g.nodes["A"], At: 7, Kind: core.EdgeCall, Via: "go:svc.Store.Save"},
 	)
 
 	impact, err := core.Walk(context.Background(), []core.Node{changed(shared)}, g, core.WalkOptions{})
@@ -361,8 +361,8 @@ func TestWalk_Edges(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, impact.Paths, 1)
 	assert.Equal(t, []core.Edge{
-		{From: "Main", To: "A", Source: core.EdgeLSP, Lines: []core.Line{2}},
-		{From: "A", To: "Shared", Source: core.EdgeNameMatch, Via: "go:svc.Store.Save", Lines: []core.Line{4, 7}},
+		{From: "Main", To: "A", Kind: core.EdgeCall, Lines: []core.Line{2}},
+		{From: "A", To: "Shared", Kind: core.EdgeCall, Via: "go:svc.Store.Save", Lines: []core.Line{4, 7}},
 	}, impact.Paths[0].Edges)
 }
 
@@ -411,20 +411,26 @@ func TestWalk_Errors(t *testing.T) {
 	})
 }
 
-func TestWalk_TypesAndConstantsAreTheirOwnEntries(t *testing.T) {
+func TestWalk_UsesClimbLikeCalls(t *testing.T) {
 	t.Parallel()
 	g := newGraph()
 	user := g.node("User", "u.go", 1)
 	user.Kind = core.KindType
 	g.nodes[user.ID] = user
 	g.node("Handler", "h.go", 1)
-	g.call("Handler", "User", 3)
+	g.node("Main", "m.go", 1)
+	g.calls[user.ID] = []core.Call{{Caller: g.nodes["Handler"], At: 3, Kind: core.EdgeUse}}
+	g.call("Main", "Handler", 2)
 
 	impact, err := core.Walk(context.Background(), []core.Node{changed(user)}, g, core.WalkOptions{})
 
 	require.NoError(t, err)
-	assert.Empty(t, g.asked, "a type has no callers to ask for")
-	assert.Equal(t, []pathShape{{Entries: "User", Changes: "User", Rows: "User"}}, shapes(impact))
+	assert.Equal(t, []pathShape{{Entries: "Main", Changes: "User", Rows: "Main .Handler ..User"}}, shapes(impact))
+	require.Len(t, impact.Paths, 1)
+	assert.Equal(t, []core.Edge{
+		{From: "Main", To: "Handler", Kind: core.EdgeCall, Lines: []core.Line{2}},
+		{From: "Handler", To: "User", Kind: core.EdgeUse, Lines: []core.Line{3}},
+	}, impact.Paths[0].Edges)
 }
 
 func TestWalk_Tests(t *testing.T) {

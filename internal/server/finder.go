@@ -11,9 +11,11 @@ import (
 	"github.com/gefersonhess/trail-server/internal/lsp"
 )
 
-// lspFinder asks the language server for callers and turns each answer, a
-// file and a line, into the node the language finds there. The walk calls it
-// from one goroutine, so its cache needs no lock.
+// lspFinder asks the language server what reaches a node and turns each
+// answer, a file and a line, into the function the language finds there:
+// callers for a function or method, and the functions mentioning it for a
+// type, constant or variable. The walk calls it from one goroutine, so its
+// cache needs no lock.
 type lspFinder struct {
 	client    *lsp.Client
 	lang      language
@@ -23,8 +25,12 @@ type lspFinder struct {
 
 var _ core.CallFinder = (*lspFinder)(nil)
 
-func (f *lspFinder) Callers(ctx context.Context, fn core.Node) ([]core.Call, error) {
-	callers, err := f.client.IncomingCalls(ctx, fn.Path, lsp.Position{Line: fn.NameAt.Line, Column: fn.NameAt.Column})
+func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, error) {
+	at := lsp.Position{Line: n.NameAt.Line, Column: n.NameAt.Column}
+	if !n.Kind.Callable() {
+		return f.users(ctx, n, at)
+	}
+	callers, err := f.client.IncomingCalls(ctx, n.Path, at)
 	if err != nil {
 		return nil, fmt.Errorf("asking for callers: %w", err)
 	}
@@ -42,11 +48,37 @@ func (f *lspFinder) Callers(ctx context.Context, fn core.Node) ([]core.Call, err
 			continue
 		}
 		node := contextNode(caller, c.File)
-		for _, at := range c.Calls {
-			calls = append(calls, core.Call{Caller: node, At: at, Source: core.EdgeLSP})
+		for _, line := range c.Calls {
+			calls = append(calls, core.Call{Caller: node, At: line, Kind: core.EdgeCall})
 		}
 	}
 	return calls, nil
+}
+
+// users finds the functions and methods whose code mentions n, one use per
+// line. A mention outside any function, such as in another type or a
+// package-level var, reaches no code that runs, so it's left out.
+func (f *lspFinder) users(ctx context.Context, n core.Node, at lsp.Position) ([]core.Call, error) {
+	refs, err := f.client.References(ctx, n.Path, at)
+	if err != nil {
+		return nil, fmt.Errorf("asking for references: %w", err)
+	}
+	var uses []core.Call
+	for _, r := range refs {
+		if !f.lang.Matches(r.File) {
+			continue
+		}
+		user, ok, err := f.functionAt(r.File, r.Line)
+		if err != nil {
+			return nil, fmt.Errorf("finding user: %w", err)
+		}
+		if !ok {
+			logging.From(ctx).Debug("use.outside_functions", "path", r.File, "line", r.Line)
+			continue
+		}
+		uses = append(uses, core.Call{Caller: contextNode(user, r.File), At: r.Line, Kind: core.EdgeUse})
+	}
+	return uses, nil
 }
 
 // functionAt finds the function declared around line in file, reading and
@@ -73,40 +105,6 @@ func (f *lspFinder) functionAt(file string, line core.Line) (core.Function, bool
 		}
 	}
 	return core.Function{}, false, nil
-}
-
-// nameIndex reads every file of the language in the head into a name index.
-func nameIndex(ctx context.Context, lang language, head fs.FS) (*core.NameIndex, error) {
-	var files []core.IndexedFile
-	err := fs.WalkDir(head, ".", func(file string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("walking the head: %w", err)
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return fmt.Errorf("indexing stopped: %w", ctxErr)
-		}
-		if entry.IsDir() || !lang.Matches(file) {
-			return nil
-		}
-		src, err := fs.ReadFile(head, file)
-		if err != nil {
-			return fmt.Errorf("reading file: %w", err)
-		}
-		functions, err := lang.Functions(file, src)
-		if err != nil {
-			return fmt.Errorf("parsing file: %w", err)
-		}
-		sites, err := lang.CallSites(file, src)
-		if err != nil {
-			return fmt.Errorf("reading calls: %w", err)
-		}
-		files = append(files, core.IndexedFile{Path: file, Functions: functions, Calls: sites})
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("indexing names: %w", err)
-	}
-	return core.NewNameIndex(files), nil
 }
 
 func contextNode(fn core.Function, path string) core.Node {

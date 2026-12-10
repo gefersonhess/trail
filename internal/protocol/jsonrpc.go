@@ -121,4 +121,7 @@ const (
 	FileNotFound        ErrorCode = 1009
 	FileTooLarge        ErrorCode = 1010
 	FetchFailed         ErrorCode = 1011
+	// LanguageServerFailed is a review/failed whose language server didn't
+	// start or stopped answering: there are no paths without it.
+	LanguageServerFailed ErrorCode = 1012
 )

@@ -8,15 +8,15 @@ The impact walk answers that. Its result is the paths of
 down to every change it reaches.
 
 `core.Walk(ctx, changed, finder, opts)` does the walk. It's pure apart from
-the `CallFinder` it's given, which is where the calls come from:
+the `CallFinder` it's given, which in the server is the language server
+([ADR 0014](adr/0014-always-a-language-server.md)).
 
-- the language server, precisely (`source` `lsp`), or
-- name matching, when the language server can't run (`source` `name_match`,
-  and the review is degraded).
-
-`CallFinder` has one method, `Callers(ctx, fn)`. It returns each call into
-`fn`: the calling function, the line of the call inside it, the source and,
-when known, the interface method the call goes through. The walk never asks
+`CallFinder` has one method, `Callers(ctx, fn)`. It returns what reaches
+`fn`: for a function or method, each call into it; for a type, constant or
+variable, each line of a function that mentions it. Each comes with the
+calling function, the line inside it, its kind (`call` or `use`) and, when
+known, the interface method a call goes through. A use climbs like a call:
+the function that uses a changed type is walked up to its own callers. The walk never asks
 for callees. The call lines are enough to order each function's children the
 way its body calls them.
 

@@ -71,8 +71,9 @@ in core's types, and `internal/server` hands that spec to the client.
 - **Concurrency:** a `context.Context` per request, cancelled when the client
   disconnects or the server gets SIGINT or SIGTERM. Each language server is an
   actor: one goroutine owns it and serves requests from a channel.
-- **Language server first.** If it fails, fall back to name matching only with the
-  review marked degraded and the reason sent to the client. Never silently.
+- **Always a language server.** Paths come only from it. If it fails, the walk
+  sends `review/failed` with code 1012 and the reason; never a guess by name
+  ([ADR 0014](docs/adr/0014-always-a-language-server.md)).
 - **Tests** are black-box: the server binary over stdio, or a package's
   exported API from `package foo_test`. Table-driven with named subtests,
   `t.Parallel()`, testify's `require` and `assert`, and goleak in any package
@@ -94,7 +95,6 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/review-commits.md`](docs/review-commits.md): `review/commits` in one real session: the `git log` it runs, how its output is split, a branch that merged main, and the errors
 - [`docs/impact-walk.md`](docs/impact-walk.md): how the impact walk climbs callers to entry points and lays out paths, its limits, and a full example of what `Walk` returns
 - [`docs/lsp.md`](docs/lsp.md): the language-server client: the actor, starting and loading, a real gopls session over the wire, and what `IncomingCalls` returns
-- [`docs/name-match.md`](docs/name-match.md): the fallback when no language server can run: call sites, how a call is matched by name, and how close it gets to gopls on this repository
 - [`docs/file-diff.md`](docs/file-diff.md): how `review/fileDiff` lines up a file's two versions, with real difftastic output, the line-diff fallback, and what a client receives from each
 - [`docs/review-file.md`](docs/review-file.md): `review/file` in one real session: the git commands it runs, ranges, the merge base, and every way it says no
 - [`docs/review-peek.md`](docs/review-peek.md): `review/peek` in one real session: the `git grep` and reads it runs, how definitions are ranked, the base side, and the 300-file limit

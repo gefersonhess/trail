@@ -34,9 +34,13 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 			return
 		}
 		log.Error("walk.failed", "error", err)
+		code := protocol.InternalError
+		if errors.Is(err, errLanguageServer) {
+			code = protocol.LanguageServerFailed
+		}
 		s.send(ctx, protocol.Notify(protocol.NotifyFailed, protocol.Failed{
 			Review: id,
-			Error:  protocol.NewError(protocol.InternalError, "the impact walk stopped: "+err.Error()),
+			Error:  protocol.NewError(code, "the impact walk stopped: "+err.Error()),
 		}))
 		return
 	}
@@ -46,7 +50,7 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 }
 
 // impact walks each language's changed nodes over an export of the head,
-// which is what the language server and name matching read.
+// which is the language server's workspace.
 func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (impact core.Impact, err error) {
 	byLanguage := map[string][]core.Node{}
 	for _, n := range rv.nodes {
@@ -98,9 +102,12 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 	return impact, nil
 }
 
-// walkLanguage asks the language server first. If it can't start, or fails
-// during the walk, the client is told why and the walk runs again with name
-// matching: never silently.
+// errLanguageServer marks a walk that failed because the language server
+// didn't start or stopped answering, which the client hears as its own code.
+var errLanguageServer = errors.New("language server")
+
+// walkLanguage walks with the language's server
+// (ADR 0014: there is no walk without it).
 func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang language, head *os.Root, nodes []core.Node) (core.Impact, error) {
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
@@ -108,34 +115,9 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang l
 		IsTest:   lang.IsTest,
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
-
-	impact, reason := s.walkWithServer(ctx, lang, head, nodes, opts)
-	if ctx.Err() != nil {
-		return core.Impact{}, fmt.Errorf("walk stopped: %w", ctx.Err())
-	}
-	if reason == nil {
-		return impact, nil
-	}
-
-	logging.From(ctx).Warn("review.degraded", "language", lang.ID(), "reason", reason)
-	s.send(ctx, protocol.Notify(protocol.NotifyDegraded, protocol.Degraded{Review: id, Language: lang.ID(), Reason: reason.Error()}))
-	index, err := nameIndex(ctx, lang, head.FS())
-	if err != nil {
-		return core.Impact{}, fmt.Errorf("indexing names: %w", err)
-	}
-	impact, err = core.Walk(ctx, nodes, index, opts)
-	if err != nil {
-		return core.Impact{}, fmt.Errorf("matching names: %w", err)
-	}
-	return impact, nil
-}
-
-// walkWithServer walks with the language's server. Its error isn't a failed
-// walk: it's the reason to fall back to name matching.
-func (s *session) walkWithServer(ctx context.Context, lang language, head *os.Root, nodes []core.Node, opts core.WalkOptions) (core.Impact, error) {
 	client, err := lsp.Start(ctx, lang.Server(), head.Name())
 	if err != nil {
-		return core.Impact{}, fmt.Errorf("language server didn't start: %w", err)
+		return core.Impact{}, fmt.Errorf("%w didn't start: %w", errLanguageServer, err)
 	}
 	defer func() {
 		if closeErr := client.Close(context.WithoutCancel(ctx)); closeErr != nil {
@@ -144,7 +126,7 @@ func (s *session) walkWithServer(ctx context.Context, lang language, head *os.Ro
 	}()
 	impact, err := core.Walk(ctx, nodes, &lspFinder{client: client, lang: lang, head: head}, opts)
 	if err != nil {
-		return core.Impact{}, fmt.Errorf("language server failed during the walk: %w", err)
+		return core.Impact{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
 	}
 	return impact, nil
 }
@@ -189,11 +171,11 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 		}
 		for _, e := range p.Edges {
 			path.Edges = append(path.Edges, protocol.Edge{
-				From:   string(e.From),
-				To:     string(e.To),
-				Source: protocol.EdgeSource(e.Source.String()),
-				Via:    string(e.Via),
-				Lines:  lines(e.Lines),
+				From:  string(e.From),
+				To:    string(e.To),
+				Kind:  protocol.EdgeKind(e.Kind.String()),
+				Via:   string(e.Via),
+				Lines: lines(e.Lines),
 			})
 		}
 		for _, c := range p.Tests {

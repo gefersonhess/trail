@@ -3,6 +3,7 @@ package lsp
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -99,6 +100,13 @@ type Caller struct {
 	Name  string
 	Line  core.Line
 	Calls []core.Line
+}
+
+// Reference is a line that mentions the declaration asked about. File is
+// relative to the workspace root.
+type Reference struct {
+	File string
+	Line core.Line
 }
 
 // Start runs the server spec describes with root as its workspace, and
@@ -257,6 +265,44 @@ func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([
 		callers = append(callers, caller)
 	}
 	return callers, nil
+}
+
+// References lists the lines that mention the declaration whose name is at
+// at in file, in file and line order, once each. The declaration itself and
+// references outside the workspace are left out.
+func (c *Client) References(ctx context.Context, file string, at Position) ([]Reference, error) {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	column, err := c.column(file, at)
+	if err != nil {
+		return nil, fmt.Errorf("locating declaration: %w", err)
+	}
+	params := map[string]any{
+		"textDocument": map[string]string{"uri": fileURI(path)},
+		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
+		"context":      map[string]bool{"includeDeclaration": false},
+	}
+	var locations []struct {
+		URI   string   `json:"uri"`
+		Range lspRange `json:"range"`
+	}
+	if err := c.request(ctx, "textDocument/references", params, &locations); err != nil {
+		return nil, fmt.Errorf("asking for references: %w", err)
+	}
+	refs := make([]Reference, 0, len(locations))
+	for _, l := range locations {
+		rel, err := c.relative(l.URI)
+		if errors.Is(err, errOutsideOfRoot) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading reference location: %w", err)
+		}
+		refs = append(refs, Reference{File: rel, Line: l.Range.Start.line()})
+	}
+	slices.SortFunc(refs, func(a, b Reference) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
+	})
+	return slices.Compact(refs), nil
 }
 
 // Close shuts the server down, politely first, and waits for it and the

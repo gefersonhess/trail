@@ -4,7 +4,7 @@
 functions. The paths, how each change is reached from an entry point, follow
 as notifications while the server walks the code in the background. This
 document follows one real review from the answer to the last notification,
-once with gopls and once without.
+once with gopls and once without, when there are no paths.
 
 ## What the server does
 
@@ -14,20 +14,21 @@ review. Closing the review, `shutdown`, or the end of the session cancels it.
 1. **Group** the changed functions by language. A review with none sends an
    empty `final` batch and stops.
 2. **Export the head** into a temporary directory with `git archive`. The
-   language server and name matching read that directory, so they see exactly
+   language server reads that directory as its workspace, so it sees exactly
    the head commit, never the user's work tree. The directory is removed when
    the walk ends.
 3. **Load the language server** ([lsp.md](lsp.md)): `review/progress` with
    phase `loading`.
-4. **Walk** ([impact-walk.md](impact-walk.md)), asking the server for each
-   function's callers: `review/progress` with phase `walking`, a few times a
-   second at most. Each caller the server reports, a file and a line, becomes
-   a node by finding which function in that file is declared there.
-5. **Fall back** if the server can't start or fails during the walk: send
-   `review/degraded` with the reason, index every file of the language
-   ([name-match.md](name-match.md)), and walk again.
-6. **Send** the paths in one `final` `review/paths` batch, with the unchanged
-   nodes they name. If the walk fails, send `review/failed`.
+4. **Walk** ([impact-walk.md](impact-walk.md)), asking the server what
+   reaches each node: callers for a function or method, references for a
+   type, constant or variable. `review/progress` with phase `walking`, a few
+   times a second at most. Each caller or reference the server reports, a
+   file and a line, becomes a node by finding which function in that file is
+   declared there.
+5. **Send** the paths in one `final` `review/paths` batch, with the unchanged
+   nodes they name. If the walk fails, send `review/failed`: code 1012 when
+   the language server didn't start or stopped answering, -32603 for
+   anything else. There is no fallback ([ADR 0014](adr/0014-always-a-language-server.md)).
 
 The language server is stopped when the walk ends.
 
@@ -78,9 +79,9 @@ The `review/paths` batch, formatted:
         {"node": "go:svc.Create", "depth": 1, "join": true}
       ],
       "edges": [
-        {"from": "go:api.CreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [5]},
-        {"from": "go:svc.Create", "to": "go:svc.validate", "source": "lsp", "lines": [4, 5]},
-        {"from": "go:api.AdminCreateUser", "to": "go:svc.Create", "source": "lsp", "lines": [8]}
+        {"from": "go:api.CreateUser", "to": "go:svc.Create", "kind": "call", "lines": [5]},
+        {"from": "go:svc.Create", "to": "go:svc.validate", "kind": "call", "lines": [4, 5]},
+        {"from": "go:api.AdminCreateUser", "to": "go:svc.Create", "kind": "call", "lines": [8]}
       ],
       "truncated": false,
       "tests": [
@@ -115,27 +116,25 @@ What to notice:
 The same review with `gopls` missing from `PATH`:
 
 ```text
-answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "status": "changed", ...}]}
+answer          {"review": "r1", "nodes": [{"id": "go:svc.validate", "kind": "function", "status": "changed", ...}]}
 review/progress {"review": "r1", "phase": "loading", "language": "go", "done": 0, "total": 0}
-review/degraded {"review": "r1", "language": "go", "reason": "language server didn't start: finding language server: exec: \"gopls\": executable file not found in $PATH"}
-review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 1, "total": 2}
-review/progress {"review": "r1", "phase": "walking", "language": "go", "done": 4, "total": 4}
-review/paths    {"review": "r1", "final": true, ...}
+review/failed   {"review": "r1", "error": {"code": 1012, "message": "the impact walk stopped: walking go: language server didn't start: finding language server: exec: \"gopls\": executable file not found in $PATH"}}
 ```
 
-The paths and their lines are the same here, but every edge says
-`"source": "name_match"`,
-and the client was told why. On a real codebase, name matching guesses wrong
-for common names (see [name-match.md](name-match.md)), which is why a client
-must show the degraded notice.
+No paths, and no guess at them. The review stays open: files, hunks, nodes,
+file diffs and peek all still answer, so the client can show the diff and
+say that paths need gopls.
 
 ## Testing it
 
 - `cmd/trail-server/paths_integration_test.go`, the binary over stdio:
-  - the shop review with gopls: notifications in order, `lsp` edges, the
+  - the shop review with gopls: notifications in order, `call` edges, the
     merged path, the context nodes
-  - the same with a `PATH` that has only `git`: `review/degraded` naming
-    gopls, and `name_match` edges
+  - the same with a `PATH` that has only `git`: `review/failed` with code
+    1012 naming gopls, and `review/fileDiff` still answering
+- `cmd/trail-server/kinds_integration_test.go`: a changed type and constant
+  reached through `use` edges from the method mentioning them, and on up
+  through its caller in another package
   - a review with no Go changes: one empty `final` batch and nothing else
 - `internal/server`, in process: 100 opens and closes on one session, each
   answered and then followed by its paths. The concurrent-limit test still

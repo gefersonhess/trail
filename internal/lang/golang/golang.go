@@ -39,69 +39,33 @@ func (Language) Server() core.ServerSpec {
 
 // Functions lists the functions, methods, and top-level types, constants and
 // variables declared in src, the contents of file, one for each name: low and
-// high in const low, high = 1, 2 are two. A declaration's id is qualified by its file's directory, which is unique
-// within a repository where package names are not; at the repository root the
-// package name stands in. Syntax errors don't stop it: tree-sitter recovers,
-// and every function it can still find is listed.
+// high in const low, high = 1, 2 are two. A declaration's id is qualified by
+// its file's directory, which is unique within a repository where package
+// names are not; at the repository root the package name stands in. Syntax
+// errors don't stop it: tree-sitter recovers, and every declaration it can
+// still find is listed.
 func (Language) Functions(file string, src []byte) ([]core.Function, error) {
-	var functions []core.Function
-	err := eachDeclaration(file, src, func(fn core.Function, _ *sitter.Node) error {
-		functions = append(functions, fn)
-		return nil
-	})
+	functions, err := declarations(file, src)
 	if err != nil {
 		return nil, fmt.Errorf("listing go functions: %w", err)
 	}
 	return functions, nil
 }
 
-// CallSites lists the calls inside each function of src, by the name they
-// call: Create for create(), svc.Create() and s.store.Create() alike. It's
-// what name matching works from when no language server can resolve calls.
-// Calls inside a function literal belong to the function that holds it;
-// calls outside any function, such as in a package-level var, are left out.
-func (Language) CallSites(file string, src []byte) ([]core.CallSite, error) {
-	var sites []core.CallSite
-	err := eachDeclaration(file, src, func(fn core.Function, decl *sitter.Node) error {
-		if !fn.Kind.Callable() {
-			return nil
-		}
-		body := decl.ChildByFieldName("body")
-		if body == nil {
-			return nil
-		}
-		calls, err := callsIn(body, src)
-		if err != nil {
-			return err
-		}
-		for _, c := range calls {
-			c.Caller = fn.ID
-			sites = append(sites, c)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("listing go call sites: %w", err)
-	}
-	return sites, nil
-}
-
-// eachDeclaration parses src and calls visit with each declaration and its
-// syntax node, while the tree that node points into is still alive.
-func eachDeclaration(file string, src []byte, visit func(core.Function, *sitter.Node) error) error {
+func declarations(file string, src []byte) ([]core.Function, error) {
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(grammar.Language())); err != nil {
-		return fmt.Errorf("loading go grammar: %w", err)
+		return nil, fmt.Errorf("loading go grammar: %w", err)
 	}
 	tree := parser.Parse(src, nil)
 	if tree == nil {
-		return errParse
+		return nil, errParse
 	}
 	defer tree.Close()
 	root := tree.RootNode()
 	if root == nil {
-		return errParse
+		return nil, errParse
 	}
 
 	pkg := packageName(root, src)
@@ -109,6 +73,7 @@ func eachDeclaration(file string, src []byte, visit func(core.Function, *sitter.
 	if qualifier == "." {
 		qualifier = pkg
 	}
+	var functions []core.Function
 	inits := 0
 	for i := range root.NamedChildCount() {
 		decl := root.NamedChild(i)
@@ -128,9 +93,9 @@ func eachDeclaration(file string, src []byte, visit func(core.Function, *sitter.
 			end, endOK := line(d.node.EndPosition().Row)
 			nameAt, nameOK := position(d.name.StartPosition())
 			if !startOK || !endOK || !nameOK {
-				return errParse
+				return nil, errParse
 			}
-			fn := core.Function{
+			functions = append(functions, core.Function{
 				ID:      core.NodeID(id + ":" + qualifier + "." + name),
 				Short:   d.short,
 				Package: pkg,
@@ -138,88 +103,10 @@ func eachDeclaration(file string, src []byte, visit func(core.Function, *sitter.
 				Start:   start,
 				End:     end,
 				NameAt:  nameAt,
-			}
-			if err := visit(fn, d.node); err != nil {
-				return err
-			}
+			})
 		}
 	}
-	return nil
-}
-
-// callsIn finds every call expression under body, depth first.
-func callsIn(body *sitter.Node, src []byte) ([]core.CallSite, error) {
-	var sites []core.CallSite
-	stack := []*sitter.Node{body}
-	for len(stack) > 0 {
-		n := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if callee := calleeOf(n); callee != nil {
-			if name, qualified, ok := calledName(callee, src); ok && name != "" {
-				at, ok := line(n.StartPosition().Row)
-				if !ok {
-					return nil, errParse
-				}
-				sites = append(sites, core.CallSite{Name: name, Qualified: qualified, Line: at})
-			}
-		}
-		for i := n.NamedChildCount(); i > 0; i-- {
-			if child := n.NamedChild(i - 1); child != nil {
-				stack = append(stack, child)
-			}
-		}
-	}
-	return sites, nil
-}
-
-// calleeOf returns the expression a call calls, or nil if n isn't a call.
-// tree-sitter can't tell a generic call such as Map[int](x) from a conversion
-// to a generic type, and parses both as a conversion; conversions to generic
-// types are rare, so they count as calls.
-func calleeOf(n *sitter.Node) *sitter.Node {
-	switch n.Kind() {
-	case "call_expression":
-		return n.ChildByFieldName("function")
-	case "type_conversion_expression":
-		if typ := n.ChildByFieldName("type"); typ != nil && typ.Kind() == "generic_type" {
-			return typ
-		}
-	}
-	return nil
-}
-
-// calledName reads the name a call's function expression ends in, and
-// whether it's reached through a selector.
-func calledName(fn *sitter.Node, src []byte) (name string, qualified bool, ok bool) {
-	for fn != nil {
-		switch fn.Kind() {
-		case "identifier":
-			return fn.Utf8Text(src), false, true
-		case "selector_expression":
-			field := fn.ChildByFieldName("field")
-			if field == nil {
-				return "", false, false
-			}
-			return field.Utf8Text(src), true, true
-		case "parenthesized_expression":
-			fn = fn.NamedChild(0)
-		case "index_expression":
-			fn = fn.ChildByFieldName("operand")
-		case "generic_type":
-			fn = fn.ChildByFieldName("type")
-		case "type_identifier":
-			return fn.Utf8Text(src), false, true
-		case "qualified_type":
-			name := fn.ChildByFieldName("name")
-			if name == nil {
-				return "", false, false
-			}
-			return name.Utf8Text(src), true, true
-		default:
-			return "", false, false
-		}
-	}
-	return "", false, false
+	return functions, nil
 }
 
 // declaration is one name a top-level declaration declares. node spans it:
