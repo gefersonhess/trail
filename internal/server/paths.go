@@ -4,13 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"time"
 
 	"github.com/gefersonhess/trail-server/internal/core"
 	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/lsp"
 	"github.com/gefersonhess/trail-server/internal/protocol"
 )
 
@@ -81,30 +79,8 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		return impact, nil
 	}
 
-	dir, err := os.MkdirTemp("", "trail-review-")
-	if err != nil {
-		return core.Impact{}, fmt.Errorf("making a directory for the head: %w", err)
-	}
-	defer func() {
-		if removeErr := os.RemoveAll(dir); removeErr != nil {
-			logging.From(ctx).Warn("export.not_removed", "dir", dir, "error", removeErr)
-		}
-	}()
-	if err := rv.repo.Export(ctx, rv.head, dir); err != nil {
-		return core.Impact{}, fmt.Errorf("exporting the head: %w", err)
-	}
-	head, err := os.OpenRoot(dir)
-	if err != nil {
-		return core.Impact{}, fmt.Errorf("opening the head: %w", err)
-	}
-	defer func() {
-		if closeErr := head.Close(); closeErr != nil {
-			err = errors.Join(err, fmt.Errorf("closing the head: %w", closeErr))
-		}
-	}()
-
 	for _, lang := range toWalk {
-		found, err := s.walkLanguage(ctx, id, lang, head, byLanguage[lang.ID()])
+		found, err := s.walkLanguage(ctx, id, rv, lang, byLanguage[lang.ID()])
 		if err != nil {
 			return core.Impact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
@@ -115,28 +91,26 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 	return impact, nil
 }
 
-// errLanguageServer marks a walk that failed because the language server
-// didn't start or stopped answering, which the client hears as its own code.
-var errLanguageServer = errors.New("language server")
-
-// walkLanguage walks with the language's server
-// (ADR 0014: there is no walk without it).
-func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, lang language, head *os.Root, nodes []core.Node) (core.Impact, error) {
+// walkLanguage walks with the language's pooled server (ADR 0014: there is
+// no walk without one; ADR 0015: it's kept between reviews).
+func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (impact core.Impact, err error) {
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
+	l, err := s.servers.acquire(ctx, rv, lang)
+	if err != nil {
+		return core.Impact{}, err
+	}
+	defer func() {
+		broken := err
+		if ctx.Err() != nil {
+			broken = nil
+		}
+		l.release(ctx, broken)
+	}()
 	opts := core.WalkOptions{
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
-	client, err := lsp.Start(ctx, lang.Server(), head.Name())
-	if err != nil {
-		return core.Impact{}, fmt.Errorf("%w didn't start: %w", errLanguageServer, err)
-	}
-	defer func() {
-		if closeErr := client.Close(context.WithoutCancel(ctx)); closeErr != nil {
-			logging.From(ctx).Warn("lsp.close_failed", "error", closeErr)
-		}
-	}()
-	impact, err := core.Walk(ctx, nodes, &lspFinder{client: client, lang: lang, head: head}, opts)
+	impact, err = core.Walk(ctx, nodes, &lspFinder{client: l.client, lang: lang, head: l.head}, opts)
 	if err != nil {
 		return core.Impact{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
 	}

@@ -254,6 +254,7 @@ func pathsOf(t *testing.T, c *client, review string) ([]string, pathsBatch) {
 			continue
 		}
 		seen = append(seen, n.Method)
+		require.NotEqual(t, "review/failed", n.Method, "%s", n.Params)
 		if n.Method == "review/paths" {
 			var batch pathsBatch
 			require.NoError(t, json.Unmarshal(n.Params, &batch))
@@ -281,4 +282,48 @@ func TestReviewPaths_ReopenedFromTheCache(t *testing.T) {
 	require.Nil(t, c.call(open(3, params)).Error)
 	seen, _ = pathsOf(t, c, "r3")
 	assert.Contains(t, seen, "review/progress", "other ignore patterns can change the nodes, so they walk again")
+}
+
+func TestReviewPaths_LanguageServerKeptBetweenReviews(t *testing.T) {
+	t.Parallel()
+	gopls, err := exec.LookPath("gopls")
+	require.NoError(t, err)
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	bin := t.TempDir()
+	starts := filepath.Join(t.TempDir(), "starts")
+	goTool, err := exec.LookPath("go")
+	require.NoError(t, err)
+	require.NoError(t, os.Symlink(git, filepath.Join(bin, "git")))
+	require.NoError(t, os.Symlink(goTool, filepath.Join(bin, "go")))
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gopls"), []byte("#!/bin/sh\necho start >> "+starts+"\nexec "+gopls+" \"$@\"\n"), 0o755))
+	r := shop(t)
+	r.write(map[string]string{
+		"api/users.go": "package api\n\nimport \"example.com/shop/svc\"\n\nfunc CreateUser() { svc.Create() }\n",
+		"api/new.go":   "package api\n\nimport \"example.com/shop/svc\"\n\nfunc NewUser() { svc.Create() }\n",
+	})
+	r.commit("pushed again")
+	c := startClient(t, "PATH="+bin)
+	entries := func(review string) []string {
+		_, batch := pathsOf(t, c, review)
+		var all []string
+		for _, p := range batch.Paths {
+			all = append(all, p.Entries...)
+		}
+		return all
+	}
+	params := func(head string, ignore []string) map[string]any {
+		return map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": head, "ignore": ignore}
+	}
+
+	require.Nil(t, c.call(open(1, params("feature~1", nil))).Error)
+	assert.ElementsMatch(t, []string{"go:api.CreateUser", "go:api.AdminCreateUser"}, entries("r1"))
+	require.Nil(t, c.call(open(2, params("feature", nil))).Error)
+	assert.ElementsMatch(t, []string{"go:api.CreateUser", "go:api.NewUser"}, entries("r2"), "the workspace moved: a caller added, one deleted")
+	require.Nil(t, c.call(open(3, params("feature~1", []string{"README.md"}))).Error)
+	assert.ElementsMatch(t, []string{"go:api.CreateUser", "go:api.AdminCreateUser"}, entries("r3"), "and back")
+
+	started, err := os.ReadFile(starts)
+	require.NoError(t, err)
+	assert.Equal(t, "start\n", string(started), "one gopls for all three reviews")
 }

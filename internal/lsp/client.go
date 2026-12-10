@@ -173,7 +173,14 @@ func (c *Client) handshake(ctx context.Context) error {
 			"general":      map[string]any{"positionEncodings": []string{"utf-8", "utf-16"}},
 			"window":       map[string]any{"workDoneProgress": true},
 			"textDocument": map[string]any{"callHierarchy": map[string]any{"dynamicRegistration": false}},
-			"workspace":    map[string]any{"configuration": true, "workspaceFolders": true},
+			// Watched files with dynamic registration make a server, rust-analyzer
+			// among them, rely on FilesChanged instead of watching the disk
+			// itself, which could still be catching up when a walk asks.
+			"workspace": map[string]any{
+				"configuration":         true,
+				"workspaceFolders":      true,
+				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+			},
 		},
 	}
 	var result struct {
@@ -303,6 +310,41 @@ func (c *Client) References(ctx context.Context, file string, at Position) ([]Re
 		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line))
 	})
 	return slices.Compact(refs), nil
+}
+
+// FilesChanged tells the server that files in its workspace changed on disk,
+// so it reloads them before answering the next request.
+func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) error {
+	events := make([]map[string]any, 0, len(changes))
+	for _, change := range changes {
+		kind, ok := fileChangeType(change.Kind)
+		if !ok {
+			continue
+		}
+		path := filepath.Join(c.root, filepath.FromSlash(change.Path))
+		events = append(events, map[string]any{"uri": fileURI(path), "type": kind})
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	if err := c.notify(ctx, "workspace/didChangeWatchedFiles", map[string]any{"changes": events}); err != nil {
+		return fmt.Errorf("reporting changed files: %w", err)
+	}
+	return nil
+}
+
+// fileChangeType is LSP's FileChangeType for a change.
+func fileChangeType(kind core.PathChangeKind) (int, bool) {
+	switch kind {
+	case core.PathCreated:
+		return 1, true
+	case core.PathChanged:
+		return 2, true
+	case core.PathDeleted:
+		return 3, true
+	case core.PathChangeUnknown:
+	}
+	return 0, false
 }
 
 // Close shuts the server down, politely first, and waits for it and the

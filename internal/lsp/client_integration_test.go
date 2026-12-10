@@ -291,3 +291,32 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 	return b.buf.String()
 }
+
+func TestFilesChanged_ReloadsWhatChangedOnDisk(t *testing.T) {
+	t.Parallel()
+	dir := module(t, map[string]string{"svc/svc.go": svcSource, "api/users.go": apiSource, "api/old.go": "package api\n\nimport \"example.com/shop/svc\"\n\nfunc Old() { svc.Create() }\n"})
+	ctx := context.Background()
+	client, err := lsp.Start(ctx, gopls, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close(context.Background())) })
+	callers := func() []string {
+		t.Helper()
+		found, err := client.IncomingCalls(ctx, "svc/svc.go", at(t, svcSource, "Create"))
+		require.NoError(t, err)
+		names := []string{}
+		for _, c := range found {
+			names = append(names, c.Name)
+		}
+		return names
+	}
+	require.ElementsMatch(t, []string{"CreateUser", "AdminCreateUser", "Old"}, callers())
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "api", "new.go"), []byte("package api\n\nimport \"example.com/shop/svc\"\n\nfunc New() { svc.Create() }\n"), 0o644))
+	require.NoError(t, os.Remove(filepath.Join(dir, "api", "old.go")))
+	require.NoError(t, client.FilesChanged(ctx, []core.PathChange{
+		{Path: "api/new.go", Kind: core.PathCreated},
+		{Path: "api/old.go", Kind: core.PathDeleted},
+	}))
+
+	assert.ElementsMatch(t, []string{"CreateUser", "AdminCreateUser", "New"}, callers())
+}
