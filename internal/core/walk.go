@@ -81,7 +81,7 @@ type Path struct {
 }
 
 // TestCall is a test calling a node, on the lines where it calls it. A test
-// is any function in a file WalkOptions.IsTest claims.
+// is any node its language marked Test.
 type TestCall struct {
 	Test  NodeID
 	Calls NodeID
@@ -114,10 +114,6 @@ const (
 
 type WalkOptions struct {
 	Limits Limits
-	// IsTest reports whether a file holds tests. Calls from tests don't make
-	// callers, so a function only tests call is an entry point; they're kept
-	// as each path's Tests instead. Nil means no file is a test.
-	IsTest func(path string) bool
 	// Progress, when set, hears how many functions have had their callers
 	// found, out of how many the walk has found so far.
 	Progress func(done, found int)
@@ -211,7 +207,7 @@ func (w *walker) addCall(callee NodeID, call Call) {
 	if caller == callee {
 		return
 	}
-	if w.opts.IsTest != nil && w.opts.IsTest(call.Caller.Path) {
+	if call.Caller.Test {
 		w.addTestCall(callee, call)
 		return
 	}
@@ -402,7 +398,6 @@ func (w *walker) trees(entries []NodeID) Path {
 func (w *walker) addTestCall(callee NodeID, call Call) {
 	test := call.Caller
 	test.Status = NodeContext
-	test.Test = true
 	w.tests[test.ID] = test
 	calls := w.testCalls[callee]
 	for i := range calls {

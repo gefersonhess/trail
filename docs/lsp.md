@@ -102,11 +102,13 @@ And what `IncomingCalls` returned for `svc.Create`:
 
 - `File`, relative to the workspace. Callers outside it, such as in the
   module cache, are left out.
-- `Line`, where the caller is declared. It's for finding the caller, not
-  measuring it: gopls's range covers only the line with the name.
-  `AdminCreateUser` above spans lines 7 to 10, and gopls reports line 7.
+- `Line`, where the server says the caller starts. Servers disagree:
+  gopls gives only the line with the name (`AdminCreateUser` above spans
+  lines 7 to 10, and gopls reports line 7), while rust-analyzer starts at a
+  `#[test]` attribute above the function.
 - `Calls`, the lines of each call inside the caller, sorted. The walk orders
-  children by them.
+  children by them, and the server finds the caller from the first, since a
+  call is always inside its caller.
 
 Tests calling a function show up as callers too (`TestCreate` in
 `svc/svc_test.go`). The walk leaves them out with the language's test rule.

@@ -12,6 +12,7 @@ import (
 	"github.com/gefersonhess/trail-server/internal/git"
 	"github.com/gefersonhess/trail-server/internal/guard"
 	"github.com/gefersonhess/trail-server/internal/lang/golang"
+	"github.com/gefersonhess/trail-server/internal/lang/rust"
 	"github.com/gefersonhess/trail-server/internal/logging"
 	"github.com/gefersonhess/trail-server/internal/protocol"
 )
@@ -25,7 +26,7 @@ type language interface {
 }
 
 func builtinLanguages() []language {
-	return []language{golang.Language{}}
+	return []language{golang.Language{}, rust.Language{}}
 }
 
 func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -177,11 +178,7 @@ func changedNodes(ctx context.Context, rv *review, lang language, file core.File
 		}
 		head = functions
 	}
-	nodes := core.ChangedNodes(file, base, head)
-	for i := range nodes {
-		nodes[i].Test = lang.IsTest(nodes[i].Path)
-	}
-	return nodes, nil
+	return core.ChangedNodes(file, base, head), nil
 }
 
 func functionsAt(ctx context.Context, rv *review, lang language, at core.Commit, file string) ([]core.Function, error) {

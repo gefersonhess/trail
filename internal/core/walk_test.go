@@ -25,7 +25,7 @@ func newGraph() *graph {
 }
 
 func (g *graph) node(id string, path string, start core.Line) core.Node {
-	n := core.Node{ID: core.NodeID(id), Short: id, Package: "p", Kind: core.KindFunction, Path: path, Start: start, End: start + 5, Status: core.NodeContext}
+	n := core.Node{ID: core.NodeID(id), Short: id, Package: "p", Kind: core.KindFunction, Path: path, Start: start, End: start + 5, Status: core.NodeContext, Test: strings.HasSuffix(path, "_test.go")}
 	g.nodes[n.ID] = n
 	return n
 }
@@ -242,7 +242,6 @@ func TestWalk(t *testing.T) {
 				g.call("TestCreate", "Create", 2)
 				return []core.Node{changed(create)}
 			},
-			opts: core.WalkOptions{IsTest: func(path string) bool { return strings.HasSuffix(path, "_test.go") }},
 			want: []pathShape{{Entries: "Create", Changes: "Create", Rows: "Create"}},
 		},
 		{
@@ -435,7 +434,6 @@ func TestWalk_UsesClimbLikeCalls(t *testing.T) {
 
 func TestWalk_Tests(t *testing.T) {
 	t.Parallel()
-	isTest := func(path string) bool { return strings.HasSuffix(path, "_test.go") }
 	g := newGraph()
 	g.node("Main", "cmd/main.go", 1)
 	g.node("A", "svc/a.go", 1)
@@ -454,7 +452,7 @@ func TestWalk_Tests(t *testing.T) {
 	g.call("TestA", "A", 5)
 	g.call("TestCreate", "Create", 9)
 
-	impact, err := core.Walk(context.Background(), []core.Node{changed(create), changed(update), changed(del)}, g, core.WalkOptions{IsTest: isTest})
+	impact, err := core.Walk(context.Background(), []core.Node{changed(create), changed(update), changed(del)}, g, core.WalkOptions{})
 
 	require.NoError(t, err)
 	require.Len(t, impact.Paths, 1)

@@ -90,6 +90,9 @@ type Function struct {
 	Start   Line
 	End     Line
 	NameAt  Position
+	// Test is true for a test, or code only tests build, as its language
+	// tells them apart: a Go _test.go file, a Rust #[test] function.
+	Test bool
 }
 
 // Node is a declaration in a review: where it is, and how the change affects it.
@@ -210,5 +213,6 @@ func nodeOf(f Function, path string, status NodeStatus) Node {
 		End:     f.End,
 		NameAt:  f.NameAt,
 		Status:  status,
+		Test:    f.Test,
 	}
 }

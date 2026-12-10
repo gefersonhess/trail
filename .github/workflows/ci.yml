@@ -23,4 +23,7 @@ jobs:
       # review/fileDiff's integration tests run a real difftastic. Built from
       # crates.io, whose checksums cargo verifies.
       - run: cargo install --locked difftastic@0.72.0
+      # Rust reviews walk with rust-analyzer, which needs the standard
+      # library's source to resolve calls into it.
+      - run: rustup component add rust-analyzer rust-src
       - run: scripts/check
