@@ -6,7 +6,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{diff, git, impact, peek, pull_request, review, sidebyside, worktree};
+use crate::{diff, git, impact, peek, review, sidebyside};
 
 const PARSE_ERROR: i64 = -32700;
 const INTERNAL_ERROR: i64 = -32603;
@@ -60,45 +60,10 @@ struct PeekParams {
 }
 
 #[derive(Deserialize)]
-struct CheckoutParams {
-    repo: PathBuf,
-    commit: String,
-}
-
-#[derive(Deserialize)]
 struct CommitsParams {
     repo: PathBuf,
     base: String,
     head: String,
-}
-
-#[derive(Deserialize)]
-struct PullRequestParams {
-    repo: PathBuf,
-    number: u32,
-}
-
-#[derive(Deserialize)]
-struct PullRequestsParams {
-    repo: PathBuf,
-}
-
-#[derive(Deserialize)]
-struct ReviewThreadsParams {
-    repo: PathBuf,
-    url: String,
-    number: u32,
-}
-
-#[derive(Deserialize)]
-struct UpdateThreadParams {
-    repo: PathBuf,
-    url: String,
-    number: u32,
-    thread: String,
-    #[serde(default)]
-    body: String,
-    state: Option<String>,
 }
 
 struct RpcError {
@@ -265,28 +230,6 @@ fn dispatch(method: &str, params: Value) -> Result<Value, RpcError> {
             })?;
             Ok(serde_json::to_value(peek).expect("peek serializes"))
         }
-        "checkout" => {
-            let p: CheckoutParams = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            let checkout = worktree::checkout(&p.repo, &p.commit).map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::to_value(checkout).expect("checkout serializes"))
-        }
-        "post_comment" => {
-            let p: pull_request::Single = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            let posted = pull_request::post_comment(&p).map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::to_value(posted).expect("posted comment serializes"))
-        }
         "commits" => {
             let p: CommitsParams = serde_json::from_value(params).map_err(|e| RpcError {
                 code: INVALID_PARAMS,
@@ -303,73 +246,6 @@ fn dispatch(method: &str, params: Value) -> Result<Value, RpcError> {
                 p.head
             ));
             Ok(serde_json::to_value(commits).expect("commits serialize"))
-        }
-        "pull_requests" => {
-            let p: PullRequestsParams = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            let list = pull_request::list(&p.repo).map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::to_value(list).expect("pull requests serialize"))
-        }
-        "pull_request" => {
-            let p: PullRequestParams = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            let pr = pull_request::fetch(&p.repo, p.number).map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::to_value(pr).expect("pull request serializes"))
-        }
-        "update_thread" => {
-            let p: UpdateThreadParams = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            pull_request::update_thread(
-                &p.repo,
-                &p.url,
-                p.number,
-                &p.thread,
-                &p.body,
-                p.state.as_deref(),
-            )
-            .map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::json!({}))
-        }
-        "review_threads" => {
-            let p: ReviewThreadsParams = serde_json::from_value(params).map_err(|e| RpcError {
-                code: INVALID_PARAMS,
-                message: e.to_string(),
-            })?;
-            let threads =
-                pull_request::review_threads(&p.repo, &p.url, p.number).map_err(|message| {
-                    RpcError {
-                        code: GIT_ERROR,
-                        message,
-                    }
-                })?;
-            Ok(serde_json::to_value(threads).expect("threads serialize"))
-        }
-        "submit_review" => {
-            let p: pull_request::Submission =
-                serde_json::from_value(params).map_err(|e| RpcError {
-                    code: INVALID_PARAMS,
-                    message: e.to_string(),
-                })?;
-            let submitted = pull_request::submit_review(&p).map_err(|message| RpcError {
-                code: GIT_ERROR,
-                message,
-            })?;
-            Ok(serde_json::to_value(submitted).expect("submitted review serializes"))
         }
         _ => Err(RpcError {
             code: METHOD_NOT_FOUND,

@@ -86,7 +86,7 @@ trail has two parts:
 - The engine, a Rust binary, does all the analysis: reading the diff, finding changed functions with tree-sitter, building call edges, forming paths, and checking that every hunk is covered.
 - The Neovim plugin draws the screens and keeps the review state. It asks the engine for results.
 
-The engine runs as a long-lived process (`trail serve`) that the plugin talks to over JSON-RPC on stdio. The engine owns the language servers (gopls, rust-analyzer) for the review worktree. There is one language server per worktree, and a future TUI or web view can reuse the engine unchanged.
+The engine runs as a long-lived process (`trail serve`) that the plugin talks to over JSON-RPC on stdio. GitHub is the plugin's: it runs `gh` itself, with the reviewer's login, to fetch a pull request and to read and post on it. The engine owns the language servers (gopls, rust-analyzer) for the review worktree. There is one language server per worktree, and a future TUI or web view can reuse the engine unchanged.
 
 ### Engine output
 
