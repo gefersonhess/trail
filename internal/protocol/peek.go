@@ -80,6 +80,7 @@ type Definition struct {
 	ID      string   `json:"id"`
 	Short   string   `json:"short"`
 	Package string   `json:"package"`
+	Kind    NodeKind `json:"kind"`
 	Path    string   `json:"path"`
 	Lines   [2]int   `json:"lines"`
 	Text    []string `json:"text"`

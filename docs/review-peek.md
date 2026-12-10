@@ -103,11 +103,11 @@ git -C <repo> -c core.quotePath=true --no-pager cat-file blob 80df044aed09a0f730
 ```json
 {
   "definitions": [
-    {"id": "go:api.Save", "short": "Save", "package": "api", "path": "api/users.go",
+    {"id": "go:api.Save", "short": "Save", "package": "api", "kind": "function", "path": "api/users.go",
      "lines": [10, 10], "text": ["func Save() {}"]},
-    {"id": "go:cache.Save", "short": "Save", "package": "cache", "path": "cache/cache.go",
+    {"id": "go:cache.Save", "short": "Save", "package": "cache", "kind": "function", "path": "cache/cache.go",
      "lines": [3, 3], "text": ["func Save() {}"]},
-    {"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "path": "store/db.go",
+    {"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "kind": "method", "path": "store/db.go",
      "lines": [5, 10],
      "text": ["func (d *DB) Save() error {", "\tif d == nil {", "\t\treturn nil", "\t}", "\treturn nil", "}"]}
   ],
@@ -152,7 +152,7 @@ at the merge base, `ec1b37a`, and `DB.Save` is the version before the
 branch:
 
 ```json
-{"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "path": "store/db.go",
+{"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "kind": "method", "path": "store/db.go",
  "lines": [5, 7], "text": ["func (d *DB) Save() error {", "\treturn nil", "}"]}
 ```
 

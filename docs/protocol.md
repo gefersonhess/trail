@@ -90,7 +90,7 @@ also mean it started.
      "old": {"start": 4, "count": 1}, "new": {"start": 4, "count": 1}}
   ],
   "nodes": [
-    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
+    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
      "status": "changed", "path": "api/users.go", "lines": [3, 5],
      "hunks": ["h3f2a9c1d0b7e6a5f"]}
   ],
@@ -122,8 +122,10 @@ also mean it started.
   adds, not its position, so the same change has the same id in a review
   reopened on newer commits. Identical hunks in one file get `-2`, `-3` and so
   on.
-- **Nodes** are the functions a hunk touches, on either side: `changed` if the
-  function is in both versions, `added` if only in the head, `deleted` if only
+- **Nodes** are the declarations a hunk touches, on either side: functions,
+  methods, and top-level types, constants and variables, one node per name.
+  `kind` says which: `function`, `method`, `type`, `const` or `var`. A node is
+  `changed` if it is in both versions, `added` if only in the head, `deleted` if only
   in the base. A deleted node's `path` and `lines` are in the base; any other's
   are in the head. Paths add unchanged nodes with `status` `context`.
 - **A node's `hunks`** are the hunks that touch it, on either side, in diff
@@ -274,12 +276,12 @@ A real answer, for a module with a method `store.DB.Save`, a function
 ```json
 {
   "definitions": [
-    {"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "path": "store/db.go",
+    {"id": "go:store.DB.Save", "short": "DB.Save", "package": "store", "kind": "method", "path": "store/db.go",
      "lines": [5, 10],
      "text": ["func (d *DB) Save() error {", "\tif d == nil {", "\t\treturn nil", "\t}", "\treturn nil", "}"]},
-    {"id": "go:api.Save", "short": "Save", "package": "api", "path": "api/users.go",
+    {"id": "go:api.Save", "short": "Save", "package": "api", "kind": "function", "path": "api/users.go",
      "lines": [10, 10], "text": ["func Save() {}"]},
-    {"id": "go:cache.Save", "short": "Save", "package": "cache", "path": "cache/cache.go",
+    {"id": "go:cache.Save", "short": "Save", "package": "cache", "kind": "function", "path": "cache/cache.go",
      "lines": [3, 3], "text": ["func Save() {}"]}
   ],
   "truncated": false
@@ -296,6 +298,8 @@ A real answer, for a module with a method `store.DB.Save`, a function
   type, the package, or the package's directory; then those in `fromPath`;
   then those in its directory; then by path and line. A qualifier that names
   nothing, such as the variable `d` in `d.Save()`, changes nothing.
+- **Definitions** are functions, methods, types, constants and variables,
+  with `kind` as on nodes.
 - **Search:** the files at that side holding `name` as a whole word, nearest
   to `fromPath` first, at most 300 of them. `truncated` is true when more had
   it, so a common name may miss definitions far away.
@@ -344,7 +348,7 @@ What the server sends today:
   "review": "r1",
   "final": false,
   "nodes": [
-    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api",
+    {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
      "status": "context", "path": "api/users.go", "lines": [12, 40],
      "hunks": []}
   ],

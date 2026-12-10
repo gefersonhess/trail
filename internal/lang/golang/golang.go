@@ -37,14 +37,15 @@ func (Language) Server() core.ServerSpec {
 	return core.ServerSpec{Command: "gopls"}
 }
 
-// Functions lists the functions and methods declared in src, the contents of
-// file. A function's id is qualified by its file's directory, which is unique
+// Functions lists the functions, methods, and top-level types, constants and
+// variables declared in src, the contents of file, one for each name: low and
+// high in const low, high = 1, 2 are two. A declaration's id is qualified by its file's directory, which is unique
 // within a repository where package names are not; at the repository root the
 // package name stands in. Syntax errors don't stop it: tree-sitter recovers,
 // and every function it can still find is listed.
 func (Language) Functions(file string, src []byte) ([]core.Function, error) {
 	var functions []core.Function
-	err := eachFunction(file, src, func(fn core.Function, _ *sitter.Node) error {
+	err := eachDeclaration(file, src, func(fn core.Function, _ *sitter.Node) error {
 		functions = append(functions, fn)
 		return nil
 	})
@@ -61,7 +62,10 @@ func (Language) Functions(file string, src []byte) ([]core.Function, error) {
 // calls outside any function, such as in a package-level var, are left out.
 func (Language) CallSites(file string, src []byte) ([]core.CallSite, error) {
 	var sites []core.CallSite
-	err := eachFunction(file, src, func(fn core.Function, decl *sitter.Node) error {
+	err := eachDeclaration(file, src, func(fn core.Function, decl *sitter.Node) error {
+		if !fn.Kind.Callable() {
+			return nil
+		}
 		body := decl.ChildByFieldName("body")
 		if body == nil {
 			return nil
@@ -82,9 +86,9 @@ func (Language) CallSites(file string, src []byte) ([]core.CallSite, error) {
 	return sites, nil
 }
 
-// eachFunction parses src and calls visit with each function declaration,
-// while the syntax tree it points into is still alive.
-func eachFunction(file string, src []byte, visit func(core.Function, *sitter.Node) error) error {
+// eachDeclaration parses src and calls visit with each declaration and its
+// syntax node, while the tree that node points into is still alive.
+func eachDeclaration(file string, src []byte, visit func(core.Function, *sitter.Node) error) error {
 	parser := sitter.NewParser()
 	defer parser.Close()
 	if err := parser.SetLanguage(sitter.NewLanguage(grammar.Language())); err != nil {
@@ -111,31 +115,33 @@ func eachFunction(file string, src []byte, visit func(core.Function, *sitter.Nod
 		if decl == nil {
 			continue
 		}
-		short, nameNode, ok := declName(decl, src)
-		if !ok || short == "_" {
-			continue
-		}
-		name := short
-		if short == "init" && decl.Kind() == "function_declaration" {
-			inits++
-			name = fmt.Sprintf("init@%s#%d", path.Base(file), inits)
-		}
-		start, startOK := line(decl.StartPosition().Row)
-		end, endOK := line(decl.EndPosition().Row)
-		nameAt, nameOK := position(nameNode.StartPosition())
-		if !startOK || !endOK || !nameOK {
-			return errParse
-		}
-		fn := core.Function{
-			ID:      core.NodeID(id + ":" + qualifier + "." + name),
-			Short:   short,
-			Package: pkg,
-			Start:   start,
-			End:     end,
-			NameAt:  nameAt,
-		}
-		if err := visit(fn, decl); err != nil {
-			return err
+		for _, d := range declared(decl, src) {
+			if d.short == "_" {
+				continue
+			}
+			name := d.short
+			if d.short == "init" && d.kind == core.KindFunction {
+				inits++
+				name = fmt.Sprintf("init@%s#%d", path.Base(file), inits)
+			}
+			start, startOK := line(d.node.StartPosition().Row)
+			end, endOK := line(d.node.EndPosition().Row)
+			nameAt, nameOK := position(d.name.StartPosition())
+			if !startOK || !endOK || !nameOK {
+				return errParse
+			}
+			fn := core.Function{
+				ID:      core.NodeID(id + ":" + qualifier + "." + name),
+				Short:   d.short,
+				Package: pkg,
+				Kind:    d.kind,
+				Start:   start,
+				End:     end,
+				NameAt:  nameAt,
+			}
+			if err := visit(fn, d.node); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -216,22 +222,64 @@ func calledName(fn *sitter.Node, src []byte) (name string, qualified bool, ok bo
 	return "", false, false
 }
 
-func declName(decl *sitter.Node, src []byte) (string, *sitter.Node, bool) {
-	name := decl.ChildByFieldName("name")
-	if name == nil || name.IsMissing() {
-		return "", nil, false
-	}
+// declaration is one name a top-level declaration declares. node spans it:
+// the whole function, or the one spec of a grouped type, const or var.
+type declaration struct {
+	short string
+	kind  core.Kind
+	name  *sitter.Node
+	node  *sitter.Node
+}
+
+func declared(decl *sitter.Node, src []byte) []declaration {
 	switch decl.Kind() {
 	case "function_declaration":
-		return name.Utf8Text(src), name, true
-	case "method_declaration":
-		receiver, ok := receiverType(decl.ChildByFieldName("receiver"), src)
-		if !ok {
-			return "", nil, false
+		name := decl.ChildByFieldName("name")
+		if name == nil || name.IsMissing() {
+			return nil
 		}
-		return receiver + "." + name.Utf8Text(src), name, true
+		return []declaration{{short: name.Utf8Text(src), kind: core.KindFunction, name: name, node: decl}}
+	case "method_declaration":
+		name := decl.ChildByFieldName("name")
+		receiver, ok := receiverType(decl.ChildByFieldName("receiver"), src)
+		if name == nil || name.IsMissing() || !ok {
+			return nil
+		}
+		return []declaration{{short: receiver + "." + name.Utf8Text(src), kind: core.KindMethod, name: name, node: decl}}
+	case "type_declaration":
+		return specs(decl, src, core.KindType)
+	case "const_declaration":
+		return specs(decl, src, core.KindConst)
+	case "var_declaration":
+		return specs(decl, src, core.KindVar)
 	}
-	return "", nil, false
+	return nil
+}
+
+// specs lists the names each spec under decl declares; a parenthesised var
+// group nests its specs one level deeper, in a var_spec_list.
+func specs(decl *sitter.Node, src []byte, kind core.Kind) []declaration {
+	var out []declaration
+	for i := range decl.NamedChildCount() {
+		spec := decl.NamedChild(i)
+		if spec == nil {
+			continue
+		}
+		switch spec.Kind() {
+		case "var_spec_list":
+			out = append(out, specs(spec, src, kind)...)
+		case "type_spec", "type_alias", "const_spec", "var_spec":
+			cursor := spec.Walk()
+			for _, name := range spec.ChildrenByFieldName("name", cursor) {
+				if name.IsMissing() || !name.IsNamed() {
+					continue
+				}
+				out = append(out, declaration{short: name.Utf8Text(src), kind: kind, name: &name, node: spec})
+			}
+			cursor.Close()
+		}
+	}
+	return out
 }
 
 // receiverType finds the type name in a receiver such as (s *Stack[T]).

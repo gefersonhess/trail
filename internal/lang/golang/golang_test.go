@@ -44,9 +44,9 @@ func (s *Service) Create() {}
 func (s Service) Name() string { return "" }
 `,
 			want: []core.Function{
-				{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Start: 3, End: 5},
-				{ID: "go:internal/api.Service.Create", Short: "Service.Create", Package: "api", Start: 7, End: 7},
-				{ID: "go:internal/api.Service.Name", Short: "Service.Name", Package: "api", Start: 9, End: 9},
+				{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Kind: core.KindFunction, Start: 3, End: 5},
+				{ID: "go:internal/api.Service.Create", Short: "Service.Create", Package: "api", Kind: core.KindMethod, Start: 7, End: 7},
+				{ID: "go:internal/api.Service.Name", Short: "Service.Name", Package: "api", Kind: core.KindMethod, Start: 9, End: 9},
 			},
 		},
 		{
@@ -59,45 +59,79 @@ func (s *Stack[T]) Push(v T) {}
 func Map[T, U any](in []T, f func(T) U) []U { return nil }
 `,
 			want: []core.Function{
-				{ID: "go:stack.Stack.Push", Short: "Stack.Push", Package: "stack", Start: 3, End: 3},
-				{ID: "go:stack.Map", Short: "Map", Package: "stack", Start: 5, End: 5},
+				{ID: "go:stack.Stack.Push", Short: "Stack.Push", Package: "stack", Kind: core.KindMethod, Start: 3, End: 3},
+				{ID: "go:stack.Map", Short: "Map", Package: "stack", Kind: core.KindFunction, Start: 5, End: 5},
 			},
 		},
 		{
 			name: "at the root the package name qualifies",
 			file: "main.go",
 			src:  "package main\n\nfunc main() {}\n",
-			want: []core.Function{{ID: "go:main.main", Short: "main", Package: "main", Start: 3, End: 3}},
+			want: []core.Function{{ID: "go:main.main", Short: "main", Package: "main", Kind: core.KindFunction, Start: 3, End: 3}},
 		},
 		{
 			name: "several init functions stay distinct, blank ones are skipped",
 			file: "cmd/app/setup.go",
 			src:  "package main\n\nfunc init() {}\n\nfunc init() {}\n\nfunc _() {}\n",
 			want: []core.Function{
-				{ID: "go:cmd/app.init@setup.go#1", Short: "init", Package: "main", Start: 3, End: 3},
-				{ID: "go:cmd/app.init@setup.go#2", Short: "init", Package: "main", Start: 5, End: 5},
+				{ID: "go:cmd/app.init@setup.go#1", Short: "init", Package: "main", Kind: core.KindFunction, Start: 3, End: 3},
+				{ID: "go:cmd/app.init@setup.go#2", Short: "init", Package: "main", Kind: core.KindFunction, Start: 5, End: 5},
 			},
 		},
 		{
 			name: "function literals are part of the function that holds them",
 			file: "a/a.go",
 			src:  "package a\n\nfunc Outer() {\n\tf := func() {}\n\tf()\n}\n",
-			want: []core.Function{{ID: "go:a.Outer", Short: "Outer", Package: "a", Start: 3, End: 6}},
+			want: []core.Function{{ID: "go:a.Outer", Short: "Outer", Package: "a", Kind: core.KindFunction, Start: 3, End: 6}},
 		},
 		{
 			name: "a syntax error inside a body doesn't hide the other functions",
 			file: "a/a.go",
 			src:  "package a\n\nfunc Good() {}\n\nfunc Broken() {\n\tx :=\n}\n\nfunc AlsoGood() {}\n",
 			want: []core.Function{
-				{ID: "go:a.Good", Short: "Good", Package: "a", Start: 3, End: 3},
-				{ID: "go:a.Broken", Short: "Broken", Package: "a", Start: 5, End: 7},
-				{ID: "go:a.AlsoGood", Short: "AlsoGood", Package: "a", Start: 9, End: 9},
+				{ID: "go:a.Good", Short: "Good", Package: "a", Kind: core.KindFunction, Start: 3, End: 3},
+				{ID: "go:a.Broken", Short: "Broken", Package: "a", Kind: core.KindFunction, Start: 5, End: 7},
+				{ID: "go:a.AlsoGood", Short: "AlsoGood", Package: "a", Kind: core.KindFunction, Start: 9, End: 9},
 			},
 		},
 		{
-			name: "no functions",
+			name: "types, constants and variables, one per name",
 			file: "a/types.go",
-			src:  "package a\n\ntype T struct{}\n",
+			src: `package a
+
+type User struct {
+	Name string
+}
+
+type (
+	ID    = string
+	Set[T comparable] map[T]struct{}
+)
+
+const maxName = 64
+
+const (
+	low, high = 1, 2
+	_         = 3
+)
+
+var errEmpty = errors.New("empty")
+
+var (
+	a, b int
+)
+`,
+			want: []core.Function{
+				{ID: "go:a.User", Short: "User", Package: "a", Kind: core.KindType, Start: 3, End: 5},
+				{ID: "go:a.ID", Short: "ID", Package: "a", Kind: core.KindType, Start: 8, End: 8},
+				{ID: "go:a.Set", Short: "Set", Package: "a", Kind: core.KindType, Start: 9, End: 9},
+				{ID: "go:a.maxName", Short: "maxName", Package: "a", Kind: core.KindConst, Start: 12, End: 12},
+				{ID: "go:a.low", Short: "low", Package: "a", Kind: core.KindConst, Start: 15, End: 15},
+				{ID: "go:a.high", Short: "high", Package: "a", Kind: core.KindConst, Start: 15, End: 15},
+				{ID: "go:a.errEmpty", Short: "errEmpty", Package: "a", Kind: core.KindVar, Start: 19, End: 19},
+				{ID: "go:a.a", Short: "a", Package: "a", Kind: core.KindVar, Start: 22, End: 22},
+				{ID: "go:a.b", Short: "b", Package: "a", Kind: core.KindVar, Start: 22, End: 22},
+			},
 		},
 	}
 	for _, tt := range tests {

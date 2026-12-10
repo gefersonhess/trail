@@ -79,6 +79,7 @@ func (s *session) peek(ctx context.Context, raw json.RawMessage) (any, error) {
 			ID:      string(d.ID),
 			Short:   d.Short,
 			Package: d.Package,
+			Kind:    nodeKind(d.Kind),
 			Path:    d.Path,
 			Lines:   [2]int{int(d.Start), int(d.End)},
 			Text:    lines[start:max(start, end)],

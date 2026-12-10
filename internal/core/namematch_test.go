@@ -14,7 +14,7 @@ import (
 )
 
 func indexedFunction(id, short string, start core.Line) core.Function {
-	return core.Function{ID: core.NodeID(id), Short: short, Package: "p", Start: start, End: start + 3}
+	return core.Function{ID: core.NodeID(id), Short: short, Package: "p", Kind: core.KindFunction, Start: start, End: start + 3}
 }
 
 func shopIndex() *core.NameIndex {
@@ -108,7 +108,7 @@ func TestNameIndex_StopsWhenCancelled(t *testing.T) {
 
 func TestNameIndex_DrivesTheWalk(t *testing.T) {
 	t.Parallel()
-	change := core.Node{ID: "go:svc.validate", Short: "validate", Path: "svc/validate.go", Start: 1, Status: core.NodeChanged}
+	change := core.Node{ID: "go:svc.validate", Short: "validate", Kind: core.KindFunction, Path: "svc/validate.go", Start: 1, Status: core.NodeChanged}
 
 	impact, err := core.Walk(context.Background(), []core.Node{change}, shopIndex(), core.WalkOptions{})
 

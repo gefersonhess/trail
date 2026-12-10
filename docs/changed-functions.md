@@ -106,10 +106,11 @@ The base version:
 
 ```go
 []core.Function{
-	{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Start: 8, End: 13},
-	{ID: "go:internal/api.DeleteUser", Short: "DeleteUser", Package: "api", Start: 16, End: 18},
-	{ID: "go:internal/api.save", Short: "save", Package: "api", Start: 21, End: 21},
-	{ID: "go:internal/api.remove", Short: "remove", Package: "api", Start: 23, End: 23},
+	{ID: "go:internal/api.maxName", Short: "maxName", Package: "api", Kind: KindConst, Start: 5, End: 5},
+	{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Kind: KindFunction, Start: 8, End: 13},
+	{ID: "go:internal/api.DeleteUser", Short: "DeleteUser", Package: "api", Kind: KindFunction, Start: 16, End: 18},
+	{ID: "go:internal/api.save", Short: "save", Package: "api", Kind: KindFunction, Start: 21, End: 21},
+	{ID: "go:internal/api.remove", Short: "remove", Package: "api", Kind: KindFunction, Start: 23, End: 23},
 }
 ```
 
@@ -117,37 +118,42 @@ The head version:
 
 ```go
 []core.Function{
-	{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Start: 8, End: 10},
-	{ID: "go:internal/api.NewUser", Short: "NewUser", Package: "api", Start: 13, End: 18},
-	{ID: "go:internal/api.save", Short: "save", Package: "api", Start: 21, End: 21},
-	{ID: "go:internal/api.remove", Short: "remove", Package: "api", Start: 23, End: 23},
+	{ID: "go:internal/api.maxName", Short: "maxName", Package: "api", Kind: KindConst, Start: 5, End: 5},
+	{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Kind: KindFunction, Start: 8, End: 10},
+	{ID: "go:internal/api.NewUser", Short: "NewUser", Package: "api", Kind: KindFunction, Start: 13, End: 18},
+	{ID: "go:internal/api.save", Short: "save", Package: "api", Kind: KindFunction, Start: 21, End: 21},
+	{ID: "go:internal/api.remove", Short: "remove", Package: "api", Kind: KindFunction, Start: 23, End: 23},
 }
 ```
 
-Each range runs from the `func` line to the closing brace. The `maxName`
-constant isn't in either list: only top-level functions and methods are.
+A function's range runs from the `func` line to the closing brace. Top-level
+types, constants and variables are listed too, one entry per name, each
+spanning its own spec: `maxName` is line 5. `Kind` tells them apart. A changed
+type or constant is a node like any other, but the impact walk doesn't yet
+find the code that uses it, so it starts a path of its own.
 
 ### What `ChangedNodes` returns
 
 ```go
 // internal/api/stack.go
-{ID: "go:internal/api.Stack.Push", Short: "Stack.Push", Package: "api", Path: "internal/api/stack.go", Start: 5, End: 7, Status: NodeChanged}
+{ID: "go:internal/api.Stack.Push", Short: "Stack.Push", Package: "api", Kind: KindMethod, Path: "internal/api/stack.go", Start: 5, End: 7, Status: NodeChanged}
 
 // internal/api/users.go
-{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Path: "internal/api/users.go", Start: 8, End: 10, Status: NodeChanged}
-{ID: "go:internal/api.NewUser", Short: "NewUser", Package: "api", Path: "internal/api/users.go", Start: 13, End: 18, Status: NodeAdded}
-{ID: "go:internal/api.DeleteUser", Short: "DeleteUser", Package: "api", Path: "internal/api/users.go", Start: 16, End: 18, Status: NodeDeleted}
+{ID: "go:internal/api.maxName", Short: "maxName", Package: "api", Kind: KindConst, Path: "internal/api/users.go", Start: 5, End: 5, Status: NodeChanged}
+{ID: "go:internal/api.CreateUser", Short: "CreateUser", Package: "api", Kind: KindFunction, Path: "internal/api/users.go", Start: 8, End: 10, Status: NodeChanged}
+{ID: "go:internal/api.NewUser", Short: "NewUser", Package: "api", Kind: KindFunction, Path: "internal/api/users.go", Start: 13, End: 18, Status: NodeAdded}
+{ID: "go:internal/api.DeleteUser", Short: "DeleteUser", Package: "api", Kind: KindFunction, Path: "internal/api/users.go", Start: 16, End: 18, Status: NodeDeleted}
 
 // internal/store/db.go, renamed from sql.go
-{ID: "go:internal/store.Open", Short: "Open", Package: "store", Path: "internal/store/db.go", Start: 3, End: 5, Status: NodeChanged}
-{ID: "go:internal/store.Close", Short: "Close", Package: "store", Path: "internal/store/sql.go", Start: 7, End: 9, Status: NodeDeleted}
+{ID: "go:internal/store.Open", Short: "Open", Package: "store", Kind: KindFunction, Path: "internal/store/db.go", Start: 3, End: 5, Status: NodeChanged}
+{ID: "go:internal/store.Close", Short: "Close", Package: "store", Kind: KindFunction, Path: "internal/store/sql.go", Start: 7, End: 9, Status: NodeDeleted}
 
 // main.go
-{ID: "go:main.init@main.go#2", Short: "init", Package: "main", Path: "main.go", Start: 7, End: 9, Status: NodeChanged}
+{ID: "go:main.init@main.go#2", Short: "init", Package: "main", Kind: KindFunction, Path: "main.go", Start: 7, End: 9, Status: NodeChanged}
 ```
 
-Seven nodes from eight hunks. The `maxName` hunk and the doc comment hunk
-touch no function, and stay hunks without a node.
+Eight nodes from eight hunks. The doc comment hunk touches no declaration and
+stays a hunk without a node.
 
 ## How a hunk is matched to a function
 
@@ -184,9 +190,6 @@ one is deleted and the other added.
   at line 21, so it isn't touched. tree-sitter keeps a comment as its own node,
   apart from the declaration. A reviewer reading a comment-only change doesn't
   need the impact walk to run on that function's callers.
-- **Code outside functions.** The `maxName` change touches no function, since
-  constants, variables and types aren't nodes yet. Its hunk is still in the
-  review; it just has no node.
 - **Function literals** belong to the function they're written in: a change
   inside a closure touches the enclosing function.
 

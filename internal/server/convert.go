@@ -74,6 +74,7 @@ func toNodes(nodes []core.Node) []protocol.Node {
 			ID:      string(n.ID),
 			Short:   n.Short,
 			Package: n.Package,
+			Kind:    nodeKind(n.Kind),
 			Status:  status,
 			Path:    n.Path,
 			Lines:   [2]int{int(n.Start), int(n.End)},
@@ -96,6 +97,23 @@ func nodeStatus(s core.NodeStatus) (protocol.NodeStatus, bool) {
 	case core.NodeStatusUnknown:
 	}
 	return "", false
+}
+
+func nodeKind(k core.Kind) protocol.NodeKind {
+	switch k {
+	case core.KindFunction:
+		return protocol.NodeFunction
+	case core.KindMethod:
+		return protocol.NodeMethod
+	case core.KindType:
+		return protocol.NodeType
+	case core.KindConst:
+		return protocol.NodeConst
+	case core.KindVar:
+		return protocol.NodeVar
+	case core.KindUnknown:
+	}
+	return ""
 }
 
 func hunkIDs(hunks []core.HunkID) []string {

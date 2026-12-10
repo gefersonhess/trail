@@ -132,13 +132,13 @@ The result, formatted:
      "old": {"start": 7, "count": 2}, "new": {"start": 10, "count": 2}}
   ],
   "nodes": [
-    {"id": "go:internal/api.CreateUser", "short": "CreateUser", "package": "api",
+    {"id": "go:internal/api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
      "status": "changed", "path": "internal/api/users.go", "lines": [3, 8],
      "hunks": ["hceb957c1cc979565"]},
-    {"id": "go:internal/api.NewUser", "short": "NewUser", "package": "api",
+    {"id": "go:internal/api.NewUser", "short": "NewUser", "package": "api", "kind": "function",
      "status": "added", "path": "internal/api/users.go", "lines": [10, 12],
      "hunks": ["h2e145b223151ec46"]},
-    {"id": "go:internal/api.DeleteUser", "short": "DeleteUser", "package": "api",
+    {"id": "go:internal/api.DeleteUser", "short": "DeleteUser", "package": "api", "kind": "function",
      "status": "deleted", "path": "internal/api/users.go", "lines": [7, 9],
      "hunks": ["h2e145b223151ec46"]}
   ],
@@ -185,7 +185,7 @@ the vendored code into the review:
 ```json
 {"path": "vendor/lib/lib.go", "status": "modified", "language": "go", "hunks": ["h60b93a9bba9a93d4"]}
 ...
-{"id": "go:vendor/lib.Helper", "short": "Helper", "package": "lib",
+{"id": "go:vendor/lib.Helper", "short": "Helper", "package": "lib", "kind": "function",
  "status": "changed", "path": "vendor/lib/lib.go", "lines": [3, 3],
  "hunks": ["h60b93a9bba9a93d4"]}
 ```

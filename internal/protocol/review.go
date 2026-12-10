@@ -118,6 +118,7 @@ type Node struct {
 	ID      string     `json:"id"`
 	Short   string     `json:"short"`
 	Package string     `json:"package"`
+	Kind    NodeKind   `json:"kind"`
 	Status  NodeStatus `json:"status"`
 	Path    string     `json:"path"`
 	Lines   [2]int     `json:"lines"`
@@ -131,6 +132,16 @@ const (
 	NodeChanged NodeStatus = "changed"
 	NodeDeleted NodeStatus = "deleted"
 	NodeContext NodeStatus = "context"
+)
+
+type NodeKind string
+
+const (
+	NodeFunction NodeKind = "function"
+	NodeMethod   NodeKind = "method"
+	NodeType     NodeKind = "type"
+	NodeConst    NodeKind = "const"
+	NodeVar      NodeKind = "var"
 )
 
 // ReviewParams are the params of a method that names only a review, such as
