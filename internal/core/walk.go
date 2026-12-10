@@ -33,13 +33,12 @@ func (k EdgeKind) String() string {
 
 // Call is one call into a function, or one use of a type or value. At is its
 // line inside the caller, which orders a function's children the way its
-// body reaches them. Via is the interface or trait method the call goes
-// through, when known.
+// body reaches them. A call through an interface is a call into each
+// method the language server says it can reach.
 type Call struct {
 	Caller Node
 	At     Line
 	Kind   EdgeKind
-	Via    NodeID
 }
 
 // CallFinder finds what reaches a node: the calls into a function, or the
@@ -61,7 +60,6 @@ type Edge struct {
 	From NodeID
 	To   NodeID
 	Kind EdgeKind
-	Via  NodeID
 	// Lines are where From calls To, in From's file, in order.
 	Lines []Line
 }
@@ -141,7 +139,6 @@ type child struct {
 	id    NodeID
 	lines []Line
 	kind  EdgeKind
-	via   NodeID
 }
 
 type walker struct {
@@ -235,7 +232,7 @@ func (w *walker) addCall(callee NodeID, call Call) {
 			return
 		}
 	}
-	w.children[caller] = append(w.children[caller], child{id: callee, lines: []Line{call.At}, kind: call.Kind, via: call.Via})
+	w.children[caller] = append(w.children[caller], child{id: callee, lines: []Line{call.At}, kind: call.Kind})
 }
 
 func (w *walker) layOut() Impact {
@@ -385,7 +382,7 @@ func (w *walker) trees(entries []NodeID) Path {
 			}
 			if edge := [2]NodeID{id, c.id}; !seenEdge[edge] {
 				seenEdge[edge] = true
-				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Kind: c.kind, Via: c.via, Lines: slices.Clone(c.lines)})
+				p.Edges = append(p.Edges, Edge{From: id, To: c.id, Kind: c.kind, Lines: slices.Clone(c.lines)})
 			}
 			visit(c.id, depth+1)
 		}
