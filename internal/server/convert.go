@@ -26,6 +26,7 @@ func toFile(file core.File, lang language) (protocol.File, error) {
 	}
 	if lang != nil {
 		converted.Language = lang.ID()
+		converted.Test = lang.IsTest(file.Path)
 	}
 	for _, h := range file.Hunks {
 		converted.Hunks = append(converted.Hunks, string(h.ID))
@@ -79,7 +80,11 @@ func toNodes(nodes []core.Node) []protocol.Node {
 			Path:    n.Path,
 			Lines:   [2]int{int(n.Start), int(n.End)},
 			Hunks:   hunkIDs(n.Hunks),
+			Test:    n.Test,
 		})
+		if n.BaseStart != 0 {
+			converted[len(converted)-1].BaseLines = &[2]int{int(n.BaseStart), int(n.BaseEnd)}
+		}
 	}
 	return converted
 }

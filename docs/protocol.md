@@ -81,9 +81,9 @@ also mean it started.
   "commits": {"base": "9f1c...", "head": "4be2...", "mergeBase": "77a0..."},
   "files": [
     {"path": "api/users.go", "status": "modified", "language": "go",
-     "hunks": ["h3f2a9c1d0b7e6a5f", "h0c4e1b2a9f8d7c6e"]},
-    {"path": "docs/new.md", "oldPath": "docs/old.md", "status": "renamed", "hunks": []},
-    {"path": "logo.png", "status": "added", "binary": true, "hunks": []}
+     "hunks": ["h3f2a9c1d0b7e6a5f", "h0c4e1b2a9f8d7c6e"], "test": false},
+    {"path": "docs/new.md", "oldPath": "docs/old.md", "status": "renamed", "hunks": [], "test": false},
+    {"path": "logo.png", "status": "added", "binary": true, "hunks": [], "test": false}
   ],
   "hunks": [
     {"id": "h3f2a9c1d0b7e6a5f", "path": "api/users.go",
@@ -91,8 +91,8 @@ also mean it started.
   ],
   "nodes": [
     {"id": "go:api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
-     "status": "changed", "path": "api/users.go", "lines": [3, 5],
-     "hunks": ["h3f2a9c1d0b7e6a5f"]}
+     "status": "changed", "path": "api/users.go", "lines": [3, 5], "baseLines": [3, 5],
+     "hunks": ["h3f2a9c1d0b7e6a5f"], "test": false}
   ],
   "ignored": ["vendor/lib/lib.go"]
 }
@@ -128,6 +128,12 @@ also mean it started.
   `changed` if it is in both versions, `added` if only in the head, `deleted` if only
   in the base. A deleted node's `path` and `lines` are in the base; any other's
   are in the head. Paths add unchanged nodes with `status` `context`.
+- **A node's `lines`** are where it is: in the head, or in the merge base for a
+  deleted node. **`baseLines`** are where a changed or deleted node was in the
+  merge base, so a client can show it on both sides; an added or context node
+  has none.
+- **`test`** is true for a file its language calls a test file, such as
+  `_test.go` in Go, and for every node in one.
 - **A node's `hunks`** are the hunks that touch it, on either side, in diff
   order: what a reviewer must see before the node counts as reviewed. One hunk
   can touch several nodes, such as a hunk that removes one function and adds

@@ -119,9 +119,9 @@ The result, formatted:
     "mergeBase": "400d44999d9662f3e87bd39fe57234c1085c67ff"
   },
   "files": [
-    {"path": "README.md", "status": "modified", "hunks": ["h230e679d55904334"]},
+    {"path": "README.md", "status": "modified", "hunks": ["h230e679d55904334"], "test": false},
     {"path": "internal/api/users.go", "status": "modified", "language": "go",
-     "hunks": ["hceb957c1cc979565", "h2e145b223151ec46"]}
+     "hunks": ["hceb957c1cc979565", "h2e145b223151ec46"], "test": false}
   ],
   "hunks": [
     {"id": "h230e679d55904334", "path": "README.md",
@@ -134,13 +134,13 @@ The result, formatted:
   "nodes": [
     {"id": "go:internal/api.CreateUser", "short": "CreateUser", "package": "api", "kind": "function",
      "status": "changed", "path": "internal/api/users.go", "lines": [3, 8],
-     "hunks": ["hceb957c1cc979565"]},
+     "baseLines": [3, 5], "hunks": ["hceb957c1cc979565"], "test": false},
     {"id": "go:internal/api.NewUser", "short": "NewUser", "package": "api", "kind": "function",
      "status": "added", "path": "internal/api/users.go", "lines": [10, 12],
-     "hunks": ["h2e145b223151ec46"]},
+     "hunks": ["h2e145b223151ec46"], "test": false},
     {"id": "go:internal/api.DeleteUser", "short": "DeleteUser", "package": "api", "kind": "function",
      "status": "deleted", "path": "internal/api/users.go", "lines": [7, 9],
-     "hunks": ["h2e145b223151ec46"]}
+     "baseLines": [7, 9], "hunks": ["h2e145b223151ec46"], "test": false}
   ],
   "ignored": ["vendor/lib/lib.go"]
 }
@@ -183,11 +183,11 @@ Without the pattern, the same request (here with `"languages": ["go"]`) brings
 the vendored code into the review:
 
 ```json
-{"path": "vendor/lib/lib.go", "status": "modified", "language": "go", "hunks": ["h60b93a9bba9a93d4"]}
+{"path": "vendor/lib/lib.go", "status": "modified", "language": "go", "hunks": ["h60b93a9bba9a93d4"], "test": false}
 ...
 {"id": "go:vendor/lib.Helper", "short": "Helper", "package": "lib", "kind": "function",
  "status": "changed", "path": "vendor/lib/lib.go", "lines": [3, 3],
- "hunks": ["h60b93a9bba9a93d4"]}
+ "baseLines": [3, 3], "hunks": ["h60b93a9bba9a93d4"], "test": false}
 ```
 
 Generated and vendored code is rarely what a reviewer wants to read, and once

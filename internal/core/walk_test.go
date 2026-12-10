@@ -467,10 +467,14 @@ func TestWalk_Tests(t *testing.T) {
 	}, path.Tests, "every test calling a node of the path, in row order")
 	assert.Equal(t, []core.NodeID{"Update"}, path.Untested, "TestA reaches Delete through A; no test reaches Update, even through B")
 	var context []string
+	tests := map[string]bool{}
 	for _, n := range impact.Context {
 		context = append(context, string(n.ID))
 		assert.Equal(t, core.NodeContext, n.Status, n.ID)
+		tests[string(n.ID)] = n.Test
 	}
+	assert.Equal(t, map[string]bool{"Main": false, "A": false, "B": false, "TestA": true, "TestCreate": true}, tests,
+		"context nodes say whether they're tests")
 	assert.Equal(t, []string{"Main", "A", "B", "TestA", "TestCreate"}, context, "tests are context nodes, after the rows'")
 	assert.NotContains(t, g.asked, core.NodeID("TestA"), "a test's own callers are never asked for")
 }

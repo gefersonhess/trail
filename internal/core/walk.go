@@ -405,6 +405,7 @@ func (w *walker) trees(entries []NodeID) Path {
 func (w *walker) addTestCall(callee NodeID, call Call) {
 	test := call.Caller
 	test.Status = NodeContext
+	test.Test = true
 	w.tests[test.ID] = test
 	calls := w.testCalls[callee]
 	for i := range calls {

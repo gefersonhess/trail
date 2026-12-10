@@ -177,7 +177,11 @@ func changedNodes(ctx context.Context, rv *review, lang language, file core.File
 		}
 		head = functions
 	}
-	return core.ChangedNodes(file, base, head), nil
+	nodes := core.ChangedNodes(file, base, head)
+	for i := range nodes {
+		nodes[i].Test = lang.IsTest(nodes[i].Path)
+	}
+	return nodes, nil
 }
 
 func functionsAt(ctx context.Context, rv *review, lang language, at core.Commit, file string) ([]core.Function, error) {
