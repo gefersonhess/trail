@@ -178,6 +178,7 @@ engines.
   or the base path for a deleted file. A file the review doesn't hold,
   including an ignored one, is error 1007; a binary file is 1008.
 - **The base side is the merge base**, as in `review/open`.
+- **A file over 16 MiB** on either side is error 1010; that side is never read.
 - **`oldLines` and `newLines`** are each version's lines without their line
   endings (`\n` or `\r\n`). An added file has no old lines, a deleted one no
   new lines.
@@ -439,7 +440,7 @@ Every error has a message a client can show, and details in `data`.
 | 1007 | File not in review | `review/fileDiff` names a path the review doesn't hold, such as an ignored file |
 | 1008 | Binary file | `review/fileDiff` or `review/file` names a binary file, which has no lines |
 | 1009 | File not found | `review/file` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
-| 1010 | File too large | `review/file` names a file over 16 MiB |
+| 1010 | File too large | `review/file` names a file over 16 MiB, or `review/fileDiff` one over 16 MiB on either side |
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
 | 1012 | Language server failed | In `review/failed`: the language server didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
 
