@@ -233,3 +233,52 @@ func TestReviewPaths_NothingToWalk(t *testing.T) {
 	assert.Empty(t, batch.Paths)
 	assert.NotNil(t, batch.Paths)
 }
+
+// pathsOf waits for review's review/paths and returns the notifications
+// about review that came before it, and that batch.
+func pathsOf(t *testing.T, c *client, review string) ([]string, pathsBatch) {
+	t.Helper()
+	var seen []string
+	for i := 0; ; i++ {
+		if i == len(c.notes) {
+			n, ok := asNotification(c.read())
+			require.True(t, ok, "an answer arrived while waiting for %s's paths", review)
+			c.notes = append(c.notes, n)
+		}
+		n := c.notes[i]
+		var about struct {
+			Review string `json:"review"`
+		}
+		require.NoError(t, json.Unmarshal(n.Params, &about))
+		if about.Review != review {
+			continue
+		}
+		seen = append(seen, n.Method)
+		if n.Method == "review/paths" {
+			var batch pathsBatch
+			require.NoError(t, json.Unmarshal(n.Params, &batch))
+			return seen, batch
+		}
+	}
+}
+
+func TestReviewPaths_ReopenedFromTheCache(t *testing.T) {
+	t.Parallel()
+	r := shop(t)
+	c := startClient(t)
+	params := map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature"}
+
+	require.Nil(t, c.call(open(1, params)).Error)
+	_, first := pathsOf(t, c, "r1")
+	require.Nil(t, c.call(open(2, params)).Error)
+	seen, again := pathsOf(t, c, "r2")
+
+	assert.Equal(t, []string{"review/paths"}, seen, "no walk, so no progress")
+	assert.Equal(t, first.Paths, again.Paths)
+	assert.Equal(t, first.Nodes, again.Nodes)
+
+	params["ignore"] = []string{"README.md"}
+	require.Nil(t, c.call(open(3, params)).Error)
+	seen, _ = pathsOf(t, c, "r3")
+	assert.Contains(t, seen, "review/progress", "other ignore patterns can change the nodes, so they walk again")
+}

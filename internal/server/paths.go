@@ -50,7 +50,9 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 }
 
 // impact walks each language's changed nodes over an export of the head,
-// which is the language server's workspace.
+// which is the language server's workspace. A language walked before for
+// the same commits and ignore patterns comes from the cache, and a review
+// whose every language does needs no export at all.
 func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (impact core.Impact, err error) {
 	byLanguage := map[string][]core.Node{}
 	for _, n := range rv.nodes {
@@ -61,8 +63,22 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 			}
 		}
 	}
-	if len(byLanguage) == 0 {
-		return core.Impact{}, nil
+	var toWalk []language
+	for _, lang := range rv.languages {
+		if len(byLanguage[lang.ID()]) == 0 {
+			continue
+		}
+		cached, ok := s.walkCache.get(newWalkKey(rv, lang.ID()))
+		if !ok {
+			toWalk = append(toWalk, lang)
+			continue
+		}
+		logging.From(ctx).Info("walk.cached", "language", lang.ID())
+		impact.Paths = append(impact.Paths, cached.Paths...)
+		impact.Context = append(impact.Context, cached.Context...)
+	}
+	if len(toWalk) == 0 {
+		return impact, nil
 	}
 
 	dir, err := os.MkdirTemp("", "trail-review-")
@@ -87,15 +103,12 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		}
 	}()
 
-	for _, lang := range rv.languages {
-		nodes := byLanguage[lang.ID()]
-		if len(nodes) == 0 {
-			continue
-		}
-		found, err := s.walkLanguage(ctx, id, lang, head, nodes)
+	for _, lang := range toWalk {
+		found, err := s.walkLanguage(ctx, id, lang, head, byLanguage[lang.ID()])
 		if err != nil {
 			return core.Impact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
+		s.walkCache.put(newWalkKey(rv, lang.ID()), found)
 		impact.Paths = append(impact.Paths, found.Paths...)
 		impact.Context = append(impact.Context, found.Context...)
 	}

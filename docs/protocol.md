@@ -326,7 +326,9 @@ the review. None expects an answer.
 | `review/failed` | `review`, `error` | The analysis stopped after `review/open` answered. The diff stays usable; no more paths come. |
 
 A cached review sends its paths as one `final` batch right after `review/open`
-answers.
+answers, with no `review/progress` before it. A review is cached once its walk
+finished in the same session, for the same repository, merge base, head and
+`ignore` patterns ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)).
 
 What the server sends today:
 

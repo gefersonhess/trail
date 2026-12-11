@@ -49,6 +49,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		version:    cfg.Version,
 		languages:  builtinLanguages(),
 		reviews:    newReviews(cfg.MaxReviews),
+		walkCache:  newWalkCache(),
 		fetchAs:    credentials(cfg.GitHubToken),
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
@@ -96,6 +97,7 @@ type session struct {
 	version    string
 	languages  []language
 	reviews    *reviews
+	walkCache  *walkCache
 	fetchAs    git.Credentials
 	phase      phase
 	outbox     chan []byte

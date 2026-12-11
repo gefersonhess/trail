@@ -64,6 +64,11 @@ func Open(ctx context.Context, path string) (*Repo, error) {
 	return &Repo{root: filepath.Clean(root)}, nil
 }
 
+// Root is the repository's top-level directory.
+func (r *Repo) Root() string {
+	return r.root
+}
+
 // Resolve turns a revision into the full hash of the commit it names. A
 // revision is anything git accepts, such as:
 //
