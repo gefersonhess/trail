@@ -63,10 +63,7 @@ func TestReviewOpen_FetchesAPullRequest(t *testing.T) {
 			assert.Equal(t, main, result.Commits["mergeBase"])
 			require.NotEmpty(t, result.Files)
 			assert.Equal(t, "api/users.go", result.Files[0].Path)
-			assert.Equal(t,
-				pull+" commit\trefs/trail/fetch/origin/pull/1/head\n"+main+" commit\trefs/trail/fetch/origin/main",
-				r.git("for-each-ref", "--sort=-refname", "refs/trail/"),
-				"fetched into trail's namespace")
+			assert.Empty(t, r.git("for-each-ref", "refs/trail/"), "no ref is left behind")
 			assert.Equal(t, refs, r.git("for-each-ref", "refs/heads", "refs/remotes", "refs/tags"),
 				"no branch, remote-tracking ref or tag changes")
 		})

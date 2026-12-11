@@ -122,7 +122,7 @@ func (s *session) read(ctx context.Context, params protocol.OpenParams) (*review
 		if err != nil {
 			return nil, fmt.Errorf("fetching: %w", err)
 		}
-		baseRev, headRev = fetched[0], fetched[1]
+		baseRev, headRev = string(fetched[0]), string(fetched[1])
 	}
 	base, err := resolve(ctx, repo, "base", baseRev)
 	if err != nil {

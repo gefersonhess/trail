@@ -2,14 +2,20 @@ package git
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail-server/internal/logging"
 )
 
-// fetchNamespace is where Fetch stores the names it fetches, so they never
-// collide with the repository's branches, remote-tracking refs or tags.
+// fetchNamespace is where Fetch stores the names it fetches while it
+// resolves them, so they never collide with the repository's branches,
+// remote-tracking refs or tags.
 const fetchNamespace = "refs/trail/fetch/"
 
 // tokenVariable carries a token to the credential helper of one git process,
@@ -32,12 +38,15 @@ type Credentials struct {
 	Token string
 }
 
-// Fetch fetches revs from remote, with --no-tags, and returns the revision
-// that now names each one locally. A full commit id is fetched as is and
-// returned unchanged. Any other name, such as main or refs/pull/1/head, is
-// stored under refs/trail/fetch/<remote>/ with a leading refs/ dropped, and
-// that ref is returned. No branch, remote-tracking ref, tag or HEAD changes.
-func (r *Repo) Fetch(ctx context.Context, remote string, revs []string, creds Credentials) ([]string, error) {
+// Fetch fetches revs from remote, with --no-tags, and returns the commit each
+// one names. A full commit id is fetched as is. Any other name, such as main
+// or refs/pull/1/head, is stored under refs/trail/fetch/<call>/<remote>/ just
+// long enough to be resolved, then deleted: <call> is unique to this call,
+// so concurrent fetches of one name don't delete each other's. No branch,
+// remote-tracking ref, tag or HEAD changes, and nothing is left behind. The
+// commits stay in the object store, where git's default two-week prune grace
+// keeps them through a review.
+func (r *Repo) Fetch(ctx context.Context, remote string, revs []string, creds Credentials) ([]core.Commit, error) {
 	remotes, err := run(ctx, r.root, "remote")
 	if err != nil {
 		return nil, fmt.Errorf("listing remotes: %w", err)
@@ -46,19 +55,26 @@ func (r *Repo) Fetch(ctx context.Context, remote string, revs []string, creds Cr
 		return nil, ErrUnknownRemote
 	}
 
+	call, err := callID()
+	if err != nil {
+		return nil, err
+	}
 	local := make([]string, len(revs))
 	refspecs := make([]string, len(revs))
+	var stored []string
 	for i, rev := range revs {
 		if commitID(rev) {
 			local[i], refspecs[i] = rev, rev
 			continue
 		}
-		dst := fetchNamespace + remote + "/" + strings.TrimPrefix(rev, "refs/")
+		dst := fetchNamespace + call + "/" + remote + "/" + strings.TrimPrefix(rev, "refs/")
 		if err := r.checkName(ctx, rev, dst); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrFetchFailed, err)
 		}
 		local[i], refspecs[i] = dst, "+"+rev+":"+dst
+		stored = append(stored, dst)
 	}
+	defer r.deleteRefs(ctx, stored)
 
 	// An empty --refmap stops git from also updating the remote-tracking refs
 	// that the remote's configured refspec maps a fetched name to.
@@ -73,7 +89,39 @@ func (r *Repo) Fetch(ctx context.Context, remote string, revs []string, creds Cr
 	if err := runCommand(cmd); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFetchFailed, err)
 	}
-	return local, nil
+	commits := make([]core.Commit, len(local))
+	for i, rev := range local {
+		if commits[i], err = r.Resolve(ctx, rev); err != nil {
+			return nil, fmt.Errorf("resolving a fetched name: %w", err)
+		}
+	}
+	return commits, nil
+}
+
+// deleteRefs removes the refs a fetch stored. One left behind after a
+// failure is harmless, so a failure is logged, not returned.
+func (r *Repo) deleteRefs(ctx context.Context, refs []string) {
+	if len(refs) == 0 {
+		return
+	}
+	var stdin strings.Builder
+	for _, ref := range refs {
+		stdin.WriteString("delete " + ref + "\n")
+	}
+	cmd := command(context.WithoutCancel(ctx), r.root, "update-ref", "--stdin")
+	cmd.Stdin = strings.NewReader(stdin.String())
+	if err := runCommand(cmd); err != nil {
+		logging.From(ctx).Warn("fetch.refs_not_deleted", "error", err)
+	}
+}
+
+// callID names one Fetch call's refs.
+func callID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("naming the fetch: %w", err)
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // credentialArgs replace every credential helper git would use with one that

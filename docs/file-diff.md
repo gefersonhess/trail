@@ -12,7 +12,10 @@ back to.
    ignored path is error 1007, a binary file 1008.
 2. **Read both versions** with `git cat-file`: the base side at the merge base
    and `oldPath`, the head side at the head and `path`. An added file has no
-   base side and a deleted one no head side.
+   base side and a deleted one no head side. Each side's size is checked
+   first (`Repo.Stat`, as `review/file` does): a side over 16 MiB is error
+   1010 and is never read. Without the limit, an 18 MiB generated file held
+   the request for more than four minutes.
 3. **Run difftastic** when the file exists on both sides and both versions are
    valid UTF-8. `internal/difftastic` writes them to a scratch directory as
    `old/<name>` and `new/<name>`, keeping the file's name because difftastic
@@ -133,5 +136,6 @@ difftastic pairs lines by matching their syntax, git by where its hunks fall.
 | `review` that isn't open | 1004, review not found |
 | `path` the review doesn't change, or one it ignores | 1007, file not in review |
 | `path` of a binary file | 1008, binary file |
+| `path` of a file over 16 MiB on either side | 1010, file too large, with the side and its size |
 | No `review` or no `path` | -32602, invalid params |
 | git can't read a version | -32603, logged with git's message |
