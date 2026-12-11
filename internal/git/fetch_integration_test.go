@@ -51,23 +51,12 @@ func TestFetch(t *testing.T) {
 	remote, main, pull := pullRemote(t)
 
 	tests := []struct {
-		name    string
-		revs    []string
-		want    []string
-		commits []core.Commit
+		name string
+		revs []string
+		want []core.Commit
 	}{
-		{
-			name:    "a branch and a pull request ref land in trail's namespace",
-			revs:    []string{"main", "refs/pull/1/head"},
-			want:    []string{"refs/trail/fetch/origin/main", "refs/trail/fetch/origin/pull/1/head"},
-			commits: []core.Commit{main, pull},
-		},
-		{
-			name:    "a full commit id is fetched as is",
-			revs:    []string{string(pull)},
-			want:    []string{string(pull)},
-			commits: []core.Commit{pull},
-		},
+		{name: "a branch and a pull request ref", revs: []string{"main", "refs/pull/1/head"}, want: []core.Commit{main, pull}},
+		{name: "a full commit id", revs: []string{string(pull)}, want: []core.Commit{pull}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,11 +69,7 @@ func TestFetch(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
-			for i, rev := range got {
-				resolved, err := repo.Resolve(context.Background(), rev)
-				require.NoError(t, err)
-				assert.Equal(t, tt.commits[i], resolved)
-			}
+			assert.Empty(t, local.git("for-each-ref", "refs/trail"), "no ref is left behind")
 			assert.Equal(t, branches, local.git("for-each-ref", "refs/heads", "refs/remotes", "refs/tags"), "no branch, remote-tracking ref or tag changes")
 			assert.Equal(t, head, local.git("rev-parse", "HEAD"))
 		})
@@ -176,9 +161,7 @@ func TestFetch_Token(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			resolved, err := repo.Resolve(context.Background(), got[0])
-			require.NoError(t, err)
-			assert.Equal(t, pull, resolved)
+			assert.Equal(t, []core.Commit{pull}, got)
 			assert.NotContains(t, local.git("config", "--list", "--local"), token, "the token is never written to the repository")
 		})
 	}
