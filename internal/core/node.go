@@ -126,6 +126,22 @@ type ServerSpec struct {
 	Args    []string
 }
 
+// PathChange is a file that changed in a directory holding an export, as a
+// language server is told about it.
+type PathChange struct {
+	Path string
+	Kind PathChangeKind
+}
+
+type PathChangeKind int
+
+const (
+	PathChangeUnknown PathChangeKind = iota
+	PathCreated
+	PathChanged
+	PathDeleted
+)
+
 // ChangedNodes finds the functions a file's hunks touch. base and head are
 // the functions in each version of the file; either is empty when the file
 // doesn't exist on that side. A function a hunk touches on either side is

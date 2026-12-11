@@ -131,6 +131,18 @@ once per line. In the test module, `Café` (declared on line 3 of
 declared around it, the same way as a caller's, and leaves out lines outside
 any function.
 
+## Files that change
+
+A server kept between reviews works in a workspace that moves from one head
+to the next (`git.Repo.MoveExport`). `FilesChanged(ctx, changes)` sends
+`workspace/didChangeWatchedFiles` with each file created, changed or deleted,
+and the server reloads them before its next answer. The client offers
+`workspace.didChangeWatchedFiles` with dynamic registration, so a server
+that could watch the disk itself, as rust-analyzer can, relies on these
+notifications instead of a watcher that might still be catching up. Without
+the notification, gopls goes on answering from the files it read before: a
+deleted caller is still reported.
+
 ## Testing it
 
 The tests run a real gopls, so they're integration tests
@@ -143,6 +155,8 @@ be on `PATH`. They cover:
 - an entry point with no callers
 - a call through an interface, as a caller of the method behind it
 - references to a type, without its declaration, and to a function
+- callers after a file is added and another deleted on disk, with
+  `FilesChanged`
 - a position that isn't on a function, and a cancelled request
 - a command that isn't installed (`no-such-language-server`), one that exits
   at once (`false`), and one that never answers (`sleep`)

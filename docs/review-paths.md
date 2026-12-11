@@ -19,12 +19,16 @@ review. Closing the review, `shutdown`, or the end of the session cancels it.
    ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)). The
    cache holds the last 64 finished walks; a failed or cancelled walk is
    never stored.
-2. **Export the head** into a temporary directory with `git archive`. The
-   language server reads that directory as its workspace, so it sees exactly
-   the head commit, never the user's work tree. The directory is removed when
-   the walk ends.
-3. **Load the language server** ([lsp.md](lsp.md)): `review/progress` with
-   phase `loading`.
+2. **Get the language server** for the repository and language
+   ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)):
+   `review/progress` with phase `loading`. The first review starts one
+   ([lsp.md](lsp.md)) in a workspace of its own: a temporary directory
+   holding an export of the head (`git archive`), so it sees exactly the head
+   commit, never the user's work tree. Later reviews reuse it. One of another
+   head moves the workspace there first: `git diff --raw` lists what differs,
+   only those files are rewritten, added or deleted, and the server is told
+   with `workspace/didChangeWatchedFiles`. Walks sharing a server take turns.
+3. **Wait** for the server to be free, if another review's walk is using it.
 4. **Walk** ([impact-walk.md](impact-walk.md)), asking the server what
    reaches each node: callers for a function or method, references for a
    type, constant or variable. `review/progress` with phase `walking`, a few
@@ -36,7 +40,10 @@ review. Closing the review, `shutdown`, or the end of the session cancels it.
    the language server didn't start or stopped answering, -32603 for
    anything else. There is no fallback ([ADR 0014](adr/0014-always-a-language-server.md)).
 
-The language server is stopped when the walk ends.
+The language server keeps running after the walk, for the next review. It
+stops after 10 minutes without one, when a walk with it fails (the next
+review starts a fresh one), or when the session ends; its workspace is
+removed with it.
 
 ## A real review
 
@@ -144,6 +151,14 @@ say that paths need gopls.
   - a review with no Go changes: one empty `final` batch and nothing else
   - the same review opened twice: the second gets its paths with no progress
     before them, the same paths; with other `ignore` patterns it walks again
+  - three reviews of two heads, forward and back, with a `gopls` that counts
+    its starts: one start, and each review's entry points follow its head (a
+    caller added, one deleted)
+- `internal/git`: `MoveExport` turns an export of one commit into the
+  same export as `Export` of another: changed, added, deleted and
+  re-moded files, and a file that became a symbolic link
+- `internal/lsp`: after files change on disk, `FilesChanged` makes gopls
+  answer from them
 - `internal/server`, in process: 100 opens and closes on one session, each
   answered and then followed by its paths. The concurrent-limit test still
   passes with walks running.

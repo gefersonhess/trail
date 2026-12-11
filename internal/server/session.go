@@ -50,6 +50,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		languages:  builtinLanguages(),
 		reviews:    newReviews(cfg.MaxReviews),
 		walkCache:  newWalkCache(),
+		servers:    newPool(),
 		fetchAs:    credentials(cfg.GitHubToken),
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
@@ -62,6 +63,9 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		defer close(s.writerDone)
 		writeErr = writeLines(out, s.outbox)
 	})
+
+	var reaper sync.WaitGroup
+	s.servers.reap(ctx, &reaper)
 
 	var reader sync.WaitGroup
 	lines := make(chan []byte)
@@ -80,6 +84,8 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 	cancel()
 	s.requests.Wait()
 	s.walks.Wait()
+	reaper.Wait()
+	s.servers.closeAll(ctx)
 	close(s.outbox)
 	writer.Wait()
 	return errors.Join(err, writeErr)
@@ -98,6 +104,7 @@ type session struct {
 	languages  []language
 	reviews    *reviews
 	walkCache  *walkCache
+	servers    *pool
 	fetchAs    git.Credentials
 	phase      phase
 	outbox     chan []byte
