@@ -335,30 +335,29 @@ func (r *review) askKey(a *App, msg tea.KeyMsg) tea.Cmd {
 // aiLines is the card's ai pane.
 func (r *review) aiLines(a *App) []string {
 	s := a.styles
-	lines := []string{"", s.ai.Render("  ai") + s.aiMuted.Render("  it orients and suggests; you still read every line")}
+	w := a.width - 8
+	var lines []string
 	ai := r.state.AI
 	switch {
 	case r.asking:
-		lines = append(lines, s.aiMuted.Render("  asking "+string(a.opts.Config.AI.Agent)))
+		lines = append(lines, s.muted.Render("asking "+string(a.opts.Config.AI.Agent)))
 	case ai == nil:
 		if why := r.aiBlocked(a); why != "" {
-			return append(lines, s.aiMuted.Render("  "+why))
+			return append(lines, s.muted.Render(why))
 		}
-		return append(lines, s.aiMuted.Render("  a asks the agent for an overview and findings · i asks a question"))
+		return append(lines, s.muted.Render("a asks the agent for an overview and findings · i asks a question"))
 	}
 	if ai == nil {
 		return lines
 	}
-	for _, l := range wrap(ai.Overview, a.width-6) {
-		lines = append(lines, s.ai.Render("  "+l))
-	}
-	stale := ""
-	if r.opened != nil && ai.Head != r.opened.Commits.Head {
-		stale = " · older than the head: a asks again"
-	}
+	lines = append(lines, wrapIn(s.title, ai.Overview, w)...)
+	lines = append(lines, "")
 	open := r.openFindings()
-	lines = append(lines, s.aiMuted.Render(fmt.Sprintf("  ran on %s · %s%s", short(ai.Head), count(len(open), "open finding"), stale)))
 	r.finding = min(r.finding, max(len(open)-1, 0))
+	focused := false
+	if f, _ := a.focusOf("card", cardPanes); f.name == "ai" {
+		focused = true
+	}
 	for i, f := range open {
 		mark, style := "?", s.warn
 		switch f.Severity {
@@ -372,20 +371,20 @@ func (r *review) aiLines(a *App) []string {
 		if f.Line > 0 {
 			where = fmt.Sprintf("%s:%d", f.Path, f.Line)
 		}
-		text := s.ai.Render(clip(f.Text, a.width-8))
-		if i == r.finding {
-			text = s.accentBold.Render(clip(f.Text, a.width-8))
+		pointer, text := "  ", s.body.Render(clip(f.Text, w-len(where)-8))
+		if i == r.finding && focused {
+			pointer, text = "▸ ", s.cursor.Bold(true).Render(clip(f.Text, w-len(where)-8))
 		}
-		lines = append(lines, style.Render("  "+mark+" ")+text, s.aiMuted.Render("    "+where))
+		lines = append(lines, s.accentBold.Render(pointer)+style.Bold(true).Render(mark+" ")+text+s.muted.Render("  "+where))
 	}
-	if len(open) > 0 {
-		lines = append(lines, s.aiMuted.Render("  J K pick · y my comment · n dismiss"))
+	stale := ""
+	if r.opened != nil && ai.Head != r.opened.Commits.Head {
+		stale = " · older than the head: a asks again"
 	}
+	lines = append(lines, "", s.muted.Render(fmt.Sprintf("ran on %s · %s%s", short(ai.Head), count(len(open), "open finding"), stale)))
 	for _, q := range ai.Asked {
-		lines = append(lines, s.muted.Render("  you: ")+s.body.Render(clip(q.Question, a.width-10)))
-		for _, l := range wrap(q.Answer, a.width-8) {
-			lines = append(lines, s.ai.Render("    "+l))
-		}
+		lines = append(lines, "", s.muted.Render("you: ")+s.body.Render(clip(q.Question, w-6)))
+		lines = append(lines, wrapIn(s.body, q.Answer, w)...)
 	}
 	return lines
 }

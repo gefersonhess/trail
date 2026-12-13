@@ -334,6 +334,15 @@ func (a *App) layout() (string, []pane) {
 	if a.screen == screenInbox && a.opts.Store != nil {
 		return "inbox", inboxPanes
 	}
+	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
+		switch r.view {
+		case viewResume:
+			return "card", cardPanes
+		case viewOverview:
+			return "overview", r.overviewPanes()
+		case viewPath, viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+		}
+	}
 	return "", nil
 }
 

@@ -814,7 +814,7 @@ func (r *review) paneColumn(a *App, w, height int) []string {
 		}
 		out = append(out, s.muted.Render(" thread · "+state))
 		for _, c := range t.Comments {
-			out = append(out, wrap(s.title.Render(" "+c.Author+": ")+s.body.Render(c.Body), w)...)
+			out = append(out, wrapIn(s.body, " "+c.Author+": "+c.Body, w)...)
 		}
 		out = append(out, s.key.Render(" r")+s.muted.Render(" reply  ")+s.key.Render("x")+s.muted.Render(" resolve"))
 	}
@@ -825,7 +825,7 @@ func (r *review) paneColumn(a *App, w, height int) []string {
 			head = " reply · not sent"
 		}
 		out = append(out, "", s.warn.Render(head))
-		out = append(out, wrap(s.body.Render(" "+c.Body), w)...)
+		out = append(out, wrapIn(s.body, " "+c.Body, w)...)
 		out = append(out, s.key.Render(" ce")+s.muted.Render(" edit  ")+s.key.Render("cd")+s.muted.Render(" delete"))
 	}
 	if len(out) == 1 {
@@ -834,9 +834,14 @@ func (r *review) paneColumn(a *App, w, height int) []string {
 	return out
 }
 
-// wrap breaks a styled line to width w.
-func wrap(text string, w int) []string {
-	return strings.Split(lipgloss.NewStyle().Width(max(w-1, 10)).Render(text), "\n")
+// wrapIn breaks plain text to width w at spaces, cutting a word only when
+// it is longer than a whole line, and draws each line in style.
+func wrapIn(style lipgloss.Style, text string, w int) []string {
+	lines := strings.Split(ansi.Wrap(text, max(w-1, 10), ""), "\n")
+	for i, l := range lines {
+		lines[i] = style.Render(strings.TrimRight(l, " "))
+	}
+	return lines
 }
 
 // callName finds calls on a line: a name, maybe qualified, before "(".

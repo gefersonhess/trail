@@ -129,7 +129,8 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
-		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new"},
+		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new",
+			Reason: "marta answered your question thread on billing/invoice.go:18 · 1 new commit since your review"},
 	}))
 	asked := false
 	tm := run(t, tui.Options{
@@ -146,7 +147,7 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	tm.Send(runes("l"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "where you stopped")
+	waitForText(t, tm, "billing/invoice.go:18")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "h doesn't allow its code to go to the AI")
 	tm.Send(runes("R"))
@@ -194,6 +195,11 @@ func TestReview_ResumeCard(t *testing.T) {
 	waitForText(t, tm, "Add a discount")
 	tm.Send(runes("l"))
 	waitForText(t, tm, "func Discount(sum int) int")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "why you're here  e edit the note")
+	tm.Send(runes("e"))
+	waitForText(t, tm, "ctrl+s save")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	tm.Send(runes("r"))
 	waitForText(t, tm, "only what changed since "+reviewed[:7])
 	view := quit(t, tm)
