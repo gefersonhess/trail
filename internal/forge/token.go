@@ -59,6 +59,7 @@ func run(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
+	//nolint:gosec // G204: name is gh, security or secret-tool, named by this file's callers; no shell runs, and the host is one argument.
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
