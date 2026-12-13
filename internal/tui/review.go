@@ -24,6 +24,7 @@ const (
 	viewSend
 	viewCommits
 	viewMap
+	viewResume
 )
 
 // review is one open review: what the server said about it, the reviewer's
@@ -50,13 +51,19 @@ type review struct {
 
 	state store.ReviewState
 
-	pull     *forge.PullRequest
-	viewer   string
-	pullErr  error
-	commits  []protocol.Commit
-	sending  bool
-	sentURL  string
-	reopened string
+	pull    *forge.PullRequest
+	viewer  string
+	pullErr error
+	commits []protocol.Commit
+	// reason is the inbox's line on why the pull request is there.
+	reason      string
+	projections *protocol.ProjectionsResult
+	projErr     error
+	// sinceOnly limits the overview to what changed since the last review.
+	sinceOnly bool
+	sending   bool
+	sentURL   string
+	reopened  string
 
 	view    view
 	ov      overview
@@ -66,6 +73,7 @@ type review struct {
 	send    listCursor
 	cl      commitList
 	mp      listCursor
+	card    resumeCard
 }
 
 func newReview(target Review) *review {
@@ -84,6 +92,7 @@ type (
 	openedMsg struct {
 		result protocol.OpenResult
 		state  store.ReviewState
+		reason string
 	}
 	diffMsg struct {
 		path   string
@@ -105,22 +114,30 @@ type (
 func (a *App) openReview() tea.Cmd {
 	r := a.review
 	open := a.do(func(ctx context.Context) tea.Msg {
-		var result protocol.OpenResult
-		err := a.request(ctx, protocol.MethodReviewOpen, protocol.OpenParams{
-			RepoPath: r.target.Repo, Fetch: r.target.Fetch, Base: r.target.Base, Head: r.target.Head,
-			Ignore: a.opts.Config.Review.Ignore,
-		}, &result)
-		if err != nil {
-			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
-		}
 		var state store.ReviewState
+		var reason string
 		if a.opts.Store != nil {
+			var err error
 			state, err = a.opts.Store.ReviewState(ctx, r.stateKey)
 			if err != nil {
 				a.logErr("review.state", err)
 			}
+			if p := r.target.Pull; p != nil {
+				pull, err := a.opts.Store.Pull(ctx, p.Host, p.Repo, p.Number)
+				if err == nil {
+					reason = pull.Reason
+				}
+			}
 		}
-		return openedMsg{result: result, state: state}
+		var result protocol.OpenResult
+		err := a.request(ctx, protocol.MethodReviewOpen, protocol.OpenParams{
+			RepoPath: r.target.Repo, Fetch: r.target.Fetch, Base: r.target.Base, Head: r.target.Head,
+			Ignore: a.opts.Config.Review.Ignore, Previous: state.ReviewedHead,
+		}, &result)
+		if err != nil {
+			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
+		}
+		return openedMsg{result: result, state: state, reason: reason}
 	})
 	return tea.Batch(open, a.loadPull())
 }
@@ -147,6 +164,10 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		r.opened = &msg.result
 		r.state = msg.state
+		r.reason = msg.reason
+		if r.opensOnCard() {
+			r.view = viewResume
+		}
 		r.index(msg.result.Nodes)
 		for _, h := range msg.result.Hunks {
 			r.hunks[h.ID] = h
@@ -159,7 +180,7 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.early = nil
 		r.state.LastHead = msg.result.Commits.Head
-		return a.save()
+		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits())
 	case diffMsg:
 		delete(r.loading, msg.path)
 		if msg.err != nil {
@@ -180,6 +201,13 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.pull = &msg.pull
 		r.viewer = msg.viewer
+		return nil
+	case projectionsMsg:
+		if msg.err != nil {
+			r.projErr = msg.err
+			return nil
+		}
+		r.projections = &msg.result
 		return nil
 	case savedMsg:
 		if msg.err != nil {

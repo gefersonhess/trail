@@ -58,6 +58,8 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		commands = append(slices.Clone(listKeys), "V", "a")
 	case viewMap:
 		commands = listKeys
+	case viewResume:
+		commands, counts = resumeKeys, false
 	case viewUnset:
 	}
 	cmd, n, done := a.keys.feed(k, commands, counts)
@@ -68,6 +70,10 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	if r.view != viewOverview && (cmd == "-" || cmd == "esc" || cmd == "q") && r.view != viewPath {
+		r.view = viewOverview
+		return nil, true
+	}
+	if r.view == viewResume && cmd == "q" {
 		r.view = viewOverview
 		return nil, true
 	}
@@ -87,6 +93,8 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		return r.commitsKey(a, cmd), true
 	case viewMap:
 		return r.mapKey(a, cmd), true
+	case viewResume:
+		return r.resumeKey(a, cmd), true
 	case viewUnset:
 	}
 	return nil, false
@@ -104,6 +112,8 @@ func (r *review) lines2(a *App, height int) []string {
 		return r.commitsLines(a, height)
 	case viewMap:
 		return r.mapLines(a, height)
+	case viewResume:
+		return r.resumeLines(a, height)
 	case viewOverview, viewUnset:
 	}
 	return r.overviewLines(a, height)
@@ -246,7 +256,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		return a.save()
 	case "b":
 		r.openCompose("the review's overall comment", store.Comment{}, -1, r.state.Body)
-		r.popup.body = true
+		r.popup.into = &r.state.Body
 	case "s", " ":
 		if r.send.at < len(unsent) {
 			c := &r.state.Comments[unsent[r.send.at]]
