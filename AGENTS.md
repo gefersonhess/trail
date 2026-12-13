@@ -49,6 +49,8 @@ wrong.
 | `internal/lsp` | One generic language-server client: starts a server, waits for its workspace, asks for callers by file and line; `internal/server` turns its answers into core's `CallFinder` | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
+| `internal/config` | Reading and writing `config.toml`: hosts, repositories, the app's settings | nothing trail-specific |
+| `internal/store` | The SQLite file the app and trail watch share: review state, the inbox's pull requests, polls ([ADR 0016](docs/adr/0016-trail-watch.md)) | nothing trail-specific |
 | `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/guard`, `internal/logging` |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
 | `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe | `internal/server`, `internal/tui` |
