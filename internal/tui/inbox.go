@@ -393,10 +393,14 @@ func lipglossWidth(s string) int {
 // openURL opens a page in the browser.
 func openURL(a *App, url string) tea.Cmd {
 	return a.do(func(ctx context.Context) tea.Msg {
+		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+			return noticeMsg("not a web page: " + url)
+		}
 		name := "xdg-open"
 		if runtime.GOOS == "darwin" {
 			name = "open"
 		}
+		//nolint:gosec // G204: the program is xdg-open or open, with one argument checked above to be a web address; no shell runs.
 		if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
 			return noticeMsg("opening " + url + ": " + err.Error())
 		}
