@@ -39,8 +39,8 @@ func TestApp_ReviewErrors(t *testing.T) {
 		review tui.Review
 		want   string
 	}{
-		{name: "unknown head", review: tui.Review{Repo: repo, Base: "main", Head: "nothing"}, want: "nothing"},
-		{name: "not a repository", review: tui.Review{Repo: t.TempDir(), Base: "main", Head: "feature"}, want: "repository"},
+		{name: "unknown head", review: tui.Review{Repo: repo, Base: "main", Head: "nothing"}, want: "head not found: nothing"},
+		{name: "not a repository", review: tui.Review{Repo: t.TempDir(), Base: "main", Head: "feature"}, want: "not a git repository"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -50,8 +50,8 @@ func TestApp_ReviewErrors(t *testing.T) {
 
 			view := quit(t, tm)
 
+			assert.Contains(t, view, tt.want)
 			assert.NotContains(t, view, "opening")
-			assert.Contains(t, view, "main..")
 		})
 	}
 }
