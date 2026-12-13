@@ -98,6 +98,12 @@ type App struct {
 	inboxSearch *popup
 	settings    settings
 	sizes       sizer
+	// focus is the focused box of each layout, by the layout's name.
+	focus map[string]int
+	// gHeld is true right after a g that started no command, so a t or T
+	// next switches screens.
+	gHeld    bool
+	entering bool
 }
 
 var _ tea.Model = (*App)(nil)
@@ -245,6 +251,23 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+	held := a.gHeld
+	a.gHeld = k == "g" && a.keys.pending() == ""
+	if held && (k == "t" || k == "T") && !a.typing() {
+		a.keys.reset()
+		if k == "t" {
+			a.switchScreen(a.step(1))
+		} else {
+			a.switchScreen(a.step(-1))
+		}
+		return a.entered()
+	}
+	if !a.typing() {
+		if name, panes := a.layout(); a.moveFocus(name, panes, k) {
+			a.keys.reset()
+			return nil
+		}
+	}
 	if a.screen == screenReview && a.review != nil {
 		cmd, handled := a.review.key(a, msg)
 		if handled {
@@ -264,27 +287,54 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	was := a.screen
 	switch k {
 	case "q":
 		return tea.Quit
 	case "?":
 		a.help = true
-	case "tab":
-		a.screen = a.step(1)
-	case "shift+tab":
-		a.screen = a.step(-1)
 	case "1":
-		a.screen = screenInbox
+		a.switchScreen(screenInbox)
 	case "2":
-		a.screen = screenReview
+		a.switchScreen(screenReview)
 	case "3":
-		a.screen = screenSettings
+		a.switchScreen(screenSettings)
 	}
-	if a.screen == screenSettings && was != screenSettings {
+	return a.entered()
+}
+
+// switchScreen shows sc, remembering where it came from for entered.
+func (a *App) switchScreen(sc screen) {
+	if sc != a.screen {
+		a.entering = true
+	}
+	a.screen = sc
+}
+
+// entered runs what a screen needs when it is switched to.
+func (a *App) entered() tea.Cmd {
+	if !a.entering {
+		return nil
+	}
+	a.entering = false
+	if a.screen == screenSettings {
 		return a.loadPolls()
 	}
 	return nil
+}
+
+// typing reports whether a text box has the keys.
+func (a *App) typing() bool {
+	r := a.review
+	return a.inboxSearch != nil || a.settings.input != nil ||
+		a.screen == screenReview && r != nil && (r.popup != nil || r.askInput != nil)
+}
+
+// layout names the boxes of what's on screen, for moving the focus.
+func (a *App) layout() (string, []pane) {
+	if a.screen == screenInbox && a.opts.Store != nil {
+		return "inbox", inboxPanes
+	}
+	return "", nil
 }
 
 func (a *App) step(by int) screen {

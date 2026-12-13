@@ -5,6 +5,22 @@ you follow, the **review** of one change, and **settings**. `trail watch`
 runs in the background, polls your GitHub hosts and fills the inbox. `?`
 shows the keys of the screen you're on.
 
+## Moving around
+
+Each screen is made of boxes, and one has the focus: its border is heavy and
+its keys are written in its bottom edge. The status line names it and
+repeats its keys. The same key can mean different things in different boxes.
+
+| Keys | What they do |
+| --- | --- |
+| `tab` `shift+tab` | Next and previous box |
+| `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` | The box to the left, below, above, to the right |
+| `gt` `gT` | Next and previous screen |
+| `1` `2` `3` | Inbox, review, settings (outside a review) |
+
+Colors keep one meaning: blue is the change itself, yellow is what waits on
+you, violet is only ever the AI, and cyan is why and where.
+
 ## Install
 
 ```sh
@@ -92,14 +108,19 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 
 ## Inbox
 
-The inbox has sections: requested (your review is asked for), waiting (your
-threads have replies), yours, watching and done. Each pull request has a line
-saying why it's there.
+The inbox has three boxes. **inbox** lists the sections: requested (your
+review is asked for), waiting (your threads have replies), yours, watching
+and done. **repositories** lists your repositories by host, each with its
+open pull requests, and a host's last poll error under its name. **pull
+requests** lists the section's pull requests, each with a line saying why
+it's there. Moving in the sections or the repositories changes what the
+list shows.
 
 | Keys | What they do |
 | --- | --- |
-| `j` `k` `gg` `G` | Move |
-| `h` `l` `[` `]` | Previous and next section |
+| `j` `k` `gg` `G` | Move in the focused box |
+| `h` `l` `[` `]` | Previous and next section, from any box |
+| `J` `K` | Previous and next repository, from any box |
 | `⏎` | Review the pull request in trail watch's clone |
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |

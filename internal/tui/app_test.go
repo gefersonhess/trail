@@ -58,10 +58,10 @@ func TestApp_Keys(t *testing.T) {
 		want    string
 		notWant string
 	}{
-		{name: "tab goes to the review", keys: keys(tea.KeyTab), want: "No review open"},
-		{name: "tab twice goes to settings", keys: keys(tea.KeyTab, tea.KeyTab), want: "hosts and repositories"},
-		{name: "tab wraps around", keys: keys(tea.KeyTab, tea.KeyTab, tea.KeyTab), want: "pull requests waiting on you"},
-		{name: "shift+tab goes back to settings", keys: keys(tea.KeyShiftTab), want: "hosts and repositories"},
+		{name: "gt goes to the review", keys: []tea.KeyMsg{runes("g"), runes("t")}, want: "No review open"},
+		{name: "gt twice goes to settings", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t")}, want: "hosts and repositories"},
+		{name: "gt wraps around", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t"), runes("g"), runes("t")}, want: "pull requests waiting on you"},
+		{name: "gT goes back to settings", keys: []tea.KeyMsg{runes("g"), runes("T")}, want: "hosts and repositories"},
 		{name: "a number picks a screen", keys: []tea.KeyMsg{runes("2")}, want: "No review open"},
 		{name: "? shows the keys", keys: []tea.KeyMsg{runes("?")}, want: "next and previous screen"},
 		{
@@ -134,14 +134,6 @@ func themeNamed(t *testing.T, name string) tui.Theme {
 	theme, err := tui.ThemeNamed(name)
 	require.NoError(t, err)
 	return theme
-}
-
-func keys(types ...tea.KeyType) []tea.KeyMsg {
-	msgs := make([]tea.KeyMsg, 0, len(types))
-	for _, k := range types {
-		msgs = append(msgs, tea.KeyMsg{Type: k})
-	}
-	return msgs
 }
 
 func runes(s string) tea.KeyMsg {

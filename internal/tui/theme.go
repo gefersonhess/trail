@@ -48,13 +48,17 @@ type palette struct {
 	AIBorder   lipgloss.Color `json:"ai-border"`
 	AIText     lipgloss.Color `json:"ai-text"`
 	AIMuted    lipgloss.Color `json:"ai-muted"`
-	AddSoft    lipgloss.Color `json:"add-soft"`
-	DelSoft    lipgloss.Color `json:"del-soft"`
-	SameText   lipgloss.Color `json:"same-text"`
-	ChgText    lipgloss.Color `json:"chg-text"`
-	BrkText    lipgloss.Color `json:"brk-text"`
-	AddText    lipgloss.Color `json:"add-text"`
-	DelText    lipgloss.Color `json:"del-text"`
+	// AIAccent marks everything the AI agent wrote, and nothing else.
+	AIAccent lipgloss.Color `json:"ai-accent"`
+	// Info marks structure: the change's graph, its paths, the diff.
+	Info     lipgloss.Color `json:"info"`
+	AddSoft  lipgloss.Color `json:"add-soft"`
+	DelSoft  lipgloss.Color `json:"del-soft"`
+	SameText lipgloss.Color `json:"same-text"`
+	ChgText  lipgloss.Color `json:"chg-text"`
+	BrkText  lipgloss.Color `json:"brk-text"`
+	AddText  lipgloss.Color `json:"add-text"`
+	DelText  lipgloss.Color `json:"del-text"`
 }
 
 // ThemeNamed returns a built-in theme.
