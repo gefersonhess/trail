@@ -64,7 +64,7 @@ func Classify(host, repo, viewer string, watch config.Watch, p forge.PullRequest
 	case p.Author == viewer:
 		out.Section = store.SectionYours
 		out.Badge, out.Reason = yours(p, latest, viewer)
-	case answered > 0:
+	case answeredOn != nil:
 		out.Section = store.SectionWaiting
 		out.Badge = count(answered, "reply", "replies")
 		t := answeredOn
