@@ -63,6 +63,7 @@ review passes its `review` id.
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
 | `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | The functions and methods with that name, best first, each with its id, path, lines and text |
+| `review/projections` | `review` | What the change does to the public API and the dependencies, each kind a list of entries ([ADR 0017](adr/0017-projections.md)) |
 | `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
 
 A session holds at most a configured number of open reviews, 100 by default.
@@ -277,6 +278,41 @@ A real answer:
 - **Binary files** (a NUL byte in the first 8000, git's test) are error 1008.
   Files over 16 MiB are error 1010.
 
+## review/projections
+
+```json
+{"jsonrpc": "2.0", "id": 6, "method": "review/projections", "params": {"review": "r1"}}
+```
+
+```json
+{"kinds": [
+  {"kind": "api", "entries": [
+    {"change": "changed", "subject": "NewUser", "detail": "func NewUser(name, email string) User",
+     "before": "func NewUser(name string) User", "breaking": true, "path": "users/users.go", "line": 7},
+    {"change": "added", "subject": "Lookup", "detail": "func Lookup(name string) (User, bool)",
+     "path": "users/users.go", "line": 13},
+    {"change": "removed", "subject": "Old", "before": "func Old()", "breaking": true,
+     "path": "users/users.go", "line": 14}
+  ]},
+  {"kind": "dependencies", "entries": [
+    {"change": "changed", "subject": "github.com/a/one", "detail": "v1.1.0", "before": "v1.0.0", "path": "go.mod"},
+    {"change": "added", "subject": "github.com/c/three", "detail": "v0.3.0", "path": "go.mod"}
+  ]}
+]}
+```
+
+- **`api`** lists the review's public declarations that it adds, removes, or
+  changes the signature of. Public is as the language says: a Go name with a
+  capital letter, a method's type too; Rust's `pub`. The signature is the
+  declaration's text up to its body, comments and attributes left out, so a
+  change to only the body isn't listed. A removed or changed one is
+  `breaking`. Test code is left out.
+- **`dependencies`** compares each `go.mod` (its require directives) and
+  `Cargo.toml` (its dependency tables; dev and build dependencies are named
+  `name (dev-dependencies)`) the review changes. `detail` is the head's
+  version, `before` the base's.
+- An unknown review is error 1004.
+
 ## review/peek
 
 [review-peek.md](review-peek.md) follows a real session. The definitions of a name the reader sees in the code, so a client can show
@@ -387,11 +423,11 @@ What the server sends today:
       ],
       "edges": [
         {"from": "go:api.CreateUser", "to": "go:svc.Service.Create", "kind": "call",
-         "lines": [14]},
+         "lines": [14], "status": "unchanged"},
         {"from": "go:svc.Service.Create", "to": "go:store.DB.Save", "kind": "call",
-         "lines": [31, 40]},
+         "lines": [31, 40], "status": "added"},
         {"from": "go:api.AdminCreateUser", "to": "go:svc.Service.Create", "kind": "call",
-         "lines": [9]}
+         "lines": [9], "status": "unchanged"}
       ],
       "truncated": false,
       "tests": [
@@ -414,6 +450,11 @@ What the server sends today:
   under it. Within one tree a node may appear in several rows when several
   callers reach it.
 - **`changes`** are the path's changed nodes in row order: its steps.
+- **An edge's `status`** is `added` when one of its `lines` is a line the
+  change added or rewrote, and `unchanged` otherwise. A call that was already
+  there, on a line the change rewrote, counts as added: telling the two apart
+  would mean matching names, which paths never do
+  ([ADR 0014](adr/0014-always-a-language-server.md)).
 - **`edges`** has one entry per call or use. A row's edge runs from the
   nearest row above it with depth one less. `kind` is `call` when `from`
   calls `to`, a function or method, and `use` when `from` mentions `to`, a

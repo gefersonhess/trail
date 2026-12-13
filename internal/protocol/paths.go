@@ -99,7 +99,19 @@ type Edge struct {
 	// Lines are where From calls or uses To, in From's file at the head, in
 	// order.
 	Lines []int `json:"lines"`
+	// Status is added when one of Lines is a line the change added or
+	// rewrote, unchanged otherwise. A call that was already there on a
+	// rewritten line counts as added: telling them apart would mean matching
+	// names, which paths never do (ADR 0014).
+	Status EdgeStatus `json:"status"`
 }
+
+type EdgeStatus string
+
+const (
+	EdgeAdded     EdgeStatus = "added"
+	EdgeUnchanged EdgeStatus = "unchanged"
+)
 
 type Failed struct {
 	Review ReviewID    `json:"review"`
