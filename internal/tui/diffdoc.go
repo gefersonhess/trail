@@ -93,7 +93,7 @@ func at(lines []string, n int) string {
 // the deleted lines of its base lines. Unchanged runs longer than context
 // lines become one fold line when foldUnchanged is set.
 func (d *diffDoc) within(head [2]int, base *[2]int, foldUnchanged bool) []diffLine {
-	var out []diffLine
+	out := []diffLine{}
 	for _, l := range d.lines {
 		switch {
 		case l.new != 0 && l.new >= head[0] && l.new <= head[1]:
@@ -121,7 +121,7 @@ func fold(lines []diffLine) []diffLine {
 			}
 		}
 	}
-	var out []diffLine
+	out := make([]diffLine, 0, len(lines))
 	for i := 0; i < len(lines); {
 		if near[i] {
 			out = append(out, lines[i])
