@@ -66,6 +66,7 @@ func pullRef(ctx context.Context, arg, repoDir string) (tui.PullRef, error) {
 
 // origin is the host and owner/name of the repository's origin remote.
 func origin(ctx context.Context, repoDir string) (host, repo string, err error) {
+	//nolint:gosec // G204: the program is git and the directory one argument; no shell runs.
 	out, err := exec.CommandContext(ctx, "git", "-C", repoDir, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return "", "", fmt.Errorf("reading the origin remote: %w", err)
