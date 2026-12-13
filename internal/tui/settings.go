@@ -92,7 +92,7 @@ func (a *App) settingRows() []settingRow {
 	return rows
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "t", "a", "d"}
+var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "a", "d"}
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
@@ -194,8 +194,6 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		case "N":
 			i := slices.IndexFunc(notifyChoices, func(n []config.Notify) bool { return slices.Equal(n, r.Notify) })
 			r.Notify = notifyChoices[(i+1)%len(notifyChoices)]
-		case "t":
-			r.Trusted = !r.Trusted
 		case "d":
 			host.Repos = slices.Delete(host.Repos, row.repo, row.repo+1)
 		case "a":
@@ -426,9 +424,6 @@ func (a *App) settingText(row settingRow) (label, value string) {
 			watch = "only where I'm involved"
 		}
 		text := fmt.Sprintf("%-24s  w %-24s N notify %s", r.Name, watch, notify)
-		if r.Trusted {
-			text += " · t trusted"
-		}
 		return "      ", text
 	case rowAddRepo:
 		return "      + add a repository", ""

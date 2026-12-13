@@ -267,7 +267,7 @@ func (a *App) helpLines() []string {
 		section("settings", [][2]string{
 			{"j k  gg G", "move"}, {"⏎  space", "change the value: cycle or toggle it"},
 			{"a", "add a repository to the host, or a host"}, {"d", "remove the host or the repository"},
-			{"w  N  t", "on a repository: what to watch, what notifies you, trust its commands"},
+			{"w  N", "on a repository: what to watch, what notifies you"},
 		})
 	}
 	section("everywhere", [][2]string{
