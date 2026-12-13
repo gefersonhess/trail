@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/lang/golang"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/lang/golang"
 )
 
 func TestLanguage(t *testing.T) {

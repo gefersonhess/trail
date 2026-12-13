@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/difftastic"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/difftastic"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 func (s *session) fileDiff(ctx context.Context, raw json.RawMessage) (any, error) {

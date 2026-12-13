@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 // progressInterval spaces review/progress notifications: the protocol

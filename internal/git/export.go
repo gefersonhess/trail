@@ -12,7 +12,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 // Export writes the files of commit at into dir, which must exist, so a tool

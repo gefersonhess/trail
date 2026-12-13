@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gefersonhess/trail-server/internal/server"
+	"github.com/gefersonhess/trail/internal/server"
 )
 
 func gitRepo(t *testing.T) string {

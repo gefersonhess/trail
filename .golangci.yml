@@ -23,33 +23,33 @@ linters:
             - "**/internal/protocol/**"
             - "!$test"
           deny:
-            - pkg: github.com/gefersonhess/trail-server/
+            - pkg: github.com/gefersonhess/trail/
               desc: core and protocol depend on nothing trail-specific
         logging:
           files:
             - "**/internal/logging/**"
             - "!$test"
           deny:
-            - pkg: github.com/gefersonhess/trail-server/
+            - pkg: github.com/gefersonhess/trail/
               desc: logging is a leaf every package may use
         guard:
           files:
             - "**/internal/guard/**"
             - "!$test"
           deny:
-            - pkg: github.com/gefersonhess/trail-server/internal/core
+            - pkg: github.com/gefersonhess/trail/internal/core
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/protocol
+            - pkg: github.com/gefersonhess/trail/internal/protocol
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/git
+            - pkg: github.com/gefersonhess/trail/internal/git
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/difftastic
+            - pkg: github.com/gefersonhess/trail/internal/difftastic
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/lsp
+            - pkg: github.com/gefersonhess/trail/internal/lsp
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/lang
+            - pkg: github.com/gefersonhess/trail/internal/lang
               desc: guard depends on logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/server
+            - pkg: github.com/gefersonhess/trail/internal/server
               desc: guard depends on logging only
         adapters:
           files:
@@ -59,17 +59,17 @@ linters:
             - "**/internal/lang/**"
             - "!$test"
           deny:
-            - pkg: github.com/gefersonhess/trail-server/internal/protocol
+            - pkg: github.com/gefersonhess/trail/internal/protocol
               desc: adapters depend on core, guard and logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/git
+            - pkg: github.com/gefersonhess/trail/internal/git
               desc: adapters depend on core, guard and logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/difftastic
+            - pkg: github.com/gefersonhess/trail/internal/difftastic
               desc: adapters depend on core, guard and logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/lsp
+            - pkg: github.com/gefersonhess/trail/internal/lsp
               desc: adapters depend on core, guard and logging only; a language describes its server as data in core's types
-            - pkg: github.com/gefersonhess/trail-server/internal/lang
+            - pkg: github.com/gefersonhess/trail/internal/lang
               desc: adapters depend on core, guard and logging only
-            - pkg: github.com/gefersonhess/trail-server/internal/server
+            - pkg: github.com/gefersonhess/trail/internal/server
               desc: adapters depend on core, guard and logging only
     exhaustive:
       default-signifies-exhaustive: false
@@ -107,4 +107,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/gefersonhess/trail-server
+        - github.com/gefersonhess/trail

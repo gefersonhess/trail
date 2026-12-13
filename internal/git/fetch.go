@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/logging"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/logging"
 )
 
 // fetchNamespace is where Fetch stores the names it fetches while it

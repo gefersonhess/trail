@@ -20,9 +20,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/guard"
-	"github.com/gefersonhess/trail-server/internal/logging"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/logging"
 )
 
 const (
