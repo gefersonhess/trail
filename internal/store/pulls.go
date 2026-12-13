@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -88,8 +87,7 @@ type Commit struct {
 // the reviewer set (done, muted, seen) is kept.
 func (s *Store) PutPulls(ctx context.Context, host, repo string, pulls []Pull) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		keep := make([]any, 0, len(pulls)+2)
-		keep = append(keep, host, repo)
+		keep := make([]int, 0, len(pulls))
 		for _, p := range pulls {
 			data, err := encode(p)
 			if err != nil {
@@ -105,11 +103,13 @@ func (s *Store) PutPulls(ctx context.Context, host, repo string, pulls []Pull) e
 			}
 			keep = append(keep, p.Number)
 		}
-		query := "DELETE FROM pulls WHERE host = ? AND repo = ?"
-		if len(pulls) > 0 {
-			query += " AND number NOT IN (" + strings.TrimSuffix(strings.Repeat("?,", len(pulls)), ",") + ")"
+		open, err := json.Marshal(keep)
+		if err != nil {
+			return fmt.Errorf("listing open pull requests: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, query, keep...); err != nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM pulls WHERE host = ? AND repo = ?
+			AND number NOT IN (SELECT value FROM json_each(?))`, host, repo, string(open))
+		if err != nil {
 			return fmt.Errorf("removing closed pull requests: %w", err)
 		}
 		return nil
