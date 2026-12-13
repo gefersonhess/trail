@@ -476,3 +476,25 @@ func TestWalk_Tests(t *testing.T) {
 	assert.Equal(t, []string{"Main", "A", "B", "TestA", "TestCreate"}, context, "tests are context nodes, after the rows'")
 	assert.NotContains(t, g.asked, core.NodeID("TestA"), "a test's own callers are never asked for")
 }
+
+// A changed test is reviewed with the changed tests, not as code: it starts
+// no path and is never a change no test reaches.
+func TestWalk_ChangedTestsArentPaths(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	g.node("Main", "cmd/main.go", 1)
+	total := g.node("Total", "billing/invoice.go", 1)
+	test := g.node("TestTotal", "billing/invoice_test.go", 1)
+	g.call("Main", "Total", 2)
+	g.call("TestTotal", "Total", 3)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(total), changed(test)}, g, core.WalkOptions{})
+
+	require.NoError(t, err)
+	require.Len(t, impact.Paths, 1)
+	path := impact.Paths[0]
+	assert.Equal(t, pathShape{Entries: "Main", Changes: "Total", Rows: "Main .Total"}, shape(path))
+	assert.Equal(t, []core.TestCall{{Test: "TestTotal", Calls: "Total", Lines: []core.Line{3}}}, path.Tests,
+		"the changed test still counts as reaching Total")
+	assert.Empty(t, path.Untested)
+}
