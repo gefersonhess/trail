@@ -86,3 +86,21 @@ func TestInbox_Empty(t *testing.T) {
 	waitForText(t, tm, "trail watch install")
 	quit(t, tm)
 }
+
+// o hands the browser only a web address, never something it could read as
+// an option.
+func TestInbox_OpensOnlyWebAddresses(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/r", []store.Pull{
+		{Number: 1, Title: "Odd link", URL: "--help", Section: store.SectionWaiting, UpdatedAt: time.Now()},
+	}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "Odd link")
+
+	tm.Send(runes("o"))
+	waitForText(t, tm, "not a web page: --help")
+	quit(t, tm)
+}
