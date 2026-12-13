@@ -42,7 +42,7 @@ type item struct {
 
 func (r *review) pathList() []protocol.Path {
 	if r.paths == nil {
-		return nil
+		return []protocol.Path{}
 	}
 	return r.paths.Paths
 }

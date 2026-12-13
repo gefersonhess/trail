@@ -135,7 +135,7 @@ func (r *review) lines(a *App) []diffLine {
 	st := r.pv.current()
 	doc := r.diffs[st.file]
 	if doc == nil {
-		return nil
+		return []diffLine{}
 	}
 	folding := a.foldUnchanged()
 	if st.node != nil && !r.pv.whole {
