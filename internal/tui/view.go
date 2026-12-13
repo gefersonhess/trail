@@ -157,7 +157,7 @@ func (a *App) statusKeys() [][2]string {
 		case viewOverview:
 			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"gc", "card"}, {"S", "send"}, {"?", "keys"}}
 		case viewResume:
-			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"h l", "view"}, {"n", "note"}, {"?", "keys"}}
+			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"a", "ask the ai"}, {"i", "question"}, {"N", "note"}, {"?", "keys"}}
 		case viewPath:
 			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
 		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
@@ -290,7 +290,9 @@ func (a *App) helpLines() []string {
 			section("resume card", [][2]string{
 				{"r", "review what changed since your last review"}, {"R", "review from the start"},
 				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"},
-				{"n", "write the note: why you're here"}, {"o  y", "open the pull request on GitHub, copy its link"},
+				{"N", "write the note: why you're here"}, {"o  Y", "open the pull request on GitHub, copy its link"},
+				{"a", "ask the AI agent for an overview and findings"}, {"i", "ask the agent a question"},
+				{"J K", "pick a finding"}, {"y  n", "make the finding your draft comment, or dismiss it"},
 				{"q", "to the overview"},
 			})
 		case viewPath:

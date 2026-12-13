@@ -138,7 +138,9 @@ func run(args []string) int {
 		return exitFailed
 	}
 	clones := watch.Clones{Root: clonesDir}
-	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath}
+	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath,
+		Agent: runAgent,
+	}
 	if err := serveAndRun(ctx, version, token, opts); err != nil {
 		log.Error("app.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)

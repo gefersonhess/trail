@@ -39,6 +39,9 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if r.popup != nil {
 		return r.popupKey(a, msg), true
 	}
+	if r.askInput != nil {
+		return r.askKey(a, msg), true
+	}
 	k := msg.String()
 	if r.opened == nil {
 		return nil, false

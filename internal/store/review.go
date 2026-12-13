@@ -72,8 +72,36 @@ type ReviewState struct {
 	// ReviewedHead is the head commit the reviewer last sent a review at.
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// LastHead is the head commit the reviewer last had open.
-	LastHead string                  `json:"lastHead,omitempty"`
+	LastHead string `json:"lastHead,omitempty"`
+	// Findings is what the reviewer did with each AI finding, by its id.
 	Findings map[string]FindingState `json:"findings,omitempty"`
+	// AI is the agent's last answer about the review (ADR 0020).
+	AI *AIAnswer `json:"ai,omitempty"`
+}
+
+// AIAnswer is what the agent said about a review at one head.
+type AIAnswer struct {
+	Head     string    `json:"head"`
+	Overview string    `json:"overview,omitempty"`
+	Findings []Finding `json:"findings,omitempty"`
+	Asked    []Asked   `json:"asked,omitempty"`
+}
+
+// Finding is something the agent thinks is worth a look. It is never a
+// comment until the reviewer makes it one.
+type Finding struct {
+	ID       string      `json:"id"`
+	Severity CommentKind `json:"severity"`
+	Path     string      `json:"path"`
+	Line     int         `json:"line,omitempty"`
+	Function string      `json:"function,omitempty"`
+	Text     string      `json:"text"`
+}
+
+// Asked is a question to the agent and its answer.
+type Asked struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
 }
 
 type Position struct {

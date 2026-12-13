@@ -1,0 +1,391 @@
+package tui
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/cursor"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
+)
+
+const (
+	// promptFiles and promptBytes bound what one run sends: a pull request
+	// past them is cut, and the prompt says so.
+	promptFiles = 40
+	promptBytes = 96 << 10
+)
+
+var errNoJSON = errors.New("the agent's answer has no JSON object")
+
+type aiMsg struct {
+	answer store.AIAnswer
+	err    error
+}
+
+type askedMsg struct {
+	asked store.Asked
+	err   error
+}
+
+// aiBlocked says why the agent can't run on this review, or "" when it can.
+func (r *review) aiBlocked(a *App) string {
+	cfg := a.opts.Config
+	switch {
+	case a.opts.Agent == nil || cfg.AI.Agent == config.AgentNone:
+		return "no AI agent: choose one in settings"
+	case r.target.Pull != nil:
+		if h, ok := cfg.Host(r.target.Pull.Host); !ok || !h.AI {
+			return r.target.Pull.Host + " doesn't allow its code to go to the AI: allow it in settings"
+		}
+	case r.opened == nil:
+		return "the review isn't open yet"
+	}
+	return ""
+}
+
+// runAI asks the agent for an overview and findings, given the projections,
+// the paths and the diffs (ADR 0020).
+func (r *review) runAI(a *App) tea.Cmd {
+	if why := r.aiBlocked(a); why != "" {
+		a.notice = why
+		return nil
+	}
+	if r.asking {
+		return nil
+	}
+	r.asking = true
+	agent := a.opts.Config.AI.Agent
+	head := r.opened.Commits.Head
+	material := r.material(a)
+	return a.do(func(ctx context.Context) tea.Msg {
+		diffs, err := r.diffText(ctx, a)
+		if err != nil {
+			return aiMsg{err: err}
+		}
+		out, err := a.opts.Agent(ctx, agent, reviewPrompt(material, diffs))
+		if err != nil {
+			return aiMsg{err: fmt.Errorf("asking the agent: %w", err)}
+		}
+		answer, err := parseAnswer(out, head)
+		return aiMsg{answer: answer, err: err}
+	})
+}
+
+func (r *review) ask(a *App, question string) tea.Cmd {
+	if why := r.aiBlocked(a); why != "" {
+		a.notice = why
+		return nil
+	}
+	r.asking = true
+	agent := a.opts.Config.AI.Agent
+	material := r.material(a)
+	var before []store.Asked
+	if r.state.AI != nil {
+		before = r.state.AI.Asked
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		diffs, err := r.diffText(ctx, a)
+		if err != nil {
+			return askedMsg{err: err}
+		}
+		out, err := a.opts.Agent(ctx, agent, askPrompt(material, diffs, before, question))
+		if err != nil {
+			return askedMsg{err: fmt.Errorf("asking the agent: %w", err)}
+		}
+		return askedMsg{asked: store.Asked{Question: question, Answer: strings.TrimSpace(out)}}
+	})
+}
+
+func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
+	r.asking = false
+	switch msg := msg.(type) {
+	case aiMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		answer := msg.answer
+		if r.state.AI != nil && r.state.AI.Head == answer.Head {
+			answer.Asked = r.state.AI.Asked
+		}
+		r.state.AI = &answer
+		r.finding = 0
+		return a.save()
+	case askedMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		if r.state.AI == nil {
+			r.state.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
+		}
+		r.state.AI.Asked = append(r.state.AI.Asked, msg.asked)
+		return a.save()
+	}
+	return nil
+}
+
+// material is what the prompt says about the review besides the diffs.
+func (r *review) material(a *App) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Review: %s\n", r.title())
+	if r.pull != nil && strings.TrimSpace(r.pull.Body) != "" {
+		fmt.Fprintf(&b, "\nThe pull request's description:\n%s\n", strings.TrimSpace(r.pull.Body))
+	}
+	if r.projections != nil {
+		data, err := json.Marshal(r.projections)
+		if err == nil {
+			fmt.Fprintf(&b, "\nWhat the change does to the public API and the dependencies:\n%s\n", data)
+		}
+	}
+	if paths := r.pathList(); len(paths) > 0 {
+		b.WriteString("\nPaths from entry points to the changed functions:\n")
+		for _, p := range paths {
+			var names []string
+			for _, row := range p.Rows {
+				n := r.nodes[row.Node]
+				names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
+			}
+			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), strings.Join(names, "\n"))
+		}
+	}
+	return b.String()
+}
+
+// diffText asks for each changed file's diff and writes it as unified lines.
+func (r *review) diffText(ctx context.Context, a *App) (string, error) {
+	var b strings.Builder
+	files := r.opened.Files
+	cut := 0
+	for i, f := range files {
+		if i >= promptFiles || b.Len() > promptBytes {
+			cut = len(files) - i
+			break
+		}
+		var result protocol.FileDiffResult
+		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": r.opened.Review, "path": f.Path}, &result)
+		if err != nil {
+			return "", fmt.Errorf("reading a diff for the agent: %w", err)
+		}
+		fmt.Fprintf(&b, "\n--- %s\n", f.Path)
+		for _, l := range newDiffDoc(f.Path, result).lines {
+			switch l.kind {
+			case lineAdd:
+				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
+			case lineDel:
+				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
+			case lineSame:
+				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
+			case lineFold, lineUnset:
+			}
+		}
+	}
+	if cut > 0 {
+		fmt.Fprintf(&b, "\n(%d more files are left out: the change is too big for one prompt.)\n", cut)
+	}
+	return b.String(), nil
+}
+
+func reviewPrompt(material, diffs string) string {
+	return `You help a person review a change. They read every line themselves; you orient them and point at what deserves a closer look. Don't praise, don't summarise each file, and only report findings you can point at a line for.
+
+Answer with one JSON object and nothing else:
+{"overview": "two or three sentences on what the change does to the system", "findings": [{"severity": "blocking|question|nit", "path": "file path", "line": 0, "function": "name", "text": "one sentence"}]}
+
+Line numbers are the new file's, as in the diff below. An empty findings list is a fine answer.
+
+` + material + "\nThe diff, each line with its line number:\n" + diffs
+}
+
+func askPrompt(material, diffs string, before []store.Asked, question string) string {
+	var b strings.Builder
+	b.WriteString("You help a person review a change. Answer their question about it in a few sentences of plain text, naming files and lines where it helps.\n\n")
+	b.WriteString(material)
+	b.WriteString("\nThe diff:\n" + diffs)
+	for _, q := range before {
+		fmt.Fprintf(&b, "\nThey asked: %s\nYou answered: %s\n", q.Question, q.Answer)
+	}
+	fmt.Fprintf(&b, "\nTheir question: %s\n", question)
+	return b.String()
+}
+
+// parseAnswer reads the JSON object out of the agent's answer, which may
+// come wrapped in prose or a code fence.
+func parseAnswer(out, head string) (store.AIAnswer, error) {
+	start, end := strings.Index(out, "{"), strings.LastIndex(out, "}")
+	if start < 0 || end < start {
+		return store.AIAnswer{}, errNoJSON
+	}
+	var raw struct {
+		Overview string `json:"overview"`
+		Findings []struct {
+			Severity string `json:"severity"`
+			Path     string `json:"path"`
+			Line     int    `json:"line"`
+			Function string `json:"function"`
+			Text     string `json:"text"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(out[start:end+1]), &raw); err != nil {
+		return store.AIAnswer{}, fmt.Errorf("reading the agent's answer: %w", err)
+	}
+	answer := store.AIAnswer{Head: head, Overview: strings.TrimSpace(raw.Overview)}
+	for _, f := range raw.Findings {
+		kind := store.CommentKind(f.Severity)
+		switch kind {
+		case store.KindBlocking, store.KindQuestion, store.KindNit:
+		case store.KindNote:
+		default:
+			kind = store.KindQuestion
+		}
+		sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s", head, f.Path, f.Line, f.Text)))
+		answer.Findings = append(answer.Findings, store.Finding{
+			ID: hex.EncodeToString(sum[:8]), Severity: kind, Path: f.Path, Line: f.Line, Function: f.Function, Text: f.Text,
+		})
+	}
+	return answer, nil
+}
+
+// openFindings are the last answer's findings the reviewer hasn't acted on.
+func (r *review) openFindings() []store.Finding {
+	if r.state.AI == nil {
+		return nil
+	}
+	var out []store.Finding
+	for _, f := range r.state.AI.Findings {
+		if _, done := r.state.Findings[f.ID]; !done {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// keepFinding writes the finding into a draft comment of the reviewer's,
+// to edit before it is theirs.
+func (r *review) keepFinding(a *App) tea.Cmd {
+	open := r.openFindings()
+	if r.finding >= len(open) {
+		return nil
+	}
+	f := open[r.finding]
+	r.markFinding(f.ID, store.FindingKept)
+	c := store.Comment{ID: newCommentID(), Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
+	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
+		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
+	}
+	r.openCompose(commentTitle(c), c, -1, f.Text)
+	return a.save()
+}
+
+func (r *review) dismissFinding(a *App) tea.Cmd {
+	open := r.openFindings()
+	if r.finding >= len(open) {
+		return nil
+	}
+	r.markFinding(open[r.finding].ID, store.FindingDismissed)
+	r.finding = min(r.finding, max(len(open)-2, 0))
+	return a.save()
+}
+
+func (r *review) markFinding(id string, st store.FindingState) {
+	if r.state.Findings == nil {
+		r.state.Findings = map[string]store.FindingState{}
+	}
+	r.state.Findings[id] = st
+}
+
+func (r *review) openAsk() tea.Cmd {
+	in := textinput.New()
+	in.Prompt = "> "
+	in.Placeholder = "ask about this change"
+	in.Focus()
+	in.Cursor.SetMode(cursor.CursorStatic)
+	r.askInput = &in
+	return nil
+}
+
+func (r *review) askKey(a *App, msg tea.KeyMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		r.askInput = nil
+	case "enter":
+		q := strings.TrimSpace(r.askInput.Value())
+		r.askInput = nil
+		if q != "" {
+			return r.ask(a, q)
+		}
+	default:
+		in, cmd := r.askInput.Update(msg)
+		r.askInput = &in
+		return cmd
+	}
+	return nil
+}
+
+// aiLines is the card's ai pane.
+func (r *review) aiLines(a *App) []string {
+	s := a.styles
+	lines := []string{"", s.ai.Render("  ai") + s.aiMuted.Render("  it orients and suggests; you still read every line")}
+	ai := r.state.AI
+	switch {
+	case r.asking:
+		lines = append(lines, s.aiMuted.Render("  asking "+string(a.opts.Config.AI.Agent)))
+	case ai == nil:
+		if why := r.aiBlocked(a); why != "" {
+			return append(lines, s.aiMuted.Render("  "+why))
+		}
+		return append(lines, s.aiMuted.Render("  a asks the agent for an overview and findings · i asks a question"))
+	}
+	if ai == nil {
+		return lines
+	}
+	for _, l := range wrap(ai.Overview, a.width-6) {
+		lines = append(lines, s.ai.Render("  "+l))
+	}
+	stale := ""
+	if r.opened != nil && ai.Head != r.opened.Commits.Head {
+		stale = " · older than the head: a asks again"
+	}
+	open := r.openFindings()
+	lines = append(lines, s.aiMuted.Render(fmt.Sprintf("  ran on %s · %s%s", short(ai.Head), count(len(open), "open finding"), stale)))
+	r.finding = min(r.finding, max(len(open)-1, 0))
+	for i, f := range open {
+		mark, style := "?", s.warn
+		switch f.Severity {
+		case store.KindBlocking:
+			mark, style = "!", s.danger
+		case store.KindNit, store.KindNote:
+			mark, style = "·", s.muted
+		case store.KindQuestion:
+		}
+		where := f.Path
+		if f.Line > 0 {
+			where = fmt.Sprintf("%s:%d", f.Path, f.Line)
+		}
+		text := s.ai.Render(clip(f.Text, a.width-8))
+		if i == r.finding {
+			text = s.accentBold.Render(clip(f.Text, a.width-8))
+		}
+		lines = append(lines, style.Render("  "+mark+" ")+text, s.aiMuted.Render("    "+where))
+	}
+	if len(open) > 0 {
+		lines = append(lines, s.aiMuted.Render("  J K pick · y my comment · n dismiss"))
+	}
+	for _, q := range ai.Asked {
+		lines = append(lines, s.muted.Render("  you: ")+s.body.Render(clip(q.Question, a.width-10)))
+		for _, l := range wrap(q.Answer, a.width-8) {
+			lines = append(lines, s.ai.Render("    "+l))
+		}
+	}
+	return lines
+}

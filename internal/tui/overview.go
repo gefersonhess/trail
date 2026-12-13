@@ -135,7 +135,7 @@ func (r *review) hidden() []string {
 	return r.opened.Ignored
 }
 
-var overviewKeys = []string{"j", "k", "down", "up", "g", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs",
+var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
