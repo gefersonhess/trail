@@ -243,7 +243,7 @@ func (r *review) changeLines(a *App) []string {
 		if len(entries) == 0 {
 			return []string{s.muted.Render("  no changes")}
 		}
-		var lines []string
+		lines := []string{}
 		for _, e := range entries {
 			mark, style := "~", s.warn
 			switch {
@@ -280,7 +280,7 @@ func (r *review) changeLines(a *App) []string {
 		}
 		return lines
 	}
-	return nil
+	return []string{}
 }
 
 // graphLines draws each path as a tree, callers above what they call, each
