@@ -432,6 +432,9 @@ func nextChange(lines []diffLine, from, dir int) (int, bool) {
 }
 
 func (r *review) nextHunk(lines []diffLine, from, dir int) (int, bool) {
+	if len(lines) == 0 {
+		return 0, false
+	}
 	file := r.pv.current().file
 	cur, _ := r.hunkAt(file, lines[max(0, min(from, len(lines)-1))])
 	for i := from + dir; i >= 0 && i < len(lines); i += dir {
@@ -640,6 +643,9 @@ func (r *review) diffColumn(a *App, w, height int) []string {
 		return append(lines, s.muted.Render(" "+msg))
 	}
 	dl := r.lines(a)
+	if len(dl) == 0 {
+		return lines
+	}
 	from, to := pv.selection()
 	end := min(pv.top+height-1, len(dl))
 	if pv.side {
