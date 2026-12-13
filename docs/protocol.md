@@ -58,7 +58,7 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these) and `ignore` patterns | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns and `previous` (`{"head": ...}`, the last reviewed head) | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -115,6 +115,14 @@ also mean it started.
   token ([ADR 0013](adr/0013-fetch-with-a-read-only-token.md)); a failed
   fetch is error 1011. [review-fetch.md](review-fetch.md) follows a real
   session.
+- **`previous`**, optional, is the head of the reviewer's last review:
+  `"previous": {"head": "a41c9e2"}`. Each file and node then carries `since`:
+  `new` (not there at the previous head), `changed` (different text) or
+  `unchanged`. A node is compared by its declaration's text, a file by its
+  content, so a rebase onto a newer base in between doesn't count
+  ([ADR 0018](adr/0018-since-a-previous-review.md)). A deleted node is
+  `changed` if it still existed at the previous head. An unknown previous head
+  is error 1003. Without `previous`, no `since` appears.
 - **Files** come in git's order. `status` is `added`, `modified`, `deleted`,
   `renamed` or `copied`. `oldPath` appears only when it differs from `path`; a
   deleted file's `path` is where it was. `language` appears when a supported

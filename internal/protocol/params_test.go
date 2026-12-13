@@ -42,10 +42,10 @@ func TestOpenParams_RoundTrip(t *testing.T) {
 			name: "every field",
 			params: protocol.OpenParams{
 				RepoPath: "/src/api", Fetch: "origin", Base: "main", Head: "refs/pull/7/head",
-				Languages: []string{"go"}, Ignore: []string{"*.pb.go"},
+				Languages: []string{"go"}, Ignore: []string{"*.pb.go"}, Previous: "a41c9e2",
 			},
 			wire: `{"repo": {"path": "/src/api"}, "fetch": "origin", "base": "main", "head": "refs/pull/7/head",
-				"languages": ["go"], "ignore": ["*.pb.go"]}`,
+				"languages": ["go"], "ignore": ["*.pb.go"], "previous": {"head": "a41c9e2"}}`,
 		},
 	}
 	for _, tt := range tests {
