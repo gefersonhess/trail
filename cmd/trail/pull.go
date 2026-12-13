@@ -35,11 +35,7 @@ func forges(c config.Config) func(host string) *forge.Client {
 		if gh, ok := clients[host]; ok {
 			return gh
 		}
-		token := forge.GHToken(host)
-		if h, ok := c.Host(host); ok && h.SignInWith() == config.SignInKeychain {
-			token = forge.KeychainToken(host)
-		}
-		gh := forge.New(forge.EndpointsFor(host), token, httpClient)
+		gh := forge.New(forge.EndpointsFor(host), tokenFor(c, host), httpClient)
 		clients[host] = gh
 		return gh
 	}

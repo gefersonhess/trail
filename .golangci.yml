@@ -80,6 +80,21 @@ linters:
               desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail/internal/server
               desc: adapters depend on core, guard and logging only
+        watch:
+          files:
+            - "**/internal/watch/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail/internal/core
+              desc: trail watch is a client of the store and GitHub (ADR 0016)
+            - pkg: github.com/gefersonhess/trail/internal/protocol
+              desc: trail watch is a client of the store and GitHub (ADR 0016)
+            - pkg: github.com/gefersonhess/trail/internal/git
+              desc: trail watch is a client of the store and GitHub (ADR 0016)
+            - pkg: github.com/gefersonhess/trail/internal/server
+              desc: trail watch is a client of the store and GitHub (ADR 0016)
+            - pkg: github.com/gefersonhess/trail/internal/tui
+              desc: trail watch is a client of the store and GitHub (ADR 0016)
         tui:
           files:
             - "**/internal/tui/**"
