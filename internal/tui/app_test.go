@@ -59,9 +59,9 @@ func TestApp_Keys(t *testing.T) {
 		notWant string
 	}{
 		{name: "tab goes to the review", keys: keys(tea.KeyTab), want: "No review open"},
-		{name: "tab twice goes to settings", keys: keys(tea.KeyTab, tea.KeyTab), want: "theme  solarized-dark"},
+		{name: "tab twice goes to settings", keys: keys(tea.KeyTab, tea.KeyTab), want: "hosts and repositories"},
 		{name: "tab wraps around", keys: keys(tea.KeyTab, tea.KeyTab, tea.KeyTab), want: "pull requests waiting on you"},
-		{name: "shift+tab goes back to settings", keys: keys(tea.KeyShiftTab), want: "theme  solarized-dark"},
+		{name: "shift+tab goes back to settings", keys: keys(tea.KeyShiftTab), want: "hosts and repositories"},
 		{name: "a number picks a screen", keys: []tea.KeyMsg{runes("2")}, want: "No review open"},
 		{name: "? shows the keys", keys: []tea.KeyMsg{runes("?")}, want: "next and previous screen"},
 		{

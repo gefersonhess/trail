@@ -167,6 +167,9 @@ func (a *App) statusKeys() [][2]string {
 	if a.screen == screenInbox && a.opts.Store != nil {
 		return [][2]string{{"⏎", "open"}, {"h l", "section"}, {"d", "done"}, {"m", "mute"}, {"/", "filter"}, {"o", "github"}, {"?", "keys"}}
 	}
+	if a.screen == screenSettings {
+		return [][2]string{{"⏎", "change"}, {"a", "add"}, {"d", "remove"}, {"?", "keys"}}
+	}
 	return [][2]string{{"tab", "next screen"}, {"?", "keys"}, {"q", "quit"}}
 }
 
@@ -187,7 +190,7 @@ func (a *App) context() string {
 		}
 		return ctx
 	case screenSettings:
-		return "settings · theme " + a.opts.Theme.name
+		return "settings"
 	case screenInbox, screenUnset:
 	}
 	return "inbox"
@@ -212,14 +215,7 @@ func (a *App) screenLines(height int) []string {
 		}
 		return a.review.lines2(a, height)
 	case screenSettings:
-		return []string{
-			"",
-			a.styles.title.Render("  Settings"),
-			"",
-			a.styles.body.Render("  theme  " + a.opts.Theme.name),
-			"",
-			a.styles.muted.Render("  Hosts, repositories and the rest of the settings come with trail watch's config."),
-		}
+		return a.settingsLines(height)
 	case screenInbox, screenUnset:
 	}
 	if a.opts.Store == nil {
@@ -265,6 +261,13 @@ func (a *App) helpLines() []string {
 			{"j k  gg G", "move"}, {"h l  [ ]", "previous and next section"}, {"⏎", "open the pull request's review"},
 			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
 			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},
+		})
+	}
+	if a.screen == screenSettings {
+		section("settings", [][2]string{
+			{"j k  gg G", "move"}, {"⏎  space", "change the value: cycle or toggle it"},
+			{"a", "add a repository to the host, or a host"}, {"d", "remove the host or the repository"},
+			{"w  N  t", "on a repository: what to watch, what notifies you, trust its commands"},
 		})
 	}
 	section("everywhere", [][2]string{
