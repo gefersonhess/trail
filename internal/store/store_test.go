@@ -202,3 +202,23 @@ func TestMarkDone_WithoutAnUpdateTime(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, p.Done)
 }
+
+func TestSetSize_OutlivesAPoll(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, s.PutPulls(ctx, "h", "o/r", []store.Pull{pull(1, store.SectionRequested, 10)}))
+	before, err := s.Pull(ctx, "h", "o/r", 1)
+	require.NoError(t, err)
+
+	size := store.Size{Head: "abc", Paths: 3, Changes: 12, Untested: 2}
+	require.NoError(t, s.SetSize(ctx, "h", "o/r", 1, size))
+	require.NoError(t, s.PutPulls(ctx, "h", "o/r", []store.Pull{pull(1, store.SectionRequested, 11)}))
+	after, err := s.Pull(ctx, "h", "o/r", 1)
+	require.NoError(t, err)
+
+	assert.Nil(t, before.Size, "unmeasured until asked")
+	require.NotNil(t, after.Size)
+	assert.Equal(t, size, *after.Size)
+	assert.ErrorIs(t, s.SetSize(ctx, "h", "o/r", 99, size), store.ErrNotFound)
+}

@@ -97,6 +97,7 @@ type App struct {
 	inbox       inbox
 	inboxSearch *popup
 	settings    settings
+	sizes       sizer
 }
 
 var _ tea.Model = (*App)(nil)
@@ -202,10 +203,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.notice = string(msg)
 		return a, nil
 	case noteMsg:
-		if a.review != nil {
+		cmd, sizing := a.sizeNote(notification(msg))
+		if !sizing && a.review != nil {
 			a.review.note(a, notification(msg))
 		}
-		return a, a.listen()
+		return a, tea.Batch(cmd, a.listen())
 	case stoppedMsg:
 		return a, nil
 	case pollsMsg:
@@ -218,6 +220,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.settings.polls[p.Host] = p
 		}
 		return a, nil
+	}
+	if cmd, ok := a.updateSizes(msg); ok {
+		return a, cmd
 	}
 	if cmd, ok := a.updateInbox(msg); ok {
 		return a, cmd

@@ -105,6 +105,11 @@ saying why it's there.
 | `m` | Mute: no notifications |
 | `/` | Filter by title, repository or author |
 | `o` | Open it on GitHub |
+| `s` | Measure it: the line then shows its paths, changed functions and changes no test reaches |
+
+Measuring runs the same analysis as opening the review, language server
+included, so it happens only when you press `s`. The counts stay on the line;
+once the pull request is pushed again they're marked as older.
 
 ## Review
 
