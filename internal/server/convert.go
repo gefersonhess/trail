@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 var errUnknownStatus = errors.New("file has no status")

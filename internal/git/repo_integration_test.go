@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/git"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/git"
 )
 
 func TestMain(m *testing.M) {

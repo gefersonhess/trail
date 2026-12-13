@@ -17,10 +17,10 @@ import (
 	"os/exec"
 	"sync"
 
-	"github.com/gefersonhess/trail-server/internal/git"
-	"github.com/gefersonhess/trail-server/internal/guard"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/git"
+	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 const serverName = "trail-server"

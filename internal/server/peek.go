@@ -9,9 +9,9 @@ import (
 	"path"
 	"slices"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 // maxPeekFiles bounds how many files one peek parses. A common name such as

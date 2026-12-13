@@ -8,13 +8,13 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/git"
-	"github.com/gefersonhess/trail-server/internal/guard"
-	"github.com/gefersonhess/trail-server/internal/lang/golang"
-	"github.com/gefersonhess/trail-server/internal/lang/rust"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/git"
+	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/lang/golang"
+	"github.com/gefersonhess/trail/internal/lang/rust"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 type language interface {

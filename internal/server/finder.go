@@ -6,9 +6,9 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/logging"
-	"github.com/gefersonhess/trail-server/internal/lsp"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/lsp"
 )
 
 // lspFinder asks the language server what reaches a node and turns each

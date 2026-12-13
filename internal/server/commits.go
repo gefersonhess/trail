@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 func (s *session) commits(ctx context.Context, raw json.RawMessage) (any, error) {

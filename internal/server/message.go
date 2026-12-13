@@ -3,7 +3,7 @@ package server
 import (
 	"encoding/json"
 
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 type request struct {

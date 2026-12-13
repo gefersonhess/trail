@@ -1,4 +1,4 @@
-module github.com/gefersonhess/trail-server
+module github.com/gefersonhess/trail
 
 go 1.24.0
 

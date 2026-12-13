@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 func fn(id string, start, end core.Line) core.Function {

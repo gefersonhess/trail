@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/gefersonhess/trail-server/internal/core"
-	"github.com/gefersonhess/trail-server/internal/git"
-	"github.com/gefersonhess/trail-server/internal/protocol"
+	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/git"
+	"github.com/gefersonhess/trail/internal/protocol"
 )
 
 const (

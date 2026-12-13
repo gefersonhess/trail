@@ -10,7 +10,7 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"github.com/gefersonhess/trail-server/internal/logging"
+	"github.com/gefersonhess/trail/internal/logging"
 )
 
 var ErrPanic = errors.New("panic recovered")

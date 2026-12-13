@@ -2,7 +2,7 @@
 
 - Feature Name: (a unique identifier, `my_decision`)
 - Start Date: (YYYY-MM-DD)
-- RFC PR: [gefersonhess/trail-server#0000](https://github.com/gefersonhess/trail-server/pull/0000)
+- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
 - Tracking Issue: (the issue that tracks the work, or "none")
 
 ## Summary

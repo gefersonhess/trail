@@ -13,7 +13,7 @@ import (
 	sitter "github.com/tree-sitter/go-tree-sitter"
 	grammar "github.com/tree-sitter/tree-sitter-rust/bindings/go"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 const id = "rust"

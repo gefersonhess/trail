@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 // graph is a stub language server: for each callee, the calls into it.

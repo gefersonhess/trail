@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 var (

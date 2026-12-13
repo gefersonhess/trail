@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 // maxCachedWalks bounds the walk cache: a few dozen reviews' worth of

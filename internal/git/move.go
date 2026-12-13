@@ -10,7 +10,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/gefersonhess/trail-server/internal/core"
+	"github.com/gefersonhess/trail/internal/core"
 )
 
 var errBadRawDiff = errors.New("unexpected git diff --raw output")
