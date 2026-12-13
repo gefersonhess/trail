@@ -8,8 +8,13 @@ the app, and to any other client, over JSON-RPC 2.0.
 Work in progress, written in Go. See `AGENTS.md` for the packages, the rules
 they follow and the design documents.
 
+[`docs/usage.md`](docs/usage.md) covers the app's screens and keys,
+`config.toml`, signing in to each GitHub host, and `trail watch`.
+
 ```sh
+go run ./cmd/trail                 # the inbox of pull requests trail watch follows
 go run ./cmd/trail main..feature   # review feature against main, in the repository you're in
+go run ./cmd/trail watch run       # poll your hosts and fill the inbox
 go run ./cmd/trail-server          # the server alone: JSON-RPC on stdin and stdout
 scripts/check                      # format, lint, nilaway, race tests, govulncheck: the gate CI runs
 ```

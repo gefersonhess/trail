@@ -1,0 +1,197 @@
+# Using trail
+
+trail is one terminal app with three screens: the **inbox** of pull requests
+you follow, the **review** of one change, and **settings**. `trail watch`
+runs in the background, polls your GitHub hosts and fills the inbox. `?`
+shows the keys of the screen you're on.
+
+## Install
+
+```sh
+go install github.com/gefersonhess/trail/cmd/trail@latest
+```
+
+A review needs `git`, a language server for the change's language (`gopls`
+for Go, `rust-analyzer` for Rust) and difftastic's `difft` on `PATH`. Without
+`difft`, diffs fall back to plain line diffs. Without the language server
+there are no paths: the review says why and still lists the files
+([ADR 0014](adr/0014-always-a-language-server.md)).
+
+## Start
+
+| Command | What it opens |
+| --- | --- |
+| `trail` | The inbox |
+| `trail main..feature` | A review of `feature` against `main`, in the repository you're in |
+| `trail '#123'` | Pull request 123 of this repository's `origin`, fetched first |
+| `trail https://github.example.com/owner/repo/pull/123` | That pull request, from a clone of its repository |
+| `trail watch run` | Polls every host until stopped |
+| `trail watch poll` | Polls once, then prints the status |
+| `trail watch status` | When each host was last polled, and the inbox's counts |
+| `trail watch install` | Installs `trail watch run` as a user service (systemd or launchd) |
+
+Files trail keeps:
+
+- `$XDG_CONFIG_HOME/trail/config.toml`: hosts, repositories and settings. The
+  settings screen writes it, and `trail watch` rereads it on every poll.
+- `$XDG_STATE_HOME/trail/trail.db`: review state (seen hunks, comments, notes,
+  AI answers) and the inbox. It is shared by the app and `trail watch`.
+- `$XDG_STATE_HOME/trail/trail.log`: the app's log.
+- `$XDG_DATA_HOME/trail/repos/<host>/<owner>/<repo>.git`: `trail watch`'s bare
+  clones, which the inbox opens reviews in.
+
+## Signing in
+
+For each host, trail asks for a token in one of two ways:
+
+- `gh`, the default: `gh auth token --hostname <host>`. Run
+  `gh auth login --hostname <host>` once.
+- `keychain`: the system keychain, service `trail`, account the host name.
+  On Linux, store it with
+  `secret-tool store --label=trail service trail host <host>`. On macOS, use
+  `security add-generic-password -s trail -a <host> -w`.
+
+The token reads pull requests, their threads and code, and posts your reviews
+and replies. A fine-grained token needs Pull requests read and write,
+Contents read-only, Commit statuses read-only (for the checks line) and
+Metadata read-only, for the repositories you review.
+It reaches git only through a credential helper scoped to its host, never on
+a command line ([ADR 0016](adr/0016-trail-watch.md)).
+
+## config.toml
+
+```toml
+theme = "solarized-dark"   # solarized-light, night, terminal
+
+[ai]
+agent = "claude"           # or "pi"; leave out for no AI
+
+[graph]
+limit = 30                 # functions the resume card's graph draws
+
+[review]
+layout = "unified"         # or "side-by-side"
+fold_unchanged = true
+seen_on_scroll = true
+comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
+ignore = ["vendor/**", "*.pb.go"]
+
+[[host]]
+name = "github.acme.internal"
+sign_in = "gh"             # or "keychain"
+poll = "2m"
+ai = false                 # true lets this host's code go to the AI agent
+
+[[host.repo]]
+name = "accounts/api"
+watch = "all"              # or "involved": only pull requests you're part of
+notify = ["requests", "replies", "pushes"]
+```
+
+Unknown keys are errors, so a typo is reported rather than ignored.
+
+## Inbox
+
+The inbox has sections: requested (your review is asked for), waiting (your
+threads have replies), yours, watching and done. Each pull request has a line
+saying why it's there.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move |
+| `h` `l` `[` `]` | Previous and next section |
+| `⏎` | Review the pull request in trail watch's clone |
+| `d` | Done: out of the inbox until it changes |
+| `m` | Mute: no notifications |
+| `/` | Filter by title, repository or author |
+| `o` | Open it on GitHub |
+
+## Review
+
+A review opens on its **resume card** when there's something to come back
+to: always for a pull request, and for a local review once it has a note or
+comments. Otherwise it opens on the overview.
+
+### Resume card
+
+The card shows:
+
+- **What this changes**, in three views:
+  - the graph: each path as a tree; `+` added, `~` changed, `!` breaking,
+    `−` removed, and new calls in green;
+  - the public API;
+  - the dependencies.
+- **Why you're here**: the inbox's reason and your note.
+- **Where you stopped**: verdict, hunks seen, and the head you last sent a
+  review at.
+- **Since your review**: the commits pushed after it.
+- **The ai pane.**
+
+| Keys | What they do |
+| --- | --- |
+| `r` | Review what changed since your last review |
+| `R` | Review from the start |
+| `h` `l` | Graph, public API, dependencies |
+| `N` | Write the note: why you're here |
+| `a` | Ask the AI agent for an overview and findings |
+| `i` | Ask the agent a question |
+| `J` `K`, `y`, `n` | Pick a finding, make it your draft comment, dismiss it |
+| `o` `Y` | Open the pull request on GitHub, copy its link |
+| `q` | To the overview |
+
+The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).
+Its findings become comments only through `y`, and you edit them first.
+Nothing it does marks code as seen. For a pull request, its host needs
+`ai = true`.
+
+"Since your review" counts from the head you last **sent** a review at, so it
+appears once you've sent one on a pull request. A local review is never sent,
+so it has none.
+
+### Overview
+
+| Keys | What they do |
+| --- | --- |
+| `⏎` `1`-`9` | Open a path, or a step of its tree |
+| `za` | Unfold a path or a group |
+| `r` | Resume where you stopped |
+| `mr` | Mark the path reviewed |
+| `ctrl+p` | Find a changed function |
+| `gs` | Only what changed since your last review, or everything |
+| `gc` `gm` | The resume card, the map of the paths |
+| `T` `C` `S` | Review threads, commits, send the review |
+
+### Inside a path
+
+Each step is a function on the path, shown as its diff.
+
+| Keys | What they do |
+| --- | --- |
+| `]s` `[s` | Next and previous step |
+| `]c` `[c` | Next and previous change, across steps |
+| `]h` `]t` | Next hunk, next thread or comment |
+| `]]` `[[` | Follow the line's call into the function it calls, and back |
+| `K` `gd` | The step's whole function, peek a definition |
+| `t` `o` | Unified or side by side, the whole file or the step only |
+| `V` | Select lines |
+| `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
+| `ce` `cd` | Edit or delete your comment |
+| `⏎`, `r` `x` | Open the thread on the line, reply, resolve |
+| `mh` | Mark the hunk seen |
+| `e` | Open the file in `$EDITOR` at this line |
+| `-` | Back to the overview |
+
+Comments are drafts kept in the store until you send them.
+
+### Send
+
+`S` lists your draft comments. `v` picks the verdict, `b` writes the overall
+comment, space includes or leaves out a comment, `y` copies everything as
+markdown, and `S` sends it to GitHub as one review.
+
+## Settings
+
+Every value is a row. `⏎` cycles or toggles it, `a` adds a host or a
+repository, and `d` removes one. On a repository, `w` sets what to watch, `N`
+the notifications, and `t` whether it's trusted. Each host shows when
+`trail watch` last polled it and how many API calls are left this hour.
