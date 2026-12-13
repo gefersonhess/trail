@@ -29,10 +29,11 @@ linters:
           files:
             - "**/internal/config/**"
             - "**/internal/store/**"
+            - "**/internal/forge/**"
             - "!$test"
           deny:
             - pkg: github.com/gefersonhess/trail/
-              desc: config and store depend on nothing trail-specific
+              desc: config, store and forge depend on nothing trail-specific
         logging:
           files:
             - "**/internal/logging/**"
