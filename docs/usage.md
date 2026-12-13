@@ -189,7 +189,17 @@ so it has none.
 
 ### Inside a path
 
-Each step is a function on the path, shown as its diff.
+Each step is a function on the path, shown as its diff in the **diff** box,
+which takes the width the sidebar leaves. The sidebar, shown from 120
+columns, holds the **graph** of the whole change, the current step marked,
+and **tests**: the tests calling this step, and the changes no test
+reaches. In the graph, `j` `k` move between functions and `⏎` shows one.
+
+Your comments, the pull request's threads and the AI's findings sit in
+boxes under the line they're on: yellow `●` for yours, violet `◆` for the
+AI's. When the cursor's line has one, `tab` focuses **this line**, where
+`e` `d` edit and delete your comment, `r` `x` reply to and resolve a
+thread, and `y` `n` make a finding your draft comment or dismiss it.
 
 | Keys | What they do |
 | --- | --- |

@@ -277,7 +277,12 @@ func (r *review) keepFinding(a *App) tea.Cmd {
 	if r.finding >= len(open) {
 		return nil
 	}
-	f := open[r.finding]
+	return r.keep(a, open[r.finding])
+}
+
+// keep writes finding f into a draft comment of the reviewer's, to edit
+// before it is theirs.
+func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 	r.markFinding(f.ID, store.FindingKept)
 	c := store.Comment{ID: newCommentID(), Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
 	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
@@ -292,8 +297,13 @@ func (r *review) dismissFinding(a *App) tea.Cmd {
 	if r.finding >= len(open) {
 		return nil
 	}
-	r.markFinding(open[r.finding].ID, store.FindingDismissed)
+	f := open[r.finding]
 	r.finding = min(r.finding, max(len(open)-2, 0))
+	return r.dismiss(a, f)
+}
+
+func (r *review) dismiss(a *App, f store.Finding) tea.Cmd {
+	r.markFinding(f.ID, store.FindingDismissed)
 	return a.save()
 }
 

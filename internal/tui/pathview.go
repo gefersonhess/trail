@@ -13,15 +13,9 @@ import (
 	"github.com/gefersonhess/trail/internal/store"
 )
 
-// Pane widths, in cells, as the design canvas drew them; below these window
-// widths the tree, then the pane, are left out.
-const (
-	treeWidth = 28
-	paneWidth = 36
-	treeFrom  = 110
-	paneFrom  = 90
-	tabWidth  = 4
-)
+// tabWidth is how many cells a tab takes in the diff, as most editors
+// draw Go.
+const tabWidth = 4
 
 // step is one stop of the path view: a node of a path, or a whole file for
 // the files no path reaches.
@@ -29,6 +23,8 @@ type step struct {
 	node  *protocol.Node
 	file  string
 	depth int
+	// row is the step's row in its path, or -1 for a whole file.
+	row int
 }
 
 type jump struct {
@@ -52,6 +48,11 @@ type pathView struct {
 	search string
 	// cursorTo is a head line to put the cursor on once the diff is in.
 	cursorTo int
+	// graphAt is the graph's function under its cursor.
+	graphAt int
+	// shown is how many of the step's lines the diff box drew last, fewer
+	// than its height when boxes sit under some of them.
+	shown int
 }
 
 func (r *review) openPath(a *App, i, row int) tea.Cmd {
@@ -61,12 +62,12 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	}
 	p := paths[i]
 	var steps []step
-	for _, row := range p.Rows {
+	for ri, row := range p.Rows {
 		n, ok := r.nodes[row.Node]
 		if !ok {
 			continue
 		}
-		steps = append(steps, step{node: &n, file: n.Path, depth: row.Depth})
+		steps = append(steps, step{node: &n, file: n.Path, depth: row.Depth, row: ri})
 	}
 	at := 0
 	for i, st := range steps {
@@ -95,7 +96,7 @@ func (r *review) openFiles(a *App, group, file string) tea.Cmd {
 	steps := make([]step, 0, len(files))
 	at := 0
 	for i, f := range files {
-		steps = append(steps, step{file: f})
+		steps = append(steps, step{file: f, row: -1})
 		if f == file {
 			at = i
 		}
@@ -213,7 +214,11 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	if !ok || len(lines) == 0 {
 		return nil
 	}
-	end := min(r.pv.top+a.bodyHeight(), len(lines))
+	shown := a.bodyHeight()
+	if r.pv.shown > 0 {
+		shown = r.pv.shown
+	}
+	end := min(r.pv.top+shown, len(lines))
 	visible := lines[r.pv.top:end]
 	var ids []string
 	for _, id := range f.Hunks {
@@ -253,7 +258,7 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 var pathKeys = []string{
 	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u", "{", "}", "]s", "[s", "]c", "[c", "]h", "[h", "]t", "[t",
 	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "-", "/", "n", "N", "V", "esc",
-	"r", "x", "T", "S", "C", "gm", "ctrl+p", "enter",
+	"r", "x", "T", "S", "C", "gm", "ctrl+p", "enter", "y", "d",
 }
 
 func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
@@ -523,35 +528,6 @@ func (a *App) defaultKind() store.CommentKind {
 
 // --- drawing
 
-func (r *review) pathLines(a *App, height int) []string {
-	s := a.styles
-	treeW, paneW := 0, 0
-	if a.width >= treeFrom {
-		treeW = treeWidth
-	}
-	if a.width >= paneFrom {
-		paneW = paneWidth
-	}
-	diffW := a.width - treeW - paneW
-	if treeW > 0 {
-		diffW--
-	}
-	if paneW > 0 {
-		diffW--
-	}
-	diff := r.diffColumn(a, diffW, height)
-	cols := []string{}
-	sep := s.border.Render(strings.Repeat("│\n", height-1) + "│")
-	if treeW > 0 {
-		cols = append(cols, column(r.treeColumn(a, treeW, height), treeW, height, s.body), sep)
-	}
-	cols = append(cols, column(diff, diffW, height, s.body))
-	if paneW > 0 {
-		cols = append(cols, sep, column(r.paneColumn(a, paneW, height), paneW, height, s.body))
-	}
-	return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, cols...), "\n")
-}
-
 // column pads lines to w by h in style.
 func column(lines []string, w, h int, style lipgloss.Style) string {
 	out := make([]string, h)
@@ -566,50 +542,6 @@ func column(lines []string, w, h int, style lipgloss.Style) string {
 		out[i] = l
 	}
 	return strings.Join(out, "\n")
-}
-
-func (r *review) treeColumn(a *App, w, height int) []string {
-	s := a.styles
-	pv := &r.pv
-	lines := []string{s.accentBold.Render(" " + clip(pv.title, w-2))}
-	for i, st := range pv.steps {
-		mark, name, extra := "○", st.file, ""
-		if st.node != nil {
-			name = st.node.Short
-			extra = statusMark(st.node.Status)
-			if r.seen(*st.node) {
-				mark = "✓"
-			}
-			if st.node.Status == protocol.NodeContext {
-				mark = "·"
-			}
-		}
-		if i == pv.at {
-			mark = "▸"
-		}
-		text := fmt.Sprintf(" %s%s %s %s", strings.Repeat(" ", st.depth), mark, name, extra)
-		style := s.body
-		if i == pv.at {
-			style = s.activeRow
-		}
-		lines = append(lines, style.Render(clip(text, w)))
-	}
-	if st := pv.current(); st.node != nil && pv.path != nil {
-		var tests []string
-		for _, t := range pv.path.Tests {
-			if t.Calls == st.node.ID {
-				tests = append(tests, r.short(t.Test))
-			}
-		}
-		lines = append(lines, "", s.accentBold.Render(" tests reaching it"))
-		if len(tests) == 0 {
-			lines = append(lines, s.danger.Render(" none"))
-		}
-		for _, t := range tests {
-			lines = append(lines, s.ok.Render(clip(" + "+t, w)))
-		}
-	}
-	return scrollTo(lines, pv.at+1, height)
 }
 
 func (r *review) chain() string {
@@ -627,34 +559,6 @@ func (r *review) chain() string {
 	}
 	names = append(names, pv.steps[pv.at].node.Short)
 	return strings.Join(names, " › ")
-}
-
-func (r *review) diffColumn(a *App, w, height int) []string {
-	s := a.styles
-	pv := &r.pv
-	st := pv.current()
-	lines := []string{s.bar.Render(clip(" "+r.chain()+"  ·  "+st.file, w))}
-	doc := r.diffs[st.file]
-	if doc == nil {
-		msg := "loading " + st.file
-		if f, ok := r.files[st.file]; ok && f.Binary {
-			msg = st.file + " is binary"
-		}
-		return append(lines, s.muted.Render(" "+msg))
-	}
-	dl := r.lines(a)
-	if len(dl) == 0 {
-		return lines
-	}
-	from, to := pv.selection()
-	end := min(pv.top+height-1, len(dl))
-	if pv.side {
-		return append(lines, r.sideBySide(a, dl, w, from, to)...)
-	}
-	for i := pv.top; i < end; i++ {
-		lines = append(lines, r.renderLine(a, st.file, dl[i], w, i == pv.cursor, i >= from && i <= to && pv.visual >= 0))
-	}
-	return lines
 }
 
 func (r *review) renderLine(a *App, file string, l diffLine, w int, cursor, selected bool) string {
@@ -693,15 +597,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, w int, cursor, sele
 	}
 	prefix := markStyle.Render(mark) + base.Foreground(s.p.Muted).Render(fmt.Sprintf(" %4d", num)) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
 	text := highlight(l.text, l.spans, textStyle, spanStyle)
-	hint := ""
-	side, line := sideOf(l)
-	for _, i := range r.commentsAt(file, side, line) {
-		c := r.state.Comments[i]
-		if line == max(c.Line, c.EndLine) {
-			hint = base.Foreground(s.p.Warn).Render("   ● " + string(c.Kind))
-		}
-	}
-	return prefix + text + hint
+	return prefix + text
 }
 
 // highlight draws text with its changed byte spans in spanStyle, tabs
@@ -791,45 +687,6 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, from, to int) []string {
 			right = r.renderLine(a, file, *p.right, half, cur, sel)
 		}
 		out = append(out, column([]string{left}, half, 1, s.body)+s.border.Render("│")+column([]string{right}, w-half-1, 1, s.body))
-	}
-	return out
-}
-
-func (r *review) paneColumn(a *App, w, height int) []string {
-	s := a.styles
-	pv := &r.pv
-	dl := r.lines(a)
-	if len(dl) == 0 || pv.cursor >= len(dl) {
-		return nil
-	}
-	l := dl[pv.cursor]
-	side, line := sideOf(l)
-	file := pv.current().file
-	out := []string{s.accentBold.Render(fmt.Sprintf(" line %d", line))}
-	for _, t := range r.threadsAt(file, l.new) {
-		out = append(out, "")
-		state := "open"
-		if t.Resolved {
-			state = "resolved"
-		}
-		out = append(out, s.muted.Render(" thread · "+state))
-		for _, c := range t.Comments {
-			out = append(out, wrapIn(s.body, " "+c.Author+": "+c.Body, w)...)
-		}
-		out = append(out, s.key.Render(" r")+s.muted.Render(" reply  ")+s.key.Render("x")+s.muted.Render(" resolve"))
-	}
-	for _, i := range r.commentsAt(file, side, line) {
-		c := r.state.Comments[i]
-		head := fmt.Sprintf(" %s · not sent", c.Kind)
-		if c.ReplyTo != "" {
-			head = " reply · not sent"
-		}
-		out = append(out, "", s.warn.Render(head))
-		out = append(out, wrapIn(s.body, " "+c.Body, w)...)
-		out = append(out, s.key.Render(" ce")+s.muted.Render(" edit  ")+s.key.Render("cd")+s.muted.Render(" delete"))
-	}
-	if len(out) == 1 {
-		out = append(out, "", s.muted.Render(" cc comment · cb blocking"), s.muted.Render(" cq question · cn nit"), s.muted.Render(" V select lines first"))
 	}
 	return out
 }

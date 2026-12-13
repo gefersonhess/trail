@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/protocol"
 )
@@ -167,6 +168,9 @@ func (a *App) focusLine(layout string, panes []pane) string {
 	}
 	right := s.key.Render("tab") + s.bar.Render(" next box  ") + s.key.Render("ctrl+hjkl") + s.bar.Render(" move  ") +
 		s.key.Render("gt") + s.bar.Render(" screen  ") + s.key.Render("?") + s.bar.Render(" keys ")
+	if room := a.width - lipgloss.Width(right) - 2; lipgloss.Width(left) > room {
+		left = ansi.Truncate(left, max(room, 0), "…")
+	}
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return a.fill(left, s.bar)
