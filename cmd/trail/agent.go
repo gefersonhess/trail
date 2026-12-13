@@ -36,6 +36,7 @@ func runAgent(ctx context.Context, agent config.Agent, prompt string) (string, e
 		cmd = exec.CommandContext(ctx, "claude", "-p", "--output-format", "json")
 		cmd.Stdin = strings.NewReader(prompt)
 	case config.AgentPi:
+		//nolint:gosec // G204: the program is pi and the prompt one argument; no shell runs.
 		cmd = exec.CommandContext(ctx, "pi", "-p", prompt)
 	case config.AgentNone:
 	}
