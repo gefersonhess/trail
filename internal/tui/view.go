@@ -64,6 +64,10 @@ func (a *App) View() string {
 	if a.screen == screenReview && a.review != nil && a.review.popup != nil {
 		lines = overlay(lines, a.review.popupView(a, a.width, height), height)
 	}
+	if a.screen == screenInbox && a.inboxSearch != nil {
+		r := &review{popup: a.inboxSearch}
+		lines = overlay(lines, r.popupView(a, a.width, height), height)
+	}
 	var b strings.Builder
 	b.WriteString(a.tabBar())
 	for i := range height {
@@ -158,6 +162,9 @@ func (a *App) statusKeys() [][2]string {
 			return [][2]string{{"⏎", "open"}, {"-", "back"}, {"?", "keys"}}
 		}
 	}
+	if a.screen == screenInbox && a.opts.Store != nil {
+		return [][2]string{{"⏎", "open"}, {"h l", "section"}, {"d", "done"}, {"m", "mute"}, {"/", "filter"}, {"o", "github"}, {"?", "keys"}}
+	}
 	return [][2]string{{"tab", "next screen"}, {"?", "keys"}, {"q", "quit"}}
 }
 
@@ -213,13 +220,16 @@ func (a *App) screenLines(height int) []string {
 		}
 	case screenInbox, screenUnset:
 	}
-	return []string{
-		"",
-		a.styles.title.Render("  Inbox"),
-		"",
-		a.styles.muted.Render("  The pull requests waiting on you will show here once trail watch runs."),
-		a.styles.muted.Render("  To review two revisions now: trail main..feature"),
+	if a.opts.Store == nil {
+		return []string{
+			"",
+			a.styles.title.Render("  Inbox"),
+			"",
+			a.styles.muted.Render("  The pull requests waiting on you will show here once trail watch runs."),
+			a.styles.muted.Render("  To review two revisions now: trail main..feature"),
+		}
 	}
+	return a.inboxLines(height)
 }
 
 func (a *App) pathsLine() string {
@@ -247,6 +257,13 @@ func (a *App) helpLines() []string {
 		for _, k := range keys {
 			lines = append(lines, s.body.Render(fmt.Sprintf("  %-18s", k[0]))+s.muted.Render(k[1]))
 		}
+	}
+	if a.screen == screenInbox {
+		section("inbox", [][2]string{
+			{"j k  gg G", "move"}, {"h l  [ ]", "previous and next section"}, {"⏎", "open the pull request's review"},
+			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
+			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},
+		})
 	}
 	section("everywhere", [][2]string{
 		{"tab  shift+tab", "next and previous screen"},

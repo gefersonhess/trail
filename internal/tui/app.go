@@ -57,6 +57,8 @@ type Options struct {
 	// Forge reaches a host's GitHub; nil, or nil for a host, means none.
 	Forge  func(host string) *forge.Client
 	Config config.Config
+	// ClonePath is where trail watch keeps a repository's bare clone.
+	ClonePath func(host, repo string) string
 }
 
 type screen int
@@ -85,7 +87,9 @@ type App struct {
 	notice        string
 	keys          keyseq
 
-	review *review
+	review      *review
+	inbox       inbox
+	inboxSearch *popup
 }
 
 var _ tea.Model = (*App)(nil)
@@ -143,7 +147,7 @@ type (
 )
 
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.do(a.start), a.listen())
+	return tea.Batch(a.do(a.start), a.listen(), a.loadInbox(), a.tick())
 }
 
 func (a *App) start(ctx context.Context) tea.Msg {
@@ -198,6 +202,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stoppedMsg:
 		return a, nil
 	}
+	if cmd, ok := a.updateInbox(msg); ok {
+		return a, cmd
+	}
 	if a.review != nil {
 		return a, a.review.update(a, msg)
 	}
@@ -219,6 +226,14 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if a.screen == screenReview && a.review != nil {
 		cmd, handled := a.review.key(a, msg)
 		if handled {
+			return cmd
+		}
+	}
+	if a.screen == screenInbox {
+		if a.inboxSearch != nil {
+			return a.inboxSearchKey(msg)
+		}
+		if cmd, handled := a.inboxKey(k); handled {
 			return cmd
 		}
 	}

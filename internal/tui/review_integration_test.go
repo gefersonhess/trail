@@ -114,3 +114,35 @@ func TestReview_CommentAndSend(t *testing.T) {
 	assert.Equal(t, 14, st.Comments[0].Line)
 	assert.NotEmpty(t, st.Seen, "the change was on screen, so its hunk is seen")
 }
+
+// ⏎ in the inbox reviews the pull request in trail watch's bare clone.
+func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	bare := filepath.Join(t.TempDir(), "shop.git")
+	out, err := exec.Command("git", "clone", "-q", "--bare", repo, bare).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	out, err = exec.Command("git", "-C", bare, "update-ref", "refs/pull/7/head", "feature").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
+		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new"},
+	}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		ClonePath: func(host, repo string) string { return bare },
+	})
+	waitForText(t, tm, "review requested")
+
+	tm.Send(runes("l"))
+	waitForText(t, tm, "Tax")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "1 path through the change")
+	quit(t, tm)
+
+	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
+	require.NoError(t, err)
+	assert.Equal(t, "abc", p.SeenHead, "opening it marks its head seen")
+}

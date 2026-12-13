@@ -91,6 +91,7 @@ func (s *Store) PutPulls(ctx context.Context, host, repo string, pulls []Pull) e
 		keep := make([]any, 0, len(pulls)+2)
 		keep = append(keep, host, repo)
 		for _, p := range pulls {
+			p.Host, p.Repo = host, repo
 			data, err := encode(p)
 			if err != nil {
 				return fmt.Errorf("saving a pull request: %w", err)
@@ -136,7 +137,7 @@ func (s *Store) Pulls(ctx context.Context) ([]Pull, error) {
 		if err := json.Unmarshal([]byte(data), &p); err != nil {
 			return nil, fmt.Errorf("decoding a pull request: %w", err)
 		}
-		p.Done = done != 0 && done >= updated
+		p.Done = done != 0 && done >= max(updated, 1)
 		p.Muted = muted
 		p.SeenHead = seen
 		pulls = append(pulls, p)
@@ -164,7 +165,7 @@ func (s *Store) Pull(ctx context.Context, host, repo string, number int) (Pull, 
 
 // MarkDone takes a pull request out of the inbox until it changes again.
 func (s *Store) MarkDone(ctx context.Context, host, repo string, number int, done bool) error {
-	return s.update(ctx, "UPDATE pulls SET done = CASE WHEN ? THEN updated_at ELSE 0 END WHERE host = ? AND repo = ? AND number = ?",
+	return s.update(ctx, "UPDATE pulls SET done = CASE WHEN ? THEN max(updated_at, 1) ELSE 0 END WHERE host = ? AND repo = ? AND number = ?",
 		done, host, repo, number)
 }
 
