@@ -38,19 +38,31 @@ const (
 	exitNotFound = 1
 )
 
-// Repo is a repository's work tree, read with the git command.
+// Repo is a repository, read with the git command: a work tree, or a bare
+// repository such as the clones trail watch keeps.
 type Repo struct {
 	root string
 }
 
 // Open finds the repository that contains path, which may be any directory
-// inside its work tree.
+// inside its work tree, or a bare repository's own directory.
 func Open(ctx context.Context, path string) (*Repo, error) {
 	info, err := os.Stat(path)
 	if err != nil || !info.IsDir() {
 		return nil, ErrNotRepository
 	}
-	out, err := run(ctx, path, "rev-parse", "--show-toplevel")
+	bare, err := run(ctx, path, "rev-parse", "--is-bare-repository")
+	if exitCode(err) == exitFatal {
+		return nil, ErrNotRepository
+	}
+	if err != nil {
+		return nil, fmt.Errorf("finding repository root: %w", err)
+	}
+	what := "--show-toplevel"
+	if strings.TrimSpace(string(bare)) == "true" {
+		what = "--absolute-git-dir"
+	}
+	out, err := run(ctx, path, "rev-parse", what)
 	if exitCode(err) == exitFatal {
 		return nil, ErrNotRepository
 	}
@@ -64,7 +76,8 @@ func Open(ctx context.Context, path string) (*Repo, error) {
 	return &Repo{root: filepath.Clean(root)}, nil
 }
 
-// Root is the repository's top-level directory.
+// Root is the repository's top-level directory, or a bare repository's
+// directory.
 func (r *Repo) Root() string {
 	return r.root
 }
