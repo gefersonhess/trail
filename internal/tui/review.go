@@ -1,0 +1,382 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
+)
+
+type view int
+
+const (
+	viewUnset view = iota
+	viewOverview
+	viewPath
+	viewThreads
+	viewSend
+	viewCommits
+	viewMap
+)
+
+// review is one open review: what the server said about it, the reviewer's
+// state in it, and where they are.
+type review struct {
+	target   Review
+	stateKey store.Key
+
+	opened   *protocol.OpenResult
+	progress *protocol.Progress
+	paths    *protocol.Paths
+	failed   *protocol.Failed
+	err      error
+	// early holds notifications that came before the review/open answer
+	// named the review; they are applied once it does.
+	early []notification
+
+	nodes map[string]protocol.Node
+	hunks map[string]protocol.Hunk
+	files map[string]protocol.File
+	diffs map[string]*diffDoc
+	// loading holds the files whose diff has been asked for.
+	loading map[string]bool
+
+	state store.ReviewState
+
+	pull     *forge.PullRequest
+	viewer   string
+	pullErr  error
+	commits  []protocol.Commit
+	sending  bool
+	sentURL  string
+	reopened string
+
+	view    view
+	ov      overview
+	pv      pathView
+	popup   *popup
+	threads listCursor
+	send    listCursor
+	cl      commitList
+	mp      listCursor
+}
+
+func newReview(target Review) *review {
+	key := store.LocalKey(target.Repo, target.Base, target.Head)
+	if target.Pull != nil {
+		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
+	}
+	return &review{
+		target: target, stateKey: key, view: viewOverview,
+		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
+		diffs: map[string]*diffDoc{}, loading: map[string]bool{},
+	}
+}
+
+type (
+	openedMsg struct {
+		result protocol.OpenResult
+		state  store.ReviewState
+	}
+	diffMsg struct {
+		path   string
+		result protocol.FileDiffResult
+		err    error
+	}
+	pullMsg struct {
+		pull   forge.PullRequest
+		viewer string
+		err    error
+	}
+	savedMsg   struct{ err error }
+	commitsMsg struct {
+		commits []protocol.Commit
+		err     error
+	}
+)
+
+func (a *App) openReview() tea.Cmd {
+	r := a.review
+	open := a.do(func(ctx context.Context) tea.Msg {
+		var result protocol.OpenResult
+		err := a.request(ctx, protocol.MethodReviewOpen, protocol.OpenParams{
+			RepoPath: r.target.Repo, Fetch: r.target.Fetch, Base: r.target.Base, Head: r.target.Head,
+			Ignore: a.opts.Config.Review.Ignore,
+		}, &result)
+		if err != nil {
+			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
+		}
+		var state store.ReviewState
+		if a.opts.Store != nil {
+			state, err = a.opts.Store.ReviewState(ctx, r.stateKey)
+			if err != nil {
+				a.logErr("review.state", err)
+			}
+		}
+		return openedMsg{result: result, state: state}
+	})
+	return tea.Batch(open, a.loadPull())
+}
+
+// loadPull reads the pull request and its threads, when the review is one.
+func (a *App) loadPull() tea.Cmd {
+	r := a.review
+	if r.target.Pull == nil || a.opts.Forge == nil {
+		return nil
+	}
+	ref := *r.target.Pull
+	gh := a.opts.Forge(ref.Host)
+	if gh == nil {
+		return nil
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		p, viewer, err := gh.Pull(ctx, ref.Repo, ref.Number)
+		return pullMsg{pull: p, viewer: viewer, err: err}
+	})
+}
+
+func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case openedMsg:
+		r.opened = &msg.result
+		r.state = msg.state
+		r.index(msg.result.Nodes)
+		for _, h := range msg.result.Hunks {
+			r.hunks[h.ID] = h
+		}
+		for _, f := range msg.result.Files {
+			r.files[f.Path] = f
+		}
+		for _, n := range r.early {
+			r.note(a, n)
+		}
+		r.early = nil
+		r.state.LastHead = msg.result.Commits.Head
+		return a.save()
+	case diffMsg:
+		delete(r.loading, msg.path)
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		r.diffs[msg.path] = newDiffDoc(msg.path, msg.result)
+		if r.view == viewPath && r.pv.current().file == msg.path {
+			r.pv.firstChange(a, r)
+		}
+		r.pv.clamp(a)
+		return r.markSeen(a)
+	case pullMsg:
+		if msg.err != nil {
+			r.pullErr = msg.err
+			a.notice = "GitHub: " + errorText(msg.err)
+			return nil
+		}
+		r.pull = &msg.pull
+		r.viewer = msg.viewer
+		return nil
+	case savedMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+		}
+		return nil
+	case commitsMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		r.commits = msg.commits
+		return nil
+	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editorMsg:
+		return r.updatePopups(a, msg)
+	}
+	return nil
+}
+
+func (r *review) index(nodes []protocol.Node) {
+	for _, n := range nodes {
+		r.nodes[n.ID] = n
+	}
+}
+
+func (r *review) note(a *App, n notification) {
+	if r.opened == nil {
+		r.early = append(r.early, n)
+		return
+	}
+	id := r.opened.Review
+	switch n.method {
+	case protocol.NotifyProgress:
+		var p protocol.Progress
+		if err := decode(n, &p); err == nil && p.Review == id {
+			r.progress = &p
+		}
+	case protocol.NotifyPaths:
+		var p protocol.Paths
+		if err := decode(n, &p); err == nil && p.Review == id {
+			r.paths = &p
+			r.index(p.Nodes)
+		}
+	case protocol.NotifyFailed:
+		var f protocol.Failed
+		if err := decode(n, &f); err == nil && f.Review == id {
+			r.failed = &f
+		}
+	}
+}
+
+// save writes the review state to the store.
+func (a *App) save() tea.Cmd {
+	r := a.review
+	if a.opts.Store == nil || r == nil {
+		return nil
+	}
+	state, key := r.state, r.stateKey
+	return a.do(func(ctx context.Context) tea.Msg {
+		return savedMsg{err: a.opts.Store.SaveReviewState(ctx, key, state)}
+	})
+}
+
+// loadDiff asks for a file's diff once.
+func (a *App) loadDiff(path string) tea.Cmd {
+	r := a.review
+	if r.opened == nil || r.diffs[path] != nil || r.loading[path] {
+		return nil
+	}
+	f, ok := r.files[path]
+	if !ok || f.Binary {
+		return nil
+	}
+	r.loading[path] = true
+	id := r.opened.Review
+	return a.do(func(ctx context.Context) tea.Msg {
+		var result protocol.FileDiffResult
+		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": id, "path": path}, &result)
+		return diffMsg{path: path, result: result, err: err}
+	})
+}
+
+func (a *App) loadCommits() tea.Cmd {
+	r := a.review
+	if r.opened == nil {
+		return nil
+	}
+	id := r.opened.Review
+	return a.do(func(ctx context.Context) tea.Msg {
+		var result protocol.CommitsResult
+		err := a.request(ctx, protocol.MethodReviewCommits, map[string]any{"review": id}, &result)
+		return commitsMsg{commits: result.Commits, err: err}
+	})
+}
+
+// changedNodes are the nodes the change touches, as opposed to the context
+// nodes paths pass through.
+func (r *review) changedNodes() []protocol.Node {
+	var out []protocol.Node
+	for _, n := range r.nodes {
+		if n.Status != protocol.NodeContext {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b protocol.Node) int {
+		if a.Path != b.Path {
+			if a.Path < b.Path {
+				return -1
+			}
+			return 1
+		}
+		return a.Lines[0] - b.Lines[0]
+	})
+	return out
+}
+
+// seen reports whether every hunk of a node has been seen.
+func (r *review) seen(n protocol.Node) bool {
+	if len(n.Hunks) == 0 {
+		return false
+	}
+	for _, h := range n.Hunks {
+		if !r.state.Seen[h] {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *review) seenCount() (seen, total int) {
+	for id := range r.hunks {
+		total++
+		if r.state.Seen[id] {
+			seen++
+		}
+	}
+	return seen, total
+}
+
+func (r *review) markHunks(ids []string, seen bool) bool {
+	changed := false
+	for _, id := range ids {
+		if r.state.Seen[id] == seen {
+			continue
+		}
+		if r.state.Seen == nil {
+			r.state.Seen = map[string]bool{}
+		}
+		if seen {
+			r.state.Seen[id] = true
+		} else {
+			delete(r.state.Seen, id)
+		}
+		changed = true
+	}
+	return changed
+}
+
+// thread is a pull request's review thread on a line of a file.
+func (r *review) threadsAt(path string, line int) []forge.Thread {
+	if r.pull == nil {
+		return nil
+	}
+	var out []forge.Thread
+	for _, t := range r.pull.Threads {
+		if t.Path == path && t.Line == line && line != 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (r *review) commentsAt(path string, side store.Side, line int) []int {
+	var out []int
+	for i, c := range r.state.Comments {
+		last := max(c.Line, c.EndLine)
+		if c.Path == path && c.Side == side && line >= c.Line && line <= last && !c.Sent {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func newCommentID() string {
+	return strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+func (r *review) title() string {
+	if r.pull != nil {
+		return r.pull.Title
+	}
+	return r.target.Base + ".." + r.target.Head
+}
+
+func (r *review) label() string {
+	if p := r.target.Pull; p != nil {
+		return fmt.Sprintf("#%d %s", p.Number, p.Repo)
+	}
+	return r.target.Base + ".." + r.target.Head
+}

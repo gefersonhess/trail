@@ -1,0 +1,662 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
+)
+
+type popupKind int
+
+const (
+	popupUnset popupKind = iota
+	// popupText shows lines to read: a function, a definition, a thread.
+	popupText
+	// popupCompose writes a comment, a reply or the review's body.
+	popupCompose
+	// popupFind filters a list: changed functions, or calls to peek.
+	popupFind
+	// popupSearch reads a search.
+	popupSearch
+)
+
+type popup struct {
+	kind  popupKind
+	title string
+	lines []string
+	top   int
+
+	area  textarea.Model
+	input textinput.Model
+	// choices are what popupFind filters, and pick is what ⏎ does with one.
+	choices []string
+	pick    func(a *App, choice string) tea.Cmd
+	cursor  int
+
+	// For popupCompose: what the text becomes.
+	comment store.Comment
+	edit    int
+	body    bool
+}
+
+type (
+	peekMsg struct {
+		name string
+		defs []protocol.Definition
+		err  error
+	}
+	fileTextMsg struct {
+		title string
+		lines []string
+		first int
+		err   error
+	}
+	sentMsg struct {
+		url string
+		err error
+	}
+	postedMsg   struct{ err error }
+	resolvedMsg struct {
+		thread   string
+		resolved bool
+		err      error
+	}
+	editorMsg struct{ err error }
+)
+
+func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case peekMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		if len(msg.defs) == 0 {
+			a.notice = "no definition of " + msg.name + " found"
+			return nil
+		}
+		d := msg.defs[0]
+		lines := numbered(d.Text, d.Lines[0])
+		if len(msg.defs) > 1 {
+			lines = append(lines, "", fmt.Sprintf("%s more definitions of %s", strconv.Itoa(len(msg.defs)-1), msg.name))
+		}
+		r.popup = &popup{kind: popupText, title: d.Short + " · " + d.Path, lines: lines}
+	case fileTextMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		r.popup = &popup{kind: popupText, title: msg.title, lines: numbered(msg.lines, msg.first)}
+	case sentMsg:
+		r.sending = false
+		if msg.err != nil {
+			a.notice = "not sent: " + errorText(msg.err)
+			return nil
+		}
+		r.sentURL = msg.url
+		for i := range r.state.Comments {
+			if !r.state.Comments[i].Unselected {
+				r.state.Comments[i].Sent = true
+			}
+		}
+		if r.opened != nil {
+			r.state.ReviewedHead = r.opened.Commits.Head
+		}
+		a.notice = "review sent"
+		return tea.Batch(a.save(), a.loadPull())
+	case postedMsg:
+		if msg.err != nil {
+			a.notice = "not posted: " + errorText(msg.err)
+			return nil
+		}
+		a.notice = "posted"
+		return tea.Batch(a.save(), a.loadPull())
+	case resolvedMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return nil
+		}
+		if r.pull != nil {
+			for i := range r.pull.Threads {
+				if r.pull.Threads[i].ID == msg.thread {
+					r.pull.Threads[i].Resolved = msg.resolved
+				}
+			}
+		}
+	case editorMsg:
+		if msg.err != nil {
+			a.notice = "editor: " + errorText(msg.err)
+		}
+	}
+	return nil
+}
+
+func numbered(lines []string, first int) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = fmt.Sprintf("%4d  %s", first+i, expand(l))
+	}
+	return out
+}
+
+// showFunction shows the current step's declaration, as it is at the head
+// or, for a deleted one, at the merge base.
+func (r *review) showFunction(a *App) tea.Cmd {
+	st := r.pv.current()
+	if st.node == nil || r.opened == nil {
+		return nil
+	}
+	n := *st.node
+	side, lines := protocol.SideHead, n.Lines
+	if n.Status == protocol.NodeDeleted && n.BaseLines != nil {
+		side, lines = protocol.SideBase, *n.BaseLines
+	}
+	id := r.opened.Review
+	return a.do(func(ctx context.Context) tea.Msg {
+		var res protocol.FileResult
+		err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": side, "path": n.Path, "lines": lines}, &res)
+		return fileTextMsg{title: n.Short + " · " + n.Path, lines: res.Lines, first: res.First, err: err}
+	})
+}
+
+// peekOnLine peeks the definition of a call on the cursor's line; with
+// several, it asks which.
+func (r *review) peekOnLine(a *App, lines []diffLine) tea.Cmd {
+	if len(lines) == 0 || r.opened == nil {
+		return nil
+	}
+	l := lines[r.pv.cursor]
+	var calls []string
+	for _, m := range callName.FindAllStringSubmatch(l.text, -1) {
+		name := m[2]
+		if m[1] != "" {
+			name = m[1] + "." + m[2]
+		}
+		if !slices.Contains(calls, name) && !keyword(m[2]) {
+			calls = append(calls, name)
+		}
+	}
+	side := protocol.SideHead
+	if l.kind == lineDel {
+		side = protocol.SideBase
+	}
+	peek := func(a *App, call string) tea.Cmd {
+		qualifier, name, ok := strings.Cut(call, ".")
+		if !ok {
+			qualifier, name = "", call
+		}
+		id, from := r.opened.Review, r.pv.current().file
+		return a.do(func(ctx context.Context) tea.Msg {
+			var res protocol.PeekResult
+			err := a.request(ctx, protocol.MethodReviewPeek, map[string]any{
+				"review": id, "side": side, "name": name, "qualifier": qualifier, "fromPath": from,
+			}, &res)
+			return peekMsg{name: call, defs: res.Definitions, err: err}
+		})
+	}
+	switch len(calls) {
+	case 0:
+		a.notice = "no call on this line"
+		return nil
+	case 1:
+		return peek(a, calls[0])
+	}
+	r.openChoice("peek which call?", calls, peek)
+	return nil
+}
+
+func keyword(name string) bool {
+	switch name {
+	case "if", "for", "switch", "func", "return", "fn", "match", "while", "make", "len", "append", "new", "cap", "Some", "Ok", "Err":
+		return true
+	}
+	return false
+}
+
+// edit opens the reviewer's editor at the cursor's line, in the repository.
+func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
+	editor := os.Getenv("VISUAL")
+	if editor == "" {
+		editor = os.Getenv("EDITOR")
+	}
+	if editor == "" {
+		a.notice = "set $VISUAL or $EDITOR to open files"
+		return nil
+	}
+	line := 1
+	if len(lines) > 0 {
+		if l := lines[r.pv.cursor]; l.new != 0 {
+			line = l.new
+		}
+	}
+	args := strings.Fields(editor)
+	args = append(args, "+"+strconv.Itoa(line), filepath.Join(r.target.Repo, r.pv.current().file))
+	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // G204: the reviewer's own editor, from their environment.
+	return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorMsg{err: err} })
+}
+
+func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.Cmd {
+	if len(lines) == 0 {
+		return nil
+	}
+	from, to := r.pv.selection()
+	r.pv.visual = -1
+	first, last := lines[from], lines[min(to, len(lines)-1)]
+	side, line := sideOf(last)
+	_, start := sideOf(first)
+	c := store.Comment{
+		ID: newCommentID(), Path: r.pv.current().file, Side: side, Line: start, Anchor: strings.TrimSpace(last.text),
+		Kind: kind, Created: time.Now(),
+	}
+	if line != start {
+		c.EndLine = line
+	}
+	r.openCompose(commentTitle(c), c, -1, "")
+	return textarea.Blink
+}
+
+func commentTitle(c store.Comment) string {
+	return fmt.Sprintf("%s comment · %s:%d", c.Kind, c.Path, max(c.Line, c.EndLine))
+}
+
+func (r *review) openCompose(title string, c store.Comment, edit int, text string) {
+	area := textarea.New()
+	area.SetValue(text)
+	area.ShowLineNumbers = false
+	area.Placeholder = "write here"
+	area.Focus()
+	r.popup = &popup{kind: popupCompose, title: title, area: area, comment: c, edit: edit}
+}
+
+func (r *review) commentOnCursor(a *App, lines []diffLine) (int, bool) {
+	if len(lines) == 0 {
+		return 0, false
+	}
+	side, line := sideOf(lines[r.pv.cursor])
+	at := r.commentsAt(r.pv.current().file, side, line)
+	if len(at) == 0 {
+		a.notice = "no comment of yours on this line"
+		return 0, false
+	}
+	return at[len(at)-1], true
+}
+
+func (r *review) editComment(a *App, lines []diffLine) tea.Cmd {
+	i, ok := r.commentOnCursor(a, lines)
+	if !ok {
+		return nil
+	}
+	c := r.state.Comments[i]
+	r.openCompose(fmt.Sprintf("edit %s · %s:%d", c.Kind, c.Path, c.Line), c, i, c.Body)
+	return textarea.Blink
+}
+
+func (r *review) deleteComment(a *App, lines []diffLine) tea.Cmd {
+	i, ok := r.commentOnCursor(a, lines)
+	if !ok {
+		return nil
+	}
+	r.state.Comments = slices.Delete(r.state.Comments, i, i+1)
+	return a.save()
+}
+
+func (r *review) threadOnCursor(a *App, lines []diffLine) (forge.Thread, bool) {
+	if len(lines) == 0 {
+		return forge.Thread{}, false
+	}
+	threads := r.threadsAt(r.pv.current().file, lines[r.pv.cursor].new)
+	if len(threads) == 0 {
+		a.notice = "no review thread on this line"
+		return forge.Thread{}, false
+	}
+	return threads[0], true
+}
+
+func (r *review) replyOnLine(a *App, lines []diffLine) tea.Cmd {
+	t, ok := r.threadOnCursor(a, lines)
+	if !ok || len(t.Comments) == 0 {
+		return nil
+	}
+	return r.reply(t)
+}
+
+func (r *review) reply(t forge.Thread) tea.Cmd {
+	if len(t.Comments) == 0 {
+		return nil
+	}
+	c := store.Comment{
+		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
+		ReplyTo: t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10), Created: time.Now(),
+	}
+	r.openCompose("reply · "+t.Path, c, -1, "")
+	return textarea.Blink
+}
+
+func (r *review) resolveOnLine(a *App, lines []diffLine) tea.Cmd {
+	t, ok := r.threadOnCursor(a, lines)
+	if !ok {
+		return nil
+	}
+	return r.resolve(a, t)
+}
+
+func (r *review) resolve(a *App, t forge.Thread) tea.Cmd {
+	gh := r.forge(a)
+	if gh == nil {
+		a.notice = "no GitHub for this review"
+		return nil
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		return resolvedMsg{thread: t.ID, resolved: !t.Resolved, err: gh.Resolve(ctx, t.ID, !t.Resolved)}
+	})
+}
+
+func (r *review) forge(a *App) *forge.Client {
+	if r.target.Pull == nil || a.opts.Forge == nil {
+		return nil
+	}
+	return a.opts.Forge(r.target.Pull.Host)
+}
+
+func (r *review) showThread(a *App, lines []diffLine) tea.Cmd {
+	t, ok := r.threadOnCursor(a, lines)
+	if !ok {
+		return nil
+	}
+	r.popup = threadPopup(t)
+	return nil
+}
+
+func threadPopup(t forge.Thread) *popup {
+	var lines []string
+	for _, c := range t.Comments {
+		lines = append(lines, c.Author+" · "+c.CreatedAt.Format("Jan 2 15:04"))
+		lines = append(lines, strings.Split(c.Body, "\n")...)
+		lines = append(lines, "")
+	}
+	title := fmt.Sprintf("%s:%d", t.Path, t.Line)
+	if t.Resolved {
+		title += " · resolved"
+	}
+	return &popup{kind: popupText, title: title, lines: lines}
+}
+
+func (r *review) openSearch() {
+	in := textinput.New()
+	in.Prompt = "/"
+	in.Focus()
+	r.popup = &popup{kind: popupSearch, input: in}
+}
+
+// openFinder finds a changed function by name and opens it.
+func (r *review) openFinder() {
+	nodes := r.changedNodes()
+	choices := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		choices = append(choices, n.Short+"  "+n.Path)
+	}
+	r.openChoice("find a changed function", choices, func(a *App, choice string) tea.Cmd {
+		for _, n := range nodes {
+			if n.Short+"  "+n.Path == choice {
+				return r.openNode(a, n.ID)
+			}
+		}
+		return nil
+	})
+}
+
+// openNode opens the first path that reaches a node, at it, or its file.
+func (r *review) openNode(a *App, id string) tea.Cmd {
+	for i, p := range r.pathList() {
+		for j, row := range p.Rows {
+			if row.Node == id {
+				return r.openPath(a, i, j)
+			}
+		}
+	}
+	n := r.nodes[id]
+	steps := []step{{node: &n, file: n.Path}}
+	r.pv = pathView{title: n.Short, steps: steps, visual: -1}
+	r.view = viewPath
+	return r.goStep(a, 0)
+}
+
+func (r *review) openChoice(title string, choices []string, pick func(a *App, choice string) tea.Cmd) {
+	in := textinput.New()
+	in.Prompt = "> "
+	in.Focus()
+	r.popup = &popup{kind: popupFind, title: title, input: in, choices: choices, pick: pick}
+}
+
+func (p *popup) filtered() []string {
+	q := strings.ToLower(p.input.Value())
+	var out []string
+	for _, c := range p.choices {
+		if fuzzy(strings.ToLower(c), q) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// fuzzy reports whether every rune of q appears in s, in order.
+func fuzzy(s, q string) bool {
+	for _, r := range q {
+		i := strings.IndexRune(s, r)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(string(r)):]
+	}
+	return true
+}
+
+var commentKinds = []store.CommentKind{store.KindBlocking, store.KindQuestion, store.KindNit, store.KindNote}
+
+// popupKey handles a key while a popup is open.
+func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
+	p := r.popup
+	switch p.kind {
+	case popupText:
+		switch msg.String() {
+		case "esc", "q", "enter":
+			r.popup = nil
+		case "j", "down":
+			p.top = min(p.top+1, max(len(p.lines)-1, 0))
+		case "k", "up":
+			p.top = max(p.top-1, 0)
+		case "ctrl+d":
+			p.top = min(p.top+10, max(len(p.lines)-1, 0))
+		case "ctrl+u":
+			p.top = max(p.top-10, 0)
+		}
+		return nil
+	case popupSearch:
+		switch msg.String() {
+		case "esc":
+			r.popup = nil
+			return nil
+		case "enter":
+			r.pv.search = p.input.Value()
+			r.popup = nil
+			return r.pathKey(a, "n", 1)
+		}
+		var cmd tea.Cmd
+		p.input, cmd = p.input.Update(msg)
+		return cmd
+	case popupFind:
+		switch msg.String() {
+		case "esc":
+			r.popup = nil
+			return nil
+		case "up", "ctrl+k":
+			p.cursor = max(p.cursor-1, 0)
+			return nil
+		case "down", "ctrl+j":
+			p.cursor = min(p.cursor+1, max(len(p.filtered())-1, 0))
+			return nil
+		case "enter":
+			choices := p.filtered()
+			r.popup = nil
+			if p.cursor < len(choices) {
+				return p.pick(a, choices[p.cursor])
+			}
+			return nil
+		}
+		var cmd tea.Cmd
+		p.input, cmd = p.input.Update(msg)
+		p.cursor = 0
+		return cmd
+	case popupCompose:
+		return r.composeKey(a, msg)
+	case popupUnset:
+	}
+	return nil
+}
+
+func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
+	p := r.popup
+	switch msg.String() {
+	case "esc":
+		r.popup = nil
+		return nil
+	case "tab":
+		if p.body || p.comment.ReplyTo != "" {
+			return nil
+		}
+		i := slices.Index(commentKinds, p.comment.Kind)
+		p.comment.Kind = commentKinds[(i+1)%len(commentKinds)]
+		p.title = commentTitle(p.comment)
+		return nil
+	case "ctrl+s":
+		text := strings.TrimSpace(p.area.Value())
+		r.popup = nil
+		if p.body {
+			r.state.Body = text
+			return a.save()
+		}
+		if text == "" {
+			return nil
+		}
+		c := p.comment
+		c.Body = text
+		if p.edit >= 0 && p.edit < len(r.state.Comments) {
+			r.state.Comments[p.edit] = c
+		} else {
+			r.state.Comments = append(r.state.Comments, c)
+		}
+		return a.save()
+	case "ctrl+y":
+		text := strings.TrimSpace(p.area.Value())
+		gh := r.forge(a)
+		if gh == nil || text == "" || p.body || r.opened == nil {
+			a.notice = "posting at once needs a pull request"
+			return nil
+		}
+		r.popup = nil
+		c := p.comment
+		c.Body, c.Sent = text, true
+		r.state.Comments = append(r.state.Comments, c)
+		ref, head := *r.target.Pull, r.opened.Commits.Head
+		return a.do(func(ctx context.Context) tea.Msg {
+			if c.ReplyTo != "" {
+				_, id, _ := strings.Cut(c.ReplyTo, ":")
+				n, err := strconv.ParseInt(id, 10, 64)
+				if err != nil {
+					return postedMsg{err: fmt.Errorf("reading the thread's comment id: %w", err)}
+				}
+				return postedMsg{err: gh.Reply(ctx, ref.Repo, ref.Number, n, text)}
+			}
+			return postedMsg{err: gh.PostComment(ctx, ref.Repo, ref.Number, head, newComment(c))}
+		})
+	}
+	var cmd tea.Cmd
+	p.area, cmd = p.area.Update(msg)
+	return cmd
+}
+
+func newComment(c store.Comment) forge.NewComment {
+	side := forge.SideRight
+	if c.Side == store.SideBase {
+		side = forge.SideLeft
+	}
+	n := forge.NewComment{Path: c.Path, Side: side, Line: max(c.Line, c.EndLine), Body: commentBody(c)}
+	if c.EndLine > c.Line {
+		n.StartLine = c.Line
+	}
+	return n
+}
+
+// commentBody is what GitHub shows: the kind first, so the author knows a
+// nit from a blocker.
+func commentBody(c store.Comment) string {
+	switch c.Kind {
+	case store.KindBlocking, store.KindQuestion, store.KindNit:
+		return "**" + string(c.Kind) + "**: " + c.Body
+	case store.KindNote:
+	}
+	return c.Body
+}
+
+func (r *review) popupView(a *App, width, height int) string {
+	s := a.styles
+	p := r.popup
+	w := min(width-8, 100)
+	var body []string
+	switch p.kind {
+	case popupText:
+		end := min(p.top+height-6, len(p.lines))
+		for _, l := range p.lines[p.top:end] {
+			body = append(body, clip(l, w-4))
+		}
+		body = append(body, "", s.muted.Render("j k scroll · esc close"))
+	case popupCompose:
+		p.area.SetWidth(w - 4)
+		p.area.SetHeight(min(8, height-8))
+		body = append(body, p.area.View(), "")
+		hints := "ctrl+s save · esc cancel"
+		if !p.body && p.comment.ReplyTo == "" {
+			hints = "tab kind · " + hints
+		}
+		if r.target.Pull != nil && !p.body {
+			hints += " · ctrl+y post now"
+		}
+		body = append(body, s.muted.Render(hints))
+	case popupSearch:
+		body = append(body, p.input.View())
+	case popupFind:
+		body = append(body, p.input.View(), "")
+		choices := p.filtered()
+		for i, c := range choices {
+			if i >= height-10 {
+				break
+			}
+			line := "  " + clip(c, w-6)
+			if i == p.cursor {
+				line = s.cursor.Render("▸ " + clip(c, w-6))
+			}
+			body = append(body, line)
+		}
+		body = append(body, "", s.muted.Render("type to filter · ⏎ open · esc close"))
+	case popupUnset:
+	}
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(s.p.Accent).
+		Padding(0, 1).Width(w).Background(s.p.Panel).Foreground(s.p.Text)
+	title := s.accentBold.Render(p.title)
+	return box.Render(lipgloss.JoinVertical(lipgloss.Left, append([]string{title}, body...)...))
+}

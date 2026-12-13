@@ -56,7 +56,10 @@ type DiffRow struct {
 	Old, New int
 }
 
-var _ json.Marshaler = DiffRow{}
+var (
+	_ json.Marshaler   = DiffRow{}
+	_ json.Unmarshaler = (*DiffRow)(nil)
+)
 
 func (r DiffRow) MarshalJSON() ([]byte, error) {
 	side := func(line int) *int {
@@ -70,6 +73,21 @@ func (r DiffRow) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("encoding diff row: %w", err)
 	}
 	return out, nil
+}
+
+func (r *DiffRow) UnmarshalJSON(data []byte) error {
+	var pair [2]*int
+	if err := json.Unmarshal(data, &pair); err != nil {
+		return fmt.Errorf("decoding diff row: %w", err)
+	}
+	*r = DiffRow{}
+	if pair[0] != nil {
+		r.Old = *pair[0]
+	}
+	if pair[1] != nil {
+		r.New = *pair[1]
+	}
+	return nil
 }
 
 // LineChange is a changed line and the byte ranges [start, end) of what

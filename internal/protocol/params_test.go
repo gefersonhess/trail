@@ -62,3 +62,29 @@ func TestOpenParams_RoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestDiffRow_RoundTrip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		row  protocol.DiffRow
+		wire string
+	}{
+		{name: "both sides", row: protocol.DiffRow{Old: 3, New: 4}, wire: `[3,4]`},
+		{name: "only old", row: protocol.DiffRow{Old: 3}, wire: `[3,null]`},
+		{name: "only new", row: protocol.DiffRow{New: 4}, wire: `[null,4]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw, err := json.Marshal(tt.row)
+			require.NoError(t, err)
+			var got protocol.DiffRow
+			require.NoError(t, json.Unmarshal(raw, &got))
+
+			assert.JSONEq(t, tt.wire, string(raw))
+			assert.Equal(t, tt.row, got)
+		})
+	}
+}

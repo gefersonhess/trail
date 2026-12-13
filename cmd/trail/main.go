@@ -13,15 +13,19 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
@@ -31,13 +35,16 @@ const (
 	exitUsage
 )
 
-const usage = `usage: trail [base..head]
+const usage = `usage: trail [base..head | #number | pull request URL]
 
   trail                 open the inbox
   trail main..feature   review feature against main, in this repository
+  trail '#123'          review pull request 123 of this repository's origin
+  trail https://github.example.com/owner/repo/pull/123
 
-Environment: TRAIL_THEME (solarized-dark, solarized-light, night, terminal),
-TRAIL_LOG (debug, info, warn, error).`
+Settings live in $XDG_CONFIG_HOME/trail/config.toml. Environment:
+TRAIL_THEME (solarized-dark, solarized-light, night, terminal) overrides the
+config's theme; TRAIL_LOG (debug, info, warn, error).`
 
 var (
 	errUsage = errors.New("usage")
@@ -49,7 +56,7 @@ func main() {
 }
 
 func run(args []string) int {
-	review, err := parseArgs(args)
+	arg, err := parseArgs(args)
 	if errors.Is(err, errHelp) {
 		if _, err := fmt.Fprintln(os.Stdout, usage); err != nil {
 			return exitFailed
@@ -60,7 +67,17 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "trail: %v\n\n%s\n", err, usage)
 		return exitUsage
 	}
-	theme, err := chooseTheme(os.Getenv("TRAIL_THEME"))
+	cfgPath, err := config.Path()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %s: %v\n", cfgPath, err)
+		return exitUsage
+	}
+	theme, err := chooseTheme(os.Getenv("TRAIL_THEME"), cfg.Theme)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitUsage
@@ -72,18 +89,31 @@ func run(args []string) int {
 	}
 	defer closeLog(logFile)
 
-	if review != nil {
-		repo, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "trail: finding the current directory: %v\n", err)
-			return exitFailed
-		}
-		review.Repo = repo
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	ctx = logging.With(ctx, log)
+
+	forge := forges(cfg)
+	review, err := target(ctx, arg, forge)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	dbPath, err := store.Path()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	db, err := store.Open(ctx, dbPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Error("store.close", "error", err)
+		}
+	}()
 
 	token, err := githubToken()
 	if err != nil {
@@ -91,7 +121,8 @@ func run(args []string) int {
 		return exitFailed
 	}
 	version := buildVersion()
-	if err := serveAndRun(ctx, version, token, tui.Options{Theme: theme, Version: version, Review: review}); err != nil {
+	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg}
+	if err := serveAndRun(ctx, version, token, opts); err != nil {
 		log.Error("app.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitFailed
@@ -99,31 +130,61 @@ func run(args []string) int {
 	return exitOK
 }
 
-func parseArgs(args []string) (*tui.Review, error) {
+// parseArgs returns the one argument, or "" for none.
+func parseArgs(args []string) (string, error) {
 	switch len(args) {
 	case 0:
-		return nil, nil
+		return "", nil
 	case 1:
 	default:
-		return nil, fmt.Errorf("%w: one review at a time", errUsage)
+		return "", fmt.Errorf("%w: one review at a time", errUsage)
 	}
 	if args[0] == "-h" || args[0] == "--help" {
-		return nil, errHelp
+		return "", errHelp
+	}
+	if pullURL.MatchString(args[0]) {
+		return args[0], nil
+	}
+	if _, err := strconv.Atoi(strings.TrimPrefix(args[0], "#")); err == nil {
+		return args[0], nil
 	}
 	base, head, ok := strings.Cut(args[0], "..")
 	if !ok || base == "" || head == "" || strings.HasPrefix(head, ".") {
-		return nil, fmt.Errorf("%w: want base..head, such as main..feature", errUsage)
+		return "", fmt.Errorf("%w: want base..head, such as main..feature, or a pull request", errUsage)
 	}
-	return &tui.Review{Base: base, Head: head}, nil
+	return args[0], nil
 }
 
-func chooseTheme(name string) (tui.Theme, error) {
+// target is what to review for the argument: nil for the inbox.
+func target(ctx context.Context, arg string, forge func(string) *forge.Client) (*tui.Review, error) {
+	if arg == "" {
+		return nil, nil
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("finding the current directory: %w", err)
+	}
+	if base, head, ok := strings.Cut(arg, ".."); ok && !pullURL.MatchString(arg) {
+		return &tui.Review{Repo: dir, Base: base, Head: head}, nil
+	}
+	ref, err := pullRef(ctx, arg, dir)
+	if err != nil {
+		return nil, err
+	}
+	return pullReview(ctx, forge(ref.Host), ref, dir)
+}
+
+func chooseTheme(env, configured string) (tui.Theme, error) {
+	name := env
+	if name == "" {
+		name = configured
+	}
 	if name == "" {
 		name = tui.DefaultTheme
 	}
 	theme, err := tui.ThemeNamed(name)
 	if err != nil {
-		return tui.Theme{}, fmt.Errorf("TRAIL_THEME: %w", err)
+		return tui.Theme{}, fmt.Errorf("theme: %w", err)
 	}
 	return theme, nil
 }
