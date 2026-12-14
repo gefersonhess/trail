@@ -98,6 +98,10 @@ also mean it started.
 }
 ```
 
+- **`repo.path`** is any directory of a work tree, or a bare repository's
+  directory (or one inside it), such as the clones trail watch keeps
+  ([ADR 0016](adr/0016-trail-watch.md)). Everything is read from commits, so
+  a work tree is never needed.
 - **The diff runs from the merge base to the head**, so the review shows what
   the head adds, not what the base gained since they forked.
 - **`fetch`**, optional, names a remote of the repository, such as `origin`.
