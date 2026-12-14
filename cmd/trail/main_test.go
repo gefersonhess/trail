@@ -92,3 +92,44 @@ func TestArguments(t *testing.T) {
 		})
 	}
 }
+
+// A host signing in with sign_in = "env" reads the variable token_env names,
+// and never prints the token.
+func TestWatchPoll_TokenFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+	const secret = "ghp_never-print-this-0123456789"
+	tests := []struct {
+		name       string
+		env        []string
+		wantStderr string
+		dontWant   string
+	}{
+		{name: "the variable isn't set", wantStderr: "ACME_TEST_PAT"},
+		{name: "the variable is set", env: []string{"ACME_TEST_PAT=" + secret}, dontWant: "isn't set"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			configHome := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(configHome, "trail"), 0o700))
+			require.NoError(t, os.WriteFile(filepath.Join(configHome, "trail", "config.toml"), []byte(
+				"[[host]]\nname = \"127.0.0.1:1\"\nsign_in = \"env\"\ntoken_env = \"ACME_TEST_PAT\"\n\n[[host.repo]]\nname = \"o/r\"\n"), 0o600))
+			cmd := exec.Command(binary, "watch", "poll")
+			cmd.Env = append(os.Environ(), append([]string{"XDG_STATE_HOME=" + t.TempDir(), "XDG_CONFIG_HOME=" + configHome,
+				"XDG_DATA_HOME=" + t.TempDir()}, tt.env...)...)
+			cmd.Dir = t.TempDir()
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+
+			err := cmd.Run()
+
+			require.Error(t, err, "the host can't be reached either way")
+			out := stdout.String() + stderr.String()
+			assert.Contains(t, out, tt.wantStderr)
+			if tt.dontWant != "" {
+				assert.NotContains(t, out, tt.dontWant)
+			}
+			assert.NotContains(t, out, secret)
+		})
+	}
+}

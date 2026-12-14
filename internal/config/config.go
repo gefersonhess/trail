@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"time"
 
@@ -33,6 +34,9 @@ const (
 	// SignInKeychain reads the system keychain: secret-tool on Linux,
 	// security on macOS, under service "trail" and the host as account.
 	SignInKeychain SignIn = "keychain"
+	// SignInEnv reads the environment variable the host's token_env names,
+	// once, when trail starts.
+	SignInEnv SignIn = "env"
 )
 
 type Watch string
@@ -92,9 +96,12 @@ type Review struct {
 }
 
 type Host struct {
-	Name   string   `toml:"name"`
-	SignIn SignIn   `toml:"sign_in,omitempty"`
-	Poll   Duration `toml:"poll,omitempty"`
+	Name   string `toml:"name"`
+	SignIn SignIn `toml:"sign_in,omitempty"`
+	// TokenEnv names the environment variable holding the host's token,
+	// for sign_in = "env".
+	TokenEnv string   `toml:"token_env,omitempty"`
+	Poll     Duration `toml:"poll,omitempty"`
 	// AI allows sending this host's code to the AI agent. Off unless the
 	// config says so: an on-prem host's code may not be allowed to leave.
 	AI    bool   `toml:"ai,omitempty"`
@@ -152,6 +159,9 @@ func Load(path string) (Config, error) {
 
 // Parse reads a config and checks it. Unknown keys are an error, so a typo
 // doesn't silently do nothing.
+// envName is what a shell accepts as a variable's name.
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func Parse(data []byte) (Config, error) {
 	var c Config
 	meta, err := toml.Decode(string(data), &c)
@@ -181,8 +191,15 @@ func (c Config) check() error {
 		seen[h.Name] = true
 		switch h.SignIn {
 		case "", SignInGH, SignInKeychain:
+			if h.TokenEnv != "" {
+				return fmt.Errorf("%w: host %s: token_env needs sign_in = \"env\"", errInvalid, h.Name)
+			}
+		case SignInEnv:
+			if !envName.MatchString(h.TokenEnv) {
+				return fmt.Errorf("%w: host %s: sign_in = \"env\" needs token_env, a variable name such as ACME_GITHUB_PAT", errInvalid, h.Name)
+			}
 		default:
-			return fmt.Errorf("%w: host %s: sign_in must be gh or keychain", errInvalid, h.Name)
+			return fmt.Errorf("%w: host %s: sign_in must be gh, keychain or env", errInvalid, h.Name)
 		}
 		repos := map[string]bool{}
 		for _, r := range h.Repos {

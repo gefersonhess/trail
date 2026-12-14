@@ -58,14 +58,21 @@ Files trail keeps:
 
 ## Signing in
 
-For each host, trail asks for a token in one of two ways:
+For each host, trail asks for a token in one of three ways:
 
 - `gh`, the default: `gh auth token --hostname <host>`. Run
-  `gh auth login --hostname <host>` once.
+  `gh auth login --hostname <host>` once. `gh` prefers `GH_TOKEN` (for
+  github.com) or `GH_ENTERPRISE_TOKEN` (for other hosts) when they're set.
 - `keychain`: the system keychain, service `trail`, account the host name.
   On Linux, store it with
   `secret-tool store --label=trail service trail host <host>`. On macOS, use
   `security add-generic-password -s trail -a <host> -w`.
+- `env`: the environment variable `token_env` names, such as
+  `token_env = "ACME_GITHUB_PAT"`. trail reads it once when it starts and
+  removes it from its own environment, so git, the language servers, the AI
+  agent and your editor don't inherit it. `trail watch install`'s service
+  doesn't see your shell's variables: set the variable in the service's
+  environment, or use `gh` or `keychain` for that host.
 
 The token reads pull requests, their threads and code, and posts your reviews
 and replies. A fine-grained token needs Pull requests read and write,
@@ -94,7 +101,7 @@ ignore = ["vendor/**", "*.pb.go"]
 
 [[host]]
 name = "github.acme.internal"
-sign_in = "gh"             # or "keychain"
+sign_in = "gh"             # or "keychain", or "env" with token_env = "ACME_GITHUB_PAT"
 poll = "2m"
 ai = false                 # true lets this host's code go to the AI agent
 

@@ -165,9 +165,22 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		if !activate || host == nil {
 			return nil
 		}
-		host.SignIn = config.SignInKeychain
-		if host.SignInWith() == config.SignInKeychain && a.opts.Config.Hosts[row.host].SignIn == config.SignInKeychain {
-			host.SignIn = config.SignInGH
+		switch host.SignInWith() {
+		case config.SignInGH:
+			host.SignIn, host.TokenEnv = config.SignInKeychain, ""
+		case config.SignInKeychain:
+			at := row.host
+			return a.ask("environment variable with the token", "", func(a *App, name string) tea.Cmd {
+				cfg := a.opts.Config
+				cfg.Hosts = slices.Clone(cfg.Hosts)
+				if at >= len(cfg.Hosts) {
+					return nil
+				}
+				cfg.Hosts[at].SignIn, cfg.Hosts[at].TokenEnv = config.SignInEnv, name
+				return a.saveConfig(cfg)
+			})
+		case config.SignInEnv:
+			host.SignIn, host.TokenEnv = config.SignInGH, ""
 		}
 	case rowPoll:
 		if !activate || host == nil {
@@ -397,8 +410,12 @@ func (a *App) settingText(row settingRow) (label, value string) {
 		return "  " + h.Name, "  " + a.hostStatus(h.Name) + "   a add repository · d remove host"
 	case rowSignIn:
 		how := "my gh login (gh auth token)"
-		if h.SignInWith() == config.SignInKeychain {
+		switch h.SignInWith() {
+		case config.SignInKeychain:
 			how = "a token in the system keychain"
+		case config.SignInEnv:
+			how = "the token in $" + h.TokenEnv + ", read when trail starts"
+		case config.SignInGH:
 		}
 		return "      sign in      ", how
 	case rowPoll:

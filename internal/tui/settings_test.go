@@ -76,3 +76,30 @@ func TestSettings_AddsAHost(t *testing.T) {
 	assert.Equal(t, "github.example.corp", got.Hosts[0].Name)
 	assert.Equal(t, config.SignInKeychain, got.Hosts[0].SignIn)
 }
+
+// The sign in cycles gh, keychain, then an environment variable it asks the
+// name of.
+func TestSettings_SignInWithAnEnvironmentVariable(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.Config{Hosts: []config.Host{{Name: "github.acme.internal"}}}
+	require.NoError(t, config.Save(path, cfg))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
+
+	tm.Send(runes("3"))
+	waitForText(t, tm, "my gh login")
+	tm.Send(runes("j"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "environment variable with the token")
+	tm.Type("ACME_GITHUB_PAT")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "$ACME_GITHUB_PAT")
+	quit(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	require.Len(t, got.Hosts, 1)
+	assert.Equal(t, config.SignInEnv, got.Hosts[0].SignIn)
+	assert.Equal(t, "ACME_GITHUB_PAT", got.Hosts[0].TokenEnv)
+}
