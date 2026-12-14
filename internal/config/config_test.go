@@ -82,6 +82,8 @@ func TestParse_Rejects(t *testing.T) {
 		{name: "negative graph limit", toml: "[graph]\nlimit = -1", want: "graph.limit"},
 		{name: "env without a variable", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"", want: "token_env"},
 		{name: "variable without env", toml: "[[host]]\nname = \"a\"\ntoken_env = \"A_PAT\"", want: "sign_in = \"env\""},
+		{name: "host with a scheme", toml: "[[host]]\nname = \"https://github.acme.internal\"", want: "without https://"},
+		{name: "host with a path", toml: "[[host]]\nname = \"github.acme.internal/acme\"", want: "without https://"},
 		{name: "unusable variable name", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"\ntoken_env = \"a pat\"", want: "token_env"},
 	}
 	for _, tt := range tests {
