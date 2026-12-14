@@ -31,9 +31,13 @@ type inbox struct {
 	section int
 	cursor  int
 	filter  string
-	// repo limits the inbox to one repository; the zero value is all.
+	// repo limits the inbox to a host, an owner or one repository; the
+	// zero value is all.
 	repo repoChoice
-	err  error
+	// folded are the owners whose repositories the repositories box hides,
+	// by host and owner.
+	folded map[[2]string]bool
+	err    error
 }
 
 type (
@@ -142,7 +146,7 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s", "za"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -166,6 +170,9 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		cmd = "K"
 	case focus.name == "repositories" && cmd == "enter":
 		a.setFocus("inbox", inboxPanes, "pull requests")
+		return nil, true
+	case focus.name == "repositories" && cmd == "za":
+		a.fold()
 		return nil, true
 	}
 	switch cmd {
@@ -279,7 +286,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 var inboxPanes = []pane{
 	{name: "pull requests", row: 0, col: 1, keys: [][2]string{{"⏎", "open"}, {"s", "size"}, {"d", "done"}, {"m", "mute"}, {"o", "github"}, {"/", "filter"}}},
 	{name: "inbox", row: 0, col: 0, keys: [][2]string{{"j k", "section"}}},
-	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}}},
+	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}, {"za", "fold"}}},
 }
 
 func (a *App) inboxLines(height int) []string {
@@ -295,6 +302,9 @@ func (a *App) inboxLines(height int) []string {
 		}
 	}
 	sideW := sidebarWidth(a.width)
+	if a.width < narrowBelow {
+		sideW = a.width
+	}
 	var sections []string
 	for i, sec := range store.Sections {
 		n := fmt.Sprint(counts[sec])
@@ -364,27 +374,41 @@ func sideRow(on bool, indent, name, count string, w int) string {
 	if on {
 		mark = "▸ "
 	}
-	nameW := max(w-2-len(indent)-lipgloss.Width(count)-1, 1)
+	nameW := max(w-2-lipgloss.Width(indent)-lipgloss.Width(count)-1, 1)
 	return mark + indent + cell(clipLeft(name, nameW), nameW, false) + " " + count
 }
 
-// repoChoice is one line of the repositories box: all of them, a host's
-// heading, or one repository.
+// repoChoice is one line of the repositories box, and what it limits the
+// inbox to: all repositories when host is empty, a host when owner is, an
+// owner when repo is, and otherwise one repository, repo being owner/name.
 type repoChoice struct {
-	host, repo string
-	heading    bool
+	host, owner, repo string
 }
 
-// repoChoices are the repositories in the config and in the inbox, by host.
+// ownerOf is what comes before a repository's first slash; a name without
+// one is its own owner.
+func ownerOf(repo string) string {
+	owner, _, _ := strings.Cut(repo, "/")
+	return owner
+}
+
+// repoChoices are the lines of the repositories box: all of them, then
+// each host, its owners, and each open owner's repositories, by name. They
+// come from the config and from the inbox's pull requests.
 func (a *App) repoChoices() []repoChoice {
-	byHost := map[string]map[string]bool{}
+	byHost := map[string]map[string]map[string]bool{}
 	add := func(host, repo string) {
 		if byHost[host] == nil {
-			byHost[host] = map[string]bool{}
+			byHost[host] = map[string]map[string]bool{}
 		}
-		if repo != "" {
-			byHost[host][repo] = true
+		if repo == "" {
+			return
 		}
+		owner := ownerOf(repo)
+		if byHost[host][owner] == nil {
+			byHost[host][owner] = map[string]bool{}
+		}
+		byHost[host][owner][repo] = true
 	}
 	for _, h := range a.opts.Config.Hosts {
 		add(h.Name, "")
@@ -395,66 +419,100 @@ func (a *App) repoChoices() []repoChoice {
 	for _, p := range a.inbox.pulls {
 		add(p.Host, p.Repo)
 	}
-	hosts := make([]string, 0, len(byHost))
-	for h := range byHost {
-		hosts = append(hosts, h)
-	}
-	slices.Sort(hosts)
 	out := []repoChoice{{}}
-	for _, h := range hosts {
-		out = append(out, repoChoice{host: h, heading: true})
-		repos := make([]string, 0, len(byHost[h]))
-		for r := range byHost[h] {
-			repos = append(repos, r)
-		}
-		slices.Sort(repos)
-		for _, r := range repos {
-			out = append(out, repoChoice{host: h, repo: r})
+	for _, h := range sortedNames(byHost) {
+		out = append(out, repoChoice{host: h})
+		for _, o := range sortedNames(byHost[h]) {
+			out = append(out, repoChoice{host: h, owner: o})
+			if a.inbox.folded[[2]string{h, o}] {
+				continue
+			}
+			for _, r := range sortedNames(byHost[h][o]) {
+				out = append(out, repoChoice{host: h, owner: o, repo: r})
+			}
 		}
 	}
 	return out
 }
 
-// pickRepo moves the repository filter by one, skipping host headings.
+func sortedNames[V any](m map[string]V) []string {
+	names := make([]string, 0, len(m))
+	for n := range m {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// pickRepo moves the repository filter by one line.
 func (a *App) pickRepo(by int) {
 	choices := a.repoChoices()
-	at := 0
-	for i, c := range choices {
-		if !c.heading && c.host == a.inbox.repo.host && c.repo == a.inbox.repo.repo {
-			at = i
-		}
-	}
-	for range choices {
-		at = (at + by + len(choices)) % len(choices)
-		if !choices[at].heading {
-			break
-		}
-	}
-	a.inbox.repo = choices[at]
+	at := max(slices.Index(choices, a.inbox.repo), 0)
+	a.inbox.repo = choices[(at+by+len(choices))%len(choices)]
 	a.inbox.cursor = 0
+}
+
+// fold folds or unfolds the selected owner, or the owner of the selected
+// repository, which then becomes the selection.
+func (a *App) fold() {
+	r := a.inbox.repo
+	if r.owner == "" {
+		return
+	}
+	if a.inbox.folded == nil {
+		a.inbox.folded = map[[2]string]bool{}
+	}
+	key := [2]string{r.host, r.owner}
+	a.inbox.folded[key] = !a.inbox.folded[key]
+	if r.repo != "" {
+		a.inbox.repo = repoChoice{host: r.host, owner: r.owner}
+		a.inbox.cursor = 0
+	}
 }
 
 func (a *App) inRepo(p store.Pull) bool {
 	r := a.inbox.repo
-	return r.repo == "" || p.Host == r.host && p.Repo == r.repo
+	switch {
+	case r.host == "":
+		return true
+	case p.Host != r.host:
+		return false
+	case r.owner == "":
+		return true
+	case r.repo == "":
+		return ownerOf(p.Repo) == r.owner
+	}
+	return p.Repo == r.repo
 }
 
 func (a *App) repoName() string {
-	if a.inbox.repo.repo == "" {
+	r := a.inbox.repo
+	switch {
+	case r.host == "":
 		return "all repositories"
+	case r.owner == "":
+		return r.host
+	case r.repo == "":
+		return r.owner
 	}
-	return a.inbox.repo.repo
+	return r.repo
 }
 
+// repoRows draws the repositories box w cells wide: each line with its open
+// pull requests, a host's adding up its owners' and an owner's its
+// repositories'.
 func (a *App) repoRows(w int) []string {
 	s := a.styles
-	open := map[[2]string]int{}
-	all := 0
+	open := map[repoChoice]int{}
 	for _, p := range a.inbox.pulls {
-		if !p.Done {
-			open[[2]string{p.Host, p.Repo}]++
-			all++
+		if p.Done {
+			continue
 		}
+		owner := ownerOf(p.Repo)
+		open[repoChoice{}]++
+		open[repoChoice{host: p.Host}]++
+		open[repoChoice{host: p.Host, owner: owner}]++
+		open[repoChoice{host: p.Host, owner: owner, repo: p.Repo}]++
 	}
 	errs := map[string]string{}
 	for _, p := range a.inbox.polls {
@@ -462,31 +520,42 @@ func (a *App) repoRows(w int) []string {
 	}
 	var rows []string
 	for _, c := range a.repoChoices() {
-		if c.heading {
-			dot := s.ok.Render("●")
+		on := c == a.inbox.repo
+		n := fmt.Sprint(open[c])
+		style := s.body
+		if on {
+			style = s.activeRow
+		}
+		switch {
+		case c.host == "":
+			rows = append(rows, style.Render(sideRow(on, "", "all repositories", n, w)))
+		case c.owner == "":
+			// The host's dot takes the marker's place when it isn't selected,
+			// so hosts line up with all repositories either way.
+			dot := s.ok
 			if errs[c.host] != "" {
-				dot = s.danger.Render("●")
+				dot = s.danger
 			}
-			rows = append(rows, "", dot+" "+s.title.Render(clip(c.host, w-2)))
+			if on {
+				rows = append(rows, "", style.Render(sideRow(true, "", c.host, n, w)))
+			} else {
+				rows = append(rows, "", dot.Render("● ")+s.title.Render(sideRow(false, "", c.host, n, w)[2:]))
+			}
 			if e := errs[c.host]; e != "" {
 				rows = append(rows, s.danger.Render("  "+clip(e, w-2)))
 			}
-			continue
-		}
-		name, n := "all repositories", all
-		if c.repo != "" {
-			name, n = c.repo, open[[2]string{c.host, c.repo}]
-		}
-		on := c == a.inbox.repo
-		indent := ""
-		if c.repo != "" {
-			indent = "  "
-		}
-		text := sideRow(on, indent, name, fmt.Sprint(n), w)
-		if on {
-			rows = append(rows, s.activeRow.Render(text))
-		} else {
-			rows = append(rows, s.body.Render(text))
+		case c.repo == "":
+			arrow := "▾ "
+			if a.inbox.folded[[2]string{c.host, c.owner}] {
+				arrow = "▸ "
+			}
+			rows = append(rows, style.Render(sideRow(on, "  "+arrow, c.owner, n, w)))
+		default:
+			_, name, _ := strings.Cut(c.repo, "/")
+			if name == "" {
+				name = c.repo
+			}
+			rows = append(rows, style.Render(sideRow(on, "    ", name, n, w)))
 		}
 	}
 	return rows

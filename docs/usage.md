@@ -117,8 +117,10 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 
 The inbox has three boxes. **inbox** lists the sections: requested (your
 review is asked for), waiting (your threads have replies), yours, watching
-and done. **repositories** lists your repositories by host, each with its
-open pull requests, and a host's last poll error under its name. **pull
+and done. **repositories** lists your repositories by host, then by owner,
+each line with its open pull requests, and a host's last poll error under its
+name. Selecting a host, an owner or a repository narrows the list to it, and
+`za` folds an owner's repositories away. **pull
 requests** lists the section's pull requests, each with a line saying why
 it's there. Moving in the sections or the repositories changes what the
 list shows.
@@ -127,7 +129,8 @@ list shows.
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the focused box |
 | `h` `l` `[` `]` | Previous and next section, from any box |
-| `J` `K` | Previous and next repository, from any box |
+| `J` `K` | Previous and next repository, owner or host, from any box |
+| `za` | In the repositories, fold or unfold an owner |
 | `⏎` | Review the pull request in trail watch's clone |
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |
