@@ -68,6 +68,9 @@ func (r *review) fileGroups() (tests, unpathed []string) {
 	}
 	in := r.pathed()
 	for _, f := range r.opened.Files {
+		if r.sinceOnly && !newSince(f.Since) {
+			continue
+		}
 		if f.Test {
 			tests = append(tests, f.Path)
 			continue
@@ -82,9 +85,23 @@ func (r *review) fileGroups() (tests, unpathed []string) {
 	return tests, unpathed
 }
 
+// pathSince reports whether a path reaches something that changed since the
+// previous review.
+func (r *review) pathSince(p protocol.Path) bool {
+	for _, row := range p.Rows {
+		if newSince(r.nodes[row.Node].Since) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *review) items() []item {
 	var items []item
 	for i, p := range r.pathList() {
+		if r.sinceOnly && !r.pathSince(p) {
+			continue
+		}
 		items = append(items, item{kind: itemPath, path: i})
 		if r.ov.unfolded[p.ID] {
 			for j := range p.Rows {
@@ -118,7 +135,7 @@ func (r *review) hidden() []string {
 	return r.opened.Ignored
 }
 
-var overviewKeys = []string{"j", "k", "down", "up", "g", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p",
+var overviewKeys = []string{"j", "k", "down", "up", "g", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
@@ -173,6 +190,11 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 		r.view = viewMap
 	case "ctrl+p":
 		r.openFinder()
+	case "gc":
+		r.view = viewResume
+	case "gs":
+		r.sinceOnly = !r.sinceOnly && r.hasSince()
+		r.ov.cursor = 0
 	}
 	return nil
 }
@@ -279,6 +301,9 @@ func (r *review) overviewLines(a *App, height int) []string {
 		}
 	}
 	add("", s.title.Render("  paths")+s.muted.Render("  "+a.pathsLine()))
+	if r.sinceOnly {
+		add(s.accentBold.Render("  only what changed since "+short(r.state.ReviewedHead)) + s.muted.Render(" · gs shows everything"))
+	}
 	header := len(lines)
 	items := r.items()
 	for i, it := range items {
@@ -316,6 +341,9 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if n := len(p.Untested); n > 0 {
 			info += fmt.Sprintf(" · %s no test reaches", count(n, "change"))
 		}
+		if !r.sinceOnly && r.pathSince(p) {
+			info += " · changed since your review"
+		}
 		return a.fill(style.Render(clip(label, a.width-30))+s.muted.Render(info), style)
 	case itemRow:
 		p := r.pathList()[it.path]
@@ -329,6 +357,9 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 			mark = "·"
 		}
 		text := fmt.Sprintf("      %s%s %s %s", strings.Repeat("  ", row.Depth), mark, n.Short, statusMark(n.Status))
+		if newSince(n.Since) {
+			text += "  since your review"
+		}
 		return a.fill(style.Render(clip(text, a.width)), style)
 	case itemFiles:
 		names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path", "hidden": "hidden files"}

@@ -139,10 +139,53 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	tm.Send(runes("l"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "where you stopped")
+	tm.Send(runes("R"))
 	waitForText(t, tm, "1 path through the change")
 	quit(t, tm)
 
 	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
 	require.NoError(t, err)
 	assert.Equal(t, "abc", p.SeenHead, "opening it marks its head seen")
+}
+
+// Coming back to a review opens its resume card: the note, the commits since
+// the last review, and what the change does to the public API; r then lists
+// only what changed since.
+func TestReview_ResumeCard(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+		return strings.TrimSpace(string(out))
+	}
+	reviewed := git("rev-parse", "feature")
+	f, err := os.OpenFile(filepath.Join(repo, "shop.go"), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("\n// Discount takes a tenth off.\nfunc Discount(sum int) int {\n\treturn sum - sum/10\n}\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	git("commit", "-q", "-am", "Add a discount")
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	require.NoError(t, db.SaveReviewState(context.Background(), key, store.ReviewState{ReviewedHead: reviewed, Note: "check the tax rounding"}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+
+	waitForText(t, tm, "Add a discount")
+	tm.Send(runes("l"))
+	waitForText(t, tm, "func Discount(sum int) int")
+	tm.Send(runes("r"))
+	waitForText(t, tm, "only what changed since "+reviewed[:7])
+	view := quit(t, tm)
+
+	assert.NotContains(t, view, "Total", "the path to Total didn't change since the last review")
 }

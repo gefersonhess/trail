@@ -51,7 +51,9 @@ type popup struct {
 	// For popupCompose: what the text becomes.
 	comment store.Comment
 	edit    int
-	body    bool
+	// into is where the text goes when it isn't a comment: the review's
+	// body or its note.
+	into *string
 }
 
 type (
@@ -536,7 +538,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		r.popup = nil
 		return nil
 	case "tab":
-		if p.body || p.comment.ReplyTo != "" {
+		if p.into != nil || p.comment.ReplyTo != "" {
 			return nil
 		}
 		i := slices.Index(commentKinds, p.comment.Kind)
@@ -546,8 +548,8 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+s":
 		text := strings.TrimSpace(p.area.Value())
 		r.popup = nil
-		if p.body {
-			r.state.Body = text
+		if p.into != nil {
+			*p.into = text
 			return a.save()
 		}
 		if text == "" {
@@ -564,7 +566,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+y":
 		text := strings.TrimSpace(p.area.Value())
 		gh := r.forge(a)
-		if gh == nil || text == "" || p.body || r.opened == nil {
+		if gh == nil || text == "" || p.into != nil || r.opened == nil {
 			a.notice = "posting at once needs a pull request"
 			return nil
 		}
@@ -630,10 +632,10 @@ func (r *review) popupView(a *App, width, height int) string {
 		p.area.SetHeight(min(8, height-8))
 		body = append(body, p.area.View(), "")
 		hints := "ctrl+s save · esc cancel"
-		if !p.body && p.comment.ReplyTo == "" {
+		if p.into == nil && p.comment.ReplyTo == "" {
 			hints = "tab kind · " + hints
 		}
-		if r.target.Pull != nil && !p.body {
+		if r.target.Pull != nil && p.into == nil {
 			hints += " · ctrl+y post now"
 		}
 		body = append(body, s.muted.Render(hints))

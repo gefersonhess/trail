@@ -155,7 +155,9 @@ func (a *App) statusKeys() [][2]string {
 	if a.screen == screenReview && a.review != nil && a.review.opened != nil {
 		switch a.review.view {
 		case viewOverview:
-			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"S", "send"}, {"?", "keys"}}
+			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"gc", "card"}, {"S", "send"}, {"?", "keys"}}
+		case viewResume:
+			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"h l", "view"}, {"n", "note"}, {"?", "keys"}}
 		case viewPath:
 			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
 		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
@@ -279,6 +281,14 @@ func (a *App) helpLines() []string {
 				{"j k  gg G", "move"}, {"⏎  1-9", "open a path, or a step of its tree"}, {"za", "unfold a path or a group"},
 				{"r", "resume where you stopped"}, {"mr", "mark the path reviewed, or not"}, {"ctrl+p", "find a changed function"},
 				{"T", "review threads"}, {"S", "send the review"}, {"C", "commits"}, {"gm", "map of the paths"},
+				{"gc", "the resume card"}, {"gs", "only what changed since your last review, or everything"},
+			})
+		case viewResume:
+			section("resume card", [][2]string{
+				{"r", "review what changed since your last review"}, {"R", "review from the start"},
+				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"},
+				{"n", "write the note: why you're here"}, {"o  y", "open the pull request on GitHub, copy its link"},
+				{"q", "to the overview"},
 			})
 		case viewPath:
 			section("inside a path", [][2]string{
