@@ -27,6 +27,7 @@ import (
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
+	"github.com/gefersonhess/trail/internal/watch"
 )
 
 const (
@@ -131,7 +132,13 @@ func run(args []string) int {
 		return exitFailed
 	}
 	version := buildVersion()
-	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg}
+	clonesDir, err := watch.ClonesDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	clones := watch.Clones{Root: clonesDir}
+	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path}
 	if err := serveAndRun(ctx, version, token, opts); err != nil {
 		log.Error("app.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)

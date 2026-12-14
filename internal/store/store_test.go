@@ -176,3 +176,29 @@ func pull(n int, section store.Section, minute int) store.Pull {
 		Section: section, UpdatedAt: time.Date(2026, 12, 12, 9, minute, 0, 0, time.UTC),
 	}
 }
+
+func TestPutPulls_NamesEachByItsRepository(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, s.PutPulls(ctx, "h", "o/r", []store.Pull{{Number: 1, Title: "no host or repo set"}}))
+
+	p, err := s.Pull(ctx, "h", "o/r", 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, "h", p.Host)
+	assert.Equal(t, "o/r", p.Repo)
+}
+
+func TestMarkDone_WithoutAnUpdateTime(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, s.PutPulls(ctx, "h", "o/r", []store.Pull{{Number: 1}}))
+
+	require.NoError(t, s.MarkDone(ctx, "h", "o/r", 1, true))
+	p, err := s.Pull(ctx, "h", "o/r", 1)
+
+	require.NoError(t, err)
+	assert.True(t, p.Done)
+}
