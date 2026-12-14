@@ -134,6 +134,9 @@ func (a *App) tabBar() string {
 
 func (a *App) statusLine() string {
 	s := a.styles
+	if name, panes := a.layout(); len(panes) > 1 && !a.help {
+		return a.focusLine(name, panes)
+	}
 	context := a.context()
 	if p := a.keys.pending(); p != "" {
 		context += "  " + p
@@ -144,6 +147,26 @@ func (a *App) statusLine() string {
 		keys = append(keys, s.key.Render(k[0])+s.bar.Render(" "+k[1]))
 	}
 	right := strings.Join(keys, s.bar.Render("  ")) + s.bar.Render(" ")
+	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		return a.fill(left, s.bar)
+	}
+	return left + s.bar.Render(strings.Repeat(" ", gap)) + right
+}
+
+// focusLine names the focused box and its keys, and how to move the focus.
+func (a *App) focusLine(layout string, panes []pane) string {
+	s := a.styles
+	p, _ := a.focusOf(layout, panes)
+	left := s.bar.Foreground(s.p.Accent).Bold(true).Render(" " + p.name)
+	for _, k := range p.keys {
+		left += s.key.Render("  "+k[0]) + s.bar.Render(" "+k[1])
+	}
+	if pending := a.keys.pending(); pending != "" {
+		left += s.bar.Render("  " + pending)
+	}
+	right := s.key.Render("tab") + s.bar.Render(" next box  ") + s.key.Render("ctrl+hjkl") + s.bar.Render(" move  ") +
+		s.key.Render("gt") + s.bar.Render(" screen  ") + s.key.Render("?") + s.bar.Render(" keys ")
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return a.fill(left, s.bar)
@@ -170,7 +193,7 @@ func (a *App) statusKeys() [][2]string {
 	if a.screen == screenSettings {
 		return [][2]string{{"⏎", "change"}, {"a", "add"}, {"d", "remove"}, {"?", "keys"}}
 	}
-	return [][2]string{{"tab", "next screen"}, {"?", "keys"}, {"q", "quit"}}
+	return [][2]string{{"gt", "next screen"}, {"?", "keys"}, {"q", "quit"}}
 }
 
 func (a *App) context() string {
@@ -258,7 +281,8 @@ func (a *App) helpLines() []string {
 	}
 	if a.screen == screenInbox {
 		section("inbox", [][2]string{
-			{"j k  gg G", "move"}, {"h l  [ ]", "previous and next section"}, {"⏎", "open the pull request's review"},
+			{"j k  gg G", "move in the focused box"}, {"h l  [ ]", "previous and next section"}, {"J K", "previous and next repository"},
+			{"⏎", "open the pull request's review"},
 			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
 			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},
 			{"s", "measure it: paths, changed functions, changes no test reaches"},
@@ -272,7 +296,9 @@ func (a *App) helpLines() []string {
 		})
 	}
 	section("everywhere", [][2]string{
-		{"tab  shift+tab", "next and previous screen"},
+		{"gt  gT", "next and previous screen"},
+		{"tab  shift+tab", "next and previous box"},
+		{"ctrl+h j k l", "the box to the left, below, above, to the right"},
 		{"1  2  3", "inbox, review, settings (outside a review)"},
 		{"?", "show or hide these keys"},
 		{"q", "close this, go back, or quit"},

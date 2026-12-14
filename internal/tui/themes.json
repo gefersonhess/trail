@@ -24,7 +24,9 @@
     "chg-text": "#D8B547",
     "brk-text": "#F28A86",
     "add-text": "#A7BC2B",
-    "del-text": "#D08A88"
+    "del-text": "#D08A88",
+    "info": "#3A9BE0",
+    "ai-accent": "#8F93DE"
   },
   "solarized-light": {
     "bg": "#FDF6E3",
@@ -51,7 +53,9 @@
     "chg-text": "#6E5400",
     "brk-text": "#A1201C",
     "add-text": "#4C5800",
-    "del-text": "#8E3A37"
+    "del-text": "#8E3A37",
+    "info": "#1F6BA5",
+    "ai-accent": "#5B5FB0"
   },
   "night": {
     "bg": "#0E100F",
@@ -78,7 +82,9 @@
     "chg-text": "#FFD59A",
     "brk-text": "#FFB3B3",
     "add-text": "#C6EDB9",
-    "del-text": "#C98A8A"
+    "del-text": "#C98A8A",
+    "info": "#6CB6FF",
+    "ai-accent": "#B4A0F0"
   },
   "terminal": {
     "bg": "",
@@ -105,6 +111,8 @@
     "chg-text": "3",
     "brk-text": "9",
     "add-text": "10",
-    "del-text": "9"
+    "del-text": "9",
+    "info": "4",
+    "ai-accent": "5"
   }
 }

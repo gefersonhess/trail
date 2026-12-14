@@ -104,3 +104,27 @@ func TestInbox_OpensOnlyWebAddresses(t *testing.T) {
 	waitForText(t, tm, "not a web page: --help")
 	quit(t, tm)
 }
+
+// tab moves the focus between the inbox's boxes, and the status line follows
+// it; J limits the inbox to one repository.
+func TestInbox_BoxesAndRepositories(t *testing.T) {
+	t.Parallel()
+	db, _ := inboxStore(t)
+	require.NoError(t, db.PutPulls(context.Background(), "github.com", "infra/gateway", []store.Pull{
+		{Number: 3301, Title: "Bump gRPC to 1.71", Section: store.SectionWaiting, Badge: "1 new", UpdatedAt: time.Now()},
+	}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "Bump gRPC to 1.71")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "inbox  j k section")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlJ})
+	waitForText(t, tm, "repositories  j k repository")
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "infra/gateway · leaves when")
+	view := quit(t, tm)
+
+	assert.Contains(t, view, "Bump gRPC to 1.71")
+	assert.NotContains(t, view, "Store user emails on signup", "accounts/api is filtered out")
+}

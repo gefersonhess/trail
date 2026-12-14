@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -21,7 +22,7 @@ import (
 // writes: a cheap read of one row.
 const refreshEvery = time.Second
 
-const sidebarWidth = 28
+const sidebarWidth = 34
 
 type inbox struct {
 	pulls   []store.Pull
@@ -31,7 +32,9 @@ type inbox struct {
 	section int
 	cursor  int
 	filter  string
-	err     error
+	// repo limits the inbox to one repository; the zero value is all.
+	repo repoChoice
+	err  error
 }
 
 type (
@@ -129,7 +132,7 @@ func (a *App) sectionPulls() []store.Pull {
 	want := store.Sections[in.section]
 	var out []store.Pull
 	for _, p := range in.pulls {
-		if sectionOf(p) != want {
+		if sectionOf(p) != want || !a.inRepo(p) {
 			continue
 		}
 		if in.filter != "" && !fuzzy(strings.ToLower(fmt.Sprintf("%s %s #%d %s", p.Title, p.Repo, p.Number, p.Author)), strings.ToLower(in.filter)) {
@@ -140,7 +143,7 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "enter", "d", "m", "/", "esc", "o", "s"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -149,7 +152,28 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		return nil, true
 	}
 	pulls := a.sectionPulls()
+	focus, _ := a.focusOf("inbox", inboxPanes)
+	switch {
+	case focus.name == "inbox" && (cmd == "j" || cmd == "down"):
+		cmd = "l"
+	case focus.name == "inbox" && (cmd == "k" || cmd == "up"):
+		cmd = "h"
+	case focus.name == "inbox" && cmd == "enter":
+		a.setFocus("inbox", inboxPanes, "pull requests")
+		return nil, true
+	case focus.name == "repositories" && (cmd == "j" || cmd == "down"):
+		cmd = "J"
+	case focus.name == "repositories" && (cmd == "k" || cmd == "up"):
+		cmd = "K"
+	case focus.name == "repositories" && cmd == "enter":
+		a.setFocus("inbox", inboxPanes, "pull requests")
+		return nil, true
+	}
 	switch cmd {
+	case "J":
+		a.pickRepo(1)
+	case "K":
+		a.pickRepo(-1)
 	case "j", "down":
 		in.cursor = min(in.cursor+1, max(len(pulls)-1, 0))
 	case "k", "up":
@@ -169,6 +193,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		in.Prompt = "/"
 		in.SetValue(a.inbox.filter)
 		in.Focus()
+		in.Cursor.SetMode(cursor.CursorStatic)
 		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", input: in}
 	case "esc":
 		in.filter = ""
@@ -250,52 +275,42 @@ func (a *App) startReview(target Review) tea.Cmd {
 	return tea.Batch(closing, a.openReview())
 }
 
+// inboxPanes are the inbox's boxes: the pull requests first, so they have
+// the focus when the inbox opens.
+var inboxPanes = []pane{
+	{name: "pull requests", row: 0, col: 1, keys: [][2]string{{"⏎", "open"}, {"s", "size"}, {"d", "done"}, {"m", "mute"}, {"o", "github"}, {"/", "filter"}}},
+	{name: "inbox", row: 0, col: 0, keys: [][2]string{{"j k", "section"}}},
+	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}}},
+}
+
 func (a *App) inboxLines(height int) []string {
 	s := a.styles
 	in := &a.inbox
 	if a.opts.Store == nil {
 		return []string{"", s.muted.Render("  The inbox needs the store.")}
 	}
-	var side []string
 	counts := map[store.Section]int{}
-	hosts := map[string]int{}
 	for _, p := range in.pulls {
-		counts[sectionOf(p)]++
-		if !p.Done {
-			hosts[p.Host]++
+		if a.inRepo(p) {
+			counts[sectionOf(p)]++
 		}
 	}
-	side = append(side, "")
+	var sections []string
 	for i, sec := range store.Sections {
-		name := sectionNames[sec]
 		n := fmt.Sprint(counts[sec])
-		text := fmt.Sprintf(" %s%-*s%s", map[bool]string{true: "▸ ", false: "  "}[i == in.section], sidebarWidth-5-len(n), name, n)
+		text := fmt.Sprintf("%s%-*s%s", map[bool]string{true: "▸ ", false: "  "}[i == in.section], sidebarWidth-8-len(n), sectionNames[sec], n)
 		if i == in.section {
-			side = append(side, s.activeRow.Render(text))
+			sections = append(sections, s.activeRow.Render(text))
 		} else {
-			side = append(side, s.body.Render(text))
+			sections = append(sections, s.body.Render(text))
 		}
 	}
-	side = append(side, "", s.accentBold.Render(" hosts"))
-	names := make([]string, 0, len(hosts))
-	for h := range hosts {
-		names = append(names, h)
-	}
-	slices.Sort(names)
-	for _, h := range names {
-		n := fmt.Sprint(hosts[h])
-		side = append(side, s.body.Render(fmt.Sprintf("   %-*s%s", sidebarWidth-5-len(n), clip(h, sidebarWidth-8), n)))
-	}
-	for _, p := range in.polls {
-		if p.Error != "" {
-			side = append(side, s.danger.Render(clip(" "+p.Host+": "+p.Error, sidebarWidth)))
-		}
-	}
+	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sidebarWidth, a.state("inbox", inboxPanes, "inbox"))
+	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(), keys: inboxPanes[2].keys},
+		sidebarWidth, a.state("inbox", inboxPanes, "repositories"))...)
 
 	mainW := a.width - sidebarWidth - 1
-	var main []string
 	sec := store.Sections[in.section]
-	title := sectionNames[sec]
 	hint := map[store.Section]string{
 		store.SectionWaiting:   "leaves when your threads are resolved and you've seen the last push",
 		store.SectionRequested: "asking for your review",
@@ -303,29 +318,153 @@ func (a *App) inboxLines(height int) []string {
 		store.SectionWatching:  "the rest of the repositories you watch",
 		store.SectionDone:      "back here when they change again",
 	}[sec]
-	main = append(main, "", s.title.Render(" "+title)+s.muted.Render(" · "+hint))
+	tag := a.repoName() + " · " + hint
 	if in.filter != "" {
-		main = append(main, s.muted.Render(" filtered: "+in.filter+" (esc clears)"))
+		tag = "filtered: " + in.filter + " (esc clears) · " + tag
 	}
-	main = append(main, "")
+	var rows []string
 	pulls := a.sectionPulls()
 	switch {
 	case in.err != nil:
-		main = append(main, s.danger.Render(" "+errorText(in.err)))
+		rows = append(rows, s.danger.Render(errorText(in.err)))
 	case !in.loaded:
-		main = append(main, s.muted.Render(" reading the store"))
+		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
-		main = append(main, s.muted.Render(" Nothing yet. Add hosts and repositories to the config, then run trail watch:"),
-			s.muted.Render("   trail watch install    or    trail watch poll"))
+		rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
+			s.muted.Render("  trail watch install    or    trail watch poll"))
 	case len(pulls) == 0:
-		main = append(main, s.muted.Render(" nothing here"))
+		rows = append(rows, s.muted.Render("nothing here"))
 	}
-	header := len(main)
 	for i, p := range pulls {
-		main = append(main, a.pullLines(p, i == in.cursor, mainW)...)
+		rows = append(rows, a.pullLines(p, i == in.cursor, mainW-4)...)
 	}
-	main = scrollTo(main, header+in.cursor*3, height)
-	return strings.Split(joinColumns(a, side, main, sidebarWidth, mainW, height), "\n")
+	rows = scrollTo(rows, in.cursor*3, height-2)
+	for len(rows) < height-2 {
+		rows = append(rows, "")
+	}
+	main := a.render(box{title: sectionNames[sec], tag: tag, tone: toneStructure, rows: rows, keys: inboxPanes[0].keys},
+		mainW, a.state("inbox", inboxPanes, "pull requests"))
+	return a.beside(1, side, main)
+}
+
+// repoChoice is one line of the repositories box: all of them, a host's
+// heading, or one repository.
+type repoChoice struct {
+	host, repo string
+	heading    bool
+}
+
+// repoChoices are the repositories in the config and in the inbox, by host.
+func (a *App) repoChoices() []repoChoice {
+	byHost := map[string]map[string]bool{}
+	add := func(host, repo string) {
+		if byHost[host] == nil {
+			byHost[host] = map[string]bool{}
+		}
+		if repo != "" {
+			byHost[host][repo] = true
+		}
+	}
+	for _, h := range a.opts.Config.Hosts {
+		add(h.Name, "")
+		for _, r := range h.Repos {
+			add(h.Name, r.Name)
+		}
+	}
+	for _, p := range a.inbox.pulls {
+		add(p.Host, p.Repo)
+	}
+	hosts := make([]string, 0, len(byHost))
+	for h := range byHost {
+		hosts = append(hosts, h)
+	}
+	slices.Sort(hosts)
+	out := []repoChoice{{}}
+	for _, h := range hosts {
+		out = append(out, repoChoice{host: h, heading: true})
+		repos := make([]string, 0, len(byHost[h]))
+		for r := range byHost[h] {
+			repos = append(repos, r)
+		}
+		slices.Sort(repos)
+		for _, r := range repos {
+			out = append(out, repoChoice{host: h, repo: r})
+		}
+	}
+	return out
+}
+
+// pickRepo moves the repository filter by one, skipping host headings.
+func (a *App) pickRepo(by int) {
+	choices := a.repoChoices()
+	at := 0
+	for i, c := range choices {
+		if !c.heading && c.host == a.inbox.repo.host && c.repo == a.inbox.repo.repo {
+			at = i
+		}
+	}
+	for range choices {
+		at = (at + by + len(choices)) % len(choices)
+		if !choices[at].heading {
+			break
+		}
+	}
+	a.inbox.repo = choices[at]
+	a.inbox.cursor = 0
+}
+
+func (a *App) inRepo(p store.Pull) bool {
+	r := a.inbox.repo
+	return r.repo == "" || p.Host == r.host && p.Repo == r.repo
+}
+
+func (a *App) repoName() string {
+	if a.inbox.repo.repo == "" {
+		return "all repositories"
+	}
+	return a.inbox.repo.repo
+}
+
+func (a *App) repoRows() []string {
+	s := a.styles
+	open := map[[2]string]int{}
+	all := 0
+	for _, p := range a.inbox.pulls {
+		if !p.Done {
+			open[[2]string{p.Host, p.Repo}]++
+			all++
+		}
+	}
+	errs := map[string]string{}
+	for _, p := range a.inbox.polls {
+		errs[p.Host] = p.Error
+	}
+	var rows []string
+	for _, c := range a.repoChoices() {
+		if c.heading {
+			dot := s.ok.Render("●")
+			if errs[c.host] != "" {
+				dot = s.danger.Render("●")
+			}
+			rows = append(rows, "", dot+" "+s.title.Render(clip(c.host, sidebarWidth-8)))
+			if e := errs[c.host]; e != "" {
+				rows = append(rows, s.danger.Render("  "+clip(e, sidebarWidth-8)))
+			}
+			continue
+		}
+		name, n := "all repositories", all
+		if c.repo != "" {
+			name, n = "  "+c.repo, open[[2]string{c.host, c.repo}]
+		}
+		on := c == a.inbox.repo
+		text := fmt.Sprintf("%s%-*s%d", map[bool]string{true: "▸ ", false: "  "}[on], sidebarWidth-8-len(fmt.Sprint(n)), clip(name, sidebarWidth-10), n)
+		if on {
+			rows = append(rows, s.activeRow.Render(text))
+		} else {
+			rows = append(rows, s.body.Render(text))
+		}
+	}
+	return rows
 }
 
 func (a *App) pullLines(p store.Pull, current bool, w int) []string {
@@ -334,36 +473,39 @@ func (a *App) pullLines(p store.Pull, current bool, w int) []string {
 	if current {
 		style = s.cursor
 	}
-	mark, markStyle := "●", style.Foreground(s.p.Muted)
+	bar := s.p.Accent
+	mark := "●"
 	switch {
 	case p.Section == store.SectionWaiting && strings.Contains(p.Badge, "repl"):
-		mark, markStyle = "↩", style.Foreground(s.p.Warn)
+		mark, bar = "↩", s.p.Warn
 	case p.Section == store.SectionWaiting:
-		mark, markStyle = "↑", style.Foreground(s.p.Accent)
+		mark = "↑"
 	case p.Section == store.SectionYours && p.Badge != "":
-		mark, markStyle = "!", style.Foreground(s.p.Danger)
+		mark, bar = "!", s.p.Danger
+	case p.Section == store.SectionWatching || p.Section == store.SectionDone:
+		bar = s.p.Muted
 	}
 	if p.Muted {
 		mark = "◌"
 	}
-	badge := fmt.Sprintf(" %s %-9s ", mark, clip(p.Badge, 9))
-	where := fmt.Sprintf(" %s #%d · %s", p.Repo, p.Number, p.Host)
+	edge := style.Foreground(bar).Render("▌")
+	badge := style.Foreground(bar).Render(fmt.Sprintf(" %s %-9s ", mark, clip(p.Badge, 9)))
+	where := fmt.Sprintf("  %s #%d · %s", p.Repo, p.Number, p.Host)
 	age := ago(p.UpdatedAt)
-	first := markStyle.Render(badge) + style.Bold(true).Render(clip(p.Title, w/2)) + style.Foreground(s.p.Muted).Render(clip(where, w/2))
-	pad := w - lipglossWidth(first) - len(age) - 1
-	if pad > 0 {
+	first := edge + badge + style.Bold(true).Render(clip(p.Title, w/2)) + style.Foreground(s.p.Muted).Render(clip(where, w/2))
+	if pad := w - lipgloss.Width(first) - len(age); pad > 0 {
 		first += style.Render(strings.Repeat(" ", pad))
 	}
-	first += style.Foreground(s.p.Muted).Render(age + " ")
-	reason := p.Reason
+	first += style.Foreground(s.p.Muted).Render(age)
+	reason := style.Foreground(s.p.Muted).Render(clip(p.Reason, w-14))
 	if p.Checks == "failure" && p.Section != store.SectionYours {
-		reason += " · checks failing"
+		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Danger).Render("checks failing")
 	}
 	if size := a.sizeText(p); size != "" {
-		reason += " · " + size
+		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Info).Render(size)
 	}
-	second := style.Render(strings.Repeat(" ", 13)) + style.Foreground(s.p.Muted).Render(clip(reason, w-14))
-	if pad := w - lipglossWidth(second); pad > 0 {
+	second := edge + style.Render(strings.Repeat(" ", 12)) + reason
+	if pad := w - lipgloss.Width(second); pad > 0 {
 		second += style.Render(strings.Repeat(" ", pad))
 	}
 	return []string{first, second, ""}
@@ -387,15 +529,6 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 }
 
 // joinColumns lays a sidebar and a main column side by side.
-func joinColumns(a *App, side, main []string, sideW, mainW, height int) string {
-	s := a.styles
-	sep := s.border.Render(strings.Repeat("│\n", max(height-1, 0)) + "│")
-	return lipgloss.JoinHorizontal(lipgloss.Top, column(side, sideW, height, s.body), sep, column(main, mainW, height, s.body))
-}
-
-func lipglossWidth(s string) int {
-	return lipgloss.Width(s)
-}
 
 // openURL opens a page in the browser.
 func openURL(a *App, url string) tea.Cmd {

@@ -18,6 +18,7 @@ import (
 // canvas. WCAG AA asks 4.5:1 for normal text.
 var readablePairs = [][2]string{
 	{"text", "bg"}, {"muted", "bg"}, {"accent", "bg"}, {"warn", "bg"}, {"danger", "bg"}, {"ok", "bg"},
+	{"info", "bg"}, {"ai-accent", "bg"},
 	{"same-text", "bg"}, {"chg-text", "bg"}, {"brk-text", "bg"},
 	{"text", "panel"}, {"muted", "panel"}, {"accent", "panel"}, {"warn", "panel"}, {"danger", "panel"}, {"ok", "panel"},
 	{"on-accent", "accent"}, {"accent", "accent-soft"},

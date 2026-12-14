@@ -138,17 +138,91 @@ func (r *review) hidden() []string {
 var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
+// boxOf is the overview box an item sits in.
+func boxOf(it item) string {
+	switch {
+	case it.kind == itemPath || it.kind == itemRow:
+		return "paths"
+	case it.group == "tests":
+		return "changed tests"
+	}
+	return "changes on no path"
+}
+
+// overviewPanes are the overview's boxes that have something in them, the
+// paths first.
+func (r *review) overviewPanes() []pane {
+	panes := []pane{{name: "paths", row: 1, col: 0, keys: [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"mr", "mark reviewed"}, {"gs", "only since"}}}}
+	if len(r.attention()) > 0 {
+		panes = append(panes, pane{name: "needs your attention", row: 0, col: 0, keys: [][2]string{{"T", "threads"}}})
+	}
+	if len(r.openFindings()) > 0 {
+		panes = append(panes, pane{name: "ai", row: 0, col: 1, keys: [][2]string{{"⏎", "the findings on the card"}}})
+	}
+	has := map[string]bool{}
+	for _, it := range r.items() {
+		has[boxOf(it)] = true
+	}
+	if has["changed tests"] {
+		panes = append(panes, pane{name: "changed tests", row: 2, col: 0, keys: [][2]string{{"⏎", "open"}, {"za", "unfold"}}})
+	}
+	if has["changes on no path"] {
+		panes = append(panes, pane{name: "changes on no path", row: 2, col: 1, keys: [][2]string{{"⏎", "open"}, {"za", "unfold"}}})
+	}
+	return panes
+}
+
+// within moves the overview's cursor by step among the items of the
+// focused box, or to its first or last item with step 0 and edge.
+func (r *review) within(items []item, focus string, step int, last bool) {
+	var at []int
+	for i, it := range items {
+		if boxOf(it) == focus {
+			at = append(at, i)
+		}
+	}
+	if len(at) == 0 {
+		return
+	}
+	pos := slices.Index(at, r.ov.cursor)
+	switch {
+	case step == 0 && last:
+		pos = len(at) - 1
+	case step == 0, pos < 0:
+		pos = 0
+	default:
+		pos = min(max(pos+step, 0), len(at)-1)
+	}
+	r.ov.cursor = at[pos]
+}
+
 func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 	items := r.items()
+	focus, _ := a.focusOf("overview", r.overviewPanes())
+	if len(items) > 0 && (r.ov.cursor >= len(items) || boxOf(items[r.ov.cursor]) != focus.name) {
+		r.within(items, focus.name, 0, false)
+	}
+	switch focus.name {
+	case "needs your attention":
+		if cmd == "enter" {
+			cmd = "T"
+		}
+	case "ai":
+		if cmd == "enter" {
+			r.view = viewResume
+			a.setFocus("card", cardPanes, "ai")
+			return nil
+		}
+	}
 	switch cmd {
 	case "j", "down":
-		r.ov.cursor = min(r.ov.cursor+1, max(len(items)-1, 0))
+		r.within(items, focus.name, 1, false)
 	case "k", "up":
-		r.ov.cursor = max(r.ov.cursor-1, 0)
+		r.within(items, focus.name, -1, false)
 	case "gg":
-		r.ov.cursor = 0
+		r.within(items, focus.name, 0, false)
 	case "G":
-		r.ov.cursor = max(len(items)-1, 0)
+		r.within(items, focus.name, 0, true)
 	case "za":
 		if r.ov.cursor < len(items) {
 			it := items[r.ov.cursor]
@@ -269,47 +343,108 @@ func (r *review) markPath(a *App, i int) tea.Cmd {
 
 func (r *review) overviewLines(a *App, height int) []string {
 	s := a.styles
-	var lines []string
-	add := func(l ...string) { lines = append(lines, l...) }
-	add("", s.title.Render("  "+r.title()))
-	var meta []string
-	if r.pull != nil {
-		meta = []string{r.pull.Author, r.pull.BaseRef + ".." + r.pull.HeadRef}
-	}
-	if o := r.opened; o != nil {
-		meta = append(meta, count(len(o.Files), "file"), short(o.Commits.Head))
-	}
-	add(s.muted.Render("  " + strings.Join(meta, " · ")))
+	w := a.width
+	lines := []string{"", s.title.Render("  "+r.title()) + s.muted.Render("   "+strings.Join(r.meta(), " · "))}
 	if r.pull != nil && strings.TrimSpace(r.pull.Body) != "" {
 		first, _, _ := strings.Cut(strings.TrimSpace(r.pull.Body), "\n")
-		add(s.muted.Render("  " + clip(first, a.width-4)))
+		lines = append(lines, s.muted.Render("  "+clip(first, w-4)))
 	}
 	if r.opened == nil {
 		if r.err != nil {
-			add("", s.danger.Render("  "+errorText(r.err)))
-		} else {
-			add("", s.muted.Render("  opening"))
+			return append(lines, "", s.danger.Render("  "+errorText(r.err)))
 		}
-		return lines
+		return append(lines, "", s.muted.Render("  opening"))
 	}
 	seen, total := r.seenCount()
-	add("", "  "+r.bar(a, seen, total)+s.muted.Render(fmt.Sprintf("  %d of %s seen", seen, count(total, "hunk"))))
-	if attention := r.attention(); len(attention) > 0 {
-		add("", s.title.Render("  needs your attention"))
-		for _, l := range attention {
-			add(s.warn.Render("  " + l))
+	lines = append(lines, "  "+r.bar(a, seen, total)+s.muted.Render(fmt.Sprintf("  %d of %s seen", seen, count(total, "hunk"))), "")
+	panes := r.overviewPanes()
+	st := func(name string) boxState { return a.state("overview", panes, name) }
+	keys := func(name string) [][2]string {
+		for _, p := range panes {
+			if p.name == name {
+				return p.keys
+			}
 		}
+		return nil
 	}
-	add("", s.title.Render("  paths")+s.muted.Render("  "+a.pathsLine()))
-	if r.sinceOnly {
-		add(s.accentBold.Render("  only what changed since "+short(r.state.ReviewedHead)) + s.muted.Render(" · gs shows everything"))
+	var top [][]string
+	attention := r.attention()
+	findings := r.openFindings()
+	left := w
+	if len(findings) > 0 {
+		left = w/2 + 6
 	}
-	header := len(lines)
+	if len(attention) > 0 {
+		var rows []string
+		for _, l := range attention {
+			rows = append(rows, wrapIn(s.warn, l, left-4)...)
+		}
+		top = append(top, a.render(box{title: "needs your attention", tone: toneAttention, rows: rows, keys: keys("needs your attention")}, left, st("needs your attention")))
+	}
+	if len(findings) > 0 {
+		var rows []string
+		for _, f := range findings[:min(len(findings), 3)] {
+			mark, style := "?", s.warn
+			switch f.Severity {
+			case store.KindBlocking:
+				mark, style = "!", s.danger
+			case store.KindNit, store.KindNote:
+				mark, style = "·", s.muted
+			case store.KindQuestion:
+			}
+			rows = append(rows, style.Bold(true).Render(mark+" ")+s.body.Render(f.Text))
+		}
+		aw := w
+		if len(attention) > 0 {
+			aw = w - left - 2
+		}
+		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, aw, st("ai")))
+	}
+	if len(top) > 0 {
+		lines = append(lines, a.beside(2, top...)...)
+	}
 	items := r.items()
+	byBox := map[string][]string{}
+	cursorAt := map[string]int{}
 	for i, it := range items {
-		add(r.itemLine(a, it, i == r.ov.cursor))
+		b := boxOf(it)
+		if i == r.ov.cursor {
+			cursorAt[b] = len(byBox[b])
+		}
+		byBox[b] = append(byBox[b], r.itemLine(a, it, i == r.ov.cursor && st(b) != boxDimmed))
 	}
-	return scrollTo(lines, header+r.ov.cursor, height)
+	pathRows := []string{s.muted.Render("from entry points to what changed · " + a.pathsLine())}
+	if r.sinceOnly {
+		pathRows = append(pathRows, s.accentBold.Render("only what changed since "+short(r.state.ReviewedHead))+s.muted.Render(" · gs shows everything"))
+	}
+	pathRows = append(pathRows, "")
+	pathRows = append(pathRows, byBox["paths"]...)
+	lines = append(lines, a.render(box{title: "paths", tone: toneStructure, rows: pathRows, keys: keys("paths")}, w, st("paths"))...)
+	var bottom [][]string
+	half := (w - 2) / 2
+	if rows := byBox["changed tests"]; len(rows) > 0 {
+		bw := w
+		if len(byBox["changes on no path"]) > 0 {
+			bw = half
+		}
+		bottom = append(bottom, a.render(box{title: "changed tests", tone: toneNeutral, rows: rows, keys: keys("changed tests")}, bw, st("changed tests")))
+	}
+	if rows := byBox["changes on no path"]; len(rows) > 0 {
+		bw := w
+		if len(byBox["changed tests"]) > 0 {
+			bw = w - half - 2
+		}
+		bottom = append(bottom, a.render(box{title: "changes on no path", tone: toneNeutral, rows: rows, keys: keys("changes on no path")}, bw, st("changes on no path")))
+	}
+	if len(bottom) > 0 {
+		lines = append(lines, a.beside(2, bottom...)...)
+	}
+	focus, _ := a.focusOf("overview", panes)
+	at := 0
+	if focus.name == "paths" {
+		at = 8 + cursorAt["paths"]
+	}
+	return scrollTo(lines, at, height)
 }
 
 func (r *review) itemLine(a *App, it item, current bool) string {
@@ -336,7 +471,7 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if r.ov.unfolded[p.ID] {
 			fold = "▾"
 		}
-		label := fmt.Sprintf("  %s %d  %s", fold, it.path+1, r.pathName(p))
+		label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.pathName(p))
 		info := fmt.Sprintf("  %d/%d reviewed", done, all)
 		if n := len(p.Untested); n > 0 {
 			info += fmt.Sprintf(" · %s no test reaches", count(n, "change"))
@@ -344,7 +479,7 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if !r.sinceOnly && r.pathSince(p) {
 			info += " · changed since your review"
 		}
-		return a.fill(style.Render(clip(label, a.width-30))+s.muted.Render(info), style)
+		return style.Render(clip(label, a.width-34)) + s.muted.Render(info)
 	case itemRow:
 		p := r.pathList()[it.path]
 		row := p.Rows[it.row]
@@ -356,13 +491,13 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if n.Status == protocol.NodeContext {
 			mark = "·"
 		}
-		text := fmt.Sprintf("      %s%s %s %s", strings.Repeat("  ", row.Depth), mark, n.Short, statusMark(n.Status))
+		text := fmt.Sprintf("    %s%s %s %s", strings.Repeat("  ", row.Depth), mark, n.Short, statusMark(n.Status))
 		if newSince(n.Since) {
 			text += "  since your review"
 		}
-		return a.fill(style.Render(clip(text, a.width)), style)
+		return style.Render(clip(text, a.width-6))
 	case itemFiles:
-		names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path", "hidden": "hidden files"}
+		names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 		var n int
 		tests, unpathed := r.fileGroups()
 		switch it.group {
@@ -377,9 +512,9 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if r.ov.unfolded[it.group] {
 			fold = "▾"
 		}
-		return a.fill(style.Render(fmt.Sprintf("  %s %s", fold, names[it.group]))+s.muted.Render("  "+count(n, "file")), style)
+		return style.Render(fmt.Sprintf("%s %s", fold, names[it.group])) + s.muted.Render("  "+count(n, "file"))
 	case itemFile:
-		return a.fill(style.Render("      "+clip(it.file, a.width-8)), style)
+		return style.Render("    " + clip(it.file, a.width-12))
 	case itemUnset:
 	}
 	return ""
