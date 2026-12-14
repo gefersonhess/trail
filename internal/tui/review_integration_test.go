@@ -298,6 +298,32 @@ func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {
 	assert.Empty(t, p.SeenHead, "measuring isn't looking at it")
 }
 
+// The resume card's graph draws each path as a tree under a header named by
+// its first change: progress marks, short names and no file paths; za folds
+// the path to its header.
+func TestReview_GraphTreeFolds(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	require.NoError(t, db.SaveReviewState(context.Background(), key, store.ReviewState{Note: "tax"}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "└─○ Total")
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "▸ 1  Total · 1 change")
+	view := quit(t, tm)
+
+	assert.Contains(t, view, "▸ 1  Total · 1 change")
+	assert.NotContains(t, view, "◇ Checkout", "a folded path hides its tree")
+	assert.NotContains(t, view, "└─○ Total", "a folded path hides its tree")
+}
+
 // An AI finding shows in a box under its line in the path view; tab focuses
 // it, and y there makes it a draft comment.
 func TestReview_FindingUnderItsLine(t *testing.T) {

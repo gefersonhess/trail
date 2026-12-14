@@ -153,8 +153,11 @@ comments. Otherwise it opens on the overview.
 The card shows:
 
 - **What this changes**, in three views:
-  - the graph: each path as a tree; `+` added, `~` changed, `!` breaking,
-    `−` removed, and new calls in green;
+  - the graph: each path under a header named by its first change, as a
+    tree of callers above what they call. `●` a change you've seen, `○` one
+    you haven't, `◇` an unchanged function on the way; names are green when
+    added and red when removed or breaking, and a new call's branch is
+    green. `┄` marks a function an earlier tree already showed;
   - the public API;
   - the dependencies.
 - **Why you're here**: the inbox's reason and your note.
@@ -168,6 +171,7 @@ The card shows:
 | `r` | Review what changed since your last review |
 | `R` | Review from the start |
 | `h` `l` | Graph, public API, dependencies |
+| `za` | In the graph, fold or unfold the path |
 | `N` | Write the note: why you're here |
 | `a` | Ask the AI agent for an overview and findings |
 | `i` | Ask the agent a question |
@@ -201,7 +205,7 @@ so it has none.
 
 Each step is a function on the path, shown as its diff in the **diff** box,
 which takes the width the sidebar leaves. The sidebar, shown from 120
-columns, holds the **graph** of the whole change, the current step marked,
+columns, holds the **graph** of the open path, `▶` on the current step,
 and **tests**: the tests calling this step, and the changes no test
 reaches. In the graph, `j` `k` move between functions and `⏎` shows one.
 

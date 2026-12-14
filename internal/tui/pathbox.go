@@ -81,7 +81,7 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 	pv := &r.pv
 	switch focus.name {
 	case "graph":
-		_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1}})
+		_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: r.pathIndex()})
 		var picks []graphRef
 		for _, g := range refs {
 			if g.path >= 0 {
@@ -189,7 +189,7 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 		current.row = pv.steps[pv.at].row
 	}
 	if st("graph") != boxFocused {
-		_, refs := r.graph(a, graphOptions{cursor: -1, current: current})
+		_, refs := r.graph(a, graphOptions{cursor: -1, current: current, path: current.path})
 		pick := 0
 		for _, g := range refs {
 			if g.path < 0 {
@@ -205,10 +205,9 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 	if st("graph") == boxFocused {
 		cursor = pv.graphAt
 	}
-	graph, _ := r.graph(a, graphOptions{cursor: cursor, current: current})
+	graph, _ := r.graph(a, graphOptions{cursor: cursor, current: current, path: current.path})
 	rows := append([]string{s.muted.Render(r.pathTag())}, "")
 	rows = append(rows, graph...)
-	rows = append(rows, "", s.muted.Render("+ added ~ changed ! breaking"), s.ok.Render("─▶")+s.muted.Render(" new call  ↑ above"))
 	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sideW, st("graph"))
 
 	var tests []string

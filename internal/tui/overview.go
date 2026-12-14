@@ -452,17 +452,7 @@ func (r *review) itemLine(a *App, it item, current bool, w int) string {
 	switch it.kind {
 	case itemPath:
 		p := r.pathList()[it.path]
-		done, all := 0, 0
-		for _, row := range p.Rows {
-			n := r.nodes[row.Node]
-			if n.Status == protocol.NodeContext {
-				continue
-			}
-			all++
-			if r.seen(n) {
-				done++
-			}
-		}
+		done, all := r.pathProgress(p)
 		fold := "▸"
 		if r.ov.unfolded[p.ID] {
 			fold = "▾"
@@ -479,20 +469,7 @@ func (r *review) itemLine(a *App, it item, current bool, w int) string {
 		return style.Render(cell(label, w-lipgloss.Width(info), false)) + s.muted.Render(info)
 	case itemRow:
 		p := r.pathList()[it.path]
-		row := p.Rows[it.row]
-		n := r.nodes[row.Node]
-		mark := "○"
-		if r.seen(n) {
-			mark = "●"
-		}
-		if n.Status == protocol.NodeContext {
-			mark = "·"
-		}
-		text := fmt.Sprintf("    %s%s %s %s", strings.Repeat("  ", row.Depth), mark, n.Short, statusMark(n.Status))
-		if newSince(n.Since) {
-			text += "  since your review"
-		}
-		return style.Render(clip(text, w))
+		return r.drawRow(a, p.Rows, it.row, addedEdges(p), r.breakingNodes(), "    ", false, current)
 	case itemFiles:
 		names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 		var n int
@@ -530,20 +507,36 @@ func statusMark(st protocol.NodeStatus) string {
 	return ""
 }
 
-// pathName names a path by its entry points and its changes.
+// pathProgress counts a path's seen and total changed rows.
+func (r *review) pathProgress(p protocol.Path) (done, all int) {
+	for _, row := range p.Rows {
+		n := r.nodes[row.Node]
+		if n.Status == protocol.NodeContext {
+			continue
+		}
+		all++
+		if r.seen(n) {
+			done++
+		}
+	}
+	return done, all
+}
+
+// pathName names a path by its first change and how many changes it reaches.
 func (r *review) pathName(p protocol.Path) string {
-	var names []string
-	for _, e := range p.Entries {
-		names = append(names, r.short(e))
+	name := ""
+	switch {
+	case len(p.Changes) > 0:
+		name = r.short(p.Changes[0])
+	case len(p.Entries) > 0:
+		name = r.short(p.Entries[0])
+	case len(p.Rows) > 0:
+		name = r.short(p.Rows[0].Node)
 	}
-	if len(names) == 0 && len(p.Rows) > 0 {
-		names = append(names, r.short(p.Rows[0].Node))
-	}
-	changes := ""
 	if len(p.Changes) > 0 {
-		changes = " · " + count(len(p.Changes), "change")
+		return name + " · " + count(len(p.Changes), "change")
 	}
-	return strings.Join(names, ", ") + changes
+	return name
 }
 
 func (r *review) short(id string) string {
