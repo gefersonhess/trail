@@ -46,7 +46,7 @@ You list your hosts and repositories once, in `~/.config/trail/config.toml`:
 ```toml
 [[host]]
 name = "github.acme.internal"
-sign_in = "gh"            # or "keychain"
+sign_in = "gh"            # or "keychain", or "env" with token_env
 poll = "2m"
 
 [[host.repo]]
@@ -89,9 +89,13 @@ so it survives pushes and rebases.
   the app notices the daemon's writes by polling SQLite's `data_version` and
   redraws. There is no socket or protocol between them.
 - **Credentials.** For each host, the token comes from `gh auth token --hostname
-  <host>` or from the system keychain, as the config says, and is read when
-  needed and held only in memory. It is never written to the store, a log, an
-  error or a command line.
+  <host>`, from the system keychain, or from an environment variable the
+  config names (`sign_in = "env"`, `token_env = "ACME_GITHUB_PAT"`), as the
+  config says. It is held only in memory, and never written to the store, a
+  log, an error or a command line. An environment variable is read once when
+  trail starts and removed from its environment, as ADR 0013 does for the
+  server's token, so the programs trail starts (git, the language servers,
+  the AI agent, the editor) don't inherit it.
 - **Forge.** `internal/forge` speaks GitHub's REST and GraphQL APIs at
   `api.github.com`, or `https://<host>/api/v3` and `/api/graphql` for GitHub
   Enterprise Server. One GraphQL query per repository per poll reads what the
