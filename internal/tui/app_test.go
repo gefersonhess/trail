@@ -59,9 +59,9 @@ func TestApp_Keys(t *testing.T) {
 		notWant string
 	}{
 		{name: "gt goes to the review", keys: []tea.KeyMsg{runes("g"), runes("t")}, want: "No review open"},
-		{name: "gt twice goes to settings", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t")}, want: "hosts and repositories"},
+		{name: "gt twice goes to settings", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t")}, want: "+ add a host"},
 		{name: "gt wraps around", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t"), runes("g"), runes("t")}, want: "pull requests waiting on you"},
-		{name: "gT goes back to settings", keys: []tea.KeyMsg{runes("g"), runes("T")}, want: "hosts and repositories"},
+		{name: "gT goes back to settings", keys: []tea.KeyMsg{runes("g"), runes("T")}, want: "+ add a host"},
 		{name: "a number picks a screen", keys: []tea.KeyMsg{runes("2")}, want: "No review open"},
 		{name: "? shows the keys", keys: []tea.KeyMsg{runes("?")}, want: "next and previous screen"},
 		{

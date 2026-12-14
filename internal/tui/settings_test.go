@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,21 +25,28 @@ func TestSettings_WritesTheConfig(t *testing.T) {
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
 
 	tm.Send(runes("3"))
-	waitForText(t, tm, "hosts and repositories")
-	for _, k := range []string{"j", "j", "j"} {
-		tm.Send(runes(k))
-	}
-	tm.Send(runes(" "))
-	waitForText(t, tm, "ai allowed   yes")
+	waitForText(t, tm, "check every")
 	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	tm.Send(runes(" "))
+	waitForText(t, tm, "ai allowed: OFF · [ON]")
+	tm.Send(runes("j"))
+	waitForText(t, tm, "w all or only where you're involved")
 	tm.Send(runes("w"))
-	waitForText(t, tm, "only where I'm involved")
+	waitForText(t, tm, "accounts/api  involved")
 	tm.Send(runes("d"))
 	tm.Send(runes("a"))
 	waitForText(t, tm, "repository owner/name")
 	tm.Type("platform/hooks")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "platform/hooks")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
+	waitForText(t, tm, "categories  j k category")
+	tm.Send(runes("G"))
+	tm.Send(runes("k"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "diff layout: [unified]")
 	tm.Send(runes("G"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.Type("vendor, *.pb.go")
@@ -64,12 +73,11 @@ func TestSettings_AddsAHost(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.Type("github.example.corp")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "sign in      my gh login")
-	tm.Send(runes("j"))
+	waitForText(t, tm, "sign in: [gh]")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	view := quit(t, tm)
+	view := ansi.Strip(quit(t, tm))
 
-	assert.True(t, strings.Contains(view, "a token in the system keychain"), view)
+	assert.Contains(t, view, "sign in: gh · [keychain]")
 	got, err := config.Load(path)
 	require.NoError(t, err)
 	require.Len(t, got.Hosts, 1)
@@ -87,14 +95,13 @@ func TestSettings_SignInWithAnEnvironmentVariable(t *testing.T) {
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
 
 	tm.Send(runes("3"))
-	waitForText(t, tm, "my gh login")
-	tm.Send(runes("j"))
+	waitForText(t, tm, "sign in: [gh]")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "environment variable with the token")
 	tm.Type("ACME_GITHUB_PAT")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "$ACME_GITHUB_PAT")
+	waitForText(t, tm, "env $ACME_GITHUB_PAT")
 	quit(t, tm)
 
 	got, err := config.Load(path)
@@ -102,4 +109,48 @@ func TestSettings_SignInWithAnEnvironmentVariable(t *testing.T) {
 	require.Len(t, got.Hosts, 1)
 	assert.Equal(t, config.SignInEnv, got.Hosts[0].SignIn)
 	assert.Equal(t, "ACME_GITHUB_PAT", got.Hosts[0].TokenEnv)
+}
+
+// A host's settings and repositories line up in columns whatever the
+// repositories are called, and no line passes the window.
+func TestSettings_ValuesLineUp(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Hosts: []config.Host{{Name: "github.concur.com", Repos: []config.Repo{
+		{Name: "strat/kms-lite"},
+		{Name: "strat/go-tenant-routing-datasource", Watch: config.WatchInvolved},
+		{Name: "plz/cmk"},
+	}}}}
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg})
+	tm.Send(runes("3"))
+	waitForText(t, tm, "plz/cmk")
+	view := ansi.Strip(quit(t, tm))
+
+	value := map[string]int{}
+	watch := map[string]int{}
+	for _, line := range strings.Split(view, "\n") {
+		assert.LessOrEqual(t, lipgloss.Width(line), 120, "%q", line)
+		for _, label := range []string{"sign in", "check every", "ai allowed"} {
+			if i := strings.Index(line, label); i >= 0 && strings.Contains(line, "┃") {
+				rest := line[i+len(label):]
+				value[label] = lipgloss.Width(line[:i+len(label)]) + len(rest) - len(strings.TrimLeft(rest, " "))
+			}
+		}
+		for _, repo := range []string{"strat/kms-lite", "datasource", "plz/cmk"} {
+			if i := strings.Index(line, repo); i >= 0 {
+				after := line[i+len(repo):]
+				for _, w := range []string{" all ", " involved "} {
+					if j := strings.Index(after, w); j >= 0 {
+						watch[repo] = lipgloss.Width(line[:i+len(repo)]) + lipgloss.Width(after[:j])
+					}
+				}
+			}
+		}
+	}
+	require.Len(t, value, 3, view)
+	assert.Equal(t, value["sign in"], value["check every"], view)
+	assert.Equal(t, value["sign in"], value["ai allowed"], view)
+	require.Len(t, watch, 3, view)
+	assert.Equal(t, watch["strat/kms-lite"], watch["datasource"], view)
+	assert.Equal(t, watch["strat/kms-lite"], watch["plz/cmk"], view)
+	assert.NotContains(t, view, "N notify", "keys go in the box's edge, not in the rows")
 }
