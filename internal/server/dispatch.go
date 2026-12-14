@@ -28,6 +28,8 @@ func (s *session) route(method string) handler {
 		return s.file
 	case protocol.MethodReviewPeek:
 		return s.peek
+	case protocol.MethodReviewProjections:
+		return s.projections
 	default:
 		return func(context.Context, json.RawMessage) (any, error) {
 			return nil, protocol.NewError(protocol.MethodNotFound, "unknown method "+method)

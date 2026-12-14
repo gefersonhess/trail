@@ -84,10 +84,11 @@ type pathsBatch struct {
 			Join  bool   `json:"join"`
 		} `json:"rows"`
 		Edges []struct {
-			From  string `json:"from"`
-			To    string `json:"to"`
-			Kind  string `json:"kind"`
-			Lines []int  `json:"lines"`
+			From   string `json:"from"`
+			To     string `json:"to"`
+			Kind   string `json:"kind"`
+			Lines  []int  `json:"lines"`
+			Status string `json:"status"`
 		} `json:"edges"`
 		Truncated bool `json:"truncated"`
 		Tests     []struct {

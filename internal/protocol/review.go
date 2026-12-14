@@ -56,23 +56,6 @@ func (p OpenParams) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-var _ json.Marshaler = OpenParams{}
-
-func (p OpenParams) MarshalJSON() ([]byte, error) {
-	data, err := json.Marshal(struct {
-		Repo      map[string]string `json:"repo"`
-		Fetch     string            `json:"fetch,omitempty"`
-		Base      string            `json:"base"`
-		Head      string            `json:"head"`
-		Languages []string          `json:"languages,omitempty"`
-		Ignore    []string          `json:"ignore,omitempty"`
-	}{map[string]string{"path": p.RepoPath}, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore})
-	if err != nil {
-		return nil, fmt.Errorf("encoding review/open params: %w", err)
-	}
-	return data, nil
-}
-
 func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	var wire struct {
 		Repo      *map[string]json.RawMessage `json:"repo"`

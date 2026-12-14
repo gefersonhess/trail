@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -42,7 +43,7 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 		}))
 		return
 	}
-	paths := toPaths(id, impact)
+	paths := toPaths(id, impact, addedLines(rv, impact))
 	log.Info("walk.done", "paths", len(paths.Paths), "context", len(paths.Nodes))
 	s.send(ctx, protocol.Notify(protocol.NotifyPaths, paths))
 }
@@ -134,7 +135,27 @@ func (s *session) reporter(ctx context.Context, id protocol.ReviewID, language s
 	}
 }
 
-func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
+// addedLines is, for each node, the head lines of its file the change
+// added or rewrote: where a call is new.
+func addedLines(rv *review, impact core.Impact) map[core.NodeID]map[int]bool {
+	byFile := map[string]map[int]bool{}
+	for _, f := range rv.files {
+		set := map[int]bool{}
+		for _, h := range f.Hunks {
+			for l := int(h.New.Start); l < int(h.New.Start)+h.New.Count; l++ {
+				set[l] = true
+			}
+		}
+		byFile[f.Path] = set
+	}
+	out := map[core.NodeID]map[int]bool{}
+	for _, n := range append(slices.Clone(rv.nodes), impact.Context...) {
+		out[n.ID] = byFile[n.Path]
+	}
+	return out
+}
+
+func toPaths(id protocol.ReviewID, impact core.Impact, added map[core.NodeID]map[int]bool) protocol.Paths {
 	batch := protocol.Paths{
 		Review: id,
 		Final:  true,
@@ -156,12 +177,20 @@ func toPaths(id protocol.ReviewID, impact core.Impact) protocol.Paths {
 			path.Rows = append(path.Rows, protocol.Row{Node: string(r.Node), Depth: r.Depth, Join: r.Join})
 		}
 		for _, e := range p.Edges {
-			path.Edges = append(path.Edges, protocol.Edge{
-				From:  string(e.From),
-				To:    string(e.To),
-				Kind:  protocol.EdgeKind(e.Kind.String()),
-				Lines: lines(e.Lines),
-			})
+			edge := protocol.Edge{
+				From:   string(e.From),
+				To:     string(e.To),
+				Kind:   protocol.EdgeKind(e.Kind.String()),
+				Lines:  lines(e.Lines),
+				Status: protocol.EdgeUnchanged,
+			}
+			for _, l := range edge.Lines {
+				if added[e.From][l] {
+					edge.Status = protocol.EdgeAdded
+					break
+				}
+			}
+			path.Edges = append(path.Edges, edge)
 		}
 		for _, c := range p.Tests {
 			path.Tests = append(path.Tests, protocol.TestCall{Test: string(c.Test), Calls: string(c.Calls), Lines: lines(c.Lines)})
