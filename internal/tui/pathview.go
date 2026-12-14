@@ -45,7 +45,11 @@ type pathView struct {
 	// trim folds away what a step shows outside its function, or the
 	// unchanged runs of a whole file.
 	trim bool
-	side bool
+	// built are the lines last built for the step, and builtFor what
+	// they were built from.
+	built    []diffLine
+	builtFor linesKey
+	side     bool
 	// visual is the line a V selection started at, or -1.
 	visual int
 	back   []jump
@@ -148,23 +152,39 @@ func (pv *pathView) current() step {
 	return step{}
 }
 
-// lines are the diff lines the view shows for the current step.
+// lines are the diff lines the view shows for the current step. They are
+// built once for each step, diff and fold, since drawing a frame and
+// answering a key each ask for them several times.
 func (r *review) lines(a *App) []diffLine {
 	st := r.pv.current()
 	doc := r.diffs[st.file]
 	if doc == nil {
 		return []diffLine{}
 	}
-	folding := a.foldUnchanged()
-	if st.node != nil {
+	key := linesKey{doc: doc, node: st.node, trim: r.pv.trim, fold: a.foldUnchanged()}
+	if r.pv.built != nil && r.pv.builtFor == key {
+		return r.pv.built
+	}
+	var out []diffLine
+	switch {
+	case st.node != nil:
 		// A step shows its whole file, its function in full and the rest
 		// dimmed, or folded away with o.
-		return doc.zen(st.node, r.pv.trim)
+		out = doc.zen(st.node, r.pv.trim)
+	case key.fold != r.pv.trim:
+		out = fold(doc.lines)
+	default:
+		out = doc.lines
 	}
-	if folding != r.pv.trim {
-		return fold(doc.lines)
-	}
-	return doc.lines
+	r.pv.built, r.pv.builtFor = out, key
+	return out
+}
+
+// linesKey is what a step's lines are built from.
+type linesKey struct {
+	doc        *diffDoc
+	node       *protocol.Node
+	trim, fold bool
 }
 
 func (a *App) foldUnchanged() bool {
@@ -710,8 +730,9 @@ func expand(s string) string {
 // sideBySide draws the lines as difftastic lined them up: each of the
 // server's rows is one pair, and a side with no line in the row is filled
 // with ╱. A run of changed lines pairs by row; unchanged lines and folds
-// sit on both sides.
-func (r *review) sideBySide(a *App, dl []diffLine, w, from, to int) []string {
+// sit on both sides. It pairs only the h rows from the top of the view: a
+// whole long file took most of a frame.
+func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string {
 	s := a.styles
 	half := (w - 1) / 2
 	doc := r.diffs[r.pv.current().file]
@@ -723,7 +744,7 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, from, to int) []string {
 		at          int
 	}
 	var pairs []pair
-	for i := 0; i < len(dl); {
+	for i := min(r.pv.top, len(dl)); i < len(dl) && len(pairs) < h; {
 		if dl[i].kind != lineDel && dl[i].kind != lineAdd {
 			l := dl[i]
 			p := pair{right: &dl[i], at: i}
@@ -763,10 +784,7 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, from, to int) []string {
 	file := r.pv.current().file
 	filler := s.faint.Render(strings.Repeat("╱", max(half, 0)))
 	var out []string
-	for _, p := range pairs {
-		if p.at < r.pv.top {
-			continue
-		}
+	for _, p := range pairs[:min(len(pairs), h)] {
 		cur := p.at == r.pv.cursor
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
 		left, right := filler, filler

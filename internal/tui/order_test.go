@@ -67,7 +67,7 @@ func scripted(t *testing.T, in io.Reader, out io.WriteCloser) {
 	}
 }
 
-func reply(t *testing.T, w io.Writer, line string) {
+func reply(t testing.TB, w io.Writer, line string) {
 	t.Helper()
 	_, err := io.WriteString(w, line+"\n")
 	require.NoError(t, err)
