@@ -181,19 +181,16 @@ func (r *review) resumeLines(a *App, height int) []string {
 	s := a.styles
 	w := a.width
 	st := func(name string) boxState { return a.state("card", cardPanes, name) }
-	lines := []string{"", s.title.Render("  "+r.title()) + s.muted.Render("   "+strings.Join(r.meta(), " · ")), ""}
+	head := []string{"", s.title.Render("  "+r.title()) + s.muted.Render("   "+strings.Join(r.meta(), " · ")), ""}
+	// The boxes under the graph are drawn first, so the graph can take the
+	// height they leave.
+	var lines []string
 
-	body := r.changeLines(a)
-	const shown = 12
-	r.card.top = min(r.card.top, max(len(body)-shown, 0))
-	end := min(r.card.top+shown, len(body))
-	rows := append([]string{r.tabsLine(a), ""}, body[r.card.top:end]...)
-	if end < len(body) {
-		rows = append(rows, s.muted.Render(fmt.Sprintf("and %d more lines: j to scroll", len(body)-end)))
+	cols := split(w, 2, 1, 1)
+	half, right := cols[0], cols[1]
+	if w < narrowBelow {
+		half, right = w, w
 	}
-	lines = append(lines, a.render(box{title: "what this changes", tone: toneStructure, rows: rows, keys: cardPanes[0].keys}, w, st("what this changes"))...)
-
-	half := (w - 2) / 2
 	var why []string
 	if r.stored != nil && r.stored.Reason != "" {
 		why = append(why, wrapIn(s.body, r.stored.Reason, half-4)...)
@@ -222,16 +219,19 @@ func (r *review) resumeLines(a *App, height int) []string {
 	}
 	where := []string{s.body.Render(strings.Join(stopped, " · "))}
 	for _, l := range r.attention() {
-		where = append(where, wrapIn(s.warn, l, half-4)...)
+		where = append(where, wrapIn(s.warn, l, right-4)...)
 	}
-	if since := r.sinceLines(a); len(since) > 0 {
+	if since := r.sinceLines(a, right-4); len(since) > 0 {
 		where = append(where, "", s.muted.Render("since then"))
 		where = append(where, since...)
 	}
-	lines = append(lines, a.beside(2,
-		a.render(box{title: "why you're here", tone: toneContext, rows: why, keys: cardPanes[1].keys}, half, st("why you're here")),
-		a.render(box{title: "where you stopped", tone: toneContext, rows: where, keys: cardPanes[2].keys}, w-half-2, st("where you stopped")),
-	)...)
+	whyBox := a.render(box{title: "why you're here", tone: toneContext, rows: why, keys: cardPanes[1].keys}, half, st("why you're here"))
+	whereBox := a.render(box{title: "where you stopped", tone: toneContext, rows: where, keys: cardPanes[2].keys}, right, st("where you stopped"))
+	if w < narrowBelow {
+		lines = append(append(lines, whyBox...), whereBox...)
+	} else {
+		lines = append(lines, a.beside(2, whyBox, whereBox)...)
+	}
 	ai := r.aiLines(a)
 	if r.askInput != nil {
 		ai = append(ai, "", s.accentBold.Render("ask  ")+r.askInput.View(), s.muted.Render("⏎ ask · esc cancel"))
@@ -239,6 +239,18 @@ func (r *review) resumeLines(a *App, height int) []string {
 	lines = append(lines, a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
 		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))...)
 	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ask the ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
+	body := r.changeLines(a)
+	// The graph box's frame, tabs line and blank take 5 lines, the "and n
+	// more" line one more; a short window still shows 12.
+	shown := max(height-len(head)-len(lines)-6, 12)
+	r.card.top = min(r.card.top, max(len(body)-shown, 0))
+	end := min(r.card.top+shown, len(body))
+	rows := append([]string{r.tabsLine(a), ""}, body[r.card.top:end]...)
+	if end < len(body) {
+		rows = append(rows, s.muted.Render(fmt.Sprintf("and %d more lines: j to scroll", len(body)-end)))
+	}
+	graph := a.render(box{title: "what this changes", tone: toneStructure, rows: rows, keys: cardPanes[0].keys}, w, st("what this changes"))
+	lines = append(append(head, graph...), lines...)
 	return scrollTo(lines, 0, height)
 }
 
@@ -331,7 +343,7 @@ func (r *review) changeLines(a *App) []string {
 			case e.Before != "":
 				text = e.Before
 			}
-			lines = append(lines, style.Render("  "+mark+" ")+s.body.Render(clip(text, a.width-6)))
+			lines = append(lines, style.Render("  "+mark+" ")+s.body.Render(clip(text, a.width-10)))
 			where := e.Path
 			if e.Line > 0 {
 				where = fmt.Sprintf("%s:%d", e.Path, e.Line)
@@ -340,7 +352,7 @@ func (r *review) changeLines(a *App) []string {
 				where = "breaking · " + where
 			}
 			if e.Change == "changed" && e.Before != "" && kind == "api" {
-				lines = append(lines, s.faint.Render("      was "+clip(e.Before, a.width-12)))
+				lines = append(lines, s.faint.Render("      was "+clip(e.Before, a.width-14)))
 			}
 			lines = append(lines, s.muted.Render("    "+where))
 		}
@@ -488,7 +500,7 @@ func (r *review) graphLines(a *App) []string {
 
 // sinceLines are the commits after the head the reviewer last reviewed,
 // newest first; review/commits lists them oldest first.
-func (r *review) sinceLines(a *App) []string {
+func (r *review) sinceLines(a *App, w int) []string {
 	s := a.styles
 	head := r.state.ReviewedHead
 	if head == "" || r.opened == nil || head == r.opened.Commits.Head {
@@ -502,7 +514,7 @@ func (r *review) sinceLines(a *App) []string {
 			found = true
 			break
 		}
-		lines = append(lines, s.muted.Render("  "+c.Short+" ")+s.body.Render(clip(c.Subject, a.width-14)))
+		lines = append(lines, s.muted.Render("  "+c.Short+" ")+s.body.Render(clip(c.Subject, w-lipgloss.Width(c.Short)-3)))
 	}
 	if !found && r.commits != nil {
 		return append([]string{s.warn.Render("  the branch was rewritten since " + short(head) + ": every commit is new")}, lines...)

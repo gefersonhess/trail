@@ -277,11 +277,20 @@ func (a *App) pathsLine() string {
 func (a *App) helpLines() []string {
 	s := a.styles
 	lines := []string{"", s.title.Render("  Keys")}
+	// keyW lines every section's descriptions up in one column: two cells
+	// past the longest key on the screen.
+	keyW := 0
+	var sections []func()
 	section := func(name string, keys [][2]string) {
-		lines = append(lines, "", s.accentBold.Render("  "+name))
 		for _, k := range keys {
-			lines = append(lines, s.body.Render(fmt.Sprintf("  %-18s", k[0]))+s.muted.Render(k[1]))
+			keyW = max(keyW, lipgloss.Width(k[0]))
 		}
+		sections = append(sections, func() {
+			lines = append(lines, "", s.accentBold.Render("  "+name))
+			for _, k := range keys {
+				lines = append(lines, s.body.Render("  "+cell(k[0], keyW+2, false))+s.muted.Render(clip(k[1], a.width-keyW-4)))
+			}
+		})
 	}
 	if a.screen == screenInbox {
 		section("inbox", [][2]string{
@@ -346,6 +355,9 @@ func (a *App) helpLines() []string {
 			})
 		case viewThreads, viewCommits, viewMap, viewUnset:
 		}
+	}
+	for _, draw := range sections {
+		draw()
 	}
 	return lines
 }

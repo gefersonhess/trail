@@ -111,6 +111,22 @@ func keyHints(s styles, keys [][2]string, sep string) string {
 	return strings.Join(parts, s.muted.Render(sep))
 }
 
+// besideOrStacked lays boxes side by side, two cells apart, or one under
+// another in a window under narrowBelow.
+func (a *App) besideOrStacked(w int, boxes ...[]string) []string {
+	if len(boxes) == 0 {
+		return nil
+	}
+	if w >= narrowBelow {
+		return a.beside(2, boxes...)
+	}
+	var out []string
+	for _, b := range boxes {
+		out = append(out, b...)
+	}
+	return out
+}
+
 // beside lays out columns of lines left to right, gap cells apart, each
 // column as wide as its widest line.
 func (a *App) beside(gap int, columns ...[]string) []string {

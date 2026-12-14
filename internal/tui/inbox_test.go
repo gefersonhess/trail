@@ -3,10 +3,13 @@ package tui_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -127,4 +130,37 @@ func TestInbox_BoxesAndRepositories(t *testing.T) {
 
 	assert.Contains(t, view, "Bump gRPC to 1.71")
 	assert.NotContains(t, view, "Store user emails on signup", "accounts/api is filtered out")
+}
+
+// A pull request's age ends in the same column whatever its repository's
+// name, and the screen never draws past the window.
+func TestInbox_LongRepositoryNames(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	now := time.Now()
+	require.NoError(t, db.PutPulls(context.Background(), "github.concur.com", "strat/go-tenant-routing-datasource", []store.Pull{
+		{Number: 1042, Title: "Route tenants by region with a fallback to the default datasource", Section: store.SectionWaiting,
+			Badge: "new", Reason: "requested by marta", UpdatedAt: now.Add(-5 * time.Minute)},
+	}))
+	require.NoError(t, db.PutPulls(context.Background(), "github.concur.com", "strat/kms-lite", []store.Pull{
+		{Number: 7, Title: "Fix", Section: store.SectionWaiting, Badge: "new", Reason: "requested by jonas", UpdatedAt: now.Add(-3 * time.Hour)},
+	}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "requested by jonas")
+	view := ansi.Strip(quit(t, tm))
+
+	ends := map[string]int{}
+	for _, line := range strings.Split(view, "\n") {
+		assert.LessOrEqual(t, lipgloss.Width(line), 120, "%q", line)
+		for _, age := range []string{"5m", "3h"} {
+			if i := strings.Index(line, " "+age+" "); i >= 0 && strings.Contains(line, "#") {
+				ends[age] = lipgloss.Width(line[:i+1+len(age)])
+			}
+		}
+	}
+	require.Len(t, ends, 2, view)
+	assert.Equal(t, ends["5m"], ends["3h"], view)
+	assert.Contains(t, view, "datasource #1042", "the end of a long name says the most")
 }
