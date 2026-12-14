@@ -432,7 +432,7 @@ func (r *review) openNode(a *App, id string) tea.Cmd {
 		}
 	}
 	n := r.nodes[id]
-	steps := []step{{node: &n, file: n.Path}}
+	steps := []step{{node: &n, file: n.Path, row: -1}}
 	r.pv = pathView{title: n.Short, steps: steps, visual: -1}
 	r.view = viewPath
 	return r.goStep(a, 0)

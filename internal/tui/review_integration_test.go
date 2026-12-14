@@ -98,7 +98,7 @@ func TestReview_CommentAndSend(t *testing.T) {
 	waitForText(t, tm, "question comment")
 	tm.Type("does the tax round down")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
-	waitForText(t, tm, "● question")
+	waitForText(t, tm, "● your question · line")
 	tm.Send(runes("-"))
 	tm.Send(runes("S"))
 	waitForText(t, tm, "send the review")
@@ -296,4 +296,44 @@ func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {
 	require.NotNil(t, p.Size)
 	assert.Equal(t, store.Size{Head: "abc", Paths: 1, Changes: 1, Untested: 1}, *p.Size)
 	assert.Empty(t, p.SeenHead, "measuring isn't looking at it")
+}
+
+// An AI finding shows in a box under its line in the path view; tab focuses
+// it, and y there makes it a draft comment.
+func TestReview_FindingUnderItsLine(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	agent := func(context.Context, config.Agent, string) (string, error) {
+		return `{"overview": "Total adds tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentClaude}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("g"))
+	tm.Send(runes("c"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Should tax round down?")
+	tm.Send(runes("R"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "◆ ai · line 14")
+	tm.Send(runes("j"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "this line  y make it my comment")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "ctrl+s save")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● your question · line 14")
+	quit(t, tm)
+
+	st, err := db.ReviewState(context.Background(), store.LocalKey(repo, "main", "feature"))
+	require.NoError(t, err)
+	require.Len(t, st.Comments, 1)
+	assert.Equal(t, "Should tax round down?", st.Comments[0].Body)
+	assert.Equal(t, 14, st.Comments[0].Line)
 }

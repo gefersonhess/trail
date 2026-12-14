@@ -340,7 +340,9 @@ func (a *App) layout() (string, []pane) {
 			return "card", cardPanes
 		case viewOverview:
 			return "overview", r.overviewPanes()
-		case viewPath, viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+		case viewPath:
+			return "path", r.pathPanes(a)
+		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
 		}
 	}
 	return "", nil

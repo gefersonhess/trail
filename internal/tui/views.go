@@ -87,6 +87,9 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	case viewOverview:
 		return r.overviewKey(a, cmd), true
 	case viewPath:
+		if cmd, ok := r.pathFocusKey(a, cmd); ok {
+			return cmd, true
+		}
 		return r.pathKey(a, cmd, n), true
 	case viewThreads:
 		return r.threadsKey(a, cmd), true
@@ -169,7 +172,7 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 			return cmd
 		}
 	}
-	r.pv = pathView{title: path, steps: []step{{file: path}}, visual: -1, whole: true, cursorTo: line}
+	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, whole: true, cursorTo: line}
 	r.view = viewPath
 	return r.goStep(a, 0)
 }
