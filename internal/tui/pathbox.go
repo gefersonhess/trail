@@ -251,7 +251,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 	st := pv.current()
 	doc := r.diffs[st.file]
 	if doc == nil {
-		msg := "loading " + st.file
+		msg := "difftastic is lining up " + st.file
 		if f, ok := r.files[st.file]; ok && f.Binary {
 			msg = st.file + " is binary"
 		}

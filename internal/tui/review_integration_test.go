@@ -4,6 +4,7 @@ package tui_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -388,6 +389,62 @@ func TestReview_SideBySideFromTheConfig(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "│  14 +")
 	quit(t, tm)
+}
+
+// A step in a file already loaded opens on its own function, not at the
+// top of the file: ]s from Checkout to Total in the same file scrolls Total's
+// change into view, and [s brings Checkout's back.
+func TestReview_StepInALoadedFileOpensOnItsChange(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("difft"); err != nil {
+		t.Skip("needs difftastic's difft on PATH")
+	}
+	repo := longFileRepo(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "return Total(items) + 1")
+	tm.Send(runes("]"))
+	tm.Send(runes("s"))
+	waitForText(t, tm, "return sum + sum/10")
+	tm.Send(runes("["))
+	tm.Send(runes("s"))
+	waitForText(t, tm, "return Total(items) + 1")
+	quit(t, tm)
+}
+
+// longFileRepo has Checkout and Total in one file, apart by more than a
+// screen, both changed: Checkout calls Total.
+func longFileRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+	}
+	var filler strings.Builder
+	for i := range 60 {
+		fmt.Fprintf(&filler, "\n// Pad%d is padding.\nfunc Pad%d() {}\n", i, i)
+	}
+	src := func(checkout, total string) string {
+		return "package shop\n\n// Checkout charges.\nfunc Checkout(items []int) int {\n\treturn " + checkout + "\n}\n" + filler.String() +
+			"\n// Total adds.\nfunc Total(items []int) int {\n\tsum := 0\n\tfor _, i := range items {\n\t\tsum += i\n\t}\n\treturn " + total + "\n}\n"
+	}
+	git("init", "-q", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/shop\n\ngo 1.22\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shop.go"), []byte(src("Total(items)", "sum")), 0o600))
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "feature")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shop.go"), []byte(src("Total(items) + 1", "sum + sum/10")), 0o600))
+	git("commit", "-q", "-am", "feature")
+	return dir
 }
 
 // An AI finding shows in a box under its line in the path view; tab focuses

@@ -210,8 +210,10 @@ and **tests**: the tests calling this step, and the changes no test
 reaches. In the graph, `j` `k` move between functions and `⏎` shows one.
 
 The diff is difftastic's, drawn the way `difft` draws it, and its box names
-the engine (`· difftastic`, or `· line diff` when the server fell back). A
-step shows its whole file: the function in full, the rest faded; `o` folds
+the engine (`· difftastic`, or `· line diff` when the server fell back).
+Opening a path asks for all its files at once, so later steps are ready. A
+step shows its whole file, scrolled to its function: the function in full,
+the rest faded; `o` folds
 the faded code away. Only the tokens difftastic marks are in colour, bold
 green or red, and only lines with some get `+` or `-`; a change that is
 only formatting shows as unchanged. The unified view numbers the old and

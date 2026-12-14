@@ -87,7 +87,20 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	}
 	r.pv = pathView{title: fmt.Sprintf("path %d · %s", i+1, r.pathName(p)), pathID: p.ID, path: &paths[i], steps: steps, visual: -1, side: a.sideBySide()}
 	r.view = viewPath
-	return r.goStep(a, min(at, max(len(steps)-1, 0)))
+	return tea.Batch(r.goStep(a, min(at, max(len(steps)-1, 0))), r.prefetch(a))
+}
+
+// prefetch asks for the diffs of the open path's other files, so a step in
+// them opens without waiting for difftastic. The server answers requests
+// concurrently, and goStep asked for the current file first.
+func (r *review) prefetch(a *App) tea.Cmd {
+	var cmds []tea.Cmd
+	for _, st := range r.pv.steps {
+		if cmd := a.loadDiff(st.file); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 // openFiles opens a group of files, starting at one.
@@ -174,12 +187,12 @@ func (a *App) seenOnScroll() bool {
 }
 
 func (pv *pathView) firstChange(a *App, r *review) {
+	defer pv.center(a, r)
 	lines := r.lines(a)
 	if pv.cursorTo > 0 && len(lines) > 0 {
 		for i, l := range lines {
 			if l.new >= pv.cursorTo && l.kind != lineDel {
 				pv.cursor, pv.cursorTo = i, 0
-				pv.clamp(a)
 				return
 			}
 		}
@@ -202,6 +215,31 @@ func (pv *pathView) firstChange(a *App, r *review) {
 // status line and the call chain above the diff.
 func (a *App) bodyHeight() int {
 	return max(a.height-3, 1)
+}
+
+// center scrolls a step's function into view once the cursor is in it:
+// the function's first line near the top, a few faded lines above it, when
+// the function fits; else the cursor's line a third of the way down.
+func (pv *pathView) center(a *App, r *review) {
+	lines := r.lines(a)
+	if len(lines) == 0 {
+		return
+	}
+	pv.cursor = max(0, min(pv.cursor, len(lines)-1))
+	h := a.bodyHeight()
+	start, end := pv.cursor, pv.cursor
+	for start > 0 && !lines[start-1].dim {
+		start--
+	}
+	for end+1 < len(lines) && !lines[end+1].dim {
+		end++
+	}
+	if end-start+1 <= h-foldContext {
+		pv.top = max(start-foldContext, 0)
+	} else {
+		pv.top = max(pv.cursor-h/3, 0)
+	}
+	pv.clamp(a)
 }
 
 func (pv *pathView) clamp(a *App) {
