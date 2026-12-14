@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/store"
@@ -401,13 +402,14 @@ func (r *review) sendLines(a *App, height int) []string {
 	if body == "" {
 		body = "no overall comment (b to write one)"
 	}
-	lines = append(lines, s.muted.Render("  "+clip(firstLine(body), a.width-4)), "")
+	lines = append(lines, s.muted.Render("  "+clip(firstLine(body), min(a.width-4, proseMax))), "")
 	unsent := r.unsent()
 	if len(unsent) == 0 {
 		lines = append(lines, s.muted.Render("  no comments waiting to be sent"))
 	}
 	header := len(lines)
-	for i, idx := range unsent {
+	cells := make([][]string, 0, len(unsent))
+	for _, idx := range unsent {
 		c := r.state.Comments[idx]
 		box := "☑"
 		if c.Unselected {
@@ -417,12 +419,18 @@ func (r *review) sendLines(a *App, height int) []string {
 		if c.ReplyTo != "" {
 			what = "reply"
 		}
+		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), firstLine(c.Body)})
+	}
+	// One space after the box, two between the other columns, as the gaps
+	// columns counts them.
+	widths := columns(cells, a.width-1, 3, 2)
+	for i, row := range cells {
 		style := s.body
 		if i == r.send.at {
 			style = s.cursor
 		}
-		text := fmt.Sprintf("  %s %-8s %s:%d  %s", box, what, c.Path, c.Line, firstLine(c.Body))
-		lines = append(lines, a.fill(style.Render(clip(text, a.width)), style))
+		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
+		lines = append(lines, a.fill(style.Render("  "+row[0]+" "+cell(row[1], widths[1], false)+"  "+where+"  "+clip(row[3], widths[3])), style))
 	}
 	lines = append(lines, "")
 	switch {
@@ -501,6 +509,11 @@ func (r *review) commitsLines(a *App, height int) []string {
 		return append(lines, s.muted.Render("  reading the commits"))
 	}
 	header := len(lines)
+	authorW := 0
+	for _, c := range r.commits {
+		authorW = max(authorW, lipgloss.Width(c.Author))
+	}
+	authorW = min(authorW, max(a.width/4, 8))
 	for i, c := range r.commits {
 		style := s.body
 		inMark := r.cl.marking && i >= min(r.cl.mark, r.cl.at) && i <= max(r.cl.mark, r.cl.at)
@@ -510,7 +523,7 @@ func (r *review) commitsLines(a *App, height int) []string {
 		case inMark:
 			style = s.selected
 		}
-		text := fmt.Sprintf("  %s  %-14s %s", c.Short, clip(c.Author, 14), c.Subject)
+		text := "  " + c.Short + "  " + cell(c.Author, authorW, false) + "  " + c.Subject
 		lines = append(lines, a.fill(style.Render(clip(text, a.width)), style))
 	}
 	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · - back"))
@@ -545,8 +558,13 @@ func (r *review) mapLines(a *App, height int) []string {
 			}
 			byPkg[n.Package] = append(byPkg[n.Package], n.Short+statusMark(n.Status))
 		}
+		pkgW := 0
 		for _, pkg := range order {
-			text := fmt.Sprintf("     %-24s %s", clip(pkg, 24), strings.Join(byPkg[pkg], " › "))
+			pkgW = max(pkgW, lipgloss.Width(pkg))
+		}
+		pkgW = min(pkgW, max(a.width/3, 8))
+		for _, pkg := range order {
+			text := "     " + cell(clipLeft(pkg, pkgW), pkgW, false) + "  " + strings.Join(byPkg[pkg], " › ")
 			if i == r.mp.at {
 				lines = append(lines, s.body.Render(clip(text, a.width)))
 			} else {

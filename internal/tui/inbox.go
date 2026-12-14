@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -21,8 +22,6 @@ import (
 // refreshEvery is how often the app checks the store for trail watch's
 // writes: a cheap read of one row.
 const refreshEvery = time.Second
-
-const sidebarWidth = 34
 
 type inbox struct {
 	pulls   []store.Pull
@@ -295,21 +294,25 @@ func (a *App) inboxLines(height int) []string {
 			counts[sectionOf(p)]++
 		}
 	}
+	sideW := sidebarWidth(a.width)
 	var sections []string
 	for i, sec := range store.Sections {
 		n := fmt.Sprint(counts[sec])
-		text := fmt.Sprintf("%s%-*s%s", map[bool]string{true: "▸ ", false: "  "}[i == in.section], sidebarWidth-8-len(n), sectionNames[sec], n)
+		text := sideRow(i == in.section, "", sectionNames[sec], n, sideW-4)
 		if i == in.section {
 			sections = append(sections, s.activeRow.Render(text))
 		} else {
 			sections = append(sections, s.body.Render(text))
 		}
 	}
-	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sidebarWidth, a.state("inbox", inboxPanes, "inbox"))
-	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(), keys: inboxPanes[2].keys},
-		sidebarWidth, a.state("inbox", inboxPanes, "repositories"))...)
+	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sideW, a.state("inbox", inboxPanes, "inbox"))
+	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys},
+		sideW, a.state("inbox", inboxPanes, "repositories"))...)
 
-	mainW := a.width - sidebarWidth - 1
+	mainW := a.width - sideW - 1
+	if a.width < narrowBelow {
+		mainW = a.width
+	}
 	sec := store.Sections[in.section]
 	hint := map[store.Section]string{
 		store.SectionWaiting:   "leaves when your threads are resolved and you've seen the last push",
@@ -344,7 +347,25 @@ func (a *App) inboxLines(height int) []string {
 	}
 	main := a.render(box{title: sectionNames[sec], tag: tag, tone: toneStructure, rows: rows, keys: inboxPanes[0].keys},
 		mainW, a.state("inbox", inboxPanes, "pull requests"))
+	if a.width < narrowBelow {
+		switch focus, _ := a.focusOf("inbox", inboxPanes); focus.name {
+		case "inbox", "repositories":
+			return side
+		}
+		return main
+	}
 	return a.beside(1, side, main)
+}
+
+// sideRow is one line of a sidebar, w cells wide: the marker, the indent,
+// the name cut to fit keeping its end, and the count at the right edge.
+func sideRow(on bool, indent, name, count string, w int) string {
+	mark := "  "
+	if on {
+		mark = "▸ "
+	}
+	nameW := max(w-2-len(indent)-lipgloss.Width(count)-1, 1)
+	return mark + indent + cell(clipLeft(name, nameW), nameW, false) + " " + count
 }
 
 // repoChoice is one line of the repositories box: all of them, a host's
@@ -425,7 +446,7 @@ func (a *App) repoName() string {
 	return a.inbox.repo.repo
 }
 
-func (a *App) repoRows() []string {
+func (a *App) repoRows(w int) []string {
 	s := a.styles
 	open := map[[2]string]int{}
 	all := 0
@@ -446,18 +467,22 @@ func (a *App) repoRows() []string {
 			if errs[c.host] != "" {
 				dot = s.danger.Render("●")
 			}
-			rows = append(rows, "", dot+" "+s.title.Render(clip(c.host, sidebarWidth-8)))
+			rows = append(rows, "", dot+" "+s.title.Render(clip(c.host, w-2)))
 			if e := errs[c.host]; e != "" {
-				rows = append(rows, s.danger.Render("  "+clip(e, sidebarWidth-8)))
+				rows = append(rows, s.danger.Render("  "+clip(e, w-2)))
 			}
 			continue
 		}
 		name, n := "all repositories", all
 		if c.repo != "" {
-			name, n = "  "+c.repo, open[[2]string{c.host, c.repo}]
+			name, n = c.repo, open[[2]string{c.host, c.repo}]
 		}
 		on := c == a.inbox.repo
-		text := fmt.Sprintf("%s%-*s%d", map[bool]string{true: "▸ ", false: "  "}[on], sidebarWidth-8-len(fmt.Sprint(n)), clip(name, sidebarWidth-10), n)
+		indent := ""
+		if c.repo != "" {
+			indent = "  "
+		}
+		text := sideRow(on, indent, name, fmt.Sprint(n), w)
 		if on {
 			rows = append(rows, s.activeRow.Render(text))
 		} else {
@@ -489,22 +514,36 @@ func (a *App) pullLines(p store.Pull, current bool, w int) []string {
 		mark = "◌"
 	}
 	edge := style.Foreground(bar).Render("▌")
-	badge := style.Foreground(bar).Render(fmt.Sprintf(" %s %-9s ", mark, clip(p.Badge, 9)))
-	where := fmt.Sprintf("  %s #%d · %s", p.Repo, p.Number, p.Host)
+	badge := style.Foreground(bar).Render(" " + mark + " " + cell(clip(p.Badge, 9), 9, false) + " ")
 	age := ago(p.UpdatedAt)
-	first := edge + badge + style.Bold(true).Render(clip(p.Title, w/2)) + style.Foreground(s.p.Muted).Render(clip(where, w/2))
-	if pad := w - lipgloss.Width(first) - len(age); pad > 0 {
-		first += style.Render(strings.Repeat(" ", pad))
+	ageW := max(lipgloss.Width(age), 3)
+	// The title takes what the repository and the age leave. Where it is gets
+	// at most half: the host gives way first, then the repository's name,
+	// keeping its end.
+	rest := w - lipgloss.Width(edge) - lipgloss.Width(badge) - ageW - 2
+	number := fmt.Sprintf(" #%d", p.Number)
+	half := rest / 2
+	where := clipLeft(p.Repo, max(half-lipgloss.Width(number), 4)) + number
+	if host := " · " + p.Host; lipgloss.Width(where+host) <= half {
+		where += host
 	}
-	first += style.Foreground(s.p.Muted).Render(age)
-	reason := style.Foreground(s.p.Muted).Render(clip(p.Reason, w-14))
+	titleW := max(rest-lipgloss.Width(where)-2, 1)
+	first := edge + badge +
+		style.Bold(true).Render(cell(p.Title, titleW, false)) +
+		style.Foreground(s.p.Muted).Render("  "+where) +
+		style.Render("  ") +
+		style.Foreground(s.p.Muted).Render(cell(age, ageW, true))
+	// The reason starts under the title and, with what follows it, ends at
+	// the box's edge.
+	indent := lipgloss.Width(badge)
+	reason := style.Foreground(s.p.Muted).Render(p.Reason)
 	if p.Checks == "failure" && p.Section != store.SectionYours {
 		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Danger).Render("checks failing")
 	}
 	if size := a.sizeText(p); size != "" {
 		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Info).Render(size)
 	}
-	second := edge + style.Render(strings.Repeat(" ", 12)) + reason
+	second := edge + style.Render(spaces(indent)) + ansi.Truncate(reason, max(w-lipgloss.Width(edge)-indent, 1), "…")
 	if pad := w - lipgloss.Width(second); pad > 0 {
 		second += style.Render(strings.Repeat(" ", pad))
 	}

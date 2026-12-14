@@ -618,7 +618,7 @@ func commentBody(c store.Comment) string {
 func (r *review) popupView(a *App, width, height int) string {
 	s := a.styles
 	p := r.popup
-	w := min(width-8, 100)
+	w := min(width-8, proseMax)
 	var body []string
 	switch p.kind {
 	case popupText:

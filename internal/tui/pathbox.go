@@ -9,10 +9,6 @@ import (
 	"github.com/gefersonhess/trail/internal/store"
 )
 
-// sidebarFrom is the window width below which the path view leaves out its
-// graph and tests, so the code keeps at least 80 columns.
-const sidebarFrom = 120
-
 // pathPanes are the path view's boxes: the diff first, so it has the focus
 // when a path opens, and "this line" while the cursor's line has a comment,
 // a thread or an AI finding under it.
@@ -21,7 +17,7 @@ func (r *review) pathPanes(a *App) []pane {
 	if keys := r.lineKeys(a); len(keys) > 0 {
 		panes = append(panes, pane{name: "this line", row: 1, col: 1, keys: keys})
 	}
-	if a.width >= sidebarFrom {
+	if a.width >= fullFrom {
 		panes = append(panes,
 			pane{name: "graph", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"⏎", "show it"}}},
 			pane{name: "tests", row: 1, col: 0, keys: [][2]string{{"]s", "next step"}}})
@@ -167,9 +163,9 @@ func (r *review) pathLines(a *App, height int) []string {
 	}
 	w := a.width
 	var side []string
-	if w >= sidebarFrom {
+	if w >= fullFrom {
 		side = r.sideBoxes(a, st, keys)
-		w -= sidebarWidth + 1
+		w -= sidebarWidth(a.width) + 1
 	}
 	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
 	diff := a.render(box{title: r.chain(), tag: r.pv.current().file, tone: toneStructure,
@@ -187,6 +183,7 @@ func (r *review) pathLines(a *App, height int) []string {
 func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [][2]string) []string {
 	s := a.styles
 	pv := &r.pv
+	sideW := sidebarWidth(a.width)
 	current := graphRef{path: r.pathIndex(), row: -1}
 	if pv.at < len(pv.steps) {
 		current.row = pv.steps[pv.at].row
@@ -212,7 +209,7 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 	rows := append([]string{s.muted.Render(r.pathTag())}, "")
 	rows = append(rows, graph...)
 	rows = append(rows, "", s.muted.Render("+ added ~ changed ! breaking"), s.ok.Render("─▶")+s.muted.Render(" new call  ↑ above"))
-	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sidebarWidth, st("graph"))
+	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sideW, st("graph"))
 
 	var tests []string
 	if cur := pv.current(); cur.node != nil && pv.path != nil {
@@ -230,10 +227,10 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 		}
 		if len(untested) > 0 {
 			tests = append(tests, "", s.warn.Render("none reach:"))
-			tests = append(tests, wrapIn(s.warn, strings.Join(untested, ", "), sidebarWidth-4)...)
+			tests = append(tests, wrapIn(s.warn, strings.Join(untested, ", "), sideW-4)...)
 		}
 	}
-	return append(out, a.render(box{title: "tests", tone: toneNeutral, rows: tests, keys: keys("tests")}, sidebarWidth, st("tests"))...)
+	return append(out, a.render(box{title: "tests", tone: toneNeutral, rows: tests, keys: keys("tests")}, sideW, st("tests"))...)
 }
 
 // pathTag says which path is open and where in it.
@@ -297,7 +294,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 // pull request's threads and the AI's findings.
 func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused bool) []string {
 	s := a.styles
-	bw := min(w-8, 100)
+	bw := min(w-8, proseMax)
 	state := boxDimmed
 	if focused {
 		state = boxFocused

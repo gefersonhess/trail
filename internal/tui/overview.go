@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
@@ -347,7 +348,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 	lines := []string{"", s.title.Render("  "+r.title()) + s.muted.Render("   "+strings.Join(r.meta(), " · "))}
 	if r.pull != nil && strings.TrimSpace(r.pull.Body) != "" {
 		first, _, _ := strings.Cut(strings.TrimSpace(r.pull.Body), "\n")
-		lines = append(lines, s.muted.Render("  "+clip(first, w-4)))
+		lines = append(lines, s.muted.Render("  "+clip(first, min(w-4, proseMax))))
 	}
 	if r.opened == nil {
 		if r.err != nil {
@@ -370,9 +371,10 @@ func (r *review) overviewLines(a *App, height int) []string {
 	var top [][]string
 	attention := r.attention()
 	findings := r.openFindings()
-	left := w
-	if len(findings) > 0 {
-		left = w/2 + 6
+	left, aw := w, w
+	if len(findings) > 0 && len(attention) > 0 && w >= narrowBelow {
+		cols := split(w, 2, 3, 2)
+		left, aw = cols[0], cols[1]
 	}
 	if len(attention) > 0 {
 		var rows []string
@@ -394,15 +396,9 @@ func (r *review) overviewLines(a *App, height int) []string {
 			}
 			rows = append(rows, style.Bold(true).Render(mark+" ")+s.body.Render(f.Text))
 		}
-		aw := w
-		if len(attention) > 0 {
-			aw = w - left - 2
-		}
 		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, aw, st("ai")))
 	}
-	if len(top) > 0 {
-		lines = append(lines, a.beside(2, top...)...)
-	}
+	lines = append(lines, a.besideOrStacked(w, top...)...)
 	items := r.items()
 	byBox := map[string][]string{}
 	cursorAt := map[string]int{}
@@ -411,7 +407,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 		if i == r.ov.cursor {
 			cursorAt[b] = len(byBox[b])
 		}
-		byBox[b] = append(byBox[b], r.itemLine(a, it, i == r.ov.cursor && st(b) != boxDimmed))
+		byBox[b] = append(byBox[b], r.itemLine(a, it, i == r.ov.cursor && st(b) != boxDimmed, w-4))
 	}
 	pathRows := []string{s.muted.Render("from entry points to what changed · " + a.pathsLine())}
 	if r.sinceOnly {
@@ -421,24 +417,23 @@ func (r *review) overviewLines(a *App, height int) []string {
 	pathRows = append(pathRows, byBox["paths"]...)
 	lines = append(lines, a.render(box{title: "paths", tone: toneStructure, rows: pathRows, keys: keys("paths")}, w, st("paths"))...)
 	var bottom [][]string
-	half := (w - 2) / 2
+	halves := split(w, 2, 1, 1)
+	both := len(byBox["changed tests"]) > 0 && len(byBox["changes on no path"]) > 0 && w >= narrowBelow
 	if rows := byBox["changed tests"]; len(rows) > 0 {
 		bw := w
-		if len(byBox["changes on no path"]) > 0 {
-			bw = half
+		if both {
+			bw = halves[0]
 		}
 		bottom = append(bottom, a.render(box{title: "changed tests", tone: toneNeutral, rows: rows, keys: keys("changed tests")}, bw, st("changed tests")))
 	}
 	if rows := byBox["changes on no path"]; len(rows) > 0 {
 		bw := w
-		if len(byBox["changed tests"]) > 0 {
-			bw = w - half - 2
+		if both {
+			bw = halves[1]
 		}
 		bottom = append(bottom, a.render(box{title: "changes on no path", tone: toneNeutral, rows: rows, keys: keys("changes on no path")}, bw, st("changes on no path")))
 	}
-	if len(bottom) > 0 {
-		lines = append(lines, a.beside(2, bottom...)...)
-	}
+	lines = append(lines, a.besideOrStacked(w, bottom...)...)
 	focus, _ := a.focusOf("overview", panes)
 	at := 0
 	if focus.name == "paths" {
@@ -447,7 +442,8 @@ func (r *review) overviewLines(a *App, height int) []string {
 	return scrollTo(lines, at, height)
 }
 
-func (r *review) itemLine(a *App, it item, current bool) string {
+// itemLine draws one item of the overview w cells wide, inside its box.
+func (r *review) itemLine(a *App, it item, current bool, w int) string {
 	s := a.styles
 	style := s.body
 	if current {
@@ -479,7 +475,8 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if !r.sinceOnly && r.pathSince(p) {
 			info += " · changed since your review"
 		}
-		return style.Render(clip(label, a.width-34)) + s.muted.Render(info)
+		info = clip(info, max(w/2, 0))
+		return style.Render(cell(label, w-lipgloss.Width(info), false)) + s.muted.Render(info)
 	case itemRow:
 		p := r.pathList()[it.path]
 		row := p.Rows[it.row]
@@ -495,7 +492,7 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		if newSince(n.Since) {
 			text += "  since your review"
 		}
-		return style.Render(clip(text, a.width-6))
+		return style.Render(clip(text, w))
 	case itemFiles:
 		names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 		var n int
@@ -514,7 +511,7 @@ func (r *review) itemLine(a *App, it item, current bool) string {
 		}
 		return style.Render(fmt.Sprintf("%s %s", fold, names[it.group])) + s.muted.Render("  "+count(n, "file"))
 	case itemFile:
-		return style.Render("    " + clip(it.file, a.width-12))
+		return style.Render("    " + clipLeft(it.file, w-4))
 	case itemUnset:
 	}
 	return ""
