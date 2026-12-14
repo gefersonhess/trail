@@ -14,8 +14,13 @@ import (
 const shortCommit = 7
 
 type styles struct {
-	brand, tab, activeTab, bar, notice lipgloss.Style
-	body, title, muted, danger, key    lipgloss.Style
+	p                                 palette
+	brand, tab, activeTab, bar        lipgloss.Style
+	notice, key                       lipgloss.Style
+	body, title, muted, faint, danger lipgloss.Style
+	warn, ok, accentBold, border      lipgloss.Style
+	cursor, selected, activeRow       lipgloss.Style
+	ai, aiMuted                       lipgloss.Style
 }
 
 func newStyles(t Theme) styles {
@@ -23,24 +28,41 @@ func newStyles(t Theme) styles {
 	body := lipgloss.NewStyle().Background(p.Bg).Foreground(p.Text)
 	bar := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Muted)
 	return styles{
-		brand:     lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
-		tab:       bar,
-		activeTab: lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Accent).Bold(true),
-		bar:       bar,
-		notice:    bar.Foreground(p.Warn),
-		body:      body,
-		title:     body.Bold(true),
-		muted:     body.Foreground(p.Muted),
-		danger:    body.Foreground(p.Danger),
-		key:       bar.Foreground(p.Accent),
+		p:          p,
+		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
+		tab:        bar,
+		activeTab:  lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Accent).Bold(true),
+		bar:        bar,
+		notice:     bar.Foreground(p.Warn),
+		key:        bar.Foreground(p.Accent),
+		body:       body,
+		title:      body.Bold(true),
+		muted:      body.Foreground(p.Muted),
+		faint:      body.Foreground(p.Faint),
+		danger:     body.Foreground(p.Danger),
+		warn:       body.Foreground(p.Warn),
+		ok:         body.Foreground(p.Ok),
+		accentBold: body.Foreground(p.Accent).Bold(true),
+		border:     body.Foreground(p.Border),
+		cursor:     lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text),
+		selected:   lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text),
+		activeRow:  lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Accent).Bold(true),
+		ai:         lipgloss.NewStyle().Background(p.AIBg).Foreground(p.AIText),
+		aiMuted:    lipgloss.NewStyle().Background(p.AIBg).Foreground(p.AIMuted),
 	}
 }
 
 func (a *App) View() string {
 	height := max(a.height-2, 0)
-	lines := a.screenLines()
-	if a.help {
+	var lines []string
+	switch {
+	case a.help:
 		lines = a.helpLines()
+	default:
+		lines = a.screenLines(height)
+	}
+	if a.screen == screenReview && a.review != nil && a.review.popup != nil {
+		lines = overlay(lines, a.review.popupView(a, a.width, height), height)
 	}
 	var b strings.Builder
 	b.WriteString(a.tabBar())
@@ -55,6 +77,20 @@ func (a *App) View() string {
 	b.WriteString("\n")
 	b.WriteString(a.statusLine())
 	return b.String()
+}
+
+// overlay draws box over the lower part of lines.
+func overlay(lines []string, box string, height int) []string {
+	boxLines := strings.Split(box, "\n")
+	out := make([]string, height)
+	copy(out, lines)
+	top := max(0, height-len(boxLines)-1)
+	for i, l := range boxLines {
+		if top+i < height {
+			out[top+i] = "    " + l
+		}
+	}
+	return out
 }
 
 // fill pads a rendered line to the window's width in style's background.
@@ -74,13 +110,17 @@ func (a *App) tabBar() string {
 		if sc == a.screen {
 			style = s.activeTab
 		}
-		parts = append(parts, style.Render(" "+sc.name()+" "))
+		name := sc.name()
+		if sc == screenReview && a.review != nil {
+			name = a.review.label()
+		}
+		parts = append(parts, style.Render(" "+name+" "))
 	}
 	left := strings.Join(parts, "")
 	if a.notice == "" {
 		return a.fill(left, s.bar)
 	}
-	right := s.notice.Render(" " + a.notice + " ")
+	right := s.notice.Render(" " + clip(a.notice, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return a.fill(left, s.bar)
@@ -90,9 +130,13 @@ func (a *App) tabBar() string {
 
 func (a *App) statusLine() string {
 	s := a.styles
-	left := s.bar.Render(" " + a.context())
+	context := a.context()
+	if p := a.keys.pending(); p != "" {
+		context += "  " + p
+	}
+	left := s.bar.Render(" " + context)
 	var keys []string
-	for _, k := range [][2]string{{"tab", "next screen"}, {"?", "keys"}, {"q", "quit"}} {
+	for _, k := range a.statusKeys() {
 		keys = append(keys, s.key.Render(k[0])+s.bar.Render(" "+k[1]))
 	}
 	right := strings.Join(keys, s.bar.Render("  ")) + s.bar.Render(" ")
@@ -103,13 +147,36 @@ func (a *App) statusLine() string {
 	return left + s.bar.Render(strings.Repeat(" ", gap)) + right
 }
 
+func (a *App) statusKeys() [][2]string {
+	if a.screen == screenReview && a.review != nil && a.review.opened != nil {
+		switch a.review.view {
+		case viewOverview:
+			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"S", "send"}, {"?", "keys"}}
+		case viewPath:
+			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
+		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+			return [][2]string{{"⏎", "open"}, {"-", "back"}, {"?", "keys"}}
+		}
+	}
+	return [][2]string{{"tab", "next screen"}, {"?", "keys"}, {"q", "quit"}}
+}
+
 func (a *App) context() string {
 	switch a.screen {
 	case screenReview:
-		if r := a.opts.Review; r != nil {
-			return r.Base + ".." + r.Head
+		r := a.review
+		if r == nil {
+			return "review"
 		}
-		return "review"
+		ctx := r.label()
+		if r.reopened != "" {
+			ctx += " · " + r.reopened
+		}
+		if r.view == viewPath {
+			pv := &r.pv
+			ctx = pv.current().file + fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
+		}
+		return ctx
 	case screenSettings:
 		return "settings · theme " + a.opts.Theme.name
 	case screenInbox, screenUnset:
@@ -128,10 +195,13 @@ func (sc screen) name() string {
 	return "inbox"
 }
 
-func (a *App) screenLines() []string {
+func (a *App) screenLines(height int) []string {
 	switch a.screen {
 	case screenReview:
-		return a.reviewLines()
+		if a.review == nil {
+			return []string{"", a.styles.muted.Render("  No review open. Start one with trail main..feature")}
+		}
+		return a.review.lines2(a, height)
 	case screenSettings:
 		return []string{
 			"",
@@ -152,65 +222,67 @@ func (a *App) screenLines() []string {
 	}
 }
 
-func (a *App) reviewLines() []string {
-	s := a.styles
-	r := a.review
-	if a.opts.Review == nil {
-		return []string{"", s.muted.Render("  No review open. Start one with trail main..feature")}
-	}
-	title := s.title.Render("  " + a.opts.Review.Base + ".." + a.opts.Review.Head)
-	if r.opened == nil {
-		if r.err != nil {
-			return []string{"", title, "", s.danger.Render("  " + errorText(r.err))}
-		}
-		return []string{"", title, "", s.muted.Render("  opening")}
-	}
-	o := r.opened
-	changed := 0
-	for _, n := range o.Nodes {
-		if n.Status != protocol.NodeContext {
-			changed++
-		}
-	}
-	return []string{
-		"",
-		title,
-		s.muted.Render(fmt.Sprintf("  merge base %s · head %s", short(o.Commits.MergeBase), short(o.Commits.Head))),
-		"",
-		s.body.Render(fmt.Sprintf("  %s · %s · %s",
-			count(len(o.Files), "file"), count(len(o.Hunks), "hunk"), count(changed, "changed declaration"))),
-		a.pathsLine(),
-	}
-}
-
 func (a *App) pathsLine() string {
-	s := a.styles
 	r := a.review
 	switch {
+	case r == nil:
+		return ""
 	case r.failed != nil:
-		return s.danger.Render("  no paths: " + r.failed.Error.Message)
+		return "no paths: " + r.failed.Error.Message
 	case r.paths != nil && r.paths.Final:
-		return s.body.Render("  " + count(len(r.paths.Paths), "path") + " through the change")
+		return count(len(r.paths.Paths), "path") + " through the change"
 	case r.progress != nil && r.progress.Phase == protocol.PhaseWalking:
-		return s.muted.Render(fmt.Sprintf("  finding paths: %s, %d of %d functions",
-			r.progress.Language, r.progress.Done, r.progress.Total))
+		return fmt.Sprintf("finding paths: %s, %d of %d functions", r.progress.Language, r.progress.Done, r.progress.Total)
 	case r.progress != nil:
-		return s.muted.Render("  finding paths: starting the " + r.progress.Language + " language server")
+		return "finding paths: starting the " + r.progress.Language + " language server"
 	}
-	return s.muted.Render("  finding paths")
+	return "finding paths"
 }
 
 func (a *App) helpLines() []string {
 	s := a.styles
 	lines := []string{"", s.title.Render("  Keys")}
-	for _, k := range [][2]string{
+	section := func(name string, keys [][2]string) {
+		lines = append(lines, "", s.accentBold.Render("  "+name))
+		for _, k := range keys {
+			lines = append(lines, s.body.Render(fmt.Sprintf("  %-18s", k[0]))+s.muted.Render(k[1]))
+		}
+	}
+	section("everywhere", [][2]string{
 		{"tab  shift+tab", "next and previous screen"},
-		{"1  2  3", "inbox, review, settings"},
+		{"1  2  3", "inbox, review, settings (outside a review)"},
 		{"?", "show or hide these keys"},
-		{"q", "close this, or quit"},
+		{"q", "close this, go back, or quit"},
 		{"ctrl+c", "quit"},
-	} {
-		lines = append(lines, s.body.Render(fmt.Sprintf("  %-16s", k[0]))+s.muted.Render(k[1]))
+	})
+	if a.screen == screenReview && a.review != nil {
+		switch a.review.view {
+		case viewOverview:
+			section("review overview", [][2]string{
+				{"j k  gg G", "move"}, {"⏎  1-9", "open a path, or a step of its tree"}, {"za", "unfold a path or a group"},
+				{"r", "resume where you stopped"}, {"mr", "mark the path reviewed, or not"}, {"ctrl+p", "find a changed function"},
+				{"T", "review threads"}, {"S", "send the review"}, {"C", "commits"}, {"gm", "map of the paths"},
+			})
+		case viewPath:
+			section("inside a path", [][2]string{
+				{"j k  gg G", "move, with a count: 5j"}, {"ctrl+d ctrl+u", "half a page"}, {"{ }", "previous and next change"},
+				{"]s [s", "next and previous step"}, {"]c [c", "next and previous change, across steps"},
+				{"]h [h", "next and previous hunk"}, {"]t [t", "next and previous thread or comment"},
+				{"]]  2]]", "follow the line's call into the function it calls"}, {"[[", "back to the call"},
+				{"K", "the step's whole function"}, {"gd", "peek the definition of a call on the line"},
+				{"e", "open the file in your editor at this line"}, {"t", "unified or side by side"}, {"o", "the whole file, or the step only"},
+				{"V", "select lines"}, {"/  n N", "search"}, {"mh", "mark the hunk seen, or not"}, {"mr", "mark the path reviewed"},
+				{"cc cb cq cn", "comment: your default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
+				{"⏎", "open the thread on the line"}, {"r  x", "reply to the thread, resolve it"},
+				{"-", "back to the overview"},
+			})
+		case viewSend:
+			section("send", [][2]string{
+				{"v", "verdict"}, {"b", "overall comment"}, {"space", "include a comment or not"}, {"d", "delete"},
+				{"⏎", "go to the comment"}, {"y", "copy as markdown"}, {"S", "send to GitHub"},
+			})
+		case viewThreads, viewCommits, viewMap, viewUnset:
+		}
 	}
 	return lines
 }

@@ -10,6 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/golden"
 	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/muesli/termenv"
@@ -112,10 +113,12 @@ func run(t *testing.T, opts tui.Options) *teatest.TestModel {
 	return teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 }
 
+// waitForText waits until the screen shows text, reading the colours out:
+// a styled box can put them between any two letters.
 func waitForText(t *testing.T, tm *teatest.TestModel, text string) {
 	t.Helper()
 	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
-		return bytes.Contains(out, []byte(text))
+		return bytes.Contains([]byte(ansi.Strip(string(out))), []byte(text))
 	}, teatest.WithDuration(waitFor))
 }
 

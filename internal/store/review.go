@@ -65,6 +65,8 @@ type ReviewState struct {
 	Positions map[string]Position `json:"positions,omitempty"`
 	Comments  []Comment           `json:"comments,omitempty"`
 	Verdict   Verdict             `json:"verdict,omitempty"`
+	// Body is the review's overall comment.
+	Body string `json:"body,omitempty"`
 	// Note is the reviewer's own note on why they are reviewing this.
 	Note string `json:"note,omitempty"`
 	// ReviewedHead is the head commit the reviewer last sent a review at.

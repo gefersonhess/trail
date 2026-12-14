@@ -1,6 +1,7 @@
 // Package tui is trail's terminal app. It is a protocol v1 client: everything
 // it knows about a review comes from the server over the connection it is
-// given.
+// given. Review state lives in the store and GitHub is reached through the
+// forge client, both handed in by the command that builds the app.
 package tui
 
 import (
@@ -12,9 +13,12 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
 )
 
 // Until the terminal reports its size, the app lays itself out for the size
@@ -24,11 +28,22 @@ const (
 	designHeight = 40
 )
 
-// Review names what to review: two revisions of a repository.
+// Review names what to review: two revisions of a repository, and the pull
+// request they belong to, if any.
 type Review struct {
 	Repo string
 	Base string
 	Head string
+	// Fetch names a remote to fetch Base and Head from first.
+	Fetch string
+	Pull  *PullRef
+}
+
+// PullRef is a pull request on a host.
+type PullRef struct {
+	Host   string
+	Repo   string
+	Number int
 }
 
 type Options struct {
@@ -37,6 +52,11 @@ type Options struct {
 	Version string
 	// Review opens on the review screen; nil opens on the inbox.
 	Review *Review
+	// Store keeps review state; nil keeps it for this run only.
+	Store *store.Store
+	// Forge reaches a host's GitHub; nil, or nil for a host, means none.
+	Forge  func(host string) *forge.Client
+	Config config.Config
 }
 
 type screen int
@@ -52,55 +72,54 @@ var screens = []screen{screenInbox, screenReview, screenSettings}
 
 // App is the Bubble Tea model of the whole app.
 type App struct {
-	client  *client
-	request func(method string, params, out any) error
-	logErr  func(msg string, err error)
-	styles  styles
-	opts    Options
+	client *client
+	// do runs work with the app's context: requests, store and GitHub.
+	do     func(func(ctx context.Context) tea.Msg) tea.Cmd
+	logErr func(msg string, err error)
+	styles styles
+	opts   Options
 
 	screen        screen
 	width, height int
 	help          bool
 	notice        string
+	keys          keyseq
 
-	review reviewState
-}
-
-type reviewState struct {
-	opened   *protocol.OpenResult
-	progress *protocol.Progress
-	paths    *protocol.Paths
-	failed   *protocol.Failed
-	err      error
-	// early holds notifications that came before the review/open answer
-	// named the review; they are applied once it does.
-	early []notification
+	review *review
 }
 
 var _ tea.Model = (*App)(nil)
 
-// New connects to a server that reads r's requests from w and answers on r.
-// Close ends the session.
+// New connects to a server that reads the app's requests from w and answers
+// on r. Close ends the session.
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
 	c := newClient(ctx, r, w)
-	start := screenInbox
-	if opts.Review != nil {
-		start = screenReview
-	}
-	return &App{
+	a := &App{
 		client: c,
-		request: func(method string, params, out any) error {
-			return c.call(ctx, method, params, out)
-		},
 		logErr: func(msg string, err error) {
 			logging.From(ctx).Error(msg, "error", err)
 		},
 		styles: newStyles(opts.Theme),
 		opts:   opts,
-		screen: start,
+		screen: screenInbox,
 		width:  designWidth,
 		height: designHeight,
 	}
+	a.do = func(work func(ctx context.Context) tea.Msg) tea.Cmd {
+		return func() tea.Msg {
+			msg, err := guard.Call(func() (tea.Msg, error) { return work(ctx), nil })
+			if err != nil {
+				a.logErr("app.crashed", err)
+				return failedMsg{err: err}
+			}
+			return msg
+		}
+	}
+	if opts.Review != nil {
+		a.screen = screenReview
+		a.review = newReview(*opts.Review)
+	}
+	return a
 }
 
 // Close ends the session with the server and waits for the connection to
@@ -109,52 +128,33 @@ func (a *App) Close() error {
 	return a.client.close()
 }
 
+// request sends one request to the server.
+func (a *App) request(ctx context.Context, method string, params, out any) error {
+	return a.client.call(ctx, method, params, out)
+}
+
 type (
-	openedMsg  struct{ result protocol.OpenResult }
 	readyMsg   struct{}
 	failedMsg  struct{ err error }
 	noteMsg    notification
 	stoppedMsg struct{}
+	// noticeMsg shows a line at the top right.
+	noticeMsg string
 )
 
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.safe(a.start), a.listen())
+	return tea.Batch(a.do(a.start), a.listen())
 }
 
-// safe runs a command's work through guard, so a panic fails that action and
-// leaves the app running.
-func (a *App) safe(work func() tea.Msg) tea.Cmd {
-	return func() tea.Msg {
-		msg, err := guard.Call(func() (tea.Msg, error) { return work(), nil })
-		if err != nil {
-			a.logErr("app.crashed", err)
-			return failedMsg{err: err}
-		}
-		return msg
-	}
-}
-
-func (a *App) start() tea.Msg {
-	err := a.request(protocol.MethodInitialize, protocol.InitializeParams{
+func (a *App) start(ctx context.Context) tea.Msg {
+	err := a.request(ctx, protocol.MethodInitialize, protocol.InitializeParams{
 		ProtocolVersion: protocol.Current,
 		Client:          protocol.Peer{Name: "trail", Version: a.opts.Version},
 	}, nil)
 	if err != nil {
 		return failedMsg{err: fmt.Errorf("starting the server session: %w", err)}
 	}
-	if a.opts.Review == nil {
-		return readyMsg{}
-	}
-	var result protocol.OpenResult
-	err = a.request(protocol.MethodReviewOpen, protocol.OpenParams{
-		RepoPath: a.opts.Review.Repo,
-		Base:     a.opts.Review.Base,
-		Head:     a.opts.Review.Head,
-	}, &result)
-	if err != nil {
-		return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
-	}
-	return openedMsg{result: result}
+	return readyMsg{}
 }
 
 // listen waits for the server's next notification.
@@ -173,40 +173,60 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.width, a.height = msg.Width, msg.Height
+		return a, nil
 	case tea.KeyMsg:
-		return a, a.key(msg.String())
+		return a, a.key(msg)
 	case readyMsg:
-	case openedMsg:
-		a.review.opened = &msg.result
-		for _, n := range a.review.early {
-			a.note(n)
+		if a.review != nil {
+			return a, a.openReview()
 		}
-		a.review.early = nil
+		return a, nil
 	case failedMsg:
-		a.review.err = msg.err
 		a.notice = errorText(msg.err)
+		if a.review != nil && a.review.opened == nil {
+			a.review.err = msg.err
+		}
+		return a, nil
+	case noticeMsg:
+		a.notice = string(msg)
+		return a, nil
 	case noteMsg:
-		a.note(notification(msg))
+		if a.review != nil {
+			a.review.note(a, notification(msg))
+		}
 		return a, a.listen()
 	case stoppedMsg:
+		return a, nil
+	}
+	if a.review != nil {
+		return a, a.review.update(a, msg)
 	}
 	return a, nil
 }
 
-func (a *App) key(k string) tea.Cmd {
-	switch k {
-	case "ctrl+c":
+func (a *App) key(msg tea.KeyMsg) tea.Cmd {
+	k := msg.String()
+	if k == "ctrl+c" {
 		return tea.Quit
-	case "q":
-		if a.help {
+	}
+	if a.help {
+		switch k {
+		case "?", "q", "esc":
 			a.help = false
-			return nil
 		}
+		return nil
+	}
+	if a.screen == screenReview && a.review != nil {
+		cmd, handled := a.review.key(a, msg)
+		if handled {
+			return cmd
+		}
+	}
+	switch k {
+	case "q":
 		return tea.Quit
-	case "esc":
-		a.help = false
 	case "?":
-		a.help = !a.help
+		a.help = true
 	case "tab":
 		a.screen = a.step(1)
 	case "shift+tab":
@@ -230,37 +250,11 @@ func (a *App) step(by int) screen {
 	return screenInbox
 }
 
-func (a *App) note(n notification) {
-	if a.review.opened == nil {
-		a.review.early = append(a.review.early, n)
-		return
-	}
-	id := a.review.opened.Review
-	switch n.method {
-	case protocol.NotifyProgress:
-		var p protocol.Progress
-		if a.decode(n, &p) && p.Review == id {
-			a.review.progress = &p
-		}
-	case protocol.NotifyPaths:
-		var p protocol.Paths
-		if a.decode(n, &p) && p.Review == id {
-			a.review.paths = &p
-		}
-	case protocol.NotifyFailed:
-		var f protocol.Failed
-		if a.decode(n, &f) && f.Review == id {
-			a.review.failed = &f
-		}
-	}
-}
-
-func (a *App) decode(n notification, out any) bool {
+func decode(n notification, out any) error {
 	if err := json.Unmarshal(n.params, out); err != nil {
-		a.logErr("app.notification", fmt.Errorf("decoding %s: %w", n.method, err))
-		return false
+		return fmt.Errorf("decoding %s: %w", n.method, err)
 	}
-	return true
+	return nil
 }
 
 // errorText is what the reviewer reads for err: the server's own message for
