@@ -25,7 +25,7 @@ var errNotPull = errors.New("not a pull request")
 
 // forges hands out one client per host, signed in as the config says, or
 // with gh for a host the config doesn't list.
-func forges(c config.Config) func(host string) *forge.Client {
+func forges(c config.Config, env *envTokens) func(host string) *forge.Client {
 	var mu sync.Mutex
 	clients := map[string]*forge.Client{}
 	httpClient := &http.Client{Timeout: httpTimeout}
@@ -35,7 +35,7 @@ func forges(c config.Config) func(host string) *forge.Client {
 		if gh, ok := clients[host]; ok {
 			return gh
 		}
-		gh := forge.New(forge.EndpointsFor(host), tokenFor(c, host), httpClient)
+		gh := forge.New(forge.EndpointsFor(host), tokenFor(c, host, env), httpClient)
 		clients[host] = gh
 		return gh
 	}

@@ -92,12 +92,16 @@ func watchRun(ctx context.Context, once bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", cfgPath, err)
 	}
-	gh := forges(cfg)
+	env, err := takeEnvTokens(cfg)
+	if err != nil {
+		return err
+	}
+	gh := forges(cfg, env)
 	w := &watch.Watcher{
 		Config: load,
 		Store:  db,
 		Forge:  gh,
-		Token:  func(host string) forge.Token { return tokenFor(cfg, host) },
+		Token:  func(host string) forge.Token { return tokenFor(cfg, host, env) },
 		Clones: &watch.Clones{Root: clonesDir, Remote: watch.HTTPSRemote},
 		Notify: watch.Desktop,
 	}
@@ -236,9 +240,17 @@ const launchdPlist = `<?xml version="1.0" encoding="UTF-8"?>
 `
 
 // tokenFor is the host's token source, as the config says.
-func tokenFor(c config.Config, host string) forge.Token {
-	if h, ok := c.Host(host); ok && h.SignInWith() == config.SignInKeychain {
+func tokenFor(c config.Config, host string, env *envTokens) forge.Token {
+	h, ok := c.Host(host)
+	if !ok {
+		return forge.GHToken(host)
+	}
+	switch h.SignInWith() {
+	case config.SignInKeychain:
 		return forge.KeychainToken(host)
+	case config.SignInEnv:
+		return env.token(h.TokenEnv)
+	case config.SignInGH:
 	}
 	return forge.GHToken(host)
 }

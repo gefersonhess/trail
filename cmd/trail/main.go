@@ -104,7 +104,12 @@ func run(args []string) int {
 	defer stop()
 	ctx = logging.With(ctx, log)
 
-	forge := forges(cfg)
+	env, err := takeEnvTokens(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
+		return exitFailed
+	}
+	forge := forges(cfg, env)
 	review, err := target(ctx, arg, forge)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)

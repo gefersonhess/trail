@@ -80,6 +80,9 @@ func TestParse_Rejects(t *testing.T) {
 		{name: "unknown agent", toml: "[ai]\nagent = \"gpt\"", want: "ai.agent"},
 		{name: "unknown layout", toml: "[review]\nlayout = \"split\"", want: "review.layout"},
 		{name: "negative graph limit", toml: "[graph]\nlimit = -1", want: "graph.limit"},
+		{name: "env without a variable", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"", want: "token_env"},
+		{name: "variable without env", toml: "[[host]]\nname = \"a\"\ntoken_env = \"A_PAT\"", want: "sign_in = \"env\""},
+		{name: "unusable variable name", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"\ntoken_env = \"a pat\"", want: "token_env"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,6 +94,18 @@ func TestParse_Rejects(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
+}
+
+// A host can read its token from an environment variable the config names.
+func TestParse_TokenFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+
+	c, err := config.Parse([]byte("[[host]]\nname = \"github.acme.internal\"\nsign_in = \"env\"\ntoken_env = \"ACME_GITHUB_PAT\"\n"))
+
+	require.NoError(t, err)
+	require.Len(t, c.Hosts, 1)
+	assert.Equal(t, config.SignInEnv, c.Hosts[0].SignInWith())
+	assert.Equal(t, "ACME_GITHUB_PAT", c.Hosts[0].TokenEnv)
 }
 
 func TestSaveAndLoad(t *testing.T) {
