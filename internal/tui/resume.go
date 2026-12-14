@@ -26,7 +26,8 @@ type resumeCard struct {
 	tab changeTab
 	top int
 	// fn is the graph's function under the cursor, among those it lists.
-	fn int
+	fn     int
+	folded map[string]bool
 }
 
 type projectionsMsg struct {
@@ -56,11 +57,11 @@ func (r *review) opensOnCard() bool {
 }
 
 var resumeKeys = []string{"j", "k", "down", "up", "h", "l", "left", "right", "[", "]", "r", "R", "N", "e", "o", "Y", "q",
-	"a", "i", "J", "K", "y", "n", "enter"}
+	"a", "i", "J", "K", "y", "n", "enter", "za"}
 
 // cardPanes are the resume card's boxes, in the order tab visits them.
 var cardPanes = []pane{
-	{name: "what this changes", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"h l", "graph / api / deps"}, {"⏎", "open its path"}}},
+	{name: "what this changes", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"za", "fold"}, {"h l", "graph / api / deps"}, {"⏎", "open its path"}}},
 	{name: "why you're here", row: 1, col: 0, keys: [][2]string{{"e", "edit the note"}}},
 	{name: "where you stopped", row: 1, col: 1, keys: [][2]string{{"r", "review since"}, {"R", "from the start"}}},
 	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"i", "ask"}, {"a", "ask again"}}},
@@ -78,6 +79,9 @@ func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 		case "k", "up":
 			r.card.fn = max(r.card.fn-1, 0)
 			r.card.top = max(r.card.top-1, 0)
+			return nil
+		case "za":
+			r.foldGraphPath(a)
 			return nil
 		case "enter":
 			return r.openGraphRow(a)
@@ -144,7 +148,7 @@ func (r *review) openGraphRow(a *App) tea.Cmd {
 	if r.card.tab != tabGraph {
 		return nil
 	}
-	_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1}})
+	_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: -1})
 	var picks []graphRef
 	for _, g := range refs {
 		if g.path >= 0 {
@@ -156,6 +160,45 @@ func (r *review) openGraphRow(a *App) tea.Cmd {
 	}
 	g := picks[r.card.fn]
 	return r.openPath(a, g.path, g.row)
+}
+
+func (r *review) foldGraphPath(a *App) {
+	if r.card.tab != tabGraph {
+		return
+	}
+	_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: -1})
+	var picks []graphRef
+	for _, g := range refs {
+		if g.path >= 0 {
+			picks = append(picks, g)
+		}
+	}
+	if r.card.fn >= len(picks) {
+		return
+	}
+	g := picks[r.card.fn]
+	paths := r.pathList()
+	if g.path >= len(paths) {
+		return
+	}
+	id := paths[g.path].ID
+	if r.card.folded == nil {
+		r.card.folded = map[string]bool{}
+	}
+	r.card.folded[id] = !r.card.folded[id]
+	_, refs = r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: -1})
+	pick := 0
+	for _, ref := range refs {
+		if ref.path < 0 {
+			continue
+		}
+		if ref.path == g.path && ref.row == -1 {
+			r.card.fn = pick
+			r.card.top = min(r.card.top, pick)
+			break
+		}
+		pick++
+	}
 }
 
 // hasSince reports whether the server compared the review with a previous
@@ -362,26 +405,27 @@ func (r *review) changeLines(a *App) []string {
 }
 
 // graphRef is which path, and which of its rows, a line of the graph
-// draws; path is -1 for a line that draws none.
+// draws; path is -1 for a line that draws none, and row is -1 for a path's
+// header line.
 type graphRef struct {
 	path, row int
 }
 
 // graphOptions shape the graph: the line under the cursor among the
-// functions, the step to mark as the current one, and whether to name each
-// function's file.
+// selectable lines, the step to mark as the current one, and the single
+// path to draw (-1 for every path, with a foldable header on each).
 type graphOptions struct {
 	cursor  int
 	current graphRef
-	files   bool
+	path    int
 }
 
 // graph draws each path as a tree, callers above what they call, each
-// function marked by what the change does to it and each call the change
-// adds drawn in the added colour. refs says what each line draws.
+// function marked with its review progress and coloured by what the change
+// does to it. refs says what each line draws.
 func (r *review) graph(a *App, o graphOptions) ([]string, []graphRef) {
 	s := a.styles
-	none := graphRef{path: -1}
+	none := graphRef{path: -1, row: -1}
 	paths := r.pathList()
 	if len(paths) == 0 {
 		switch {
@@ -392,97 +436,177 @@ func (r *review) graph(a *App, o graphOptions) ([]string, []graphRef) {
 		}
 		return []string{s.muted.Render("no paths")}, []graphRef{none}
 	}
+	breaking := r.breakingNodes()
+	limit := a.opts.Config.GraphLimit()
+	lines := []string{}
+	refs := []graphRef{}
+	drawn := map[string]bool{}
+	skipped := map[string]bool{}
+	pick := 0
+	for pi, p := range paths {
+		if o.path >= 0 && pi != o.path {
+			continue
+		}
+		indent := ""
+		if o.path < 0 {
+			indent = "  "
+			done, all := r.pathProgress(p)
+			fold := "▾"
+			if r.card.folded[p.ID] {
+				fold = "▸"
+			}
+			head := fmt.Sprintf("%s %d  %s", fold, pi+1, r.pathName(p))
+			info := fmt.Sprintf("  %d/%d reviewed", done, all)
+			line := s.body.Render(head) + s.muted.Render(info)
+			if pick == o.cursor {
+				line = s.cursor.Render(head) + s.muted.Render(info)
+			}
+			lines, refs = append(lines, line), append(refs, graphRef{path: pi, row: -1})
+			pick++
+			if r.card.folded[p.ID] {
+				continue
+			}
+		}
+		added := addedEdges(p)
+		rows := []protocol.Row{}
+		rowIdx := []int{}
+		for ri, row := range p.Rows {
+			if o.path < 0 && len(drawn) >= limit && !drawn[row.Node] {
+				skipped[row.Node] = true
+				continue
+			}
+			drawn[row.Node] = true
+			rows = append(rows, row)
+			rowIdx = append(rowIdx, ri)
+		}
+		for k := range rows {
+			ri := rowIdx[k]
+			active := o.current.path == pi && o.current.row == ri
+			line := r.drawRow(a, rows, k, added, breaking, indent, active, pick == o.cursor)
+			lines, refs = append(lines, line), append(refs, graphRef{path: pi, row: ri})
+			pick++
+		}
+	}
+	for id := range drawn {
+		delete(skipped, id)
+	}
+	if len(skipped) > 0 {
+		lines, refs = append(lines, s.muted.Render(fmt.Sprintf("and %d more functions: the overview lists every path", len(skipped)))), append(refs, none)
+	}
+	return lines, refs
+}
+
+func (r *review) breakingNodes() map[string]bool {
 	breaking := map[string]bool{}
 	for _, e := range r.entries("api") {
 		if e.Breaking {
 			breaking[e.Path+":"+e.Subject] = true
 		}
 	}
+	return breaking
+}
+
+func addedEdges(p protocol.Path) map[[2]string]bool {
 	added := map[[2]string]bool{}
-	limit := a.opts.Config.GraphLimit()
-	var lines []string
-	var refs []graphRef
-	drawn := map[string]bool{}
-	pick := 0
-	for pi, p := range paths {
-		for _, e := range p.Edges {
-			if e.Status == protocol.EdgeAdded {
-				added[[2]string{e.From, e.To}] = true
-			}
-		}
-		if pi > 0 && len(lines) > 0 {
-			lines, refs = append(lines, ""), append(refs, none)
-		}
-		var stack []string
-		for ri, row := range p.Rows {
-			stack = append(stack[:min(row.Depth, len(stack))], row.Node)
-			if len(drawn) >= limit && !drawn[row.Node] {
-				continue
-			}
-			drawn[row.Node] = true
-			n := r.nodes[row.Node]
-			mark, style := " ", s.muted
-			switch n.Status {
-			case protocol.NodeAdded:
-				mark, style = "+", s.ok
-			case protocol.NodeChanged:
-				mark, style = "~", s.warn
-			case protocol.NodeDeleted:
-				mark, style = "−", s.danger
-			case protocol.NodeContext:
-			}
-			if breaking[n.Path+":"+n.Short] {
-				mark, style = "!", s.danger
-			}
-			line := strings.Repeat("    ", max(row.Depth-1, 0))
-			if row.Depth > 0 {
-				arrow := s.border.Render("└─▶ ")
-				if added[[2]string{stack[row.Depth-1], row.Node}] {
-					arrow = s.ok.Render("└─▶ ")
-				}
-				line += arrow
-			}
-			text := mark + " " + n.Short
-			if row.Join {
-				text += " ↑"
-			}
-			current := o.current.path == pi && o.current.row == ri
-			switch {
-			case current:
-				line += s.activeRow.Render("▸ " + text)
-			case pick == o.cursor:
-				line += s.cursor.Render(text)
-			default:
-				line += style.Render(text)
-			}
-			if o.files && !row.Join {
-				if pad := 30 - lipgloss.Width(line); pad > 0 {
-					line += s.body.Render(strings.Repeat(" ", pad))
-				}
-				line += s.muted.Render(" " + n.Path)
-			}
-			if newSince(n.Since) {
-				line += s.accentBold.Render("  ● since")
-			}
-			lines, refs = append(lines, line), append(refs, graphRef{path: pi, row: ri})
-			pick++
+	for _, e := range p.Edges {
+		if e.Status == protocol.EdgeAdded {
+			added[[2]string{e.From, e.To}] = true
 		}
 	}
-	all := map[string]bool{}
-	for _, p := range paths {
-		for _, row := range p.Rows {
-			all[row.Node] = true
+	return added
+}
+
+func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]string]bool, breaking map[string]bool, indent string, active, cursor bool) string {
+	s := a.styles
+	row := rows[at]
+	n := r.nodes[row.Node]
+	line := ""
+	if indent != "" {
+		line = s.body.Render(indent)
+	}
+	if row.Depth > 0 {
+		for d := 1; d < row.Depth; d++ {
+			if hasNextSibling(rows, at, d) {
+				line += s.muted.Render("│ ")
+			} else {
+				line += s.body.Render("  ")
+			}
+		}
+		branch := "├─"
+		if !hasNextSibling(rows, at, row.Depth) {
+			branch = "└─"
+		}
+		if row.Join {
+			branch = strings.ReplaceAll(branch, "─", "┄")
+		}
+		edgeStyle := s.muted
+		if added[[2]string{parentNode(rows, at), row.Node}] {
+			edgeStyle = s.ok
+		}
+		line += edgeStyle.Render(branch)
+	}
+	mark, markStyle := "◇", s.muted
+	if n.Status != protocol.NodeContext {
+		if r.seen(n) {
+			mark, markStyle = "●", s.ok
+		} else {
+			mark, markStyle = "○", s.muted
 		}
 	}
-	if len(all) > len(drawn) {
-		lines, refs = append(lines, s.muted.Render(fmt.Sprintf("and %d more functions: the overview lists every path", len(all)-len(drawn)))), append(refs, none)
+	if active {
+		mark = "▶"
 	}
-	return lines, refs
+	nameStyle := s.muted
+	switch n.Status {
+	case protocol.NodeAdded:
+		nameStyle = s.ok
+	case protocol.NodeChanged:
+		nameStyle = s.body
+	case protocol.NodeDeleted:
+		nameStyle = s.danger
+	case protocol.NodeContext:
+	}
+	if breaking[n.Path+":"+n.Short] {
+		nameStyle = s.danger
+	}
+	switch {
+	case cursor:
+		line += s.cursor.Render(mark + " " + n.Short)
+	case active:
+		line += s.activeRow.Render(mark + " " + n.Short)
+	default:
+		line += markStyle.Render(mark+" ") + nameStyle.Render(n.Short)
+	}
+	if newSince(n.Since) {
+		line += s.accentBold.Render("  ● since")
+	}
+	return line
+}
+
+func hasNextSibling(rows []protocol.Row, from, depth int) bool {
+	for i := from + 1; i < len(rows); i++ {
+		if rows[i].Depth < depth {
+			return false
+		}
+		if rows[i].Depth == depth {
+			return true
+		}
+	}
+	return false
+}
+
+func parentNode(rows []protocol.Row, at int) string {
+	want := rows[at].Depth - 1
+	for i := at - 1; i >= 0; i-- {
+		if rows[i].Depth == want {
+			return rows[i].Node
+		}
+	}
+	return ""
 }
 
 func (r *review) graphLines(a *App) []string {
-	s := a.styles
-	_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1}})
+	_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: -1})
 	picks := 0
 	for _, g := range refs {
 		if g.path >= 0 {
@@ -494,8 +618,8 @@ func (r *review) graphLines(a *App) []string {
 	if f, _ := a.focusOf("card", cardPanes); f.name == "what this changes" {
 		cursor = r.card.fn
 	}
-	lines, _ := r.graph(a, graphOptions{cursor: cursor, current: graphRef{path: -1}, files: true})
-	return append(lines, "", s.muted.Render("+ added  ~ changed  ! breaking  − removed  ")+s.ok.Render("─▶")+s.muted.Render(" a new call  ↑ shown above"))
+	lines, _ := r.graph(a, graphOptions{cursor: cursor, current: graphRef{path: -1, row: -1}, path: -1})
+	return lines
 }
 
 // sinceLines are the commits after the head the reviewer last reviewed,

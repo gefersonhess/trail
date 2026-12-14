@@ -330,7 +330,7 @@ func (a *App) helpLines() []string {
 		case viewResume:
 			section("resume card", [][2]string{
 				{"r", "review what changed since your last review"}, {"R", "review from the start"},
-				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"},
+				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"}, {"za", "in the graph, fold or unfold the path"},
 				{"N", "write the note: why you're here"}, {"o  Y", "open the pull request on GitHub, copy its link"},
 				{"a", "ask the AI agent for an overview and findings"}, {"i", "ask the agent a question"},
 				{"J K", "pick a finding"}, {"y  n", "make the finding your draft comment, or dismiss it"},
