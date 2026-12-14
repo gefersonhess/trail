@@ -268,4 +268,4 @@ Every screen sizes its boxes the same way. A sidebar is about a quarter of
 the window, between 24 and 40 columns. Below 80 columns a screen shows one
 box at a time and `tab` moves between them; from 120 columns every box shows,
 the path view's graph and tests included. Paragraphs wrap at 100 columns
-however wide the window is.
+however wide the window is ([ADR 0021](adr/0021-one-layout-for-every-screen.md)).
