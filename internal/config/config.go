@@ -1,0 +1,304 @@
+// Package config reads and writes trail's settings file,
+// $XDG_CONFIG_HOME/trail/config.toml: the GitHub hosts and repositories trail
+// watch follows, and the app's own settings.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+const (
+	// DefaultPoll is how often a host is polled unless its config says.
+	DefaultPoll = 2 * time.Minute
+	// minPoll keeps a typo from spending a host's rate limit in minutes.
+	minPoll = 30 * time.Second
+	// DefaultGraphLimit is how many functions the change graph draws before
+	// it falls back to the tree.
+	DefaultGraphLimit = 30
+)
+
+type SignIn string
+
+const (
+	// SignInGH asks `gh auth token --hostname <host>`.
+	SignInGH SignIn = "gh"
+	// SignInKeychain reads the system keychain: secret-tool on Linux,
+	// security on macOS, under service "trail" and the host as account.
+	SignInKeychain SignIn = "keychain"
+)
+
+type Watch string
+
+const (
+	// WatchAll follows every open pull request of the repository.
+	WatchAll Watch = "all"
+	// WatchInvolved follows only those you wrote, review or commented on.
+	WatchInvolved Watch = "involved"
+)
+
+type Notify string
+
+const (
+	NotifyRequests Notify = "requests"
+	NotifyReplies  Notify = "replies"
+	NotifyPushes   Notify = "pushes"
+)
+
+type Agent string
+
+const (
+	AgentNone   Agent = ""
+	AgentClaude Agent = "claude"
+	AgentPi     Agent = "pi"
+)
+
+type Layout string
+
+const (
+	LayoutUnified    Layout = "unified"
+	LayoutSideBySide Layout = "side-by-side"
+)
+
+type Config struct {
+	Theme  string `toml:"theme,omitempty"`
+	AI     AI     `toml:"ai,omitempty"`
+	Graph  Graph  `toml:"graph,omitempty"`
+	Review Review `toml:"review,omitempty"`
+	Hosts  []Host `toml:"host,omitempty"`
+}
+
+type AI struct {
+	Agent Agent `toml:"agent,omitempty"`
+}
+
+type Graph struct {
+	Limit int `toml:"limit,omitempty"`
+}
+
+type Review struct {
+	Layout        Layout   `toml:"layout,omitempty"`
+	FoldUnchanged *bool    `toml:"fold_unchanged,omitempty"`
+	SeenOnScroll  *bool    `toml:"seen_on_scroll,omitempty"`
+	CommentKind   string   `toml:"comment_kind,omitempty"`
+	Ignore        []string `toml:"ignore,omitempty"`
+}
+
+type Host struct {
+	Name   string   `toml:"name"`
+	SignIn SignIn   `toml:"sign_in,omitempty"`
+	Poll   Duration `toml:"poll,omitempty"`
+	// AI allows sending this host's code to the AI agent. Off unless the
+	// config says so: an on-prem host's code may not be allowed to leave.
+	AI    bool   `toml:"ai,omitempty"`
+	Repos []Repo `toml:"repo,omitempty"`
+}
+
+type Repo struct {
+	Name   string   `toml:"name"`
+	Watch  Watch    `toml:"watch,omitempty"`
+	Notify []Notify `toml:"notify,omitempty"`
+	// Trusted lets the repository's own projection commands run.
+	Trusted bool `toml:"trusted,omitempty"`
+}
+
+// Duration is a time.Duration written as "2m" or "90s".
+type Duration struct{ time.Duration }
+
+func (d Duration) MarshalText() ([]byte, error) {
+	return []byte(d.String()), nil
+}
+
+func (d *Duration) UnmarshalText(text []byte) error {
+	parsed, err := time.ParseDuration(string(text))
+	if err != nil {
+		return fmt.Errorf("parsing duration: %w", err)
+	}
+	d.Duration = parsed
+	return nil
+}
+
+var errInvalid = errors.New("invalid config")
+
+// Path is where the config lives: $XDG_CONFIG_HOME/trail/config.toml, or
+// ~/.config/trail/config.toml.
+func Path() (string, error) {
+	if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+		return filepath.Join(dir, "trail", "config.toml"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("finding the home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "trail", "config.toml"), nil
+}
+
+// Load reads the config at path. A missing file is an empty config.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: the path is the reviewer's own config file.
+	if errors.Is(err, os.ErrNotExist) {
+		return Config{}, nil
+	}
+	if err != nil {
+		return Config{}, fmt.Errorf("reading the config: %w", err)
+	}
+	return Parse(data)
+}
+
+// Parse reads a config and checks it. Unknown keys are an error, so a typo
+// doesn't silently do nothing.
+func Parse(data []byte) (Config, error) {
+	var c Config
+	meta, err := toml.Decode(string(data), &c)
+	if err != nil {
+		return Config{}, fmt.Errorf("parsing the config: %w", err)
+	}
+	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+		return Config{}, fmt.Errorf("%w: unknown key %s", errInvalid, undecoded[0])
+	}
+	if err := c.check(); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
+func (c Config) check() error {
+	seen := map[string]bool{}
+	for _, h := range c.Hosts {
+		switch {
+		case h.Name == "":
+			return fmt.Errorf("%w: a host without a name", errInvalid)
+		case seen[h.Name]:
+			return fmt.Errorf("%w: host %s twice", errInvalid, h.Name)
+		case h.Poll.Duration != 0 && h.Poll.Duration < minPoll:
+			return fmt.Errorf("%w: host %s polls more often than every %s", errInvalid, h.Name, minPoll)
+		}
+		seen[h.Name] = true
+		switch h.SignIn {
+		case "", SignInGH, SignInKeychain:
+		default:
+			return fmt.Errorf("%w: host %s: sign_in must be gh or keychain", errInvalid, h.Name)
+		}
+		repos := map[string]bool{}
+		for _, r := range h.Repos {
+			if r.Name == "" || repos[r.Name] {
+				return fmt.Errorf("%w: host %s: repository names must be set and unique", errInvalid, h.Name)
+			}
+			repos[r.Name] = true
+			switch r.Watch {
+			case "", WatchAll, WatchInvolved:
+			default:
+				return fmt.Errorf("%w: %s/%s: watch must be all or involved", errInvalid, h.Name, r.Name)
+			}
+			for _, n := range r.Notify {
+				if !slices.Contains([]Notify{NotifyRequests, NotifyReplies, NotifyPushes}, n) {
+					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes", errInvalid, h.Name, r.Name)
+				}
+			}
+		}
+	}
+	switch c.AI.Agent {
+	case AgentNone, AgentClaude, AgentPi:
+	default:
+		return fmt.Errorf("%w: ai.agent must be claude or pi", errInvalid)
+	}
+	switch c.Review.Layout {
+	case "", LayoutUnified, LayoutSideBySide:
+	default:
+		return fmt.Errorf("%w: review.layout must be unified or side-by-side", errInvalid)
+	}
+	if c.Graph.Limit < 0 {
+		return fmt.Errorf("%w: graph.limit can't be negative", errInvalid)
+	}
+	return nil
+}
+
+// Save writes c to path atomically: a reader sees the old file or the new
+// one, never half of it.
+func Save(path string, c Config) error {
+	if err := c.check(); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(c); err != nil {
+		return fmt.Errorf("encoding the config: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("creating the config directory: %w", err)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.toml")
+	if err != nil {
+		return fmt.Errorf("creating the new config: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("writing the new config: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("syncing the new config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("closing the new config: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("replacing the config: %w", err)
+	}
+	return nil
+}
+
+// PollEvery is how often h is polled.
+func (h Host) PollEvery() time.Duration {
+	if h.Poll.Duration == 0 {
+		return DefaultPoll
+	}
+	return h.Poll.Duration
+}
+
+// SignInWith is how h's token is found.
+func (h Host) SignInWith() SignIn {
+	if h.SignIn == "" {
+		return SignInGH
+	}
+	return h.SignIn
+}
+
+// WatchWhat is which of r's pull requests are followed.
+func (r Repo) WatchWhat() Watch {
+	if r.Watch == "" {
+		return WatchAll
+	}
+	return r.Watch
+}
+
+// Notifies reports whether r's config asks for n. With none listed, every
+// kind notifies.
+func (r Repo) Notifies(n Notify) bool {
+	return len(r.Notify) == 0 || slices.Contains(r.Notify, n)
+}
+
+// GraphLimit is how many functions the change graph draws.
+func (c Config) GraphLimit() int {
+	if c.Graph.Limit == 0 {
+		return DefaultGraphLimit
+	}
+	return c.Graph.Limit
+}
+
+// Host finds a host by name.
+func (c Config) Host(name string) (Host, bool) {
+	for _, h := range c.Hosts {
+		if h.Name == name {
+			return h, true
+		}
+	}
+	return Host{}, false
+}

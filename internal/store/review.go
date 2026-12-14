@@ -1,0 +1,134 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"time"
+)
+
+// Key names a review's state. A pull request's key is its host, repository
+// and number; a local review's is the repository and the two names it was
+// opened with. Neither changes when a branch moves, so state survives
+// pushes and rebases.
+type Key string
+
+func PullKey(host, repo string, number int) Key {
+	return Key("pull:" + host + "/" + repo + "#" + strconv.Itoa(number))
+}
+
+func LocalKey(repoPath, base, head string) Key {
+	return Key("local:" + repoPath + ":" + base + ".." + head)
+}
+
+type Verdict string
+
+const (
+	VerdictNone           Verdict = ""
+	VerdictComment        Verdict = "comment"
+	VerdictApprove        Verdict = "approve"
+	VerdictRequestChanges Verdict = "request-changes"
+	VerdictDraft          Verdict = "draft"
+)
+
+type CommentKind string
+
+const (
+	KindBlocking CommentKind = "blocking"
+	KindQuestion CommentKind = "question"
+	KindNit      CommentKind = "nit"
+	KindNote     CommentKind = "note"
+)
+
+type Side string
+
+const (
+	SideHead Side = "head"
+	SideBase Side = "base"
+)
+
+type FindingState string
+
+const (
+	FindingKept      FindingState = "kept"
+	FindingDismissed FindingState = "dismissed"
+)
+
+// ReviewState is everything a reviewer did in one review.
+type ReviewState struct {
+	// Seen holds the ids of hunks the reviewer has seen.
+	Seen map[string]bool `json:"seen,omitempty"`
+	// Positions is where each path was left, by path id.
+	Positions map[string]Position `json:"positions,omitempty"`
+	Comments  []Comment           `json:"comments,omitempty"`
+	Verdict   Verdict             `json:"verdict,omitempty"`
+	// Note is the reviewer's own note on why they are reviewing this.
+	Note string `json:"note,omitempty"`
+	// ReviewedHead is the head commit the reviewer last sent a review at.
+	ReviewedHead string `json:"reviewedHead,omitempty"`
+	// LastHead is the head commit the reviewer last had open.
+	LastHead string                  `json:"lastHead,omitempty"`
+	Findings map[string]FindingState `json:"findings,omitempty"`
+}
+
+type Position struct {
+	Step int    `json:"step"`
+	Path string `json:"path,omitempty"`
+	Line int    `json:"line,omitempty"`
+}
+
+// Comment is one the reviewer wrote. Anchor is the text of its line, so it
+// finds its line again after new commits move it.
+type Comment struct {
+	ID      string      `json:"id"`
+	Path    string      `json:"path"`
+	Side    Side        `json:"side"`
+	Line    int         `json:"line"`
+	EndLine int         `json:"endLine,omitempty"`
+	Anchor  string      `json:"anchor,omitempty"`
+	Kind    CommentKind `json:"kind"`
+	Body    string      `json:"body"`
+	// ReplyTo is the review thread a reply answers.
+	ReplyTo string `json:"replyTo,omitempty"`
+	// Unselected leaves a comment out of the next send.
+	Unselected bool      `json:"unselected,omitempty"`
+	Sent       bool      `json:"sent,omitempty"`
+	Created    time.Time `json:"created"`
+}
+
+// ReviewState returns the state saved under key, or an empty one.
+func (s *Store) ReviewState(ctx context.Context, key Key) (ReviewState, error) {
+	var data string
+	err := s.db.QueryRowContext(ctx, "SELECT data FROM review_state WHERE key = ?", string(key)).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ReviewState{}, nil
+	}
+	if err != nil {
+		return ReviewState{}, fmt.Errorf("reading review state: %w", err)
+	}
+	var st ReviewState
+	if err := json.Unmarshal([]byte(data), &st); err != nil {
+		return ReviewState{}, fmt.Errorf("decoding review state: %w", err)
+	}
+	return st, nil
+}
+
+// SaveReviewState replaces the state saved under key.
+func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) error {
+	data, err := encode(st)
+	if err != nil {
+		return fmt.Errorf("saving review state: %w", err)
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO review_state (key, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+			string(key), data, now())
+		if err != nil {
+			return fmt.Errorf("saving review state: %w", err)
+		}
+		return nil
+	})
+}

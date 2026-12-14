@@ -1,0 +1,123 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail/internal/config"
+)
+
+const example = `
+theme = "solarized-light"
+
+[ai]
+agent = "claude"
+
+[review]
+layout = "side-by-side"
+ignore = ["*.pb.go"]
+
+[[host]]
+name = "github.acme.internal"
+poll = "5m"
+ai = true
+
+[[host.repo]]
+name = "accounts/api"
+watch = "involved"
+notify = ["replies"]
+
+[[host]]
+name = "github.com"
+sign_in = "keychain"
+`
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+
+	c, err := config.Parse([]byte(example))
+
+	require.NoError(t, err)
+	assert.Equal(t, "solarized-light", c.Theme)
+	assert.Equal(t, config.AgentClaude, c.AI.Agent)
+	assert.Equal(t, config.LayoutSideBySide, c.Review.Layout)
+	require.Len(t, c.Hosts, 2)
+	acme, gh := c.Hosts[0], c.Hosts[1]
+	assert.Equal(t, 5*time.Minute, acme.PollEvery())
+	assert.Equal(t, config.SignInGH, acme.SignInWith(), "gh unless set")
+	assert.True(t, acme.AI)
+	require.Len(t, acme.Repos, 1)
+	assert.Equal(t, config.WatchInvolved, acme.Repos[0].WatchWhat())
+	assert.True(t, acme.Repos[0].Notifies(config.NotifyReplies))
+	assert.False(t, acme.Repos[0].Notifies(config.NotifyPushes))
+	assert.Equal(t, config.DefaultPoll, gh.PollEvery())
+	assert.Equal(t, config.SignInKeychain, gh.SignInWith())
+	assert.False(t, gh.AI, "no AI unless the host allows it")
+	assert.Equal(t, config.DefaultGraphLimit, c.GraphLimit())
+}
+
+func TestParse_Rejects(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		toml string
+		want string
+	}{
+		{name: "unknown key", toml: "colour = \"red\"", want: "unknown key colour"},
+		{name: "host without a name", toml: "[[host]]\npoll = \"5m\"", want: "without a name"},
+		{name: "host twice", toml: "[[host]]\nname = \"a\"\n[[host]]\nname = \"a\"", want: "host a twice"},
+		{name: "polling too often", toml: "[[host]]\nname = \"a\"\npoll = \"5s\"", want: "more often"},
+		{name: "unreadable duration", toml: "[[host]]\nname = \"a\"\npoll = \"soon\"", want: "duration"},
+		{name: "unknown sign in", toml: "[[host]]\nname = \"a\"\nsign_in = \"ssh\"", want: "sign_in"},
+		{name: "repository twice", toml: "[[host]]\nname = \"a\"\n[[host.repo]]\nname = \"o/r\"\n[[host.repo]]\nname = \"o/r\"", want: "unique"},
+		{name: "unknown watch", toml: "[[host]]\nname = \"a\"\n[[host.repo]]\nname = \"o/r\"\nwatch = \"some\"", want: "watch must be"},
+		{name: "unknown notify", toml: "[[host]]\nname = \"a\"\n[[host.repo]]\nname = \"o/r\"\nnotify = [\"emails\"]", want: "notify takes"},
+		{name: "unknown agent", toml: "[ai]\nagent = \"gpt\"", want: "ai.agent"},
+		{name: "unknown layout", toml: "[review]\nlayout = \"split\"", want: "review.layout"},
+		{name: "negative graph limit", toml: "[graph]\nlimit = -1", want: "graph.limit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := config.Parse([]byte(tt.toml))
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestSaveAndLoad(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "trail", "config.toml")
+	want, err := config.Parse([]byte(example))
+	require.NoError(t, err)
+
+	missing, err := config.Load(path)
+	require.NoError(t, err)
+	require.NoError(t, config.Save(path, want))
+	got, err := config.Load(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, config.Config{}, missing, "no file is an empty config")
+	assert.Equal(t, want, got)
+	entries, err := os.ReadDir(filepath.Dir(path))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "no temporary file is left behind")
+}
+
+func TestSave_RefusesAnInvalidConfig(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+
+	err := config.Save(path, config.Config{Hosts: []config.Host{{}}})
+
+	require.Error(t, err)
+	assert.NoFileExists(t, path)
+}
