@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
@@ -61,9 +62,14 @@ type review struct {
 	projErr     error
 	// sinceOnly limits the overview to what changed since the last review.
 	sinceOnly bool
-	sending   bool
-	sentURL   string
-	reopened  string
+	// asking is true while the agent works; finding is the open finding
+	// the card points at; askInput is the ask box.
+	asking   bool
+	finding  int
+	askInput *textinput.Model
+	sending  bool
+	sentURL  string
+	reopened string
 
 	view    view
 	ov      overview
@@ -202,6 +208,8 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 		r.pull = &msg.pull
 		r.viewer = msg.viewer
 		return nil
+	case aiMsg, askedMsg:
+		return r.updateAI(a, msg)
 	case projectionsMsg:
 		if msg.err != nil {
 			r.projErr = msg.err

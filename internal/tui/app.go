@@ -62,6 +62,9 @@ type Options struct {
 	// ConfigPath is where the settings screen writes Config; empty keeps
 	// changes for this run only.
 	ConfigPath string
+	// Agent runs the AI agent on a prompt and returns its answer; nil means
+	// no agent (ADR 0020).
+	Agent func(ctx context.Context, agent config.Agent, prompt string) (string, error)
 }
 
 type screen int

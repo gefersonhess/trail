@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
 )
@@ -130,9 +131,15 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
 		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new"},
 	}))
+	asked := false
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
 		ClonePath: func(host, repo string) string { return bare },
+		Config:    config.Config{AI: config.AI{Agent: config.AgentClaude}, Hosts: []config.Host{{Name: "h"}}},
+		Agent: func(context.Context, config.Agent, string) (string, error) {
+			asked = true
+			return "{}", nil
+		},
 	})
 	waitForText(t, tm, "review requested")
 
@@ -140,6 +147,8 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "where you stopped")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "h doesn't allow its code to go to the AI")
 	tm.Send(runes("R"))
 	waitForText(t, tm, "1 path through the change")
 	quit(t, tm)
@@ -147,6 +156,7 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
 	require.NoError(t, err)
 	assert.Equal(t, "abc", p.SeenHead, "opening it marks its head seen")
+	assert.False(t, asked, "the host doesn't allow AI, so the agent never ran")
 }
 
 // Coming back to a review opens its resume card: the note, the commits since
@@ -188,4 +198,56 @@ func TestReview_ResumeCard(t *testing.T) {
 	view := quit(t, tm)
 
 	assert.NotContains(t, view, "Total", "the path to Total didn't change since the last review")
+}
+
+// The agent's findings stay suggestions until y makes one a draft comment of
+// the reviewer's; a question gets an answer in the pane.
+func TestReview_AskTheAI(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	prompts := make(chan string, 2)
+	agent := func(_ context.Context, a config.Agent, prompt string) (string, error) {
+		prompts <- prompt
+		if strings.Contains(prompt, "Their question") {
+			return "It rounds down: integer division.", nil
+		}
+		return "Here it is:\n```json\n" + `{"overview": "Total now adds a tenth as tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "function": "Total", "text": "Should tax round down?"}]}` + "\n```", nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentClaude}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("g"))
+	tm.Send(runes("c"))
+	waitForText(t, tm, "a asks the agent")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Should tax round down?")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "question comment · shop.go:14")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(runes("i"))
+	tm.Type("does it round?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "It rounds down")
+	quit(t, tm)
+
+	review := <-prompts
+	assert.Contains(t, review, "+   14 \treturn sum + sum/10", "the prompt carries the diff with line numbers")
+	assert.Contains(t, <-prompts, "Their question: does it round?")
+	st, err := db.ReviewState(context.Background(), store.LocalKey(repo, "main", "feature"))
+	require.NoError(t, err)
+	require.Len(t, st.Comments, 1)
+	assert.Equal(t, "Should tax round down?", st.Comments[0].Body)
+	assert.Equal(t, store.KindQuestion, st.Comments[0].Kind)
+	assert.Equal(t, 14, st.Comments[0].Line)
+	assert.Empty(t, st.Seen, "nothing the agent does marks code as read")
+	require.NotNil(t, st.AI)
+	assert.Equal(t, "Total now adds a tenth as tax.", st.AI.Overview)
+	require.Len(t, st.AI.Asked, 1)
 }

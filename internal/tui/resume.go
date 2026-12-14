@@ -52,7 +52,8 @@ func (r *review) opensOnCard() bool {
 	return r.target.Pull != nil || s.ReviewedHead != "" || s.Note != "" || len(s.Comments) > 0
 }
 
-var resumeKeys = []string{"j", "k", "down", "up", "h", "l", "left", "right", "[", "]", "r", "R", "n", "o", "y", "q"}
+var resumeKeys = []string{"j", "k", "down", "up", "h", "l", "left", "right", "[", "]", "r", "R", "N", "o", "Y", "q",
+	"a", "i", "J", "K", "y", "n"}
 
 func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 	switch cmd {
@@ -72,17 +73,33 @@ func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 	case "R":
 		r.sinceOnly = false
 		r.view = viewOverview
-	case "n":
+	case "N":
 		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
 		r.popup.into = &r.state.Note
 	case "o":
 		if r.pull != nil {
 			return openURL(a, r.pull.URL)
 		}
-	case "y":
+	case "Y":
 		if r.pull != nil {
 			return copyText(a, r.pull.URL)
 		}
+	case "a":
+		return r.runAI(a)
+	case "i":
+		if why := r.aiBlocked(a); why != "" {
+			a.notice = why
+			return nil
+		}
+		return r.openAsk()
+	case "J":
+		r.finding = min(r.finding+1, max(len(r.openFindings())-1, 0))
+	case "K":
+		r.finding = max(r.finding-1, 0)
+	case "y":
+		return r.keepFinding(a)
+	case "n":
+		return r.dismissFinding(a)
 	}
 	return nil
 }
@@ -132,7 +149,7 @@ func (r *review) resumeLines(a *App, height int) []string {
 			add(s.muted.Render("  note: " + clip(l, a.width-10)))
 		}
 	} else {
-		add(s.faint.Render("  no note yet: n writes one for next time"))
+		add(s.faint.Render("  no note yet: N writes one for next time"))
 	}
 
 	add("", s.accentBold.Render("  where you stopped"))
@@ -155,8 +172,14 @@ func (r *review) resumeLines(a *App, height int) []string {
 		add("", s.accentBold.Render("  since your review"))
 		add(since...)
 	}
-	add("", s.muted.Render("  r review the changes since · R from the start · h l another view · n note · o GitHub · y copy its link"))
-	return scrollTo(lines, 0, height)
+	add(r.aiLines(a)...)
+	at := 0
+	if r.askInput != nil {
+		add("", s.accentBold.Render("  ask  ")+r.askInput.View(), s.muted.Render("  ⏎ ask · esc cancel"))
+		at = len(lines) - 1
+	}
+	add("", s.muted.Render("  r review the changes since · R from the start · h l another view · N note · o GitHub · Y copy its link"))
+	return scrollTo(lines, at, height)
 }
 
 func (r *review) meta() []string {
