@@ -141,8 +141,8 @@ func (r *review) resumeLines(a *App, height int) []string {
 	}
 
 	add("", s.accentBold.Render("  why you're here"))
-	if r.reason != "" {
-		add(s.body.Render("  " + r.reason))
+	if r.stored != nil && r.stored.Reason != "" {
+		add(s.body.Render("  " + r.stored.Reason))
 	}
 	if r.state.Note != "" {
 		for _, l := range strings.Split(r.state.Note, "\n") {
@@ -184,10 +184,16 @@ func (r *review) resumeLines(a *App, height int) []string {
 
 func (r *review) meta() []string {
 	var meta []string
-	if r.pull != nil {
+	switch {
+	case r.pull != nil:
 		meta = append(meta, r.pull.Author)
 		if r.pull.Checks != "" {
 			meta = append(meta, "checks "+strings.ToLower(r.pull.Checks))
+		}
+	case r.stored != nil:
+		meta = append(meta, r.stored.Repo, r.stored.Author)
+		if r.stored.Checks != "" {
+			meta = append(meta, "checks "+r.stored.Checks)
 		}
 	}
 	if o := r.opened; o != nil {

@@ -151,8 +151,9 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	waitForText(t, tm, "h doesn't allow its code to go to the AI")
 	tm.Send(runes("R"))
 	waitForText(t, tm, "1 path through the change")
-	quit(t, tm)
+	view := quit(t, tm)
 
+	assert.Contains(t, view, "#7 Tax", "without GitHub, the review takes the inbox's title")
 	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
 	require.NoError(t, err)
 	assert.Equal(t, "abc", p.SeenHead, "opening it marks its head seen")

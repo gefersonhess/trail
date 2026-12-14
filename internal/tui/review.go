@@ -56,8 +56,9 @@ type review struct {
 	viewer  string
 	pullErr error
 	commits []protocol.Commit
-	// reason is the inbox's line on why the pull request is there.
-	reason      string
+	// stored is the inbox's copy of the pull request: its title, author and
+	// why it's there, when GitHub isn't answering.
+	stored      *store.Pull
 	projections *protocol.ProjectionsResult
 	projErr     error
 	// sinceOnly limits the overview to what changed since the last review.
@@ -98,7 +99,7 @@ type (
 	openedMsg struct {
 		result protocol.OpenResult
 		state  store.ReviewState
-		reason string
+		stored *store.Pull
 	}
 	diffMsg struct {
 		path   string
@@ -121,7 +122,7 @@ func (a *App) openReview() tea.Cmd {
 	r := a.review
 	open := a.do(func(ctx context.Context) tea.Msg {
 		var state store.ReviewState
-		var reason string
+		var stored *store.Pull
 		if a.opts.Store != nil {
 			var err error
 			state, err = a.opts.Store.ReviewState(ctx, r.stateKey)
@@ -131,7 +132,7 @@ func (a *App) openReview() tea.Cmd {
 			if p := r.target.Pull; p != nil {
 				pull, err := a.opts.Store.Pull(ctx, p.Host, p.Repo, p.Number)
 				if err == nil {
-					reason = pull.Reason
+					stored = &pull
 				}
 			}
 		}
@@ -143,7 +144,7 @@ func (a *App) openReview() tea.Cmd {
 		if err != nil {
 			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
 		}
-		return openedMsg{result: result, state: state, reason: reason}
+		return openedMsg{result: result, state: state, stored: stored}
 	})
 	return tea.Batch(open, a.loadPull())
 }
@@ -170,7 +171,7 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		r.opened = &msg.result
 		r.state = msg.state
-		r.reason = msg.reason
+		r.stored = msg.stored
 		if r.opensOnCard() {
 			r.view = viewResume
 		}
@@ -404,15 +405,22 @@ func newCommentID() string {
 }
 
 func (r *review) title() string {
-	if r.pull != nil {
+	switch {
+	case r.pull != nil:
 		return r.pull.Title
+	case r.stored != nil && r.stored.Title != "":
+		return r.stored.Title
 	}
 	return r.target.Base + ".." + r.target.Head
 }
 
 func (r *review) label() string {
-	if p := r.target.Pull; p != nil {
+	p := r.target.Pull
+	if p == nil {
+		return r.target.Base + ".." + r.target.Head
+	}
+	if r.pull == nil && (r.stored == nil || r.stored.Title == "") {
 		return fmt.Sprintf("#%d %s", p.Number, p.Repo)
 	}
-	return r.target.Base + ".." + r.target.Head
+	return fmt.Sprintf("#%d %s", p.Number, r.title())
 }
