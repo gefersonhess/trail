@@ -105,8 +105,6 @@ type Repo struct {
 	Name   string   `toml:"name"`
 	Watch  Watch    `toml:"watch,omitempty"`
 	Notify []Notify `toml:"notify,omitempty"`
-	// Trusted lets the repository's own projection commands run.
-	Trusted bool `toml:"trusted,omitempty"`
 }
 
 // Duration is a time.Duration written as "2m" or "90s".

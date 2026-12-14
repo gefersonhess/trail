@@ -192,6 +192,6 @@ markdown, and `S` sends it to GitHub as one review.
 ## Settings
 
 Every value is a row. `⏎` cycles or toggles it, `a` adds a host or a
-repository, and `d` removes one. On a repository, `w` sets what to watch, `N`
-the notifications, and `t` whether it's trusted. Each host shows when
-`trail watch` last polled it and how many API calls are left this hour.
+repository, and `d` removes one. On a repository, `w` sets what to watch and
+`N` the notifications. Each host shows when `trail watch` last polled it and
+how many API calls are left this hour.
