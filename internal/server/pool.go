@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ const (
 	// reapInterval is how often idle servers are looked for; a server may
 	// outlive idleTimeout by up to this much.
 	reapInterval = time.Minute
+	// defaultMaxServers bounds a session's running language servers: each
+	// can hold a gigabyte, and trail watch's session reaches many
+	// repositories in a day.
+	defaultMaxServers = 4
 )
 
 type poolKey struct {
@@ -33,6 +38,7 @@ type poolKey struct {
 // runs in, an export of head. turn holds one token while a walk uses it, so
 // walks take turns: the workspace is at one head at a time.
 type pooled struct {
+	key      poolKey
 	turn     chan struct{}
 	client   *lsp.Client
 	dir      string
@@ -44,10 +50,14 @@ type pooled struct {
 type pool struct {
 	mu      sync.Mutex
 	servers map[poolKey]*pooled
+	max     int
 }
 
-func newPool() *pool {
-	return &pool{servers: map[poolKey]*pooled{}}
+func newPool(maxServers int) *pool {
+	if maxServers <= 0 {
+		maxServers = defaultMaxServers
+	}
+	return &pool{servers: map[poolKey]*pooled{}, max: maxServers}
 }
 
 // lease is one walk's turn on a pooled server, in a workspace at the
@@ -63,16 +73,21 @@ type lease struct {
 // its workspace to the head and telling it which files changed. A workspace
 // that can't be moved is exported again from scratch.
 func (pl *pool) acquire(ctx context.Context, rv *review, lang language) (*lease, error) {
-	p := pl.get(poolKey{root: rv.repo.Root(), language: lang.ID()})
+	key := poolKey{root: rv.repo.Root(), language: lang.ID()}
+	p := pl.get(key)
 	select {
 	case p.turn <- struct{}{}:
 	case <-ctx.Done():
 		return nil, fmt.Errorf("waiting for the language server: %w", ctx.Err())
 	}
+	started := p.client == nil
 	if err := p.ready(ctx, rv, lang); err != nil {
 		p.stop(ctx)
 		<-p.turn
 		return nil, err
+	}
+	if started {
+		pl.evict(ctx, p)
 	}
 	head, err := os.OpenRoot(p.dir)
 	if err != nil {
@@ -88,10 +103,44 @@ func (pl *pool) get(key poolKey) *pooled {
 	defer pl.mu.Unlock()
 	p, ok := pl.servers[key]
 	if !ok {
-		p = &pooled{turn: make(chan struct{}, 1)}
+		p = &pooled{turn: make(chan struct{}, 1), key: key}
 		pl.servers[key] = p
 	}
 	return p
+}
+
+// evict stops the least recently used idle servers while more than max run.
+// The caller holds keep's turn. A server in use counts as running but isn't
+// stopped, so a burst of walks can pass the limit until they finish.
+func (pl *pool) evict(ctx context.Context, keep *pooled) {
+	var idle []*pooled
+	running := 1
+	for _, p := range pl.all() {
+		if p == keep {
+			continue
+		}
+		select {
+		case p.turn <- struct{}{}:
+		default:
+			running++
+			continue
+		}
+		if p.client == nil {
+			<-p.turn
+			continue
+		}
+		idle = append(idle, p)
+		running++
+	}
+	slices.SortFunc(idle, func(a, b *pooled) int { return a.lastUsed.Compare(b.lastUsed) })
+	for _, p := range idle {
+		if running > pl.max {
+			logging.From(ctx).Info("lsp.evicted", "repo", p.key.root, "language", p.key.language, "max", pl.max)
+			p.stop(ctx)
+			running--
+		}
+		<-p.turn
+	}
 }
 
 func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {

@@ -33,6 +33,9 @@ type Config struct {
 	// MaxReviews is how many reviews the session may hold open; 0 means
 	// the protocol's default of 100.
 	MaxReviews int
+	// MaxLanguageServers is how many language servers may run at once;
+	// past it, the least recently used idle one stops. 0 means 4.
+	MaxLanguageServers int
 }
 
 // Serve runs one session until in ends or ctx is cancelled. Either way it
@@ -50,7 +53,7 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		languages:  builtinLanguages(),
 		reviews:    newReviews(cfg.MaxReviews),
 		walkCache:  newWalkCache(),
-		servers:    newPool(),
+		servers:    newPool(cfg.MaxLanguageServers),
 		fetchAs:    credentials(cfg.GitHubToken),
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),

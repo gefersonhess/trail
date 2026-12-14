@@ -43,7 +43,12 @@ review. Closing the review, `shutdown`, or the end of the session cancels it.
 The language server keeps running after the walk, for the next review. It
 stops after 10 minutes without one, when a walk with it fails (the next
 review starts a fresh one), or when the session ends; its workspace is
-removed with it.
+removed with it. A session runs at most `MaxLanguageServers` of them, 4 by
+default: starting one more stops the least recently used idle one, logged
+as `lsp.evicted`. A server in the middle of a walk is never stopped, so a
+burst of walks can pass the limit until they finish. Reopening a review at
+a head already walked is answered from the walk cache and doesn't count as
+using the server.
 
 ## A real review
 
