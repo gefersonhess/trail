@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
@@ -183,6 +184,8 @@ func (c Config) check() error {
 		switch {
 		case h.Name == "":
 			return fmt.Errorf("%w: a host without a name", errInvalid)
+		case strings.Contains(h.Name, "/"):
+			return fmt.Errorf("%w: host %s: name is the host alone, such as github.acme.internal, without https:// or a path", errInvalid, h.Name)
 		case seen[h.Name]:
 			return fmt.Errorf("%w: host %s twice", errInvalid, h.Name)
 		case h.Poll.Duration != 0 && h.Poll.Duration < minPoll:
