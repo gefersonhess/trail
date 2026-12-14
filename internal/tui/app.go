@@ -59,6 +59,9 @@ type Options struct {
 	Config config.Config
 	// ClonePath is where trail watch keeps a repository's bare clone.
 	ClonePath func(host, repo string) string
+	// ConfigPath is where the settings screen writes Config; empty keeps
+	// changes for this run only.
+	ConfigPath string
 }
 
 type screen int
@@ -90,6 +93,7 @@ type App struct {
 	review      *review
 	inbox       inbox
 	inboxSearch *popup
+	settings    settings
 }
 
 var _ tea.Model = (*App)(nil)
@@ -201,6 +205,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.listen()
 	case stoppedMsg:
 		return a, nil
+	case pollsMsg:
+		if msg.err != nil {
+			a.notice = errorText(msg.err)
+			return a, nil
+		}
+		a.settings.polls = map[string]store.Poll{}
+		for _, p := range msg.polls {
+			a.settings.polls[p.Host] = p
+		}
+		return a, nil
 	}
 	if cmd, ok := a.updateInbox(msg); ok {
 		return a, cmd
@@ -237,6 +251,12 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 			return cmd
 		}
 	}
+	if a.screen == screenSettings {
+		if cmd, handled := a.settingsKey(msg); handled {
+			return cmd
+		}
+	}
+	was := a.screen
 	switch k {
 	case "q":
 		return tea.Quit
@@ -252,6 +272,9 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		a.screen = screenReview
 	case "3":
 		a.screen = screenSettings
+	}
+	if a.screen == screenSettings && was != screenSettings {
+		return a.loadPolls()
 	}
 	return nil
 }
