@@ -25,7 +25,9 @@ way its body calls them.
 1. **Climb.** Starting from the changed nodes, ask for the callers of each
    function the walk has found, breadth first, until every function found has
    been asked once. Deleted nodes are skipped: nothing in the head can call
-   them. A function calling itself is ignored. A call from a test file
+   them. So are changed tests: a client lists them with the changed tests,
+   and they still count as reaching what they call. A function calling
+   itself is ignored. A call from a test file
    (`opts.IsTest`) doesn't make a caller: it's kept as a test call, and the
    walk never asks for a test's own callers.
 2. **Entry points.** A walked function nothing calls is an entry point. They're

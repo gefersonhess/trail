@@ -124,7 +124,9 @@ type WalkOptions struct {
 // entry points, then lays out each entry point's tree down to the changes it
 // reaches, children in the order their caller calls them. A change no entry
 // point reaches, inside a cycle of calls, is its own entry point. Deleted
-// nodes aren't walked: nothing in the head can call them.
+// nodes aren't walked: nothing in the head can call them. Changed tests
+// aren't walked either: they are reviewed as tests, and still count as
+// reaching what they call.
 func Walk(ctx context.Context, changed []Node, finder CallFinder, opts WalkOptions) (Impact, error) {
 	w := newWalker(changed, opts)
 	if err := w.climb(ctx, finder); err != nil {
@@ -172,7 +174,7 @@ func newWalker(changed []Node, opts WalkOptions) *walker {
 		testCalls: map[NodeID][]TestCall{},
 	}
 	for _, n := range changed {
-		if n.Status == NodeDeleted || w.changed[n.ID] {
+		if n.Status == NodeDeleted || n.Test || w.changed[n.ID] {
 			continue
 		}
 		w.changed[n.ID] = true
