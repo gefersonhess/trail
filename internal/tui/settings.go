@@ -10,6 +10,8 @@ import (
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/store"
@@ -42,9 +44,48 @@ type settingRow struct {
 	repo int
 }
 
-// settings is the settings screen: a list of rows, each a value ⏎ changes.
+type categoryKind int
+
+const (
+	categoryHost categoryKind = iota
+	categoryAddHost
+	categoryAppearance
+	categoryReview
+	categoryAI
+)
+
+// category is one line of the settings sidebar: a host, adding one, or a
+// group of the app's own settings.
+type category struct {
+	kind categoryKind
+	host int
+}
+
+func (c category) name(cfg config.Config) string {
+	switch c.kind {
+	case categoryHost:
+		if c.host < len(cfg.Hosts) {
+			return cfg.Hosts[c.host].Name
+		}
+	case categoryAddHost:
+		return "+ add a host"
+	case categoryAppearance:
+		return "appearance"
+	case categoryReview:
+		return "review"
+	case categoryAI:
+		return "ai"
+	}
+	return ""
+}
+
+// settings is the settings screen: categories on the left, and the
+// selected one's settings on the right, each a value ⏎ changes.
 type settings struct {
-	cursor int
+	category int
+	// cursor is the row in each category's settings, by its name, so moving
+	// between categories keeps where each was.
+	cursor map[string]int
 	polls  map[string]store.Poll
 	// input is open while a host, a repository or the ignore patterns are
 	// typed; done takes what was typed.
@@ -75,24 +116,67 @@ var (
 	notifyChoices = [][]config.Notify{nil, {config.NotifyRequests, config.NotifyReplies}, {config.NotifyReplies}, {config.NotifyRequests}}
 )
 
-func (a *App) settingRows() []settingRow {
-	var rows []settingRow
-	for i, h := range a.opts.Config.Hosts {
-		rows = append(rows, settingRow{kind: rowHost, host: i}, settingRow{kind: rowSignIn, host: i},
-			settingRow{kind: rowPoll, host: i}, settingRow{kind: rowHostAI, host: i})
-		for j := range h.Repos {
-			rows = append(rows, settingRow{kind: rowRepo, host: i, repo: j})
-		}
-		rows = append(rows, settingRow{kind: rowAddRepo, host: i})
+func (a *App) categories() []category {
+	var out []category
+	for i := range a.opts.Config.Hosts {
+		out = append(out, category{kind: categoryHost, host: i})
 	}
-	rows = append(rows, settingRow{kind: rowAddHost})
-	for _, k := range []rowKind{rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowCommentKind, rowIgnore} {
-		rows = append(rows, settingRow{kind: k})
-	}
-	return rows
+	return append(out, category{kind: categoryAddHost}, category{kind: categoryAppearance},
+		category{kind: categoryReview}, category{kind: categoryAI})
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "a", "d"}
+func (a *App) currentCategory() category {
+	cats := a.categories()
+	a.settings.category = min(max(a.settings.category, 0), len(cats)-1)
+	return cats[a.settings.category]
+}
+
+// settingRows are the selected category's rows.
+func (a *App) settingRows() []settingRow {
+	c := a.currentCategory()
+	switch c.kind {
+	case categoryHost:
+		rows := []settingRow{{kind: rowSignIn, host: c.host}, {kind: rowPoll, host: c.host}, {kind: rowHostAI, host: c.host}}
+		if c.host < len(a.opts.Config.Hosts) {
+			for j := range a.opts.Config.Hosts[c.host].Repos {
+				rows = append(rows, settingRow{kind: rowRepo, host: c.host, repo: j})
+			}
+		}
+		return append(rows, settingRow{kind: rowAddRepo, host: c.host})
+	case categoryAddHost:
+		return []settingRow{{kind: rowAddHost}}
+	case categoryAppearance:
+		return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
+	case categoryReview:
+		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowCommentKind}, {kind: rowIgnore}}
+	case categoryAI:
+		return []settingRow{{kind: rowAgent}}
+	}
+	return nil
+}
+
+func (a *App) rowCursor() int {
+	rows := a.settingRows()
+	key := a.currentCategory().name(a.opts.Config)
+	at := min(max(a.settings.cursor[key], 0), max(len(rows)-1, 0))
+	return at
+}
+
+func (a *App) setRowCursor(at int) {
+	if a.settings.cursor == nil {
+		a.settings.cursor = map[string]int{}
+	}
+	a.settings.cursor[a.currentCategory().name(a.opts.Config)] = at
+}
+
+// settingsPanes are the settings screen's boxes: the selected category's
+// settings first, so they have the focus when the screen opens.
+var settingsPanes = []pane{
+	{name: "settings", row: 0, col: 1, keys: [][2]string{{"⏎", "change"}, {"a", "add"}, {"d", "remove"}}},
+	{name: "categories", row: 0, col: 0, keys: [][2]string{{"j k", "category"}, {"⏎", "open"}}},
+}
+
+var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "a", "d", "h", "l", "esc"}
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
@@ -118,27 +202,76 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	if !ok {
 		return nil, true
 	}
-	rows := a.settingRows()
-	switch cmd {
-	case "":
+	if cmd == "" {
 		return nil, false
+	}
+	focus, _ := a.focusOf("settings", settingsPanes)
+	narrow := a.width < narrowBelow
+	if focus.name == "categories" {
+		n := len(a.categories())
+		switch cmd {
+		case "j", "down":
+			st.category = min(st.category+1, n-1)
+		case "k", "up":
+			st.category = max(st.category-1, 0)
+		case "gg":
+			st.category = 0
+		case "G":
+			st.category = n - 1
+		case "enter", " ", "l":
+			if c := a.currentCategory(); c.kind == categoryAddHost {
+				return a.changeSetting(settingRow{kind: rowAddHost}, "enter"), true
+			}
+			a.setFocus("settings", settingsPanes, "settings")
+		case "a":
+			if c := a.currentCategory(); c.kind == categoryHost {
+				return a.askRepo(c.host), true
+			}
+			return a.changeSetting(settingRow{kind: rowAddHost}, "a"), true
+		case "d":
+			if c := a.currentCategory(); c.kind == categoryHost {
+				return a.changeSetting(settingRow{kind: rowHost, host: c.host}, "d"), true
+			}
+		}
+		return nil, true
+	}
+	rows := a.settingRows()
+	at := a.rowCursor()
+	switch cmd {
 	case "j", "down":
-		st.cursor = min(st.cursor+1, len(rows)-1)
+		a.setRowCursor(min(at+1, len(rows)-1))
 		return nil, true
 	case "k", "up":
-		st.cursor = max(st.cursor-1, 0)
+		a.setRowCursor(max(at-1, 0))
 		return nil, true
 	case "gg":
-		st.cursor = 0
+		a.setRowCursor(0)
 		return nil, true
 	case "G":
-		st.cursor = len(rows) - 1
+		a.setRowCursor(len(rows) - 1)
+		return nil, true
+	case "h", "esc":
+		if narrow || cmd == "h" {
+			a.setFocus("settings", settingsPanes, "categories")
+		}
 		return nil, true
 	}
-	if st.cursor >= len(rows) {
+	if at >= len(rows) {
 		return nil, true
 	}
-	return a.changeSetting(rows[st.cursor], cmd), true
+	row := rows[at]
+	if cmd == "d" && row.kind != rowRepo {
+		if c := a.currentCategory(); c.kind == categoryHost {
+			row = settingRow{kind: rowHost, host: c.host}
+		}
+	}
+	if cmd == "a" && row.kind != rowRepo && row.kind != rowAddRepo {
+		if c := a.currentCategory(); c.kind == categoryHost {
+			return a.askRepo(c.host), true
+		}
+		row = settingRow{kind: rowAddHost}
+	}
+	return a.changeSetting(row, cmd), true
 }
 
 // changeSetting applies a key to a row, then writes the config.
@@ -349,54 +482,355 @@ func toggled(was bool) *bool {
 
 func onOff(b bool) string {
 	if b {
-		return "on"
+		return "ON"
 	}
-	return "off"
+	return "OFF"
 }
 
 func (a *App) settingsLines(height int) []string {
 	s := a.styles
 	cfg := a.opts.Config
-	rows := a.settingRows()
 	st := &a.settings
-	st.cursor = min(st.cursor, len(rows)-1)
-	lines := []string{""}
-	at := 0
-	header := func(text string) {
-		lines = append(lines, "", s.title.Render("  "+text))
+	cats := a.categories()
+	cat := a.currentCategory()
+	focus, _ := a.focusOf("settings", settingsPanes)
+	state := func(name string) boxState { return a.state("settings", settingsPanes, name) }
+
+	sideW := sidebarWidth(a.width)
+	mainW := a.width - sideW - 1
+	narrow := a.width < narrowBelow
+	if narrow {
+		sideW, mainW = a.width, a.width
 	}
-	header("hosts and repositories")
+	// The footer under the boxes: the selected setting's choices, or the
+	// text being typed.
+	footer := a.settingsFooter(mainW)
+	boxH := max(height-len(footer)-1, 6)
+
+	var side []string
+	side = append(side, s.muted.Render("hosts"))
 	if len(cfg.Hosts) == 0 {
-		lines = append(lines, s.muted.Render("  no hosts yet: add one and trail watch starts filling the inbox"))
+		side = append(side, s.faint.Render("no hosts yet"))
 	}
+	for i, c := range cats {
+		if c.kind == categoryAppearance {
+			side = append(side, "", s.muted.Render("general"))
+		}
+		count := ""
+		if c.kind == categoryHost {
+			count = fmt.Sprint(len(cfg.Hosts[c.host].Repos))
+		}
+		text := sideRow(i == st.category, "", c.name(cfg), count, sideW-4)
+		switch {
+		case i == st.category && focus.name == "categories":
+			side = append(side, s.cursor.Render(text))
+		case i == st.category:
+			side = append(side, s.activeRow.Render(text))
+		default:
+			side = append(side, s.body.Render(text))
+		}
+	}
+	for len(side) < boxH-2 {
+		side = append(side, "")
+	}
+	sideBox := a.render(box{title: "settings", tone: toneContext, rows: side, keys: settingsPanes[1].keys}, sideW, state("categories"))
+
+	rows := a.settingRows()
+	at := a.rowCursor()
+	lines, cursorLine := a.settingsTable(rows, at, focus.name == "settings", mainW-4)
+	lines = scrollTo(lines, cursorLine, boxH-2)
+	for len(lines) < boxH-2 {
+		lines = append(lines, "")
+	}
+	tag := fmt.Sprintf("%d/%d", at+1, len(rows))
+	if cat.kind == categoryHost {
+		tag += " · " + a.hostStatus(cfg.Hosts[cat.host].Name)
+	}
+	mainBox := a.render(box{title: cat.name(cfg), tag: tag, tone: toneStructure, rows: lines, keys: a.settingsBoxKeys(rows, at)}, mainW, state("settings"))
+
+	var out []string
+	switch {
+	case !narrow:
+		out = a.beside(1, sideBox, mainBox)
+	case focus.name == "categories":
+		out = sideBox
+	default:
+		out = mainBox
+	}
+	return append(append(out, ""), footer...)
+}
+
+// settingsTable draws a category's rows w cells wide: the settings with
+// their labels in one column and values in the next, then the
+// repositories as a table under a heading. It returns where the cursor's
+// row is.
+func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]string, int) {
+	s := a.styles
+	labelW := 0
+	var repoCells [][]string
+	for _, row := range rows {
+		label, _ := a.settingText(row)
+		if row.kind == rowRepo {
+			repoCells = append(repoCells, a.repoCells(row))
+			continue
+		}
+		if row.kind != rowAddRepo && row.kind != rowAddHost {
+			labelW = max(labelW, lipgloss.Width(label))
+		}
+	}
+	// The repository's column is the flex one: watch and notify keep their
+	// width, and a long owner/name gives way keeping its end.
+	header := []string{"repository", "watch", "notify"}
+	cells := append([][]string{header}, repoCells...)
+	widths := columns(cells, w-2, 0, 2)
+	widest := 0
+	for _, c := range cells {
+		widest = max(widest, lipgloss.Width(c[0]))
+	}
+	widths[0] = min(widths[0], widest)
+
+	var lines []string
+	cursorLine := 0
+	// put draws row i: text, then value in its own colour except on the
+	// cursor's row, which is one colour throughout.
+	put := func(i int, text, value string, style, valueStyle lipgloss.Style) {
+		mark := "  "
+		if i == at {
+			mark = "▸ "
+			cursorLine = len(lines)
+			style = s.activeRow
+			if focused {
+				style = s.cursor
+			}
+			valueStyle = style
+		}
+		lines = append(lines, a.fillTo(style.Render(mark+text)+valueStyle.Render(value), style, w))
+	}
+	heading := false
 	for i, row := range rows {
-		if row.kind == rowTheme {
-			header("appearance and review")
-		}
-		if row.kind == rowHost && i > 0 {
-			lines = append(lines, "")
-		}
 		label, value := a.settingText(row)
-		style, valueStyle := s.muted, s.body
-		if row.kind == rowHost {
-			style = s.accentBold
+		switch row.kind {
+		case rowRepo:
+			if !heading {
+				heading = true
+				lines = append(lines, "", s.muted.Render("  "+tableRow(header, widths)))
+			}
+			put(i, tableRow(a.repoCells(row), widths), "", s.body, s.body)
+		case rowAddRepo, rowAddHost:
+			if !heading && row.kind == rowAddRepo {
+				lines = append(lines, "")
+			}
+			put(i, label, "", s.muted, s.muted)
+		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent,
+			rowLayout, rowFold, rowSeen, rowCommentKind, rowIgnore:
+			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
-		if i == st.cursor {
-			style, valueStyle = s.cursor, s.cursor
-			at = len(lines)
-		}
-		lines = append(lines, a.fill(style.Render(label)+valueStyle.Render(value), style))
 	}
+	return lines, cursorLine
+}
+
+func tableRow(cells []string, widths []int) string {
+	parts := make([]string, len(cells))
+	for i, c := range cells {
+		if i == 0 {
+			c = clipLeft(c, widths[i])
+		}
+		parts[i] = cell(c, widths[i], false)
+	}
+	return strings.Join(parts, "  ")
+}
+
+func (a *App) repoCells(row settingRow) []string {
+	h := a.opts.Config.Hosts[row.host]
+	r := h.Repos[row.repo]
+	notify := "all"
+	if len(r.Notify) > 0 {
+		parts := make([]string, len(r.Notify))
+		for i, n := range r.Notify {
+			parts[i] = string(n)
+		}
+		notify = strings.Join(parts, ", ")
+	}
+	watch := "all"
+	if r.WatchWhat() == config.WatchInvolved {
+		watch = "involved"
+	}
+	return []string{r.Name, watch, notify}
+}
+
+// valueStyle colours a value by what it is: on in the ok colour, off muted.
+func (a *App) valueStyle(row settingRow) lipgloss.Style {
+	s := a.styles
+	_, value := a.settingText(row)
+	switch value {
+	case "ON":
+		return s.ok
+	case "OFF", "none", "nothing":
+		return s.muted
+	}
+	return s.body
+}
+
+// fillTo pads line to w cells in style.
+func (a *App) fillTo(line string, style lipgloss.Style, w int) string {
+	if pad := w - lipgloss.Width(line); pad > 0 {
+		return line + style.Render(spaces(pad))
+	}
+	return line
+}
+
+// settingsBoxKeys are the keys the settings box shows in its edge, for
+// the row under the cursor.
+func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
+	if at >= len(rows) {
+		return nil
+	}
+	switch rows[at].kind {
+	case rowRepo:
+		return [][2]string{{"w", "watch"}, {"N", "notify"}, {"a", "add"}, {"d", "remove"}}
+	case rowAddRepo, rowAddHost:
+		return [][2]string{{"⏎", "add"}}
+	case rowSignIn, rowPoll, rowHostAI:
+		return [][2]string{{"⏎", "change"}, {"a", "add repository"}, {"d", "remove host"}}
+	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowCommentKind, rowIgnore:
+	}
+	return [][2]string{{"⏎", "change"}}
+}
+
+// settingsFooter is the line under the boxes: what is being typed, or the
+// selected setting's choices, the current one in brackets, and what it
+// means.
+func (a *App) settingsFooter(w int) []string {
+	s := a.styles
+	st := &a.settings
 	if st.input != nil {
-		lines = append(lines, "", s.accentBold.Render("  "+st.label+"  ")+st.input.View(), s.muted.Render("  ⏎ save · esc cancel"))
-		at = len(lines) - 1
+		return []string{
+			s.accentBold.Render("  "+st.label+"  ") + st.input.View(),
+			s.muted.Render("  ⏎ save · esc cancel"),
+		}
 	}
 	where := a.opts.ConfigPath
 	if where == "" {
-		where = "no config file"
+		where = "no config file: changes last until you quit"
+	} else {
+		const note = " · trail watch reads it on its next poll"
+		where = clipLeft(where, max(a.width-2-len(note), 10)) + note
 	}
-	lines = append(lines, "", s.muted.Render("  "+where+" · trail watch reads it on its next poll"))
-	return scrollTo(lines, at, height)
+	rows := a.settingRows()
+	at := a.rowCursor()
+	if at >= len(rows) {
+		return []string{s.muted.Render("  " + where)}
+	}
+	row := rows[at]
+	label, _ := a.settingText(row)
+	choices, current, about := a.settingChoices(row)
+	line := ""
+	if len(choices) > 0 {
+		parts := make([]string, len(choices))
+		for i, c := range choices {
+			if i == current {
+				parts[i] = s.accentBold.Render("[" + c + "]")
+			} else {
+				parts[i] = s.muted.Render(c)
+			}
+		}
+		line = s.body.Render("  "+strings.TrimSpace(label)+": ") + strings.Join(parts, s.muted.Render(" · "))
+		if about != "" {
+			line += s.muted.Render("  " + about)
+		}
+	} else if about != "" {
+		line = s.muted.Render("  " + about)
+	}
+	return []string{ansi.Truncate(line, a.width, "…"), s.faint.Render(ansi.Truncate("  "+where, a.width, "…"))}
+}
+
+// settingChoices are what ⏎ cycles a row through, which one it is now, and
+// one line on what the setting does.
+func (a *App) settingChoices(row settingRow) (choices []string, current int, about string) {
+	cfg := a.opts.Config
+	var h config.Host
+	if row.host < len(cfg.Hosts) {
+		h = cfg.Hosts[row.host]
+	}
+	index := func(list []string, v string) int { return max(slices.Index(list, v), 0) }
+	switch row.kind {
+	case rowSignIn:
+		list := []string{"gh", "keychain", "env"}
+		about := map[config.SignIn]string{
+			config.SignInGH:       "gh auth token --hostname " + h.Name,
+			config.SignInKeychain: "the system keychain, service trail, account " + h.Name,
+			config.SignInEnv:      "read from $" + h.TokenEnv + " once, when trail starts",
+		}[h.SignInWith()]
+		return list, index(list, string(h.SignInWith())), about
+	case rowPoll:
+		list := make([]string, len(pollChoices))
+		for i, d := range pollChoices {
+			list[i] = shortDuration(d)
+		}
+		return list, index(list, shortDuration(h.PollEvery())), "how often trail watch asks this host"
+	case rowHostAI:
+		if h.AI {
+			return []string{"OFF", "ON"}, 1, "this host's code may go to the AI agent"
+		}
+		return []string{"OFF", "ON"}, 0, "its code never goes to the AI agent"
+	case rowRepo:
+		return nil, 0, "w all or only where you're involved · N what notifies you · d remove"
+	case rowAddRepo:
+		return nil, 0, "a repository on " + h.Name + ", as owner/name"
+	case rowAddHost:
+		return nil, 0, "a GitHub or GitHub Enterprise host, such as github.example.com"
+	case rowTheme:
+		all, err := loadThemes()
+		if err != nil {
+			return nil, 0, ""
+		}
+		list := sortedKeys(all)
+		return list, index(list, a.opts.Theme.name), ""
+	case rowGraph:
+		list := make([]string, len(graphChoices))
+		for i, n := range graphChoices {
+			list[i] = fmt.Sprint(n)
+		}
+		return list, index(list, fmt.Sprint(cfg.GraphLimit())), "functions the resume card's graph draws"
+	case rowAgent:
+		list := []string{"none", "claude", "pi"}
+		v := string(cfg.AI.Agent)
+		if v == "" {
+			v = "none"
+		}
+		return list, index(list, v), "a fresh session per review; it suggests, it never reviews"
+	case rowLayout:
+		list := []string{string(config.LayoutUnified), string(config.LayoutSideBySide)}
+		return list, index(list, string(cfg.Review.Layout)), "how a diff opens; t switches it"
+	case rowFold:
+		return onOffChoices(a.foldUnchanged(), "unchanged runs fold to three lines; o shows the whole file")
+	case rowSeen:
+		return onOffChoices(a.seenOnScroll(), "a hunk counts as seen once its last line has been on screen")
+	case rowCommentKind:
+		list := make([]string, len(commentKinds))
+		for i, k := range commentKinds {
+			list[i] = string(k)
+		}
+		return list, index(list, string(a.defaultKind())), "what cc writes"
+	case rowIgnore:
+		return nil, 0, "files the review leaves out, as glob patterns, comma separated"
+	case rowUnset, rowHost:
+	}
+	return nil, 0, ""
+}
+
+func onOffChoices(on bool, about string) ([]string, int, string) {
+	if on {
+		return []string{"OFF", "ON"}, 1, about
+	}
+	return []string{"OFF", "ON"}, 0, about
+}
+
+// shortDuration writes 2m rather than 2m0s.
+func shortDuration(d time.Duration) string {
+	text := d.String()
+	text = strings.TrimSuffix(text, "0s")
+	return strings.TrimSuffix(text, "0m")
 }
 
 func (a *App) settingText(row settingRow) (label, value string) {
@@ -407,77 +841,51 @@ func (a *App) settingText(row settingRow) (label, value string) {
 	}
 	switch row.kind {
 	case rowHost:
-		return "  " + h.Name, "  " + a.hostStatus(h.Name) + "   a add repository · d remove host"
+		return h.Name, ""
 	case rowSignIn:
-		how := "my gh login (gh auth token)"
-		switch h.SignInWith() {
-		case config.SignInKeychain:
-			how = "a token in the system keychain"
-		case config.SignInEnv:
-			how = "the token in $" + h.TokenEnv + ", read when trail starts"
-		case config.SignInGH:
+		how := string(h.SignInWith())
+		if h.SignInWith() == config.SignInEnv {
+			how = "env $" + h.TokenEnv
 		}
-		return "      sign in      ", how
+		return "sign in", how
 	case rowPoll:
-		return "      check every  ", h.PollEvery().String()
+		return "check every", shortDuration(h.PollEvery())
 	case rowHostAI:
-		allowed := "no: its code never goes to the AI agent"
-		if h.AI {
-			allowed = "yes"
-		}
-		return "      ai allowed   ", allowed
+		return "ai allowed", onOff(h.AI)
 	case rowRepo:
-		r := h.Repos[row.repo]
-		notify := "everything"
-		if len(r.Notify) > 0 {
-			parts := make([]string, len(r.Notify))
-			for i, n := range r.Notify {
-				parts[i] = string(n)
-			}
-			notify = strings.Join(parts, ", ")
-		}
-		watch := "all pull requests"
-		if r.WatchWhat() == config.WatchInvolved {
-			watch = "only where I'm involved"
-		}
-		text := fmt.Sprintf("%-24s  w %-24s N notify %s", r.Name, watch, notify)
-		return "      ", text
+		return h.Repos[row.repo].Name, ""
 	case rowAddRepo:
-		return "      + add a repository", ""
+		return "+ add a repository", ""
 	case rowAddHost:
-		return "  + add a host", ""
+		return "+ add a host", ""
 	case rowTheme:
-		return "  theme           ", a.opts.Theme.name
+		return "theme", a.opts.Theme.name
 	case rowGraph:
-		return "  graph           ", fmt.Sprintf("draw up to %d functions", cfg.GraphLimit())
+		return "graph", fmt.Sprintf("%d functions", cfg.GraphLimit())
 	case rowAgent:
-		agent := "none"
-		switch cfg.AI.Agent {
-		case config.AgentClaude:
-			agent = "claude code, a fresh session per review"
-		case config.AgentPi:
-			agent = "pi, a fresh session per review"
-		case config.AgentNone:
+		agent := string(cfg.AI.Agent)
+		if agent == "" {
+			agent = "none"
 		}
-		return "  ai agent        ", agent
+		return "agent", agent
 	case rowLayout:
 		layout := string(cfg.Review.Layout)
 		if layout == "" {
 			layout = string(config.LayoutUnified)
 		}
-		return "  diff layout     ", layout
+		return "diff layout", layout
 	case rowFold:
-		return "  fold unchanged  ", onOff(a.foldUnchanged())
+		return "fold unchanged", onOff(a.foldUnchanged())
 	case rowSeen:
-		return "  seen on scroll  ", onOff(a.seenOnScroll())
+		return "seen on scroll", onOff(a.seenOnScroll())
 	case rowCommentKind:
-		return "  comment kind    ", string(a.defaultKind()) + ", what cc writes"
+		return "comment kind", string(a.defaultKind())
 	case rowIgnore:
 		ignore := strings.Join(cfg.Review.Ignore, ", ")
 		if ignore == "" {
 			ignore = "nothing"
 		}
-		return "  hide files      ", ignore
+		return "hide files", ignore
 	case rowUnset:
 	}
 	return "", ""

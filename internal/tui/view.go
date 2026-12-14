@@ -303,8 +303,9 @@ func (a *App) helpLines() []string {
 	}
 	if a.screen == screenSettings {
 		section("settings", [][2]string{
-			{"j k  gg G", "move"}, {"⏎  space", "change the value: cycle or toggle it"},
-			{"a", "add a repository to the host, or a host"}, {"d", "remove the host or the repository"},
+			{"j k  gg G", "move in the focused box"}, {"⏎  l", "in the categories, open one"}, {"h", "back to the categories"},
+			{"⏎  space", "change the value: cycle or toggle it"},
+			{"a", "add a repository to the host, or a host"}, {"d", "remove the repository, or the host"},
 			{"w  N", "on a repository: what to watch, what notifies you"},
 		})
 	}

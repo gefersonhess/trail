@@ -234,7 +234,35 @@ markdown, and `S` sends it to GitHub as one review.
 
 ## Settings
 
-Every value is a row. `⏎` cycles or toggles it, `a` adds a host or a
-repository, and `d` removes one. On a repository, `w` sets what to watch and
-`N` the notifications. Each host shows when `trail watch` last polled it and
-how many API calls are left this hour.
+The **settings** box on the left lists the categories: each host, then
+appearance, review and ai. The box on the right shows the selected
+category's settings, with every value in one column. A host shows its sign
+in, how often it's checked and whether its code may go to the AI agent, then
+its repositories in a table, with what each watches and what notifies you.
+The host's box says when `trail watch` last polled it and how many API calls
+are left this hour.
+
+The line under the boxes shows the selected setting's choices, with the
+current one in brackets, and what it does:
+`sign in: gh · keychain · [env]  read from $ACME_GITHUB_PAT once, when trail starts`.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move in the focused box |
+| `⏎` `l` | In the categories, open one |
+| `h` | Back to the categories |
+| `⏎` `space` | Change the value: cycle or toggle it |
+| `a` | Add a repository to the host, or a host |
+| `d` | Remove the repository, or the host |
+| `w` `N` | On a repository: what to watch, what notifies you |
+
+Below 80 columns one box shows at a time: `⏎` opens a category and `esc` or
+`h` comes back.
+
+## Layout
+
+Every screen sizes its boxes the same way. A sidebar is about a quarter of
+the window, between 24 and 40 columns. Below 80 columns a screen shows one
+box at a time and `tab` moves between them; from 120 columns every box shows,
+the path view's graph and tests included. Paragraphs wrap at 100 columns
+however wide the window is.

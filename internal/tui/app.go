@@ -334,6 +334,9 @@ func (a *App) layout() (string, []pane) {
 	if a.screen == screenInbox && a.opts.Store != nil {
 		return "inbox", inboxPanes
 	}
+	if a.screen == screenSettings {
+		return "settings", settingsPanes
+	}
 	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
 		switch r.view {
 		case viewResume:
