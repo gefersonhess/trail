@@ -71,6 +71,23 @@ linters:
               desc: adapters depend on core, guard and logging only
             - pkg: github.com/gefersonhess/trail/internal/server
               desc: adapters depend on core, guard and logging only
+        tui:
+          files:
+            - "**/internal/tui/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail/internal/core
+              desc: the app knows a review only through the protocol (ADR 0019)
+            - pkg: github.com/gefersonhess/trail/internal/git
+              desc: the app knows a review only through the protocol (ADR 0019)
+            - pkg: github.com/gefersonhess/trail/internal/difftastic
+              desc: the app knows a review only through the protocol (ADR 0019)
+            - pkg: github.com/gefersonhess/trail/internal/lsp
+              desc: the app knows a review only through the protocol (ADR 0019)
+            - pkg: github.com/gefersonhess/trail/internal/lang
+              desc: the app knows a review only through the protocol (ADR 0019)
+            - pkg: github.com/gefersonhess/trail/internal/server
+              desc: the app knows a review only through the protocol; cmd/trail wires the two (ADR 0019)
     exhaustive:
       default-signifies-exhaustive: false
     forbidigo:
@@ -80,7 +97,7 @@ linters:
         - pattern: ^log\.(Fatal|Panic).*$
           msg: return an error instead
         - pattern: ^os\.Exit$
-          msg: only cmd/trail-server ends the process
+          msg: only the commands end the process
         - pattern: ^fmt\.Print.*$
           msg: stdout carries protocol messages only; log with slog
         - pattern: ^print(ln)?$
@@ -95,7 +112,7 @@ linters:
           - forbidigo
           - forcetypeassert
           - gosec
-      - path: ^cmd/trail-server/main\.go$
+      - path: ^cmd/trail(-server)?/main\.go$
         linters:
           - forbidigo
         text: os\.Exit

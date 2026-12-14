@@ -26,7 +26,7 @@ wrong.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
   - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
-    `lsp`, `lang-go`, `lang-rust`, `server`), or `deps`, `repo`
+    `lsp`, `lang-go`, `lang-rust`, `server`, `tui`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -49,7 +49,9 @@ wrong.
 | `internal/lsp` | One generic language-server client: starts a server, waits for its workspace, asks for callers by file and line; `internal/server` turns its answers into core's `CallFinder` | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/lang/<language>` | One language each: grammar, rules, language-server spec; satisfies the `language` interface `internal/server` defines | `internal/core`, `internal/guard`, `internal/logging` |
 | `internal/server` | Transports (stdio, WebSocket), sessions, wiring | all of the above |
+| `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/guard`, `internal/logging` |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
+| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe | `internal/server`, `internal/tui` |
 
 golangci-lint's `depguard` rejects any other import between these packages. A
 language package never imports `internal/lsp`: it describes its server as data
@@ -61,9 +63,11 @@ in core's types, and `internal/server` hands that spec to the client.
   Start every goroutine with `guard.Go`, which recovers panics; a bare `go`
   statement fails the check. Requests run through `guard.Call`, so a panic
   inside one fails only that request, with -32603.
-- **stdout carries protocol messages only.** Log with `log/slog` to stderr.
-  `fmt.Print*`, `print` and `println` are denied. The logger travels in the
-  context: `logging.From(ctx)`, never a struct field.
+- **stdout carries protocol messages only** in `cmd/trail-server`. Log with
+  `log/slog` to stderr there; `cmd/trail` owns the terminal and logs to
+  `trail.log` under `$XDG_STATE_HOME/trail`. `fmt.Print*`, `print` and
+  `println` are denied. The logger travels in the context:
+  `logging.From(ctx)`, never a struct field.
 - **Errors:** wrap with `fmt.Errorf("...: %w", err)`; sentinel or typed errors
   only for what callers branch on. A handler returns a `protocol.ErrorObject`
   to choose the code the client sees; `internal/server` answers anything else

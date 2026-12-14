@@ -27,6 +27,7 @@ type Version struct {
 var (
 	_ encoding.TextMarshaler   = Version{}
 	_ encoding.TextUnmarshaler = (*Version)(nil)
+	_ json.Marshaler           = InitializeParams{}
 )
 
 var (
@@ -72,6 +73,17 @@ type Peer struct {
 type InitializeParams struct {
 	ProtocolVersion Version
 	Client          Peer
+}
+
+func (p InitializeParams) MarshalJSON() ([]byte, error) {
+	data, err := json.Marshal(struct {
+		ProtocolVersion Version `json:"protocolVersion"`
+		Client          Peer    `json:"client"`
+	}{p.ProtocolVersion, p.Client})
+	if err != nil {
+		return nil, fmt.Errorf("encoding initialize params: %w", err)
+	}
+	return data, nil
 }
 
 // ParseInitializeParams rejects params that leave out a field the protocol

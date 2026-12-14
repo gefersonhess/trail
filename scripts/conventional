@@ -4,7 +4,7 @@ set -eu
 subject=$(grep -v '^#' "${1:-/dev/stdin}" | head -n 1)
 
 types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
-scopes='core|protocol|git|difftastic|lsp|lang-go|lang-rust|server|deps|repo'
+scopes='core|protocol|git|difftastic|lsp|lang-go|lang-rust|server|tui|deps|repo'
 
 if printf '%s\n' "$subject" | grep -Eq '^(fixup|squash|amend)! '; then
   exit 0
