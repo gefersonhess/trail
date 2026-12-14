@@ -61,6 +61,16 @@ type Pull struct {
 	Done     bool   `json:"-"`
 	Muted    bool   `json:"-"`
 	SeenHead string `json:"-"`
+	// Size is what the reviewer last asked trail to measure; nil until then.
+	Size *Size `json:"-"`
+}
+
+// Size is how big a pull request's review is at one head.
+type Size struct {
+	Head     string `json:"head"`
+	Paths    int    `json:"paths"`
+	Changes  int    `json:"changes"`
+	Untested int    `json:"untested"`
 }
 
 type Thread struct {
@@ -120,17 +130,17 @@ func (s *Store) PutPulls(ctx context.Context, host, repo string, pulls []Pull) e
 // Pulls returns every pull request in the store. One marked done shows as
 // done until it changes again.
 func (s *Store) Pulls(ctx context.Context) ([]Pull, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT data, done, muted, seen_head, updated_at FROM pulls")
+	rows, err := s.db.QueryContext(ctx, "SELECT data, done, muted, seen_head, size, updated_at FROM pulls")
 	if err != nil {
 		return nil, fmt.Errorf("reading pull requests: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	var pulls []Pull
 	for rows.Next() {
-		var data, seen string
+		var data, seen, size string
 		var done, updated int64
 		var muted bool
-		if err := rows.Scan(&data, &done, &muted, &seen, &updated); err != nil {
+		if err := rows.Scan(&data, &done, &muted, &seen, &size, &updated); err != nil {
 			return nil, fmt.Errorf("reading pull requests: %w", err)
 		}
 		var p Pull
@@ -140,6 +150,13 @@ func (s *Store) Pulls(ctx context.Context) ([]Pull, error) {
 		p.Done = done != 0 && done >= max(updated, 1)
 		p.Muted = muted
 		p.SeenHead = seen
+		if size != "" {
+			var sz Size
+			if err := json.Unmarshal([]byte(size), &sz); err != nil {
+				return nil, fmt.Errorf("decoding a pull request's size: %w", err)
+			}
+			p.Size = &sz
+		}
 		pulls = append(pulls, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -177,6 +194,16 @@ func (s *Store) Mute(ctx context.Context, host, repo string, number int, muted b
 // MarkSeen records the head the reviewer last looked at.
 func (s *Store) MarkSeen(ctx context.Context, host, repo string, number int, head string) error {
 	return s.update(ctx, "UPDATE pulls SET seen_head = ? WHERE host = ? AND repo = ? AND number = ?", head, host, repo, number)
+}
+
+// SetSize records how big a pull request's review is. A poll keeps it; the
+// inbox shows it as older once the head moves on.
+func (s *Store) SetSize(ctx context.Context, host, repo string, number int, size Size) error {
+	data, err := json.Marshal(size)
+	if err != nil {
+		return fmt.Errorf("encoding a pull request's size: %w", err)
+	}
+	return s.update(ctx, "UPDATE pulls SET size = ? WHERE host = ? AND repo = ? AND number = ?", string(data), host, repo, number)
 }
 
 // update runs one UPDATE of a single pull request.

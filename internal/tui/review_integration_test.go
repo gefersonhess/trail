@@ -251,3 +251,42 @@ func TestReview_AskTheAI(t *testing.T) {
 	assert.Equal(t, "Total now adds a tenth as tax.", st.AI.Overview)
 	require.Len(t, st.AI.Asked, 1)
 }
+
+// s measures a pull request only when asked, and the inbox line keeps the
+// counts.
+func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	bare := filepath.Join(t.TempDir(), "shop.git")
+	out, err := exec.Command("git", "clone", "-q", "--bare", repo, bare).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	out, err = exec.Command("git", "-C", bare, "update-ref", "refs/pull/7/head", "feature").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
+		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new"},
+	}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		ClonePath: func(host, repo string) string { return bare },
+	})
+	waitForText(t, tm, "review requested")
+	tm.Send(runes("l"))
+	waitForText(t, tm, "Tax")
+	before, err := db.Pull(context.Background(), "h", "o/shop", 7)
+	require.NoError(t, err)
+
+	tm.Send(runes("s"))
+	waitForText(t, tm, "1 path · 1 change · 1 untested")
+	view := quit(t, tm)
+
+	assert.Nil(t, before.Size, "nothing is measured until asked")
+	assert.Contains(t, view, "Tax", "measuring leaves the inbox on screen")
+	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
+	require.NoError(t, err)
+	require.NotNil(t, p.Size)
+	assert.Equal(t, store.Size{Head: "abc", Paths: 1, Changes: 1, Untested: 1}, *p.Size)
+	assert.Empty(t, p.SeenHead, "measuring isn't looking at it")
+}

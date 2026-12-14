@@ -165,7 +165,7 @@ func (a *App) statusKeys() [][2]string {
 		}
 	}
 	if a.screen == screenInbox && a.opts.Store != nil {
-		return [][2]string{{"⏎", "open"}, {"h l", "section"}, {"d", "done"}, {"m", "mute"}, {"/", "filter"}, {"o", "github"}, {"?", "keys"}}
+		return [][2]string{{"⏎", "open"}, {"s", "size"}, {"h l", "section"}, {"d", "done"}, {"m", "mute"}, {"/", "filter"}, {"o", "github"}, {"?", "keys"}}
 	}
 	if a.screen == screenSettings {
 		return [][2]string{{"⏎", "change"}, {"a", "add"}, {"d", "remove"}, {"?", "keys"}}
@@ -261,6 +261,7 @@ func (a *App) helpLines() []string {
 			{"j k  gg G", "move"}, {"h l  [ ]", "previous and next section"}, {"⏎", "open the pull request's review"},
 			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
 			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},
+			{"s", "measure it: paths, changed functions, changes no test reaches"},
 		})
 	}
 	if a.screen == screenSettings {

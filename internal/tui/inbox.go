@@ -140,7 +140,7 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "enter", "d", "m", "/", "esc", "o"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "enter", "d", "m", "/", "esc", "o", "s"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -175,6 +175,10 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	case "enter":
 		if in.cursor < len(pulls) {
 			return a.openPull(pulls[in.cursor]), true
+		}
+	case "s":
+		if in.cursor < len(pulls) {
+			return a.sizePull(pulls[in.cursor]), true
 		}
 	case "o":
 		if in.cursor < len(pulls) {
@@ -354,6 +358,9 @@ func (a *App) pullLines(p store.Pull, current bool, w int) []string {
 	reason := p.Reason
 	if p.Checks == "failure" && p.Section != store.SectionYours {
 		reason += " · checks failing"
+	}
+	if size := a.sizeText(p); size != "" {
+		reason += " · " + size
 	}
 	second := style.Render(strings.Repeat(" ", 13)) + style.Foreground(s.p.Muted).Render(clip(reason, w-14))
 	if pad := w - lipglossWidth(second); pad > 0 {

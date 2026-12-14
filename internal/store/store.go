@@ -108,6 +108,7 @@ var migrations = []string{
 		error     TEXT NOT NULL DEFAULT '',
 		remaining INTEGER NOT NULL DEFAULT -1
 	);`,
+	`ALTER TABLE pulls ADD COLUMN size TEXT NOT NULL DEFAULT '';`,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
