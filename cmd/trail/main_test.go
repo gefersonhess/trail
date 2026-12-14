@@ -61,6 +61,10 @@ func TestArguments(t *testing.T) {
 		{name: "two reviews", args: []string{"a..b", "c..d"}, wantCode: 2, wantStderr: "one review at a time"},
 		{name: "unknown theme", env: []string{"TRAIL_THEME=dracula"}, wantCode: 2, wantStderr: `unknown theme "dracula"`},
 		{name: "unknown log level", env: []string{"TRAIL_LOG=loud"}, wantCode: 1, wantStderr: "TRAIL_LOG must be"},
+		{name: "watch without a command", args: []string{"watch"}, wantCode: 2, wantStderr: "usage: trail watch"},
+		{name: "watch status before any poll", args: []string{"watch", "status"}, wantCode: 0, wantStdout: "no host polled yet"},
+		{name: "watch poll with no hosts", args: []string{"watch", "poll"}, wantCode: 0, wantStdout: "waiting"},
+		{name: "watch install", args: []string{"watch", "install"}, env: []string{"HOME=" + t.TempDir()}, wantCode: 0, wantStdout: "start it with"},
 		{name: "a pull request outside a clone", args: []string{"#12"}, wantCode: 1, wantStderr: "reading the origin remote"},
 		{name: "a bad config", env: []string{"XDG_CONFIG_HOME=" + badConfig}, wantCode: 2, wantStderr: "unknown key colour"},
 	}

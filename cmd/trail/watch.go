@@ -1,0 +1,244 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/store"
+	"github.com/gefersonhess/trail/internal/watch"
+)
+
+const watchUsage = `usage: trail watch <run | poll | status | install>
+
+  run       poll every host in the config until stopped
+  poll      poll every host once, then print the status
+  status    when each host was last polled, and the inbox's counts
+  install   install trail watch as a user service (systemd or launchd)`
+
+var errLocked = errors.New("another trail watch is running")
+
+func runWatch(args []string, log *slog.Logger) int {
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, watchUsage)
+		return exitUsage
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx = logging.With(ctx, log)
+	var err error
+	switch args[0] {
+	case "run":
+		err = watchRun(ctx, false)
+	case "poll":
+		if err = watchRun(ctx, true); err == nil {
+			err = watchStatus(ctx, os.Stdout)
+		}
+	case "status":
+		err = watchStatus(ctx, os.Stdout)
+	case "install":
+		err = watchInstall(os.Stdout)
+	default:
+		fmt.Fprintln(os.Stderr, watchUsage)
+		return exitUsage
+	}
+	if errors.Is(err, context.Canceled) {
+		return exitOK
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail watch: %v\n", err)
+		return exitFailed
+	}
+	return exitOK
+}
+
+func watchRun(ctx context.Context, once bool) error {
+	cfgPath, err := config.Path()
+	if err != nil {
+		return err
+	}
+	dbPath, err := store.Path()
+	if err != nil {
+		return err
+	}
+	unlock, err := lock(dbPath + ".watch.lock")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	db, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	clonesDir, err := watch.ClonesDir()
+	if err != nil {
+		return err
+	}
+	load := func() (config.Config, error) { return config.Load(cfgPath) }
+	cfg, err := load()
+	if err != nil {
+		return fmt.Errorf("%s: %w", cfgPath, err)
+	}
+	gh := forges(cfg)
+	w := &watch.Watcher{
+		Config: load,
+		Store:  db,
+		Forge:  gh,
+		Token:  func(host string) forge.Token { return tokenFor(cfg, host) },
+		Clones: &watch.Clones{Root: clonesDir, Remote: watch.HTTPSRemote},
+		Notify: watch.Desktop,
+	}
+	if !once {
+		logging.From(ctx).Info("watch.started", "hosts", len(cfg.Hosts))
+		return w.Run(ctx)
+	}
+	var errs []error
+	for _, h := range cfg.Hosts {
+		if _, err := w.Poll(ctx, h); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", h.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// lock holds a lock file for as long as the process runs, so two pollers
+// never fight over the store.
+func lock(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("creating the state directory: %w", err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) //nolint:gosec // G304: the reviewer's own state directory.
+	if err != nil {
+		return nil, fmt.Errorf("opening the lock: %w", err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		return nil, errLocked
+	}
+	return func() { _ = f.Close() }, nil
+}
+
+func watchStatus(ctx context.Context, out io.Writer) error {
+	dbPath, err := store.Path()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	polls, err := db.Polls(ctx)
+	if err != nil {
+		return err
+	}
+	pulls, err := db.Pulls(ctx)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "host\tlast poll\tcalls left\terror")
+	for _, p := range polls {
+		left := "?"
+		if p.Remaining >= 0 {
+			left = fmt.Sprint(p.Remaining)
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s ago\t%s\t%s\n", p.Host, time.Since(p.At).Round(time.Second), left, p.Error)
+	}
+	if len(polls) == 0 {
+		_, _ = fmt.Fprintln(tw, "no host polled yet")
+	}
+	counts := map[store.Section]int{}
+	for _, p := range pulls {
+		if p.Done {
+			counts[store.SectionDone]++
+			continue
+		}
+		counts[p.Section]++
+	}
+	_, _ = fmt.Fprintln(tw)
+	for _, s := range store.Sections {
+		_, _ = fmt.Fprintf(tw, "%s\t%d\n", s, counts[s])
+	}
+	if err := tw.Flush(); err != nil {
+		return fmt.Errorf("writing the status: %w", err)
+	}
+	return nil
+}
+
+func watchInstall(out io.Writer) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("finding this program: %w", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("finding the home directory: %w", err)
+	}
+	var path, text, next string
+	if runtime.GOOS == "darwin" {
+		path = filepath.Join(home, "Library", "LaunchAgents", "dev.trail.watch.plist")
+		text = fmt.Sprintf(launchdPlist, exe)
+		next = "launchctl load -w " + path
+	} else {
+		path = filepath.Join(home, ".config", "systemd", "user", "trail-watch.service")
+		text = fmt.Sprintf(systemdUnit, exe)
+		next = "systemctl --user daemon-reload && systemctl --user enable --now trail-watch"
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("creating %s: %w", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return fmt.Errorf("writing %s: %w", path, err)
+	}
+	if _, err := fmt.Fprintf(out, "wrote %s\nstart it with:\n  %s\n", path, next); err != nil {
+		return fmt.Errorf("writing: %w", err)
+	}
+	return nil
+}
+
+const systemdUnit = `[Unit]
+Description=trail watch: follows your pull requests
+After=network-online.target
+
+[Service]
+ExecStart=%s watch run
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+`
+
+const launchdPlist = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key><string>dev.trail.watch</string>
+	<key>ProgramArguments</key><array><string>%s</string><string>watch</string><string>run</string></array>
+	<key>RunAtLoad</key><true/>
+	<key>KeepAlive</key><true/>
+</dict>
+</plist>
+`
+
+// tokenFor is the host's token source, as the config says.
+func tokenFor(c config.Config, host string) forge.Token {
+	if h, ok := c.Host(host); ok && h.SignInWith() == config.SignInKeychain {
+		return forge.KeychainToken(host)
+	}
+	return forge.GHToken(host)
+}
