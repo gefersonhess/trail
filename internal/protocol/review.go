@@ -26,6 +26,34 @@ type OpenParams struct {
 	Head      string
 	Languages []string
 	Ignore    []string
+	// Previous is the head of the reviewer's last review: with it, nodes
+	// and files say what changed since (ADR 0018).
+	Previous string
+}
+
+var _ json.Marshaler = OpenParams{}
+
+func (p OpenParams) MarshalJSON() ([]byte, error) {
+	type previous struct {
+		Head string `json:"head"`
+	}
+	var prev *previous
+	if p.Previous != "" {
+		prev = &previous{Head: p.Previous}
+	}
+	data, err := json.Marshal(struct {
+		Repo      map[string]string `json:"repo"`
+		Fetch     string            `json:"fetch,omitempty"`
+		Base      string            `json:"base"`
+		Head      string            `json:"head"`
+		Languages []string          `json:"languages,omitempty"`
+		Ignore    []string          `json:"ignore,omitempty"`
+		Previous  *previous         `json:"previous,omitempty"`
+	}{map[string]string{"path": p.RepoPath}, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore, prev})
+	if err != nil {
+		return nil, fmt.Errorf("encoding review/open params: %w", err)
+	}
+	return data, nil
 }
 
 var _ json.Marshaler = OpenParams{}
@@ -53,6 +81,9 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 		Head      *string                     `json:"head"`
 		Languages []string                    `json:"languages"`
 		Ignore    []string                    `json:"ignore"`
+		Previous  *struct {
+			Head string `json:"head"`
+		} `json:"previous"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &wire); err != nil {
@@ -75,14 +106,21 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	if err := json.Unmarshal(rawPath, &path); err != nil || path == "" {
 		return OpenParams{}, errors.New("repo.path must be a non-empty string")
 	}
-	return OpenParams{
+	params := OpenParams{
 		RepoPath:  path,
 		Fetch:     wire.Fetch,
 		Base:      *wire.Base,
 		Head:      *wire.Head,
 		Languages: wire.Languages,
 		Ignore:    wire.Ignore,
-	}, nil
+	}
+	if wire.Previous != nil {
+		if wire.Previous.Head == "" {
+			return OpenParams{}, fmt.Errorf("%w: previous.head", errMissingField)
+		}
+		params.Previous = wire.Previous.Head
+	}
+	return params, nil
 }
 
 type OpenResult struct {
@@ -109,7 +147,19 @@ type File struct {
 	Hunks    []string   `json:"hunks"`
 	// Test is true for a file its language calls a test file.
 	Test bool `json:"test"`
+	// Since says what changed since the previous review, when one was given.
+	Since Since `json:"since,omitempty"`
 }
+
+// Since is what changed in a node or a file since a previous review
+// (ADR 0018).
+type Since string
+
+const (
+	SinceNew       Since = "new"
+	SinceChanged   Since = "changed"
+	SinceUnchanged Since = "unchanged"
+)
 
 type FileStatus string
 
@@ -145,6 +195,7 @@ type Node struct {
 	BaseLines *[2]int  `json:"baseLines,omitempty"`
 	Hunks     []string `json:"hunks"`
 	Test      bool     `json:"test"`
+	Since     Since    `json:"since,omitempty"`
 }
 
 type NodeStatus string

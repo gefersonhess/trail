@@ -84,6 +84,15 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 		result.Nodes = append(result.Nodes, toNodes(nodes)...)
 		rv.nodes = append(rv.nodes, nodes...)
 	}
+	if params.Previous != "" {
+		prev, err := resolve(ctx, rv.repo, "previous", params.Previous)
+		if err != nil {
+			return nil, fmt.Errorf("resolving the previous head: %w", err)
+		}
+		if err := markSince(ctx, rv, prev, languages, &result); err != nil {
+			return nil, fmt.Errorf("comparing with the previous review: %w", stopped(ctx, err))
+		}
+	}
 	rv.languages = languages
 
 	walkCtx, cancel := context.WithCancel(ctx)
