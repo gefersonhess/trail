@@ -803,7 +803,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		list := []string{string(config.LayoutUnified), string(config.LayoutSideBySide)}
 		return list, index(list, string(cfg.Review.Layout)), "how a diff opens; t switches it"
 	case rowFold:
-		return onOffChoices(a.foldUnchanged(), "unchanged runs fold to three lines; o shows the whole file")
+		return onOffChoices(a.foldUnchanged(), "a whole file opens with unchanged runs folded to three lines; o unfolds them")
 	case rowSeen:
 		return onOffChoices(a.seenOnScroll(), "a hunk counts as seen once its last line has been on screen")
 	case rowCommentKind:

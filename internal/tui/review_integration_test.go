@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -322,6 +323,71 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 	assert.Contains(t, view, "▸ 1  Total · 1 change")
 	assert.NotContains(t, view, "◇ Checkout", "a folded path hides its tree")
 	assert.NotContains(t, view, "└─○ Total", "a folded path hides its tree")
+}
+
+// A step shows its whole file the way difftastic lined it up: Checkout,
+// outside the step, is still on screen; the gutter numbers both sides; only
+// lines difftastic marked get - and +; and the tag names the engine.
+func TestReview_StepShowsTheWholeFileByDifftastic(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("difft"); err != nil {
+		t.Skip("needs difftastic's difft on PATH")
+	}
+	repo := shopRepo(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "shop.go · difftastic")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "   4    4    func Checkout(items []int) int {", "code outside the step stays on screen, numbered on both sides")
+	assert.Contains(t, view, "  14      -", "a deleted line has its old number only")
+	assert.Contains(t, view, "        14 +", "an added line has its new number only")
+	assert.Contains(t, view, "  11   11        for _, i := range items {")
+}
+
+// o folds away what is outside the step's function, and o again shows it.
+func TestReview_OFoldsOutsideTheStep(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("difft"); err != nil {
+		t.Skip("needs difftastic's difft on PATH")
+	}
+	repo := shopRepo(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "shop.go · difftastic")
+	tm.Send(runes("o"))
+	waitForText(t, tm, "lines outside this step")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "func Checkout(items []int) int {", "Checkout is outside the step, folded")
+	assert.Contains(t, view, "return sum + sum/10")
+}
+
+// side by side follows review.layout and fills a side with no line in the
+// row with ╱.
+func TestReview_SideBySideFromTheConfig(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("difft"); err != nil {
+		t.Skip("needs difftastic's difft on PATH")
+	}
+	repo := shopRepo(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Config: config.Config{Review: config.Review{Layout: config.LayoutSideBySide}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "│  14 +")
+	quit(t, tm)
 }
 
 // An AI finding shows in a box under its line in the path view; tab focuses

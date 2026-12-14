@@ -343,7 +343,7 @@ func (a *App) helpLines() []string {
 				{"]h [h", "next and previous hunk"}, {"]t [t", "next and previous thread or comment"},
 				{"]]  2]]", "follow the line's call into the function it calls"}, {"[[", "back to the call"},
 				{"K", "the step's whole function"}, {"gd", "peek the definition of a call on the line"},
-				{"e", "open the file in your editor at this line"}, {"t", "unified or side by side"}, {"o", "the whole file, or the step only"},
+				{"e", "open the file in your editor at this line"}, {"t", "unified or side by side"}, {"o", "fold away the code outside the step, or show it"},
 				{"V", "select lines"}, {"/  n N", "search"}, {"mh", "mark the hunk seen, or not"}, {"mr", "mark the path reviewed"},
 				{"cc cb cq cn", "comment: your default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
 				{"⏎", "open the thread on the line"}, {"r  x", "reply to the thread, resolve it"},
