@@ -97,6 +97,7 @@ layout = "unified"         # or "side-by-side"
 fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
+sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
 
@@ -238,6 +239,7 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `]]` `[[` | Follow the line's call into the function it calls, and back |
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
+| `<` `>` `=` | Narrow or widen the sidebar two columns at a time, or fit it to the window again; `config.toml` keeps the width |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
 | `ce` `cd` | Edit or delete your comment |

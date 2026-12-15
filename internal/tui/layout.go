@@ -3,8 +3,11 @@ package tui
 import (
 	"strings"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/gefersonhess/trail/internal/config"
 )
 
 const (
@@ -17,8 +20,11 @@ const (
 	// A sidebar is about a quarter of the window, never narrower than a
 	// section name and its count, never wider than a long owner/name with
 	// its border and marker.
-	sidebarMin = 24
+	sidebarMin = config.SidebarMin
 	sidebarMax = 40
+	// diffMin is the narrowest the review's diff gets beside a sidebar the
+	// reviewer has widened.
+	diffMin = 80
 	// proseMax is the widest a paragraph wraps: past it, lines get too long
 	// to read, however wide the window.
 	proseMax = 100
@@ -26,6 +32,35 @@ const (
 
 func sidebarWidth(w int) int {
 	return min(max(w*27/100, sidebarMin), sidebarMax)
+}
+
+// reviewSidebar is the review screen's sidebar in a window w wide: as
+// review.sidebar_width sets it, < and > change it, never leaving the diff
+// under 80 columns.
+func (a *App) reviewSidebar(w int) int {
+	side := a.opts.Config.Review.SidebarWidth
+	if side == 0 {
+		return sidebarWidth(w)
+	}
+	return clampSidebar(side, w)
+}
+
+func clampSidebar(side, w int) int {
+	return max(min(side, w-diffMin-1), sidebarMin)
+}
+
+// resizeSidebar widens the review's sidebar by delta columns, or puts it
+// back to fit the window when delta is 0, and saves the width.
+func (a *App) resizeSidebar(delta int) tea.Cmd {
+	cfg := a.opts.Config
+	cfg.Review.SidebarWidth = 0
+	if delta != 0 {
+		cfg.Review.SidebarWidth = clampSidebar(a.reviewSidebar(a.width)+delta, a.width)
+	}
+	if cfg.Review.SidebarWidth == a.opts.Config.Review.SidebarWidth {
+		return nil
+	}
+	return a.saveConfig(cfg)
 }
 
 // split divides w into columns by weight, gap cells apart, so the columns

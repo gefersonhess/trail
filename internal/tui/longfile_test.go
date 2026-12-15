@@ -6,10 +6,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,8 +78,22 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 }
 
 // openLongFile opens the long file's only path in a real app against
-// longFileServer and hands back the app once its diff is drawn.
+// longFileServer, presses keys, and hands back the app once it has drawn
+// them.
 func openLongFile(b testing.TB, review config.Review, keys ...tea.KeyMsg) tea.Model {
+	b.Helper()
+	return openLongFileWith(b, tui.Options{Config: config.Config{Review: review}}, keys...)
+}
+
+// openLongFileAt is openLongFile with the config read from and saved to path.
+func openLongFileAt(b testing.TB, path string, keys ...tea.KeyMsg) tea.Model {
+	b.Helper()
+	cfg, err := config.Load(path)
+	require.NoError(b, err)
+	return openLongFileWith(b, tui.Options{Config: cfg, ConfigPath: path}, keys...)
+}
+
+func openLongFileWith(b testing.TB, opts tui.Options, keys ...tea.KeyMsg) tea.Model {
 	b.Helper()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
@@ -84,11 +103,9 @@ func openLongFile(b testing.TB, review config.Review, keys ...tea.KeyMsg) tea.Mo
 		defer wg.Done()
 		longFileServer(b, toServer, fromServer)
 	}()
-	app := tui.New(context.Background(), toApp, fromApp, tui.Options{
-		Theme: themeNamed(b, "solarized-dark"), Version: "test",
-		Config: config.Config{Review: review},
-		Review: &tui.Review{Repo: "/src/big", Base: "main", Head: "feature"},
-	})
+	opts.Theme, opts.Version = themeNamed(b, "solarized-dark"), "test"
+	opts.Review = &tui.Review{Repo: "/src/big", Base: "main", Head: "feature"}
+	app := tui.New(context.Background(), toApp, fromApp, opts)
 	b.Cleanup(func() {
 		assert.NoError(b, app.Close())
 		wg.Wait()
@@ -159,6 +176,44 @@ func BenchmarkPathView_LongFile(b *testing.B) {
 			for b.Loop() {
 				_ = app.View()
 			}
+		})
+	}
+}
+
+// < and > narrow and widen the review's sidebar two columns at a time, = puts
+// it back, and config.toml keeps the width for the next review.
+func TestPathView_ResizeSidebar(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		keys  []tea.KeyMsg
+		saved int
+	}{
+		{name: "wider", keys: []tea.KeyMsg{runes(">"), runes(">")}, saved: 44},
+		{name: "narrower", keys: []tea.KeyMsg{runes("<")}, saved: 38},
+		{name: "never narrower than a section name", keys: slices.Repeat([]tea.KeyMsg{runes("<")}, 20), saved: 24},
+		{name: "never leaving the diff under 80 columns", keys: slices.Repeat([]tea.KeyMsg{runes(">")}, 40), saved: 79},
+		{name: "= puts it back", keys: []tea.KeyMsg{runes(">"), runes("=")}, saved: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, config.Save(path, config.Config{}))
+
+			view := ansi.Strip(openLongFileAt(t, path, tt.keys...).View())
+
+			got, err := config.Load(path)
+			require.NoError(t, err)
+			assert.Equal(t, tt.saved, got.Review.SidebarWidth)
+			wantW := tt.saved
+			if wantW == 0 {
+				wantW = 40
+			}
+			top := strings.Split(view, "\n")[1]
+			at := strings.Index(top, "┏")
+			require.GreaterOrEqual(t, at, 0, "the diff box's corner in %q", top)
+			assert.Equal(t, wantW+1, utf8.RuneCountInString(top[:at]), "the diff box starts after the sidebar and a gap: %q", top)
 		})
 	}
 }

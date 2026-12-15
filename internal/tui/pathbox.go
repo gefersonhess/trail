@@ -166,7 +166,7 @@ func (r *review) pathLines(a *App, height int) []string {
 	var side []string
 	if w >= fullFrom {
 		side = r.sideBoxes(a, st, keys)
-		w -= sidebarWidth(a.width) + 1
+		w -= a.reviewSidebar(a.width) + 1
 	}
 	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
 	diff := a.render(box{title: r.chain(), tag: r.diffTag(), tone: toneStructure,
@@ -184,7 +184,7 @@ func (r *review) pathLines(a *App, height int) []string {
 func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [][2]string) []string {
 	s := a.styles
 	pv := &r.pv
-	sideW := sidebarWidth(a.width)
+	sideW := a.reviewSidebar(a.width)
 	current := graphRef{path: r.pathIndex(), row: -1}
 	if pv.at < len(pv.steps) {
 		current.row = pv.steps[pv.at].row
