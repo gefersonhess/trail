@@ -416,6 +416,82 @@ func TestReview_StepInALoadedFileOpensOnItsChange(t *testing.T) {
 	quit(t, tm)
 }
 
+// A context step in a file outside the diff shows that file at the head,
+// unchanged: Checkout, in checkout.go, calls the changed Total.
+func TestReview_ContextStepInAnUnchangedFile(t *testing.T) {
+	t.Parallel()
+	repo := splitShopRepo(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "return sum + sum/10")
+	tm.Send(runes("["))
+	tm.Send(runes("s"))
+	waitForText(t, tm, "return Total(items)")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "step 1/2")
+	assert.NotContains(t, view, "isn't loaded")
+	assert.Contains(t, view, "func Checkout(items []int) int {")
+}
+
+// splitShopRepo is shopRepo with Checkout in its own file, which the feature
+// branch doesn't touch.
+func splitShopRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600))
+	}
+	git("init", "-q", "-b", "main")
+	write("go.mod", "module example.com/shop\n\ngo 1.22\n")
+	write("checkout.go", `package shop
+
+// Checkout charges for the items.
+func Checkout(items []int) int {
+	return Total(items)
+}
+`)
+	write("total.go", `package shop
+
+// Total adds the items up.
+func Total(items []int) int {
+	sum := 0
+	for _, i := range items {
+		sum += i
+	}
+	return sum
+}
+`)
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "feature")
+	write("total.go", `package shop
+
+// Total adds the items up, with tax.
+func Total(items []int) int {
+	sum := 0
+	for _, i := range items {
+		sum += i
+	}
+	return sum + sum/10
+}
+`)
+	git("commit", "-q", "-am", "feature")
+	return dir
+}
+
 // longFileRepo has Checkout and Total in one file, apart by more than a
 // screen, both changed: Checkout calls Total.
 func longFileRepo(t *testing.T) string {
