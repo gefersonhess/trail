@@ -96,6 +96,7 @@ limit = 30                 # functions the resume card's graph draws
 layout = "unified"         # or "side-by-side"
 fold_unchanged = true
 seen_on_scroll = true
+line_tint = false          # true puts changed lines on a red or green background
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
 

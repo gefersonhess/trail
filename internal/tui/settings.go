@@ -34,6 +34,7 @@ const (
 	rowLayout
 	rowFold
 	rowSeen
+	rowTint
 	rowCommentKind
 	rowIgnore
 )
@@ -148,7 +149,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryAppearance:
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
 	case categoryReview:
-		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowCommentKind}, {kind: rowIgnore}}
+		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
 		return []settingRow{{kind: rowAgent}}
 	}
@@ -402,6 +403,11 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.Review.SeenOnScroll = toggled(a.seenOnScroll())
+	case rowTint:
+		if !activate {
+			return nil
+		}
+		cfg.Review.LineTint = toggled(a.lineTint())
 	case rowCommentKind:
 		if !activate {
 			return nil
@@ -622,7 +628,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			}
 			put(i, label, "", s.muted, s.muted)
 		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent,
-			rowLayout, rowFold, rowSeen, rowCommentKind, rowIgnore:
+			rowLayout, rowFold, rowSeen, rowTint, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
 	}
@@ -692,7 +698,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "add"}}
 	case rowSignIn, rowPoll, rowHostAI:
 		return [][2]string{{"⏎", "change"}, {"a", "add repository"}, {"d", "remove host"}}
-	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowCommentKind, rowIgnore:
+	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
 }
@@ -806,6 +812,8 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		return onOffChoices(a.foldUnchanged(), "a whole file opens with unchanged runs folded to three lines; o unfolds them")
 	case rowSeen:
 		return onOffChoices(a.seenOnScroll(), "a hunk counts as seen once its last line has been on screen")
+	case rowTint:
+		return onOffChoices(a.lineTint(), "changed lines sit on a red or green background, not only their changed tokens")
 	case rowCommentKind:
 		list := make([]string, len(commentKinds))
 		for i, k := range commentKinds {
@@ -878,6 +886,8 @@ func (a *App) settingText(row settingRow) (label, value string) {
 		return "fold unchanged", onOff(a.foldUnchanged())
 	case rowSeen:
 		return "seen on scroll", onOff(a.seenOnScroll())
+	case rowTint:
+		return "tint changed lines", onOff(a.lineTint())
 	case rowCommentKind:
 		return "comment kind", string(a.defaultKind())
 	case rowIgnore:
