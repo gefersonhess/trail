@@ -54,6 +54,10 @@ type popup struct {
 	// into is where the text goes when it isn't a comment: the review's
 	// body or its note.
 	into *string
+	// thread is the thread a reply answers, and flip whether tab set it to
+	// be resolved or reopened with the reply.
+	thread *forge.Thread
+	flip   bool
 }
 
 type (
@@ -75,8 +79,13 @@ type (
 	postedMsg   struct{ err error }
 	resolvedMsg struct {
 		thread   string
+		where    string
 		resolved bool
-		err      error
+		// undo is true when u asked for it, which leaves nothing to undo.
+		undo bool
+		// replied is true when a reply went with it.
+		replied bool
+		err     error
 	}
 	editorMsg struct{ err error }
 )
@@ -139,6 +148,22 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 					r.pull.Threads[i].Resolved = msg.resolved
 				}
 			}
+		}
+		did := "reopened"
+		if msg.resolved {
+			did = "resolved"
+		}
+		if msg.replied {
+			did = "replied and " + did
+		}
+		a.notice = did + " the thread on " + msg.where
+		if msg.replied {
+			return tea.Batch(a.save(), a.loadPull())
+		}
+		if !msg.undo {
+			last := msg
+			r.lastResolved = &last
+			a.notice += " · u undo"
 		}
 	case editorMsg:
 		if msg.err != nil {
@@ -317,24 +342,40 @@ func (r *review) deleteComment(a *App, lines []diffLine) tea.Cmd {
 	return a.save()
 }
 
-func (r *review) threadOnCursor(a *App, lines []diffLine) (forge.Thread, bool) {
+// onThread does what to the thread on the cursor's line; with several, it
+// asks which.
+func (r *review) onThread(a *App, lines []diffLine, what func(a *App, t forge.Thread) tea.Cmd) tea.Cmd {
 	if len(lines) == 0 {
-		return forge.Thread{}, false
+		return nil
 	}
 	threads := r.threadsAt(r.pv.current().file, lines[r.pv.cursor].new)
-	if len(threads) == 0 {
+	switch len(threads) {
+	case 0:
 		a.notice = "no review thread on this line"
-		return forge.Thread{}, false
+		return nil
+	case 1:
+		return what(a, threads[0])
 	}
-	return threads[0], true
+	choices := make([]string, len(threads))
+	for i, t := range threads {
+		first := ""
+		if len(t.Comments) > 0 {
+			first = t.Comments[0].Author + ": " + firstLine(t.Comments[0].Body)
+		}
+		choices[i] = fmt.Sprintf("%d. %s", i+1, first)
+	}
+	r.openChoice("which thread?", choices, func(a *App, choice string) tea.Cmd {
+		i := slices.Index(choices, choice)
+		if i < 0 {
+			return nil
+		}
+		return what(a, threads[i])
+	})
+	return nil
 }
 
 func (r *review) replyOnLine(a *App, lines []diffLine) tea.Cmd {
-	t, ok := r.threadOnCursor(a, lines)
-	if !ok || len(t.Comments) == 0 {
-		return nil
-	}
-	return r.reply(t)
+	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd { return r.reply(t) })
 }
 
 func (r *review) reply(t forge.Thread) tea.Cmd {
@@ -345,27 +386,45 @@ func (r *review) reply(t forge.Thread) tea.Cmd {
 		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
 		ReplyTo: t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10), Created: time.Now(),
 	}
-	r.openCompose("reply · "+t.Path, c, -1, "")
+	r.openCompose(replyTitle(t, false), c, -1, "")
+	r.popup.thread = &t
 	return textarea.Blink
 }
 
-func (r *review) resolveOnLine(a *App, lines []diffLine) tea.Cmd {
-	t, ok := r.threadOnCursor(a, lines)
-	if !ok {
-		return nil
+func replyTitle(t forge.Thread, flip bool) string {
+	what := "reply"
+	if flip && t.Resolved {
+		what = "reply and reopen"
+	} else if flip {
+		what = "reply and resolve"
 	}
-	return r.resolve(a, t)
+	return what + " · " + threadWhere(t)
+}
+
+func (r *review) resolveOnLine(a *App, lines []diffLine) tea.Cmd {
+	return r.onThread(a, lines, r.resolve)
 }
 
 func (r *review) resolve(a *App, t forge.Thread) tea.Cmd {
+	return r.setResolved(a, t.ID, threadWhere(t), !t.Resolved, false)
+}
+
+func (r *review) setResolved(a *App, id, where string, resolved, undo bool) tea.Cmd {
 	gh := r.forge(a)
 	if gh == nil {
 		a.notice = "no GitHub for this review"
 		return nil
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
-		return resolvedMsg{thread: t.ID, resolved: !t.Resolved, err: gh.Resolve(ctx, t.ID, !t.Resolved)}
+		return resolvedMsg{thread: id, where: where, resolved: resolved, undo: undo, err: gh.Resolve(ctx, id, resolved)}
 	})
+}
+
+func threadWhere(t forge.Thread) string {
+	if t.Line == 0 {
+		return t.Path
+	}
+	return fmt.Sprintf("%s:%d", t.Path, t.Line)
 }
 
 func (r *review) forge(a *App) *forge.Client {
@@ -376,12 +435,10 @@ func (r *review) forge(a *App) *forge.Client {
 }
 
 func (r *review) showThread(a *App, lines []diffLine) tea.Cmd {
-	t, ok := r.threadOnCursor(a, lines)
-	if !ok {
+	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd {
+		r.popup = threadPopup(t)
 		return nil
-	}
-	r.popup = threadPopup(t)
-	return nil
+	})
 }
 
 func threadPopup(t forge.Thread) *popup {
@@ -538,6 +595,11 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		r.popup = nil
 		return nil
 	case "tab":
+		if p.thread != nil {
+			p.flip = !p.flip
+			p.title = replyTitle(*p.thread, p.flip)
+			return nil
+		}
 		if p.into != nil || p.comment.ReplyTo != "" {
 			return nil
 		}
@@ -547,6 +609,10 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		return nil
 	case "ctrl+s":
 		text := strings.TrimSpace(p.area.Value())
+		if p.flip {
+			a.notice = "resolving goes to GitHub at once: ctrl+y posts the reply with it, tab keeps only the reply"
+			return nil
+		}
 		r.popup = nil
 		if p.into != nil {
 			*p.into = text
@@ -566,6 +632,9 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+y":
 		text := strings.TrimSpace(p.area.Value())
 		gh := r.forge(a)
+		if p.thread != nil && p.flip && gh != nil {
+			return r.replyAndFlip(a, gh, *p.thread, p.comment, text)
+		}
 		if gh == nil || text == "" || p.into != nil || r.opened == nil {
 			a.notice = "posting at once needs a pull request"
 			return nil
@@ -590,6 +659,32 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	p.area, cmd = p.area.Update(msg)
 	return cmd
+}
+
+// replyAndFlip posts a reply, if there is text, then resolves or reopens its
+// thread.
+func (r *review) replyAndFlip(a *App, gh *forge.Client, t forge.Thread, c store.Comment, text string) tea.Cmd {
+	if r.target.Pull == nil || len(t.Comments) == 0 {
+		return nil
+	}
+	r.popup = nil
+	ref := *r.target.Pull
+	replied := text != ""
+	if replied {
+		c.Body, c.Sent = text, true
+		r.state.Comments = append(r.state.Comments, c)
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		done := resolvedMsg{thread: t.ID, where: threadWhere(t), resolved: !t.Resolved, replied: replied}
+		if replied {
+			if err := gh.Reply(ctx, ref.Repo, ref.Number, t.Comments[0].ID, text); err != nil {
+				done.err = err
+				return done
+			}
+		}
+		done.err = gh.Resolve(ctx, t.ID, !t.Resolved)
+		return done
+	})
 }
 
 func newComment(c store.Comment) forge.NewComment {
@@ -632,11 +727,16 @@ func (r *review) popupView(a *App, width, height int) string {
 		p.area.SetHeight(min(8, height-8))
 		body = append(body, p.area.View(), "")
 		hints := "ctrl+s save · esc cancel"
-		if p.into == nil && p.comment.ReplyTo == "" {
-			hints = "tab kind · " + hints
-		}
 		if r.target.Pull != nil && p.into == nil {
-			hints += " · ctrl+y post now"
+			hints = "ctrl+s keep for the review · ctrl+y post now · esc cancel"
+		}
+		switch {
+		case p.thread != nil && p.thread.Resolved:
+			hints = "tab reply / reopen · " + hints
+		case p.thread != nil:
+			hints = "tab reply / resolve · " + hints
+		case p.into == nil && p.comment.ReplyTo == "":
+			hints = "tab kind · " + hints
 		}
 		body = append(body, s.muted.Render(hints))
 	case popupSearch:

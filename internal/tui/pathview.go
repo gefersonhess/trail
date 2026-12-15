@@ -489,6 +489,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return r.resolveOnLine(a, lines)
 	case "T":
 		r.view = viewThreads
+		return r.showThreads(a)
 	case "S":
 		r.view = viewSend
 	case "C":

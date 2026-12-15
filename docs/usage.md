@@ -251,12 +251,36 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
 | `ce` `cd` | Edit or delete your comment |
-| `⏎`, `r` `x` | Open the thread on the line, reply, resolve |
+| `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` | Mark the hunk seen |
 | `e` | Open the file in `$EDITOR` at this line |
 | `-` | Back to the overview |
 
 Comments are drafts kept in the store until you send them.
+
+### Review threads
+
+`T` lists the pull request's threads, open ones first, then resolved, each
+with its first author and how many comments it has; an outdated thread says
+`outdated`, and `✎` marks one with your reply not sent
+yet. Beside the list, the thread under the cursor: its line of code, every
+comment with its kind (`question`, `nit`, `blocking`) and your unsent
+replies. On a narrow window the two stack.
+
+In the reply box, `ctrl+s` keeps the reply for the review and `ctrl+y` posts
+it now. `tab` switches to reply and resolve (reopen, on a resolved thread),
+which `ctrl+y` does in one go; with no text it only resolves.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move |
+| `ctrl+d` `ctrl+u` | Scroll the conversation |
+| `⏎` | Open the thread at its line; an outdated one opens its file |
+| `r` | Reply |
+| `x` `u` | Resolve or reopen at once, undo that |
+| `f` | All, open or resolved threads |
+| `o` | The pull request on GitHub |
+| `-` | Back to the overview |
 
 ### Send
 

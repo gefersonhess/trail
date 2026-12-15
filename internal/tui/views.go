@@ -55,7 +55,7 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	case viewPath:
 		commands = pathKeys
 	case viewThreads:
-		commands = append(slices.Clone(listKeys), "r", "x")
+		commands = threadKeys
 	case viewSend:
 		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "S", "y")
 	case viewCommits:
@@ -128,41 +128,6 @@ func (r *review) lines2(a *App, height int) []string {
 
 // --- threads
 
-func (r *review) allThreads() []forge.Thread {
-	if r.pull == nil {
-		return nil
-	}
-	return r.pull.Threads
-}
-
-func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
-	threads := r.allThreads()
-	switch cmd {
-	case "j", "down":
-		r.threads.move(1, len(threads))
-	case "k", "up":
-		r.threads.move(-1, len(threads))
-	case "gg":
-		r.threads.at = 0
-	case "G":
-		r.threads.at = max(len(threads)-1, 0)
-	case "enter":
-		if r.threads.at < len(threads) {
-			t := threads[r.threads.at]
-			return r.openAtLine(a, t.Path, t.Line)
-		}
-	case "r":
-		if r.threads.at < len(threads) {
-			return r.reply(threads[r.threads.at])
-		}
-	case "x":
-		if r.threads.at < len(threads) {
-			return r.resolve(a, threads[r.threads.at])
-		}
-	}
-	return nil
-}
-
 // openAtLine opens a file at a head line: the path step whose declaration
 // holds it, or the whole file.
 func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
@@ -176,48 +141,6 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), cursorTo: line}
 	r.view = viewPath
 	return r.goStep(a, 0)
-}
-
-func (r *review) threadsLines(a *App, height int) []string {
-	s := a.styles
-	lines := []string{"", s.title.Render("  review threads")}
-	if r.target.Pull == nil {
-		return append(lines, s.muted.Render("  Threads come with a pull request: trail '#123'."))
-	}
-	if r.pull == nil {
-		msg := "  reading the pull request"
-		if r.pullErr != nil {
-			msg = "  " + errorText(r.pullErr)
-		}
-		return append(lines, s.muted.Render(msg))
-	}
-	threads := r.allThreads()
-	if len(threads) == 0 {
-		return append(lines, s.muted.Render("  no review threads yet"))
-	}
-	header := len(lines)
-	for i, t := range threads {
-		state := "open"
-		if t.Resolved {
-			state = "resolved"
-		}
-		if t.Outdated {
-			state += ", outdated"
-		}
-		last := t.Comments
-		who := ""
-		if len(last) > 0 {
-			who = last[len(last)-1].Author + ": " + firstLine(last[len(last)-1].Body)
-		}
-		style := s.body
-		if i == r.threads.at {
-			style = s.cursor
-		}
-		text := fmt.Sprintf("  %s:%d  %s  %s", t.Path, t.Line, state, who)
-		lines = append(lines, a.fill(style.Render(clip(text, a.width)), style))
-	}
-	lines = append(lines, "", s.muted.Render("  ⏎ open at its line · r reply · x resolve or reopen · - back"))
-	return scrollTo(lines, header+r.threads.at, height)
 }
 
 func firstLine(s string) string {

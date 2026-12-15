@@ -76,11 +76,13 @@ type review struct {
 	ov      overview
 	pv      pathView
 	popup   *popup
-	threads listCursor
-	send    listCursor
-	cl      commitList
-	mp      listCursor
-	card    resumeCard
+	threads threadList
+	// lastResolved is what x last did, for u to undo.
+	lastResolved *resolvedMsg
+	send         listCursor
+	cl           commitList
+	mp           listCursor
+	card         resumeCard
 }
 
 func newReview(target Review) *review {
