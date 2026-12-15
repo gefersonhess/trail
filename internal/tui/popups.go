@@ -149,6 +149,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 				}
 			}
 		}
+		r.followThread(msg.thread)
 		did := "reopened"
 		if msg.resolved {
 			did = "resolved"

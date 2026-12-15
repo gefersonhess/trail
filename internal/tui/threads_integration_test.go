@@ -189,12 +189,22 @@ func TestThreads_ReplyAndResolve(t *testing.T) {
 	}
 }
 
+func TestThreads_CursorFollowsAResolvedThread(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(runes("x"))
+	waitForText(t, tm, "resolved the thread on shop.go:14")
+	view := quit(t, tm)
+	assert.Contains(t, view, "shop.go:14 · resolved", "the cursor follows the thread into the resolved group")
+}
+
 func TestThreads_UndoResolve(t *testing.T) {
 	t.Parallel()
 	tm, gh := runThreads(t)
 
 	tm.Send(runes("x"))
-	waitForText(t, tm, "u undo")
+	waitForText(t, tm, "resolved the thread on shop.go:14")
 	tm.Send(runes("u"))
 	waitForText(t, tm, "reopened the thread on shop.go:14")
 	view := quit(t, tm)
@@ -221,6 +231,7 @@ func TestThreads_OpensAnOutdatedThreadAtItsFile(t *testing.T) {
 	tm, _ := runThreads(t)
 
 	tm.Send(runes("j"))
+	waitForText(t, tm, "old.go · open · outdated")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "the thread is outdated")
 	quit(t, tm)

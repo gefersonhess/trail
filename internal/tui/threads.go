@@ -120,6 +120,17 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	return nil
 }
 
+// followThread keeps the cursor on a thread that moved between the open and
+// resolved groups, or out of the filter.
+func (r *review) followThread(id string) {
+	for i, t := range r.shownThreads() {
+		if t.ID == id {
+			r.threads.at, r.threads.top = i, 0
+			return
+		}
+	}
+}
+
 func (l *threadList) move(by, n int) {
 	l.at = max(0, min(l.at+by, n-1))
 }
