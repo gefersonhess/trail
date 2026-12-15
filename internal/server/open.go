@@ -59,6 +59,11 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 		}
 		kept = append(kept, file)
 	}
+	kept, generated, err := withoutGenerated(ctx, rv, kept)
+	if err != nil {
+		return nil, fmt.Errorf("finding generated files: %w", stopped(ctx, err))
+	}
+	skipped = append(skipped, generated...)
 	rv.files = kept
 	rv.ignore = ignored
 
@@ -240,6 +245,48 @@ func stopped(ctx context.Context, err error) error {
 		return fmt.Errorf("request stopped: %w", err)
 	}
 	return err
+}
+
+// withoutGenerated leaves out the files a reviewer doesn't read: those
+// .gitattributes at the head marks linguist-generated, as GitHub folds them,
+// and Go files whose own header says they're generated. A deleted file is
+// read at the merge base, where it last was.
+func withoutGenerated(ctx context.Context, rv *review, files []core.File) (kept []core.File, generated []string, err error) {
+	paths := make([]string, len(files))
+	for i, file := range files {
+		paths[i] = file.Path
+	}
+	marked, err := rv.repo.Generated(ctx, rv.head, paths)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading attributes: %w", err)
+	}
+	for _, file := range files {
+		says, err := saysGenerated(ctx, rv, file)
+		if err != nil {
+			return nil, nil, err
+		}
+		if marked[file.Path] || says {
+			generated = append(generated, file.Path)
+			continue
+		}
+		kept = append(kept, file)
+	}
+	return kept, generated, nil
+}
+
+func saysGenerated(ctx context.Context, rv *review, file core.File) (bool, error) {
+	if file.Binary || !strings.HasSuffix(file.Path, ".go") {
+		return false, nil
+	}
+	at, name := rv.head, file.Path
+	if file.Status == core.FileDeleted {
+		at, name = rv.mergeBase, file.OldPath
+	}
+	src, err := rv.repo.ReadFile(ctx, at, name)
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", name, err)
+	}
+	return core.GeneratedSource(src), nil
 }
 
 // ignore holds review/open's ignore patterns. A pattern is matched with

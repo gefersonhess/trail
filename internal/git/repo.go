@@ -250,6 +250,32 @@ func (r *Repo) ReadFile(ctx context.Context, at core.Commit, path string) ([]byt
 	return out, nil
 }
 
+// Generated reports which of paths .gitattributes at a commit marks
+// linguist-generated, as GitHub does to fold them in a pull request's diff.
+// Reading the attributes at the commit, not from a working tree, works in a
+// bare clone too.
+func (r *Repo) Generated(ctx context.Context, at core.Commit, paths []string) (map[string]bool, error) {
+	generated := map[string]bool{}
+	if len(paths) == 0 {
+		return generated, nil
+	}
+	cmd := command(ctx, r.root, "check-attr", "-z", "--stdin", "--source="+string(at), "linguist-generated")
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := runCommand(cmd); err != nil {
+		return nil, fmt.Errorf("reading attributes: %w", err)
+	}
+	// -z prints path, attribute, value, each ending in NUL.
+	fields := strings.Split(stdout.String(), "\x00")
+	for i := 0; i+2 < len(fields); i += 3 {
+		if value := fields[i+2]; value == "set" || value == "true" {
+			generated[fields[i]] = true
+		}
+	}
+	return generated, nil
+}
+
 func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	cmd := command(ctx, dir, args...)
 	var stdout bytes.Buffer

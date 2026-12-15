@@ -163,6 +163,12 @@ also mean it started.
   repository root with Go's `path.Match`; one with no slash also matches the
   file name in any directory (`*.pb.go`), and a trailing `/**` matches
   everything under a directory (`vendor/**`).
+- **Generated files** are left out the same way and listed in `ignored`, with
+  no pattern needed. A file is generated when `.gitattributes` at the head
+  marks it `linguist-generated`, as GitHub does to fold it, or when it is a Go
+  file with Go's `// Code generated ... DO NOT EDIT.` line before its package
+  clause (read at the merge base for a deleted file). Unmark a file with
+  `-linguist-generated` in `.gitattributes`.
 
 ## review/fileDiff
 
