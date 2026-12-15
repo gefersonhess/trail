@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -192,14 +194,30 @@ func watchInstall(out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("finding the home directory: %w", err)
 	}
+	shell := os.Getenv("SHELL")
+	if !filepath.IsAbs(shell) {
+		shell = "/bin/sh"
+	}
 	var path, text, next string
 	if runtime.GOOS == "darwin" {
 		path = filepath.Join(home, "Library", "LaunchAgents", "dev.trail.watch.plist")
-		text = fmt.Sprintf(launchdPlist, exe)
+		var args strings.Builder
+		for _, arg := range serviceArgs(shell, exe) {
+			args.WriteString("<string>")
+			if err := xml.EscapeText(&args, []byte(arg)); err != nil {
+				return fmt.Errorf("writing the service: %w", err)
+			}
+			args.WriteString("</string>")
+		}
+		text = fmt.Sprintf(launchdPlist, args.String())
 		next = "launchctl load -w " + path
 	} else {
 		path = filepath.Join(home, ".config", "systemd", "user", "trail-watch.service")
-		text = fmt.Sprintf(systemdUnit, exe)
+		args := serviceArgs(shell, exe)
+		for i, arg := range args {
+			args[i] = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `$$`, `%`, `%%`).Replace(arg) + `"`
+		}
+		text = fmt.Sprintf(systemdUnit, strings.Join(args, " "))
 		next = "systemctl --user daemon-reload && systemctl --user enable --now trail-watch"
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -214,12 +232,21 @@ func watchInstall(out io.Writer) error {
 	return nil
 }
 
+// serviceArgs start trail watch run through the user's login shell. A
+// service manager passes almost no environment, so a token_env variable that
+// the shell's startup files export, such as from $(gh auth token), would
+// otherwise never reach trail. -i reads the files an interactive shell does,
+// such as ~/.zshrc. trail's path is $0, never parsed by the shell.
+func serviceArgs(shell, exe string) []string {
+	return []string{shell, "-l", "-i", "-c", `exec "$0" watch run`, exe}
+}
+
 const systemdUnit = `[Unit]
 Description=trail watch: follows your pull requests
 After=network-online.target
 
 [Service]
-ExecStart=%s watch run
+ExecStart=%s
 Restart=on-failure
 RestartSec=30
 
@@ -232,7 +259,7 @@ const launchdPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
 	<key>Label</key><string>dev.trail.watch</string>
-	<key>ProgramArguments</key><array><string>%s</string><string>watch</string><string>run</string></array>
+	<key>ProgramArguments</key><array>%s</array>
 	<key>RunAtLoad</key><true/>
 	<key>KeepAlive</key><true/>
 </dict>
