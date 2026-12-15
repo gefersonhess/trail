@@ -362,6 +362,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 		}
 		return nil
 	}
+	var hits []paneHit
 	var top [][]string
 	findings := r.openFindings()
 	if len(findings) > 0 {
@@ -377,7 +378,9 @@ func (r *review) overviewLines(a *App, height int) []string {
 			}
 			rows = append(rows, style.Bold(true).Render(mark+" ")+s.body.Render(f.Text))
 		}
-		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, w, st("ai")))
+		aiBox := a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, w, st("ai"))
+		hits = append(hits, paneHit{rect: rect{x: 0, y: len(lines), w: w, h: len(aiBox)}, layout: "overview", pane: "ai"})
+		top = append(top, aiBox)
 	}
 	lines = append(lines, a.besideOrStacked(w, top...)...)
 	items := r.items()
@@ -396,29 +399,45 @@ func (r *review) overviewLines(a *App, height int) []string {
 	}
 	pathRows = append(pathRows, "")
 	pathRows = append(pathRows, byBox["paths"]...)
-	lines = append(lines, a.render(box{title: "paths", tone: toneStructure, rows: pathRows, keys: keys("paths")}, w, st("paths"))...)
+	pathsBox := a.render(box{title: "paths", tone: toneStructure, rows: pathRows, keys: keys("paths")}, w, st("paths"))
+	hits = append(hits, paneHit{rect: rect{x: 0, y: len(lines), w: w, h: len(pathsBox)}, layout: "overview", pane: "paths"})
+	lines = append(lines, pathsBox...)
 	var bottom [][]string
 	halves := split(w, 2, 1, 1)
 	both := len(byBox["changed tests"]) > 0 && len(byBox["changes on no path"]) > 0 && w >= narrowBelow
+	bottomY := len(lines)
 	if rows := byBox["changed tests"]; len(rows) > 0 {
 		bw := w
 		if both {
 			bw = halves[0]
 		}
-		bottom = append(bottom, a.render(box{title: "changed tests", tone: toneNeutral, rows: rows, keys: keys("changed tests")}, bw, st("changed tests")))
+		boxLines := a.render(box{title: "changed tests", tone: toneNeutral, rows: rows, keys: keys("changed tests")}, bw, st("changed tests"))
+		hits = append(hits, paneHit{rect: rect{x: 0, y: bottomY, w: bw, h: len(boxLines)}, layout: "overview", pane: "changed tests"})
+		bottom = append(bottom, boxLines)
+		if !both {
+			bottomY += len(boxLines)
+		}
 	}
 	if rows := byBox["changes on no path"]; len(rows) > 0 {
-		bw := w
+		bw, bx := w, 0
 		if both {
-			bw = halves[1]
+			bw, bx = halves[1], halves[0]+2
 		}
-		bottom = append(bottom, a.render(box{title: "changes on no path", tone: toneNeutral, rows: rows, keys: keys("changes on no path")}, bw, st("changes on no path")))
+		boxLines := a.render(box{title: "changes on no path", tone: toneNeutral, rows: rows, keys: keys("changes on no path")}, bw, st("changes on no path"))
+		hits = append(hits, paneHit{rect: rect{x: bx, y: bottomY, w: bw, h: len(boxLines)}, layout: "overview", pane: "changes on no path"})
+		bottom = append(bottom, boxLines)
 	}
 	lines = append(lines, a.besideOrStacked(w, bottom...)...)
 	focus, _ := a.focusOf("overview", panes)
 	at := 0
 	if focus.name == "paths" {
 		at = 8 + cursorAt["paths"]
+	}
+	off := scrollTop(len(lines), at, height)
+	for _, h := range hits {
+		y0 := max(h.rect.y-off, 0)
+		y1 := min(h.rect.y+h.rect.h-off, height)
+		a.addHit(h.rect.x, 1+y0, h.rect.w, y1-y0, h.layout, h.pane)
 	}
 	return scrollTo(lines, at, height)
 }
@@ -586,11 +605,18 @@ func (r *review) bar(a *App, done, total int) string {
 	return a.styles.ok.Render(strings.Repeat("█", filled)) + a.styles.faint.Render(strings.Repeat("░", progressWidth-filled))
 }
 
+func scrollTop(n, at, height int) int {
+	if n <= height || height <= 0 {
+		return 0
+	}
+	return max(0, min(at-height/2, n-height))
+}
+
 // scrollTo keeps line at in view within height lines.
 func scrollTo(lines []string, at, height int) []string {
 	if len(lines) <= height || height <= 0 {
 		return lines
 	}
-	top := max(0, min(at-height/2, len(lines)-height))
+	top := scrollTop(len(lines), at, height)
 	return lines[top : top+height]
 }

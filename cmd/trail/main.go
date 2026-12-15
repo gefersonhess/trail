@@ -230,7 +230,7 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 	})
 
 	app := tui.New(ctx, toApp, fromApp, opts)
-	_, runErr := tea.NewProgram(app, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
+	_, runErr := tea.NewProgram(app, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
 	closeErr := app.Close()
 	wg.Wait()
 

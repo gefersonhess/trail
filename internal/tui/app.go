@@ -102,8 +102,10 @@ type App struct {
 	focus map[string]int
 	// gHeld is true right after a g that started no command, so a t or T
 	// next switches screens.
-	gHeld    bool
-	entering bool
+	gHeld     bool
+	entering  bool
+	mouseHits []paneHit
+	tabHits   []tabHit
 }
 
 var _ tea.Model = (*App)(nil)
@@ -194,6 +196,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case tea.KeyMsg:
 		return a, a.key(msg)
+	case tea.MouseMsg:
+		return a, a.mouse(msg)
 	case readyMsg:
 		if a.review != nil {
 			return a, a.openReview()

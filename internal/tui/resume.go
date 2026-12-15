@@ -270,17 +270,27 @@ func (r *review) resumeLines(a *App, height int) []string {
 	}
 	whyBox := a.render(box{title: "why you're here", tone: toneContext, rows: why, keys: cardPanes[1].keys}, half, st("why you're here"))
 	whereBox := a.render(box{title: "where you stopped", tone: toneContext, rows: where, keys: cardPanes[2].keys}, right, st("where you stopped"))
+	var tailHits []paneHit
 	if w < narrowBelow {
-		lines = append(append(lines, whyBox...), whereBox...)
+		tailHits = append(tailHits, paneHit{rect: rect{x: 0, y: len(lines), w: half, h: len(whyBox)}, layout: "card", pane: "why you're here"})
+		lines = append(lines, whyBox...)
+		tailHits = append(tailHits, paneHit{rect: rect{x: 0, y: len(lines), w: right, h: len(whereBox)}, layout: "card", pane: "where you stopped"})
+		lines = append(lines, whereBox...)
 	} else {
+		tailHits = append(tailHits,
+			paneHit{rect: rect{x: 0, y: len(lines), w: half, h: len(whyBox)}, layout: "card", pane: "why you're here"},
+			paneHit{rect: rect{x: half + 2, y: len(lines), w: right, h: len(whereBox)}, layout: "card", pane: "where you stopped"},
+		)
 		lines = append(lines, a.beside(2, whyBox, whereBox)...)
 	}
 	ai := r.aiLines(a)
 	if r.askInput != nil {
 		ai = append(ai, "", s.accentBold.Render("ask  ")+r.askInput.View(), s.muted.Render("⏎ ask · esc cancel"))
 	}
-	lines = append(lines, a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
-		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))...)
+	aiBox := a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
+		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))
+	tailHits = append(tailHits, paneHit{rect: rect{x: 0, y: len(lines), w: w, h: len(aiBox)}, layout: "card", pane: "ai"})
+	lines = append(lines, aiBox...)
 	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ask the ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
 	body := r.changeLines(a)
 	// The graph box's frame, tabs line and blank take 5 lines, the "and n
@@ -293,6 +303,13 @@ func (r *review) resumeLines(a *App, height int) []string {
 		rows = append(rows, s.muted.Render(fmt.Sprintf("and %d more lines: j to scroll", len(body)-end)))
 	}
 	graph := a.render(box{title: "what this changes", tone: toneStructure, rows: rows, keys: cardPanes[0].keys}, w, st("what this changes"))
+	a.addHit(0, 1+len(head), w, len(graph), "card", "what this changes")
+	tailStart := len(head) + len(graph)
+	for _, h := range tailHits {
+		y0 := tailStart + h.rect.y
+		y1 := min(y0+h.rect.h, height)
+		a.addHit(h.rect.x, 1+y0, h.rect.w, y1-y0, h.layout, h.pane)
+	}
 	lines = append(append(head, graph...), lines...)
 	return scrollTo(lines, 0, height)
 }
