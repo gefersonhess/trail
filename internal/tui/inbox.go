@@ -253,15 +253,27 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 		return nil
 	}
 	target := Review{
-		Repo: dir, Base: p.BaseRef, Head: fmt.Sprintf("refs/pull/%d/head", p.Number),
-		Pull: &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number},
+		Repo: dir, Pull: &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number},
 	}
+	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {
 		if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.HeadSHA); err != nil {
 			return failedMsg{err: err}
 		}
 		return nil
 	}))
+}
+
+// pullRevisions are the commits GitHub compares for p, so the review matches
+// the pull request even when the clone's refs haven't been fetched since it
+// moved. A commit the clone lacks is fetched from origin; one it has never
+// reaches the network. A pull stored before trail watch kept its base commit
+// falls back to the clone's refs.
+func pullRevisions(p store.Pull) (base, head, fetch string) {
+	if p.BaseSHA == "" || p.HeadSHA == "" {
+		return p.BaseRef, fmt.Sprintf("refs/pull/%d/head", p.Number), ""
+	}
+	return p.BaseSHA, p.HeadSHA, "origin"
 }
 
 // startReview opens a review in place of the current one.

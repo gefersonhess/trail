@@ -33,9 +33,11 @@ type Pull struct {
 	Author string `json:"author"`
 	URL    string `json:"url"`
 	Body   string `json:"body,omitempty"`
-	// BaseRef and HeadRef are branch names; HeadSHA is the head commit.
+	// BaseRef and HeadRef are branch names; BaseSHA and HeadSHA are the
+	// commits GitHub compares.
 	BaseRef   string    `json:"baseRef"`
 	HeadRef   string    `json:"headRef"`
+	BaseSHA   string    `json:"baseSha,omitempty"`
 	HeadSHA   string    `json:"headSha"`
 	Draft     bool      `json:"draft,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`

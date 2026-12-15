@@ -76,6 +76,20 @@ func TestFetch(t *testing.T) {
 	}
 }
 
+// A commit the repository already has is never fetched, so it resolves even
+// when the remote can't be reached.
+func TestFetch_PresentCommit(t *testing.T) {
+	t.Parallel()
+	local := clone(t, filepath.Join(t.TempDir(), "gone"))
+	have := core.Commit(local.git("rev-parse", "HEAD"))
+	repo := local.open(context.Background())
+
+	got, err := repo.Fetch(context.Background(), "origin", []string{string(have)}, git.Credentials{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []core.Commit{have}, got)
+}
+
 func TestFetch_Errors(t *testing.T) {
 	t.Parallel()
 	remote, _, _ := pullRemote(t)

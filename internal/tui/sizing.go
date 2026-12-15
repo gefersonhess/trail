@@ -63,8 +63,9 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 	}
 	sz.busy[pullID(p)] = true
 	sz.opening++
+	base, head, fetch := pullRevisions(p)
 	params := protocol.OpenParams{
-		RepoPath: dir, Base: p.BaseRef, Head: fmt.Sprintf("refs/pull/%d/head", p.Number),
+		RepoPath: dir, Fetch: fetch, Base: base, Head: head,
 		Ignore: a.opts.Config.Review.Ignore,
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
