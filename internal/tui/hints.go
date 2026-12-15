@@ -14,23 +14,14 @@ func (a *App) jumpHints() bool {
 
 // enterChips are the functions the keys enter from the step's lines: on the
 // cursor's line ]] for its first call into the path, 2]] for its second and
-// so on; and ]s on the line calling the next step. It reports whether ]s
-// found its line.
+// so on; and ]s on the line calling the next step, which then shows no ]].
+// It reports whether ]s found its line.
 func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 	pv := &r.pv
 	if !a.jumpHints() || len(lines) == 0 {
 		return nil, false
 	}
 	var keys = map[int][]string{}
-	if pv.cursor < len(lines) {
-		for k, c := range r.calls(lines[pv.cursor]) {
-			key := "]]"
-			if k > 0 {
-				key = fmt.Sprintf("%d]]", k+1)
-			}
-			keys[pv.cursor] = append(keys[pv.cursor], key+" "+c.name)
-		}
-	}
 	next, placed := pv.at+1, false
 	if next < len(pv.steps) {
 		for i, l := range lines {
@@ -39,6 +30,15 @@ func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 				placed = true
 				break
 			}
+		}
+	}
+	if pv.cursor < len(lines) && len(keys[pv.cursor]) == 0 {
+		for k, c := range r.calls(lines[pv.cursor]) {
+			key := "]]"
+			if k > 0 {
+				key = fmt.Sprintf("%d]]", k+1)
+			}
+			keys[pv.cursor] = append(keys[pv.cursor], key+" "+c.name)
 		}
 	}
 	style := a.styles.body.Background(a.styles.p.WarnSoft).Foreground(a.styles.p.Warn)
