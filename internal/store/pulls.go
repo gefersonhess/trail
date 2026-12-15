@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -243,6 +244,40 @@ func (s *Store) RecordPoll(ctx context.Context, p Poll) error {
 			p.Host, p.At.UnixMilli(), p.Error, p.Remaining)
 		if err != nil {
 			return fmt.Errorf("recording a poll: %w", err)
+		}
+		return nil
+	})
+}
+
+// ForgetPolls drops the last poll of every host not in keep, such as one
+// taken out of the config. Pull requests stay: the inbox only shows a host
+// the config lists.
+func (s *Store) ForgetPolls(ctx context.Context, keep []string) error {
+	rows, err := s.db.QueryContext(ctx, "SELECT host FROM polls")
+	if err != nil {
+		return fmt.Errorf("reading polls: %w", err)
+	}
+	var gone []string
+	for rows.Next() {
+		var host string
+		if err := rows.Scan(&host); err != nil {
+			return errors.Join(fmt.Errorf("reading polls: %w", err), rows.Close())
+		}
+		if !slices.Contains(keep, host) {
+			gone = append(gone, host)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return fmt.Errorf("reading polls: %w", err)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		for _, host := range gone {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM polls WHERE host = ?", host); err != nil {
+				return fmt.Errorf("forgetting a poll: %w", err)
+			}
 		}
 		return nil
 	})

@@ -51,6 +51,13 @@ func (w *Watcher) Run(ctx context.Context) error {
 			continue
 		}
 		now := time.Now()
+		names := make([]string, len(cfg.Hosts))
+		for i, h := range cfg.Hosts {
+			names[i] = h.Name
+		}
+		if err := w.Store.ForgetPolls(ctx, names); err != nil {
+			logging.From(ctx).Error("watch.forget_polls", "error", err)
+		}
 		for _, h := range cfg.Hosts {
 			if now.Before(next[h.Name]) {
 				continue

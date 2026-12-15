@@ -151,6 +151,32 @@ func TestPolls(t *testing.T) {
 	assert.Equal(t, 4800, polls[1].Remaining)
 }
 
+// A host taken out of the config keeps no last poll, so status doesn't show
+// its old error forever.
+func TestForgetPolls(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "trail.db"))
+	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	for _, host := range []string{"a", "https://a", "b"} {
+		require.NoError(t, s.RecordPoll(ctx, store.Poll{Host: host, At: at, Remaining: -1}))
+	}
+
+	require.NoError(t, s.ForgetPolls(ctx, []string{"a", "b"}))
+	polls, err := s.Polls(ctx)
+
+	require.NoError(t, err)
+	var hosts []string
+	for _, p := range polls {
+		hosts = append(hosts, p.Host)
+	}
+	assert.Equal(t, []string{"a", "b"}, hosts)
+	require.NoError(t, s.ForgetPolls(ctx, nil))
+	polls, err = s.Polls(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, polls, "no host left keeps nothing")
+}
+
 func TestOpen_KeepsWhatWasSaved(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

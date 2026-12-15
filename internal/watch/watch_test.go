@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/watch"
 )
@@ -125,6 +127,34 @@ func TestPoll(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, polls, 1)
 	assert.Empty(t, polls[0].Error)
+}
+
+// Run forgets the last poll of a host the config no longer lists.
+func TestRun_ForgetsRemovedHosts(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.RecordPoll(ctx, store.Poll{Host: "https://gone.example", At: time.Now(), Error: "lookup https: no such host", Remaining: -1}))
+	w := &watch.Watcher{
+		Store: db, Forge: fakeGitHub(t, 200, answer),
+		Config: func() (config.Config, error) {
+			return config.Config{Hosts: []config.Host{{Name: "github.acme.internal"}}}, nil
+		},
+	}
+	done := make(chan error, 1)
+	var wg sync.WaitGroup
+	guard.Go(ctx, &wg, func() { done <- w.Run(ctx) })
+
+	require.Eventually(t, func() bool {
+		polls, err := db.Polls(ctx)
+		return err == nil && len(polls) == 1 && polls[0].Host == "github.acme.internal"
+	}, 5*time.Second, 20*time.Millisecond)
+	cancel()
+	wg.Wait()
+	require.ErrorIs(t, <-done, context.Canceled)
 }
 
 func TestPoll_RecordsWhatWentWrong(t *testing.T) {
