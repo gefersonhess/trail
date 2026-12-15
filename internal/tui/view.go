@@ -14,6 +14,73 @@ import (
 // does by default.
 const shortCommit = 7
 
+// ansiStyle holds the ANSI escape prefix and suffix lipgloss produces for a
+// style, so hot per-line rendering skips repeated hex parsing and termenv
+// formatting while keeping identical output.
+type ansiStyle struct {
+	open, close string
+}
+
+func bake(st lipgloss.Style) ansiStyle {
+	const sentinel = "\x00"
+	open, close, ok := strings.Cut(st.Render(sentinel), sentinel)
+	if !ok {
+		return ansiStyle{}
+	}
+	return ansiStyle{open: open, close: close}
+}
+
+func (s ansiStyle) render(text string) string {
+	if text == "" {
+		return ""
+	}
+	if s.open == "" && s.close == "" {
+		return text
+	}
+	return s.open + text + s.close
+}
+
+// linePalette holds the pre-baked ANSI styles for one diff-line background.
+type linePalette struct {
+	base         ansiStyle
+	text         ansiStyle
+	textUnder    ansiStyle
+	muted        ansiStyle
+	ok           ansiStyle
+	okBold       ansiStyle
+	dangerBold   ansiStyle
+	warn         ansiStyle
+	addSpan      ansiStyle
+	addSpanUnder ansiStyle
+	delSpan      ansiStyle
+	delSpanUnder ansiStyle
+	dimText      ansiStyle
+	dimAdd       ansiStyle
+	dimDel       ansiStyle
+}
+
+func newLinePalette(base lipgloss.Style, p palette) linePalette {
+	addSpan := base.Foreground(p.AddText).Bold(true)
+	delSpan := base.Foreground(p.DelText).Bold(true)
+	return linePalette{
+		base:         bake(base),
+		text:         bake(base),
+		textUnder:    bake(base.Underline(true)),
+		muted:        bake(base.Foreground(p.Muted)),
+		ok:           bake(base.Foreground(p.Ok)),
+		okBold:       bake(base.Foreground(p.Ok).Bold(true)),
+		dangerBold:   bake(base.Foreground(p.Danger).Bold(true)),
+		warn:         bake(base.Foreground(p.Warn)),
+		addSpan:      bake(addSpan),
+		addSpanUnder: bake(addSpan.Underline(true)),
+		delSpan:      bake(delSpan),
+		delSpanUnder: bake(delSpan.Underline(true)),
+		dimText:      bake(base.Foreground(p.DimText)),
+		dimAdd:       bake(base.Foreground(p.DimAdd)),
+		dimDel:       bake(base.Foreground(p.DimDel)),
+	}
+}
+
 type styles struct {
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
@@ -22,12 +89,22 @@ type styles struct {
 	warn, ok, accentBold, border      lipgloss.Style
 	cursor, selected, activeRow       lipgloss.Style
 	ai, aiMuted                       lipgloss.Style
+
+	bodyAnsi   ansiStyle
+	chipAnsi   ansiStyle
+	lineBody   linePalette
+	lineCursor linePalette
+	lineSel    linePalette
+	lineAddBg  linePalette
+	lineDelBg  linePalette
 }
 
 func newStyles(t Theme) styles {
 	p := t.palette
 	body := lipgloss.NewStyle().Background(p.Bg).Foreground(p.Text)
 	bar := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Muted)
+	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
+	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
@@ -45,11 +122,19 @@ func newStyles(t Theme) styles {
 		ok:         body.Foreground(p.Ok),
 		accentBold: body.Foreground(p.Accent).Bold(true),
 		border:     body.Foreground(p.Border),
-		cursor:     lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text),
-		selected:   lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text),
+		cursor:     cursor,
+		selected:   selected,
 		activeRow:  lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Accent).Bold(true),
 		ai:         lipgloss.NewStyle().Background(p.AIBg).Foreground(p.AIText),
 		aiMuted:    lipgloss.NewStyle().Background(p.AIBg).Foreground(p.AIMuted),
+
+		bodyAnsi:   bake(body),
+		chipAnsi:   bake(body.Background(p.WarnSoft).Foreground(p.Warn)),
+		lineBody:   newLinePalette(body, p),
+		lineCursor: newLinePalette(cursor, p),
+		lineSel:    newLinePalette(selected, p),
+		lineAddBg:  newLinePalette(body.Background(p.AddSoft), p),
+		lineDelBg:  newLinePalette(body.Background(p.DelSoft), p),
 	}
 }
 
@@ -69,15 +154,21 @@ func (a *App) View() string {
 		r := &review{popup: a.inboxSearch}
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
+	filled := !a.help && a.screen == screenReview && a.review != nil &&
+		a.review.opened != nil && a.review.view == viewPath && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	b.WriteString(a.tabBar())
 	for i := range height {
 		b.WriteString("\n")
-		line := ""
 		if i < len(lines) {
-			line = lines[i]
+			if filled {
+				b.WriteString(lines[i])
+			} else {
+				b.WriteString(a.fill(lines[i], a.styles.body))
+			}
+		} else {
+			b.WriteString(a.fill("", a.styles.body))
 		}
-		b.WriteString(a.fill(line, a.styles.body))
 	}
 	b.WriteString("\n")
 	b.WriteString(a.statusLine())

@@ -346,3 +346,47 @@ func TestPathView_GraphTree(t *testing.T) {
 		})
 	}
 }
+
+// Scrolling past the bottom of the diff box keeps the cursor on screen in
+// both layouts: bodyHeight used to be one row taller than the box, letting
+// side-by-side step off the bottom and forcing unified to redraw twice.
+func TestPathView_ScrollKeepsCursorVisible(t *testing.T) {
+	t.Parallel()
+	const cursorBg = "48;2;7;54;65" // solarized-dark panel
+	for _, layout := range []config.Layout{config.LayoutUnified, config.LayoutSideBySide} {
+		t.Run(string(layout), func(t *testing.T) {
+			t.Parallel()
+			model := openLongFile(t, config.Review{Layout: layout})
+			for step := range 50 {
+				model, _ = model.Update(runes("j"))
+				view := model.View()
+				diff := view[strings.Index(view, "┏"):strings.Index(view, "┗")]
+				require.Contains(t, diff, cursorBg, "cursor visible after %d down steps", step+1)
+			}
+		})
+	}
+}
+
+func BenchmarkPathView_Scroll(b *testing.B) {
+	for _, layout := range []config.Layout{config.LayoutUnified, config.LayoutSideBySide} {
+		b.Run(string(layout), func(b *testing.B) {
+			model := openLongFile(b, config.Review{Layout: layout})
+			down := runes("j")
+			up := runes("k")
+			dir := down
+			n := 0
+			for b.Loop() {
+				model, _ = model.Update(dir)
+				_ = model.View()
+				n++
+				if n%200 == 0 {
+					if dir.String() == "j" {
+						dir = up
+					} else {
+						dir = down
+					}
+				}
+			}
+		})
+	}
+}

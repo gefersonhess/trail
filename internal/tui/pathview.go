@@ -244,9 +244,9 @@ func (pv *pathView) firstChange(a *App, r *review) {
 }
 
 // bodyHeight is the lines the diff has: the window less the tab bar, the
-// status line and the call chain above the diff.
+// status line and the diff box's top and bottom edges.
 func (a *App) bodyHeight() int {
-	return max(a.height-3, 1)
+	return max(a.height-4, 1)
 }
 
 // center scrolls a step's function into view once the cursor is in it:
@@ -669,22 +669,6 @@ func (a *App) defaultKind() store.CommentKind {
 
 // --- drawing
 
-// column pads lines to w by h in style.
-func column(lines []string, w, h int, style lipgloss.Style) string {
-	out := make([]string, h)
-	for i := range h {
-		l := ""
-		if i < len(lines) {
-			l = ansi.Truncate(lines[i], w, "")
-		}
-		if pad := w - lipgloss.Width(l); pad > 0 {
-			l += style.Render(strings.Repeat(" ", pad))
-		}
-		out[i] = l
-	}
-	return strings.Join(out, "\n")
-}
-
 func (r *review) chain() string {
 	pv := &r.pv
 	if pv.at >= len(pv.steps) || pv.steps[pv.at].node == nil {
@@ -708,101 +692,133 @@ func (r *review) chain() string {
 // into the background, their changes too. The unified view numbers both
 // sides, a side-by-side half its own.
 func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool, w int, chips string) string {
-	s := a.styles
-	base := s.body
+	s := &a.styles
+	lp := &s.lineBody
 	switch {
 	case selected:
-		base = s.selected
+		lp = &s.lineSel
 	case cursor:
-		base = s.cursor
+		lp = &s.lineCursor
 	case l.dim || !a.lineTint():
 	case l.kind == lineAdd:
-		base = base.Background(s.p.AddSoft)
+		lp = &s.lineAddBg
 	case l.kind == lineDel:
-		base = base.Background(s.p.DelSoft)
+		lp = &s.lineDelBg
 	}
 	if l.kind == lineFold {
 		what := "unchanged"
 		if l.dim {
 			what = "outside this step"
 		}
-		return withChips(base.Foreground(s.p.Muted).Render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what)), chips, base, w)
+		return withChips(lp.muted.render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what)), chips, lp.base, w, split)
 	}
-	textStyle, spanStyle, markStyle, numStyle := base, base, base.Foreground(s.p.Muted), base.Foreground(s.p.Muted)
+	textStyle, textUnder := lp.text, lp.textUnder
+	spanStyle, spanUnder := lp.text, lp.textUnder
+	markStyle, numStyle := lp.muted, lp.muted
 	mark := " "
 	switch l.kind {
 	case lineAdd:
-		spanStyle = base.Foreground(s.p.AddText).Bold(true)
+		spanStyle, spanUnder = lp.addSpan, lp.addSpanUnder
 		if l.changed {
-			mark, markStyle = "+", base.Foreground(s.p.Ok).Bold(true)
+			mark, markStyle = "+", lp.okBold
 		}
 	case lineDel:
-		spanStyle = base.Foreground(s.p.DelText).Bold(true)
+		spanStyle, spanUnder = lp.delSpan, lp.delSpanUnder
 		if l.changed {
-			mark, markStyle = "-", base.Foreground(s.p.Danger).Bold(true)
+			mark, markStyle = "-", lp.dangerBold
 		}
 	case lineSame, lineUnset, lineFold:
 	}
 	if l.dim {
-		textStyle, numStyle = base.Foreground(s.p.DimText), base.Foreground(s.p.DimText)
-		faded := s.p.DimText
+		textStyle, textUnder, numStyle = lp.dimText, lp.dimText, lp.dimText
+		faded := lp.dimText
 		switch l.kind {
 		case lineAdd:
-			faded = s.p.DimAdd
+			faded = lp.dimAdd
 		case lineDel:
-			faded = s.p.DimDel
+			faded = lp.dimDel
 		case lineSame, lineUnset, lineFold:
 		}
-		spanStyle, markStyle = base.Foreground(faded), base.Foreground(faded)
+		spanStyle, spanUnder, markStyle = faded, faded, faded
 	}
 	if r.marked(file, l) {
-		mark, markStyle = "●", base.Foreground(s.p.Warn)
+		mark, markStyle = "●", lp.warn
 	}
 	reviewed := " "
-	if id, ok := r.hunkAt(file, l); ok && r.state.Seen[id] && l.kind != lineSame {
-		reviewed = "▎"
+	if l.kind != lineSame {
+		if id, ok := r.hunkAt(file, l); ok && r.state.Seen[id] {
+			reviewed = "▎"
+		}
 	}
-	nums := fmt.Sprintf("%4s %4s", lineNum(l.old), lineNum(l.new))
-	if split {
-		nums = fmt.Sprintf("%4s", lineNum(max(l.old, l.new)))
-	}
-	prefix := numStyle.Render(nums+" ") + markStyle.Render(mark) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
-	return withChips(prefix+highlight(l.text, l.spans, textStyle, spanStyle, r.underlines(a, l)), chips, base, w)
+	prefix := numStyle.render(formatLineNums(l.old, l.new, split)) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
+	return withChips(prefix+highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l)), chips, lp.base, w, split)
 }
 
 // withChips ends line with the jump hints that land on it, cutting the
-// line's text to make room, and pads it to w in base.
-func withChips(line, chips string, base lipgloss.Style, w int) string {
+// line's text to make room, and fits it to w cells in base.
+func withChips(line, chips string, base ansiStyle, w int, split bool) string {
 	if chips != "" {
 		room := max(w-lipgloss.Width(chips)-1, 0)
-		line = ansi.Truncate(line, room, "…") + base.Render(" ") + chips
+		line = ansi.Truncate(line, room, "…") + base.render(" ") + chips
 	}
-	if pad := w - lipgloss.Width(line); pad > 0 {
-		line += base.Render(strings.Repeat(" ", pad))
+	lw := lipgloss.Width(line)
+	if lw > w {
+		tail := "…"
+		if split {
+			tail = ""
+		}
+		line = ansi.Truncate(line, w, tail)
+		lw = lipgloss.Width(line)
+	}
+	if pad := w - lw; pad > 0 {
+		line += base.render(strings.Repeat(" ", pad))
 	}
 	return line
 }
 
-func lineNum(n int) string {
-	if n == 0 {
-		return ""
+func formatLineNums(old, newLine int, split bool) string {
+	var buf [24]byte
+	b := buf[:0]
+	if split {
+		b = appendLineNum(b, max(old, newLine))
+		b = append(b, ' ')
+		return string(b)
 	}
-	return strconv.Itoa(n)
+	b = appendLineNum(b, old)
+	b = append(b, ' ')
+	b = appendLineNum(b, newLine)
+	b = append(b, ' ')
+	return string(b)
+}
+
+func appendLineNum(dst []byte, n int) []byte {
+	if n == 0 {
+		return append(dst, ' ', ' ', ' ', ' ')
+	}
+	var tmp [12]byte
+	digits := strconv.AppendInt(tmp[:0], int64(n), 10)
+	for i := len(digits); i < 4; i++ {
+		dst = append(dst, ' ')
+	}
+	return append(dst, digits...)
 }
 
 // highlight draws text with its changed byte spans in spanStyle, tabs
 // expanded.
-func highlight(text string, spans []protocol.ByteRange, style, spanStyle lipgloss.Style, under [][2]int) string {
+func highlight(text string, spans []protocol.ByteRange, style, styleUnder, spanStyle, spanUnder ansiStyle, under [][2]int) string {
+	if len(spans) == 0 {
+		return underline(text, under, style, styleUnder)
+	}
 	var b strings.Builder
 	pos := 0
-	part := func(end int, st lipgloss.Style) {
+	part := func(end int, st, stUnder ansiStyle) {
 		var in [][2]int
 		for _, u := range under {
 			if u[1] > pos && u[0] < end {
 				in = append(in, [2]int{max(u[0], pos) - pos, min(u[1], end) - pos})
 			}
 		}
-		b.WriteString(underline(text[pos:end], in, st))
+		b.WriteString(underline(text[pos:end], in, st, stUnder))
 		pos = end
 	}
 	for _, sp := range spans {
@@ -810,11 +826,11 @@ func highlight(text string, spans []protocol.ByteRange, style, spanStyle lipglos
 		if start >= end {
 			continue
 		}
-		part(start, style)
-		part(end, spanStyle)
+		part(start, style, styleUnder)
+		part(end, spanStyle, spanUnder)
 	}
 	if pos < len(text) {
-		part(len(text), style)
+		part(len(text), style, styleUnder)
 	}
 	return b.String()
 }
@@ -828,7 +844,7 @@ func expand(s string) string {
 // with ╱. A run of changed lines pairs by row; unchanged lines and folds
 // sit on both sides. It pairs only the h rows from the top of the view: a
 // whole long file took most of a frame.
-func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string {
+func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map[int]string) []string {
 	s := a.styles
 	half := (w - 1) / 2
 	doc := r.diffs[r.pv.current().file]
@@ -881,14 +897,19 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 		}
 	}
 	file := r.pv.current().file
-	filler := s.faint.Render(strings.Repeat("╱", max(half, 0)))
+	leftFiller := s.faint.Render(strings.Repeat("╱", max(half, 0)))
+	rightW := w - half - 1
+	rightFiller := leftFiller
+	if pad := rightW - half; pad > 0 {
+		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
+	}
+	sep := s.border.Render("│")
 	pairs = pairs[:min(len(pairs), h)]
-	chips, _ := r.enterChips(a, dl)
-	var out []string
+	out := make([]string, 0, len(pairs))
 	for _, p := range pairs {
-		cur := p.at == r.pv.cursor
+		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
-		left, right := filler, filler
+		left, right := leftFiller, rightFiller
 		// A pair's hints show on its right side, or its left when that is
 		// all it has.
 		here := chips[p.leftAt] + chips[p.rightAt]
@@ -905,9 +926,9 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 		if p.right != nil {
 			l := *p.right
 			l.old = 0
-			right = r.renderLine(a, file, l, cur, sel, true, w-half-1, here)
+			right = r.renderLine(a, file, l, cur, sel, true, rightW, here)
 		}
-		out = append(out, column([]string{left}, half, 1, s.body)+s.border.Render("│")+column([]string{right}, w-half-1, 1, s.body))
+		out = append(out, left+sep+right)
 	}
 	return out
 }

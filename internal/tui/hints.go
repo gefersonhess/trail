@@ -3,8 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-
-	"github.com/charmbracelet/lipgloss"
 )
 
 func (a *App) jumpHints() bool {
@@ -41,10 +39,9 @@ func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 			keys[pv.cursor] = append(keys[pv.cursor], key+" "+c.name)
 		}
 	}
-	style := a.styles.body.Background(a.styles.p.WarnSoft).Foreground(a.styles.p.Warn)
 	out := map[int]string{}
 	for i, ks := range keys {
-		out[i] = style.Render(" " + strings.Join(ks, "  ") + " ")
+		out[i] = a.styles.chipAnsi.render(" " + strings.Join(ks, "  ") + " ")
 	}
 	return out, placed
 }
@@ -60,12 +57,9 @@ func slicesHasStep(cs []call, step int) bool {
 
 // nextStepTag names the next step in the diff box's title when no line of
 // this one calls it.
-func (r *review) nextStepTag(a *App) string {
+func (r *review) nextStepTag(a *App, placed bool) string {
 	pv := &r.pv
-	if !a.jumpHints() || pv.at+1 >= len(pv.steps) {
-		return ""
-	}
-	if _, placed := r.enterChips(a, r.lines(a)); placed {
+	if !a.jumpHints() || placed || pv.at+1 >= len(pv.steps) {
 		return ""
 	}
 	return "]s → " + r.stepName(pv.at+1)
@@ -102,7 +96,10 @@ func (r *review) underlines(a *App, l diffLine) [][2]int {
 
 // underline draws text in style with the ranges in under underlined, tabs
 // expanded.
-func underline(text string, under [][2]int, style lipgloss.Style) string {
+func underline(text string, under [][2]int, style, underStyle ansiStyle) string {
+	if len(under) == 0 {
+		return style.render(expand(text))
+	}
 	var b strings.Builder
 	pos := 0
 	for _, u := range under {
@@ -110,10 +107,10 @@ func underline(text string, under [][2]int, style lipgloss.Style) string {
 		if start >= end {
 			continue
 		}
-		b.WriteString(style.Render(expand(text[pos:start])))
-		b.WriteString(style.Underline(true).Render(expand(text[start:end])))
+		b.WriteString(style.render(expand(text[pos:start])))
+		b.WriteString(underStyle.render(expand(text[start:end])))
 		pos = end
 	}
-	b.WriteString(style.Render(expand(text[pos:])))
+	b.WriteString(style.render(expand(text[pos:])))
 	return b.String()
 }
