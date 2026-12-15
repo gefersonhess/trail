@@ -468,16 +468,24 @@ func (r *review) graph(a *App, o graphOptions) ([]string, []graphRef) {
 			}
 		}
 		added := addedEdges(p)
+		calls := r.callRows(p)
+		if o.path < 0 {
+			if types := r.changedTypes(p); len(types) > 0 {
+				lines = append(lines, s.body.Render(indent)+s.muted.Render(clip("changed types: "+strings.Join(types, ", "), max(a.width-12, 20))))
+				refs = append(refs, none)
+			}
+		}
 		rows := []protocol.Row{}
 		rowIdx := []int{}
-		for ri, row := range p.Rows {
+		for _, c := range calls {
+			row := c.row
 			if o.path < 0 && len(drawn) >= limit && !drawn[row.Node] {
 				skipped[row.Node] = true
 				continue
 			}
 			drawn[row.Node] = true
 			rows = append(rows, row)
-			rowIdx = append(rowIdx, ri)
+			rowIdx = append(rowIdx, c.at)
 		}
 		for k := range rows {
 			ri := rowIdx[k]

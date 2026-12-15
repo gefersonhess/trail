@@ -105,8 +105,8 @@ func (r *review) items() []item {
 		}
 		items = append(items, item{kind: itemPath, path: i})
 		if r.ov.unfolded[p.ID] {
-			for j := range p.Rows {
-				items = append(items, item{kind: itemRow, path: i, row: j})
+			for _, c := range r.callRows(p) {
+				items = append(items, item{kind: itemRow, path: i, row: c.at})
 			}
 		}
 	}
@@ -304,11 +304,11 @@ func (r *review) openItem(a *App, it item) tea.Cmd {
 
 // resume opens the path last reviewed where it was left, or the first path.
 func (r *review) resume(a *App) tea.Cmd {
-	best, bestStep := -1, -1
+	best := -1
 	for i, p := range r.pathList() {
 		if pos, ok := r.state.Positions[p.ID]; ok && pos.Step >= 0 {
 			if best < 0 || pos.Step > 0 {
-				best, bestStep = i, pos.Step
+				best = i
 			}
 		}
 	}
@@ -318,7 +318,7 @@ func (r *review) resume(a *App) tea.Cmd {
 		}
 		best = 0
 	}
-	return r.openPath(a, best, bestStep)
+	return r.openPath(a, best, -1)
 }
 
 func (r *review) markPath(a *App, i int) tea.Cmd {
@@ -469,7 +469,18 @@ func (r *review) itemLine(a *App, it item, current bool, w int) string {
 		return style.Render(cell(label, w-lipgloss.Width(info), false)) + s.muted.Render(info)
 	case itemRow:
 		p := r.pathList()[it.path]
-		return r.drawRow(a, p.Rows, it.row, addedEdges(p), r.breakingNodes(), "    ", false, current)
+		var rows []protocol.Row
+		at := 0
+		for _, c := range r.callRows(p) {
+			if c.at == it.row {
+				at = len(rows)
+			}
+			rows = append(rows, c.row)
+		}
+		if len(rows) == 0 {
+			return ""
+		}
+		return r.drawRow(a, rows, at, addedEdges(p), r.breakingNodes(), "    ", false, current)
 	case itemFiles:
 		names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 		var n int
@@ -507,25 +518,26 @@ func statusMark(st protocol.NodeStatus) string {
 	return ""
 }
 
-// pathProgress counts a path's seen and total changed rows.
+// pathProgress counts a path's changed functions, each once, and how many
+// of them the reviewer has seen.
 func (r *review) pathProgress(p protocol.Path) (done, all int) {
-	for _, row := range p.Rows {
-		n := r.nodes[row.Node]
-		if n.Status == protocol.NodeContext {
-			continue
-		}
+	for _, id := range r.changedCalls(p) {
 		all++
-		if r.seen(n) {
+		if r.seen(r.nodes[id]) {
 			done++
 		}
 	}
 	return done, all
 }
 
-// pathName names a path by its first change and how many changes it reaches.
+// pathName names a path by its first changed function and how many it
+// reaches, or by its first change when it changes no function.
 func (r *review) pathName(p protocol.Path) string {
+	calls := r.changedCalls(p)
 	name := ""
 	switch {
+	case len(calls) > 0:
+		name = r.short(calls[0])
 	case len(p.Changes) > 0:
 		name = r.short(p.Changes[0])
 	case len(p.Entries) > 0:
@@ -533,8 +545,8 @@ func (r *review) pathName(p protocol.Path) string {
 	case len(p.Rows) > 0:
 		name = r.short(p.Rows[0].Node)
 	}
-	if len(p.Changes) > 0 {
-		return name + " · " + count(len(p.Changes), "change")
+	if len(calls) > 0 {
+		return name + " · " + count(len(calls), "change")
 	}
 	return name
 }

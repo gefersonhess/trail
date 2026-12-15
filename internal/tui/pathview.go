@@ -70,12 +70,12 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	}
 	p := paths[i]
 	var steps []step
-	for ri, row := range p.Rows {
-		n, ok := r.nodes[row.Node]
+	for _, c := range r.callRows(p) {
+		n, ok := r.nodes[c.row.Node]
 		if !ok {
 			continue
 		}
-		steps = append(steps, step{node: &n, file: n.Path, depth: row.Depth, row: ri})
+		steps = append(steps, step{node: &n, file: n.Path, depth: c.row.Depth, row: c.at})
 	}
 	at := 0
 	for i, st := range steps {
@@ -85,7 +85,13 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 		}
 	}
 	if row >= 0 {
-		at = row
+		// row is a row of the path; its step is the one drawn for it, or the
+		// nearest one before it when that row isn't drawn.
+		for si, st := range steps {
+			if st.row <= row {
+				at = si
+			}
+		}
 	} else if pos, ok := r.state.Positions[p.ID]; ok {
 		at = pos.Step
 	}
