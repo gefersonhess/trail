@@ -153,11 +153,14 @@ comments. Otherwise it opens on the overview.
 The card shows:
 
 - **What this changes**, in three views:
-  - the graph: each path under a header named by its first change, as a
-    tree of callers above what they call. `●` a change you've seen, `○` one
+  - the graph: each path under a header named by its first changed
+    function, as a tree of callers above what they call. `●` a change you've seen, `○` one
     you haven't, `◇` an unchanged function on the way; names are green when
     added and red when removed or breaking, and a new call's branch is
-    green. `┄` marks a function an earlier tree already showed;
+    green. `┄` marks a function an earlier tree already showed. Changed
+    types, constants and variables aren't rows: they're named once under
+    the header (`changed types: …`), and a function that only mentions one
+    isn't on the path;
   - the public API;
   - the dependencies.
 - **Why you're here**: the inbox's reason and your note.
