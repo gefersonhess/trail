@@ -173,7 +173,7 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 			return cmd
 		}
 	}
-	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, whole: true, cursorTo: line}
+	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), cursorTo: line}
 	r.view = viewPath
 	return r.goStep(a, 0)
 }

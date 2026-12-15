@@ -27,6 +27,11 @@ type review struct {
 	ignore    ignore
 	// cancel stops the review's impact walk when the review is closed.
 	cancel context.CancelFunc
+	// diffs keeps each file's answer to review/fileDiff: the review's
+	// commits never change, and difftastic takes over a second on a long
+	// file. Requests run concurrently, so every access holds diffMu.
+	diffMu sync.Mutex
+	diffs  map[string]protocol.FileDiffResult
 }
 
 // reviews is a session's open reviews. Requests run concurrently, so every

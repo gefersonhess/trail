@@ -30,11 +30,32 @@ func (s *session) fileDiff(ctx context.Context, raw json.RawMessage) (any, error
 	if file.Binary {
 		return nil, protocol.NewError(protocol.BinaryFile, file.Path+" is binary")
 	}
+	if cached, ok := rv.cachedDiff(file.Path); ok {
+		return cached, nil
+	}
 	old, new, err := versions(ctx, rv, file)
 	if err != nil {
 		return nil, err
 	}
-	return toFileDiff(diffFile(ctx, file, old, new)), nil
+	result := toFileDiff(diffFile(ctx, file, old, new))
+	rv.cacheDiff(file.Path, result)
+	return result, nil
+}
+
+func (rv *review) cachedDiff(path string) (protocol.FileDiffResult, bool) {
+	rv.diffMu.Lock()
+	defer rv.diffMu.Unlock()
+	d, ok := rv.diffs[path]
+	return d, ok
+}
+
+func (rv *review) cacheDiff(path string, d protocol.FileDiffResult) {
+	rv.diffMu.Lock()
+	defer rv.diffMu.Unlock()
+	if rv.diffs == nil {
+		rv.diffs = map[string]protocol.FileDiffResult{}
+	}
+	rv.diffs[path] = d
 }
 
 // versions reads both sides of file, each at most maxFileBytes: diffing

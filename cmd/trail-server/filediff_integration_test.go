@@ -130,6 +130,35 @@ func TestReviewFileDiff_LinesUpAModifiedFile(t *testing.T) {
 	}
 }
 
+// A file's diff is worked out once per review: asking again answers the
+// same without running difftastic again.
+func TestReviewFileDiff_RunsDifftasticOncePerFile(t *testing.T) {
+	t.Parallel()
+	difft, err := exec.LookPath("difft")
+	if err != nil {
+		t.Skip("needs difftastic's difft on PATH")
+	}
+	git, err := exec.LookPath("git")
+	require.NoError(t, err)
+	dir := t.TempDir()
+	log := filepath.Join(t.TempDir(), "runs")
+	require.NoError(t, os.Symlink(git, filepath.Join(dir, "git")))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "difft"),
+		[]byte("#!/bin/sh\necho run >> "+log+"\nexec "+difft+" \"$@\"\n"), 0o700))
+	c, _ := openDiffReview(t, "PATH="+dir)
+
+	first := c.call(fileDiff(2, "r1", "api/users.go"))
+	second := c.call(fileDiff(3, "r1", "api/users.go"))
+
+	require.Nil(t, first.Error, "%+v", first.Error)
+	require.Nil(t, second.Error, "%+v", second.Error)
+	assert.JSONEq(t, string(first.Result), string(second.Result))
+	assert.Contains(t, string(first.Result), `"engine":"difftastic"`)
+	runs, err := os.ReadFile(log)
+	require.NoError(t, err)
+	assert.Equal(t, "run\n", string(runs), "difftastic ran once")
+}
+
 func TestReviewFileDiff_AddedAndDeletedFiles(t *testing.T) {
 	t.Parallel()
 	c, _ := openDiffReview(t)

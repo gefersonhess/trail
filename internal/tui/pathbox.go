@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -168,10 +169,10 @@ func (r *review) pathLines(a *App, height int) []string {
 		w -= sidebarWidth(a.width) + 1
 	}
 	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
-	diff := a.render(box{title: r.chain(), tag: r.pv.current().file, tone: toneStructure,
+	diff := a.render(box{title: r.chain(), tag: r.diffTag(), tone: toneStructure,
 		rows: r.diffRows(a, w-4, height-2, st("this line") == boxFocused), keys: keys("diff")}, w, map[bool]boxState{true: boxFocused, false: boxDimmed}[diffFocused])
 	if len(panes) < 2 {
-		diff = a.render(box{title: r.chain(), tag: r.pv.current().file, tone: toneStructure,
+		diff = a.render(box{title: r.chain(), tag: r.diffTag(), tone: toneStructure,
 			rows: r.diffRows(a, w-4, height-2, false)}, w, boxPlain)
 	}
 	if side == nil {
@@ -250,9 +251,12 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 	st := pv.current()
 	doc := r.diffs[st.file]
 	if doc == nil {
-		msg := "loading " + st.file
-		if f, ok := r.files[st.file]; ok && f.Binary {
+		msg := st.file + " isn't loaded"
+		switch f, ok := r.files[st.file]; {
+		case ok && f.Binary:
 			msg = st.file + " is binary"
+		case r.loading[st.file]:
+			msg = "difftastic is lining up " + st.file
 		}
 		return []string{s.muted.Render(msg)}
 	}
@@ -262,7 +266,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 	}
 	from, to := pv.selection()
 	if pv.side {
-		rows := r.sideBySide(a, dl, w, from, to)
+		rows := r.sideBySide(a, dl, w, h, from, to)
 		pv.shown = min(len(rows), h)
 		return rows
 	}
@@ -270,7 +274,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 		var rows []string
 		drawn, cursorShown := 0, false
 		for i := pv.top; i < len(dl) && len(rows) < h; i++ {
-			rows = append(rows, r.renderLine(a, st.file, dl[i], w, i == pv.cursor, i >= from && i <= to && pv.visual >= 0))
+			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false))
 			drawn++
 			if i == pv.cursor {
 				cursorShown = true
@@ -346,4 +350,18 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 			keys: [][2]string{{"y", "make it my comment"}, {"n", "dismiss"}}}, bw, state))
 	}
 	return out
+}
+
+// diffTag names the file shown and what lined its versions up, so a
+// fallback to the line diff is never silent.
+func (r *review) diffTag() string {
+	file := r.pv.current().file
+	doc := r.diffs[file]
+	if doc == nil {
+		return file
+	}
+	if doc.engine == protocol.EngineLine {
+		return file + " · line diff"
+	}
+	return file + " · " + string(doc.engine)
 }

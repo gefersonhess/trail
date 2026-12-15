@@ -115,7 +115,7 @@ func run(t *testing.T, opts tui.Options) *teatest.TestModel {
 
 // waitForText waits until the screen shows text, reading the colours out:
 // a styled box can put them between any two letters.
-func waitForText(t *testing.T, tm *teatest.TestModel, text string) {
+func waitForText(t testing.TB, tm *teatest.TestModel, text string) {
 	t.Helper()
 	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
 		return bytes.Contains([]byte(ansi.Strip(string(out))), []byte(text))
@@ -123,13 +123,13 @@ func waitForText(t *testing.T, tm *teatest.TestModel, text string) {
 }
 
 // quit presses ctrl+c and returns the last screen the app drew.
-func quit(t *testing.T, tm *teatest.TestModel) string {
+func quit(t testing.TB, tm *teatest.TestModel) string {
 	t.Helper()
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	return tm.FinalModel(t, teatest.WithFinalTimeout(waitFor)).View()
 }
 
-func themeNamed(t *testing.T, name string) tui.Theme {
+func themeNamed(t testing.TB, name string) tui.Theme {
 	t.Helper()
 	theme, err := tui.ThemeNamed(name)
 	require.NoError(t, err)

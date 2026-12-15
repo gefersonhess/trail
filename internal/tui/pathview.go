@@ -3,12 +3,15 @@ package tui
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -39,9 +42,14 @@ type pathView struct {
 	at     int
 	cursor int
 	top    int
-	// whole shows the whole file instead of the step's declaration.
-	whole bool
-	side  bool
+	// trim folds away what a step shows outside its function, or the
+	// unchanged runs of a whole file.
+	trim bool
+	// built are the lines last built for the step, and builtFor what
+	// they were built from.
+	built    []diffLine
+	builtFor linesKey
+	side     bool
 	// visual is the line a V selection started at, or -1.
 	visual int
 	back   []jump
@@ -81,9 +89,22 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	} else if pos, ok := r.state.Positions[p.ID]; ok {
 		at = pos.Step
 	}
-	r.pv = pathView{title: fmt.Sprintf("path %d · %s", i+1, r.pathName(p)), pathID: p.ID, path: &paths[i], steps: steps, visual: -1}
+	r.pv = pathView{title: fmt.Sprintf("path %d · %s", i+1, r.pathName(p)), pathID: p.ID, path: &paths[i], steps: steps, visual: -1, side: a.sideBySide()}
 	r.view = viewPath
-	return r.goStep(a, min(at, max(len(steps)-1, 0)))
+	return tea.Batch(r.goStep(a, min(at, max(len(steps)-1, 0))), r.prefetch(a))
+}
+
+// prefetch asks for the diffs of the open path's other files, so a step in
+// them opens without waiting for difftastic. The server answers requests
+// concurrently, and goStep asked for the current file first.
+func (r *review) prefetch(a *App) tea.Cmd {
+	var cmds []tea.Cmd
+	for _, st := range r.pv.steps {
+		if cmd := a.loadDiff(st.file); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	return tea.Batch(cmds...)
 }
 
 // openFiles opens a group of files, starting at one.
@@ -102,7 +123,7 @@ func (r *review) openFiles(a *App, group, file string) tea.Cmd {
 		}
 	}
 	names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path"}
-	r.pv = pathView{title: names[group], steps: steps, visual: -1, whole: true}
+	r.pv = pathView{title: names[group], steps: steps, visual: -1, side: a.sideBySide()}
 	r.view = viewPath
 	return r.goStep(a, at)
 }
@@ -131,23 +152,39 @@ func (pv *pathView) current() step {
 	return step{}
 }
 
-// lines are the diff lines the view shows for the current step.
+// lines are the diff lines the view shows for the current step. They are
+// built once for each step, diff and fold, since drawing a frame and
+// answering a key each ask for them several times.
 func (r *review) lines(a *App) []diffLine {
 	st := r.pv.current()
 	doc := r.diffs[st.file]
 	if doc == nil {
 		return []diffLine{}
 	}
-	folding := a.foldUnchanged()
-	if st.node != nil && !r.pv.whole {
-		// A step the change doesn't touch shows the whole function: it's
-		// on the path for how it calls the next one.
-		return doc.within(st.node.Lines, st.node.BaseLines, folding && st.node.Status != protocol.NodeContext)
+	key := linesKey{doc: doc, node: st.node, trim: r.pv.trim, fold: a.foldUnchanged()}
+	if r.pv.built != nil && r.pv.builtFor == key {
+		return r.pv.built
 	}
-	if folding {
-		return fold(doc.lines)
+	var out []diffLine
+	switch {
+	case st.node != nil:
+		// A step shows its whole file, its function in full and the rest
+		// dimmed, or folded away with o.
+		out = doc.zen(st.node, r.pv.trim)
+	case key.fold != r.pv.trim:
+		out = fold(doc.lines)
+	default:
+		out = doc.lines
 	}
-	return doc.lines
+	r.pv.built, r.pv.builtFor = out, key
+	return out
+}
+
+// linesKey is what a step's lines are built from.
+type linesKey struct {
+	doc        *diffDoc
+	node       *protocol.Node
+	trim, fold bool
 }
 
 func (a *App) foldUnchanged() bool {
@@ -155,6 +192,11 @@ func (a *App) foldUnchanged() bool {
 		return *f
 	}
 	return true
+}
+
+// sideBySide is how a diff opens, from review.layout; t switches it.
+func (a *App) sideBySide() bool {
+	return a.opts.Config.Review.Layout == config.LayoutSideBySide
 }
 
 func (a *App) seenOnScroll() bool {
@@ -165,18 +207,24 @@ func (a *App) seenOnScroll() bool {
 }
 
 func (pv *pathView) firstChange(a *App, r *review) {
+	defer pv.center(a, r)
 	lines := r.lines(a)
 	if pv.cursorTo > 0 && len(lines) > 0 {
 		for i, l := range lines {
 			if l.new >= pv.cursorTo && l.kind != lineDel {
 				pv.cursor, pv.cursorTo = i, 0
-				pv.clamp(a)
 				return
 			}
 		}
 	}
 	for i, l := range lines {
-		if l.kind == lineAdd || l.kind == lineDel {
+		if (l.kind == lineAdd || l.kind == lineDel) && !l.dim {
+			pv.cursor = i
+			return
+		}
+	}
+	for i, l := range lines {
+		if !l.dim {
 			pv.cursor = i
 			return
 		}
@@ -187,6 +235,31 @@ func (pv *pathView) firstChange(a *App, r *review) {
 // status line and the call chain above the diff.
 func (a *App) bodyHeight() int {
 	return max(a.height-3, 1)
+}
+
+// center scrolls a step's function into view once the cursor is in it:
+// the function's first line near the top, a few faded lines above it, when
+// the function fits; else the cursor's line a third of the way down.
+func (pv *pathView) center(a *App, r *review) {
+	lines := r.lines(a)
+	if len(lines) == 0 {
+		return
+	}
+	pv.cursor = max(0, min(pv.cursor, len(lines)-1))
+	h := a.bodyHeight()
+	start, end := pv.cursor, pv.cursor
+	for start > 0 && !lines[start-1].dim {
+		start--
+	}
+	for end+1 < len(lines) && !lines[end+1].dim {
+		end++
+	}
+	if end-start+1 <= h-foldContext {
+		pv.top = max(start-foldContext, 0)
+	} else {
+		pv.top = max(pv.cursor-h/3, 0)
+	}
+	pv.clamp(a)
 }
 
 func (pv *pathView) clamp(a *App) {
@@ -224,6 +297,9 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	for _, id := range f.Hunks {
 		h := r.hunks[id]
 		for _, l := range visible {
+			if l.dim {
+				continue
+			}
 			if (h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
 				(h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) {
 				ids = append(ids, id)
@@ -352,7 +428,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 	case "t":
 		pv.side = !pv.side
 	case "o":
-		pv.whole = !pv.whole
+		pv.trim = !pv.trim
 		pv.firstChange(a, r)
 		pv.clamp(a)
 	case "-":
@@ -561,7 +637,11 @@ func (r *review) chain() string {
 	return strings.Join(names, " › ")
 }
 
-func (r *review) renderLine(a *App, file string, l diffLine, w int, cursor, selected bool) string {
+// renderLine draws one diff line. Only the tokens difftastic marked are in
+// colour, as difft draws them, and a line gets + or - only when it has
+// some; lines outside the step's function are faded, their changes too.
+// The unified view numbers both sides, a side-by-side half its own.
+func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool) string {
 	s := a.styles
 	base := s.body
 	switch {
@@ -571,22 +651,31 @@ func (r *review) renderLine(a *App, file string, l diffLine, w int, cursor, sele
 		base = s.cursor
 	}
 	if l.kind == lineFold {
-		return base.Render(fmt.Sprintf("       ··· %s unchanged", count(l.folded, "line")))
+		what := "unchanged"
+		if l.dim {
+			what = "outside this step"
+		}
+		return base.Foreground(s.p.Muted).Render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what))
 	}
-	mark, num, textStyle, spanStyle := " ", l.new, base, base
+	textStyle, spanStyle, markStyle := base, base, base.Foreground(s.p.Muted)
+	mark := " "
 	switch l.kind {
 	case lineAdd:
-		mark, textStyle, spanStyle = "+", base.Foreground(s.p.AddText), base.Foreground(s.p.AddText).Background(s.p.AddSoft).Bold(true)
+		spanStyle = base.Foreground(s.p.AddText).Bold(true)
+		if l.changed {
+			mark, markStyle = "+", base.Foreground(s.p.Ok).Bold(true)
+		}
 	case lineDel:
-		mark, num, textStyle, spanStyle = "-", l.old, base.Foreground(s.p.DelText), base.Foreground(s.p.DelText).Background(s.p.DelSoft).Bold(true)
+		spanStyle = base.Foreground(s.p.DelText).Bold(true)
+		if l.changed {
+			mark, markStyle = "-", base.Foreground(s.p.Danger).Bold(true)
+		}
 	case lineSame, lineUnset, lineFold:
 	}
-	markStyle := base.Foreground(s.p.Muted)
-	if l.kind == lineAdd {
-		markStyle = base.Foreground(s.p.Ok)
-	}
-	if l.kind == lineDel {
-		markStyle = base.Foreground(s.p.Danger)
+	if l.dim {
+		textStyle = base.Foreground(s.p.Faint)
+		spanStyle = spanStyle.UnsetBold().Faint(true)
+		markStyle = markStyle.UnsetBold().Faint(true)
 	}
 	if r.marked(file, l) {
 		mark, markStyle = "●", base.Foreground(s.p.Warn)
@@ -595,9 +684,23 @@ func (r *review) renderLine(a *App, file string, l diffLine, w int, cursor, sele
 	if id, ok := r.hunkAt(file, l); ok && r.state.Seen[id] && l.kind != lineSame {
 		reviewed = "▎"
 	}
-	prefix := markStyle.Render(mark) + base.Foreground(s.p.Muted).Render(fmt.Sprintf(" %4d", num)) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
-	text := highlight(l.text, l.spans, textStyle, spanStyle)
-	return prefix + text
+	nums := fmt.Sprintf("%4s %4s", lineNum(l.old), lineNum(l.new))
+	if split {
+		nums = fmt.Sprintf("%4s", lineNum(max(l.old, l.new)))
+	}
+	numStyle := base.Foreground(s.p.Muted)
+	if l.dim {
+		numStyle = base.Foreground(s.p.Faint)
+	}
+	prefix := numStyle.Render(nums+" ") + markStyle.Render(mark) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
+	return prefix + highlight(l.text, l.spans, textStyle, spanStyle)
+}
+
+func lineNum(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }
 
 // highlight draws text with its changed byte spans in spanStyle, tabs
@@ -624,67 +727,74 @@ func expand(s string) string {
 	return strings.ReplaceAll(s, "\t", strings.Repeat(" ", tabWidth))
 }
 
-// sideBySide draws the lines as pairs: unchanged lines on both sides, and a
-// run of deleted lines beside the added lines that replace them.
-func (r *review) sideBySide(a *App, dl []diffLine, w, from, to int) []string {
+// sideBySide draws the lines as difftastic lined them up: each of the
+// server's rows is one pair, and a side with no line in the row is filled
+// with ╱. A run of changed lines pairs by row; unchanged lines and folds
+// sit on both sides. It pairs only the h rows from the top of the view: a
+// whole long file took most of a frame.
+func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string {
 	s := a.styles
 	half := (w - 1) / 2
+	doc := r.diffs[r.pv.current().file]
+	if doc == nil {
+		return nil
+	}
 	type pair struct {
 		left, right *diffLine
 		at          int
 	}
 	var pairs []pair
-	for i := 0; i < len(dl); {
-		switch dl[i].kind {
-		case lineDel:
-			var dels, adds []int
-			for i < len(dl) && dl[i].kind == lineDel {
-				dels = append(dels, i)
-				i++
+	for i := min(r.pv.top, len(dl)); i < len(dl) && len(pairs) < h; {
+		if dl[i].kind != lineDel && dl[i].kind != lineAdd {
+			l := dl[i]
+			p := pair{right: &dl[i], at: i}
+			if l.kind == lineFold {
+				p.left = &dl[i]
+			} else if l.old != 0 {
+				left := diffLine{kind: lineSame, old: l.old, text: at(doc.oldText, l.old), dim: l.dim}
+				p.left = &left
 			}
-			for i < len(dl) && dl[i].kind == lineAdd {
-				adds = append(adds, i)
-				i++
-			}
-			for k := 0; k < max(len(dels), len(adds)); k++ {
-				p := pair{}
-				if k < len(dels) {
-					p.left, p.at = &dl[dels[k]], dels[k]
-				}
-				if k < len(adds) {
-					p.right = &dl[adds[k]]
-					if p.left == nil {
-						p.at = adds[k]
-					}
-				}
-				pairs = append(pairs, p)
-			}
-		case lineAdd:
-			pairs = append(pairs, pair{right: &dl[i], at: i})
+			pairs = append(pairs, p)
 			i++
-		case lineSame, lineFold, lineUnset:
-			pairs = append(pairs, pair{left: &dl[i], right: &dl[i], at: i})
-			i++
+			continue
+		}
+		byRow := map[int]*pair{}
+		var order []int
+		for ; i < len(dl) && (dl[i].kind == lineDel || dl[i].kind == lineAdd); i++ {
+			row := doc.rowOf(dl[i])
+			p, ok := byRow[row]
+			if !ok {
+				p = &pair{at: i}
+				byRow[row] = p
+				order = append(order, row)
+			}
+			if dl[i].kind == lineDel {
+				p.left = &dl[i]
+			} else {
+				p.right = &dl[i]
+			}
+		}
+		slices.Sort(order)
+		for _, row := range order {
+			if p := byRow[row]; p != nil {
+				pairs = append(pairs, *p)
+			}
 		}
 	}
 	file := r.pv.current().file
+	filler := s.faint.Render(strings.Repeat("╱", max(half, 0)))
 	var out []string
-	for _, p := range pairs {
-		if p.at < r.pv.top {
-			continue
-		}
+	for _, p := range pairs[:min(len(pairs), h)] {
 		cur := p.at == r.pv.cursor
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
-		left, right := s.body.Render(""), s.body.Render("")
+		left, right := filler, filler
 		if p.left != nil {
-			l := *p.left
-			if l.kind == lineSame {
-				l = diffLine{kind: lineSame, new: l.old, text: l.text}
-			}
-			left = r.renderLine(a, file, l, half, cur, sel)
+			left = r.renderLine(a, file, *p.left, cur, sel, true)
 		}
 		if p.right != nil {
-			right = r.renderLine(a, file, *p.right, half, cur, sel)
+			l := *p.right
+			l.old = 0
+			right = r.renderLine(a, file, l, cur, sel, true)
 		}
 		out = append(out, column([]string{left}, half, 1, s.body)+s.border.Render("│")+column([]string{right}, w-half-1, 1, s.body))
 	}

@@ -203,11 +203,22 @@ so it has none.
 
 ### Inside a path
 
-Each step is a function on the path, shown as its diff in the **diff** box,
+Each step is a function on the path, shown in the **diff** box,
 which takes the width the sidebar leaves. The sidebar, shown from 120
 columns, holds the **graph** of the open path, `▶` on the current step,
 and **tests**: the tests calling this step, and the changes no test
 reaches. In the graph, `j` `k` move between functions and `⏎` shows one.
+
+The diff is difftastic's, drawn the way `difft` draws it, and its box names
+the engine (`· difftastic`, or `· line diff` when the server fell back).
+Opening a path asks for all its files at once, so later steps are ready. A
+step shows its whole file, scrolled to its function: the function in full,
+the rest faded; `o` folds
+the faded code away. Only the tokens difftastic marks are in colour, bold
+green or red, and only lines with some get `+` or `-`; a change that is
+only formatting shows as unchanged. The unified view numbers the old and
+the new line. Side by side (`t`, or `layout = "side-by-side"`) pairs the
+lines as difftastic matched them, with `╱` where a side has no line.
 
 Your comments, the pull request's threads and the AI's findings sit in
 boxes under the line they're on: yellow `●` for yours, violet `◆` for the
@@ -222,7 +233,7 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `]h` `]t` | Next hunk, next thread or comment |
 | `]]` `[[` | Follow the line's call into the function it calls, and back |
 | `K` `gd` | The step's whole function, peek a definition |
-| `t` `o` | Unified or side by side, the whole file or the step only |
+| `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
 | `ce` `cd` | Edit or delete your comment |

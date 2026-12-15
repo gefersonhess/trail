@@ -27,6 +27,11 @@ back to.
 
    The JSON display is unstable in difftastic and refused without
    `DFT_UNSTABLE`. The scratch directory is removed afterwards.
+5. **Keep the answer** for the rest of the review. The review's commits never
+   change, and difftastic takes over a second on a long file, so asking for
+   the same file again answers from memory, without running `difft`. The
+   app asks for every file of a path as the path opens, so its later steps
+   are ready by the time the reviewer reaches them.
 4. **Fall back** to the line diff in `internal/core` when difftastic isn't on
    `PATH`, fails, can't be decoded, or the text isn't valid UTF-8, and log
    `diff.line_fallback` with the reason. The answer's `engine` says which one
