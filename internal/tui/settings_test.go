@@ -63,8 +63,9 @@ func TestSettings_WritesTheConfig(t *testing.T) {
 	assert.Equal(t, []string{"vendor", "*.pb.go"}, got.Review.Ignore)
 }
 
-// Line tint starts off, and the settings screen turns it on in config.toml.
-func TestSettings_LineTint(t *testing.T) {
+// Line tint starts off and jump hints on, and the settings screen switches
+// each in config.toml.
+func TestSettings_DiffToggles(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	require.NoError(t, config.Save(path, config.Config{}))
@@ -84,12 +85,18 @@ func TestSettings_LineTint(t *testing.T) {
 	waitForText(t, tm, "tint changed lines: [OFF] · ON")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "tint changed lines: OFF · [ON]")
+	tm.Send(runes("j"))
+	waitForText(t, tm, "jump hints: OFF · [ON]")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "jump hints: [OFF] · ON")
 	quit(t, tm)
 
 	got, err := config.Load(path)
 	require.NoError(t, err)
 	require.NotNil(t, got.Review.LineTint)
 	assert.True(t, *got.Review.LineTint)
+	require.NotNil(t, got.Review.JumpHints)
+	assert.False(t, *got.Review.JumpHints)
 }
 
 func TestSettings_AddsAHost(t *testing.T) {

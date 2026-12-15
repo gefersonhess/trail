@@ -271,10 +271,14 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 		return rows
 	}
 	for {
-		var rows []string
+		rows := []string{}
 		drawn, cursorShown := 0, false
+		// at is the row each line is drawn on, so its jump hints can go on
+		// it once the lines in view are known.
+		at := map[int]int{}
 		for i := pv.top; i < len(dl) && len(rows) < h; i++ {
-			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w))
+			at[i] = len(rows)
+			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, ""))
 			drawn++
 			if i == pv.cursor {
 				cursorShown = true
@@ -282,6 +286,11 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 			rows = append(rows, r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)...)
 		}
 		if cursorShown || pv.top >= pv.cursor {
+			for i, chips := range r.hintChips(a, dl, pv.top, pv.top+max(drawn-1, 0)) {
+				if row, ok := at[i]; ok && row < len(rows) {
+					rows[row] = r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips)
+				}
+			}
 			pv.shown = drawn
 			rows = rows[:min(len(rows), h)]
 			for len(rows) < h {

@@ -100,9 +100,12 @@ type Review struct {
 	LineTint *bool `toml:"line_tint,omitempty"`
 	// SidebarWidth is the review screen's sidebar in columns; 0 sizes it to
 	// the window.
-	SidebarWidth int      `toml:"sidebar_width,omitempty"`
-	CommentKind  string   `toml:"comment_kind,omitempty"`
-	Ignore       []string `toml:"ignore,omitempty"`
+	SidebarWidth int `toml:"sidebar_width,omitempty"`
+	// JumpHints marks where ]c, ]s, ]] and their backward keys land. On
+	// unless the config says otherwise.
+	JumpHints   *bool    `toml:"jump_hints,omitempty"`
+	CommentKind string   `toml:"comment_kind,omitempty"`
+	Ignore      []string `toml:"ignore,omitempty"`
 }
 
 type Host struct {
