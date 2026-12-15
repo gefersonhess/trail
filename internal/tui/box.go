@@ -45,6 +45,9 @@ type box struct {
 	tag  string
 	tone tone
 	rows []string
+	// exact says every row in rows is already inner cells wide, so render can
+	// skip per-row ANSI width measurement and truncation.
+	exact bool
 	// keys are what the box answers when focused, drawn in its bottom edge.
 	keys [][2]string
 }
@@ -87,11 +90,27 @@ func (a *App) render(b box, w int, state boxState) []string {
 	}
 	top += edge.Render(" ")
 	top += edge.Render(strings.Repeat(e[4], max(w-lipgloss.Width(top)-1, 0)) + e[1])
-	out := []string{top}
+	out := make([]string, 0, len(b.rows)+2)
+	out = append(out, top)
+	pipe := edge.Render(e[5])
+	space := s.bodyAnsi.render(" ")
+	leftEdge := pipe + space
+	rightEdge := space + pipe
 	for _, r := range b.rows {
-		r = ansi.Truncate(r, inner, "…")
-		pad := s.body.Render(strings.Repeat(" ", max(inner-lipgloss.Width(r), 0)))
-		out = append(out, edge.Render(e[5])+s.body.Render(" ")+r+pad+s.body.Render(" ")+edge.Render(e[5]))
+		if b.exact {
+			out = append(out, leftEdge+r+rightEdge)
+			continue
+		}
+		rw := lipgloss.Width(r)
+		if rw > inner {
+			r = ansi.Truncate(r, inner, "…")
+			rw = lipgloss.Width(r)
+		}
+		if pad := inner - rw; pad > 0 {
+			out = append(out, leftEdge+r+s.bodyAnsi.render(strings.Repeat(" ", pad))+rightEdge)
+		} else {
+			out = append(out, leftEdge+r+rightEdge)
+		}
 	}
 	bottom := edge.Render(e[2])
 	if state == boxFocused && len(b.keys) > 0 {
@@ -133,29 +152,61 @@ func (a *App) beside(gap int, columns ...[]string) []string {
 	s := a.styles
 	height := 0
 	widths := make([]int, len(columns))
+	cellWidths := make([][]int, len(columns))
 	for i, c := range columns {
 		height = max(height, len(c))
-		for _, l := range c {
-			widths[i] = max(widths[i], lipgloss.Width(l))
+		cw := make([]int, len(c))
+		for j, l := range c {
+			w := lipgloss.Width(l)
+			cw[j] = w
+			widths[i] = max(widths[i], w)
 		}
+		cellWidths[i] = cw
 	}
+	gapStr := s.bodyAnsi.render(strings.Repeat(" ", gap))
 	out := make([]string, height)
 	for row := range height {
 		var b strings.Builder
 		for i, c := range columns {
 			if i > 0 {
-				b.WriteString(s.body.Render(strings.Repeat(" ", gap)))
+				b.WriteString(gapStr)
 			}
-			l := ""
+			l, cw := "", 0
 			if row < len(c) {
 				l = c[row]
+				cw = cellWidths[i][row]
 			}
 			b.WriteString(l)
 			if i < len(columns)-1 {
-				b.WriteString(s.body.Render(strings.Repeat(" ", max(widths[i]-lipgloss.Width(l), 0))))
+				if pad := widths[i] - cw; pad > 0 {
+					b.WriteString(s.bodyAnsi.render(strings.Repeat(" ", pad)))
+				}
 			}
 		}
 		out[row] = b.String()
+	}
+	return out
+}
+
+// besideExact lays out two columns of already-exact widths leftW and rightW,
+// gap cells apart, skipping per-row ANSI width measurement.
+func (a *App) besideExact(gap int, left []string, leftW int, right []string, rightW int) []string {
+	s := a.styles
+	height := max(len(left), len(right))
+	gapStr := s.bodyAnsi.render(strings.Repeat(" ", gap))
+	leftBlank := s.bodyAnsi.render(strings.Repeat(" ", max(leftW, 0)))
+	rightBlank := s.bodyAnsi.render(strings.Repeat(" ", max(rightW, 0)))
+	out := make([]string, height)
+	for row := range height {
+		l := leftBlank
+		if row < len(left) {
+			l = left[row]
+		}
+		r := rightBlank
+		if row < len(right) {
+			r = right[row]
+		}
+		out[row] = l + gapStr + r
 	}
 	return out
 }

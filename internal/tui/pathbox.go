@@ -164,21 +164,29 @@ func (r *review) pathLines(a *App, height int) []string {
 	}
 	w := a.width
 	var side []string
+	sideW := 0
 	if w >= fullFrom {
+		sideW = a.reviewSidebar(a.width)
 		side = r.sideBoxes(a, st, keys)
-		w -= a.reviewSidebar(a.width) + 1
+		w -= sideW + 1
 	}
 	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
-	diff := a.render(box{title: r.chain(), tag: r.diffTag(a), tone: toneStructure,
-		rows: r.diffRows(a, w-4, height-2, st("this line") == boxFocused), keys: keys("diff")}, w, map[bool]boxState{true: boxFocused, false: boxDimmed}[diffFocused])
-	if len(panes) < 2 {
-		diff = a.render(box{title: r.chain(), tag: r.diffTag(a), tone: toneStructure,
-			rows: r.diffRows(a, w-4, height-2, false)}, w, boxPlain)
+	diffState := boxPlain
+	var diffKeys [][2]string
+	lineFocused := false
+	if len(panes) >= 2 {
+		diffState = map[bool]boxState{true: boxFocused, false: boxDimmed}[diffFocused]
+		diffKeys = keys("diff")
+		lineFocused = st("this line") == boxFocused
 	}
+	chips, placed := r.enterChips(a, r.lines(a))
+	rows, exact := r.diffRows(a, w-4, height-2, lineFocused, chips)
+	diff := a.render(box{title: r.chain(), tag: r.diffTag(a, placed), tone: toneStructure,
+		rows: rows, exact: exact && w >= 8, keys: diffKeys}, w, diffState)
 	if side == nil {
 		return diff
 	}
-	return a.beside(1, side, diff)
+	return a.besideExact(1, side, sideW, diff, max(w, 8))
 }
 
 func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [][2]string) []string {
@@ -189,8 +197,12 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 	if pv.at < len(pv.steps) {
 		current.row = pv.steps[pv.at].row
 	}
+	cursor := -1
+	if st("graph") == boxFocused {
+		cursor = pv.graphAt
+	}
+	graph, refs := r.graph(a, graphOptions{cursor: cursor, current: current, path: current.path})
 	if st("graph") != boxFocused {
-		_, refs := r.graph(a, graphOptions{cursor: -1, current: current, path: current.path})
 		pick := 0
 		for _, g := range refs {
 			if g.path < 0 {
@@ -202,11 +214,6 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 			pick++
 		}
 	}
-	cursor := -1
-	if st("graph") == boxFocused {
-		cursor = pv.graphAt
-	}
-	graph, _ := r.graph(a, graphOptions{cursor: cursor, current: current, path: current.path})
 	rows := append([]string{s.muted.Render(r.pathTag())}, "")
 	rows = append(rows, graph...)
 	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sideW, st("graph"))
@@ -244,8 +251,9 @@ func (r *review) pathTag() string {
 
 // diffRows draws the step's lines from the top of the view, each comment,
 // thread and AI finding in a box under its line, as many as fit in h rows,
-// scrolling further when the cursor's line wouldn't.
-func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
+// scrolling further when the cursor's line wouldn't. It reports whether every
+// returned row is already w cells wide.
+func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]string) ([]string, bool) {
 	s := a.styles
 	pv := &r.pv
 	st := pv.current()
@@ -258,49 +266,59 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 		case r.loading[st.file]:
 			msg = "difftastic is lining up " + st.file
 		}
-		return []string{s.muted.Render(msg)}
+		return []string{s.muted.Render(msg)}, false
 	}
 	dl := r.lines(a)
-	if len(dl) == 0 {
-		return nil
+	if len(dl) == 0 || h <= 0 {
+		return nil, false
 	}
 	from, to := pv.selection()
 	if pv.side {
-		rows := r.sideBySide(a, dl, w, h, from, to)
+		rows := r.sideBySide(a, dl, w, h, from, to, chips)
 		pv.shown = min(len(rows), h)
-		return rows
+		return rows, w > 0
 	}
-	for {
-		rows := []string{}
-		drawn, cursorShown := 0, false
-		// at is the row each line is drawn on, so its jump hints can go on
-		// it once the lines in view are known.
-		at := map[int]int{}
-		for i := pv.top; i < len(dl) && len(rows) < h; i++ {
-			at[i] = len(rows)
-			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, ""))
-			drawn++
-			if i == pv.cursor {
-				cursorShown = true
-			}
-			rows = append(rows, r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)...)
+	// Render each line once and drop leading entries when inline boxes push
+	// the cursor past h rows, instead of restarting from pv.top++.
+	entries := make([][]string, 0, h)
+	total := 0
+	for i := pv.top; i < len(dl); i++ {
+		if i > pv.cursor && total >= h {
+			break
 		}
-		if cursorShown || pv.top >= pv.cursor {
-			chips, _ := r.enterChips(a, dl)
-			for i, chips := range chips {
-				if row, ok := at[i]; ok && row < len(rows) {
-					rows[row] = r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips)
-				}
-			}
-			pv.shown = drawn
-			rows = rows[:min(len(rows), h)]
-			for len(rows) < h {
-				rows = append(rows, "")
-			}
-			return rows
+		line := r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips[i])
+		inline := r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)
+		entry := make([]string, 0, 1+len(inline))
+		entry = append(entry, line)
+		entry = append(entry, inline...)
+		entries = append(entries, entry)
+		total += len(entry)
+		for pv.top < pv.cursor && len(entries) > 1 && total-len(entry) >= h {
+			total -= len(entries[0])
+			entries = entries[1:]
+			pv.top++
 		}
-		pv.top++
 	}
+	rows := make([]string, 0, h)
+	drawn := 0
+	for _, entry := range entries {
+		if len(rows) >= h {
+			break
+		}
+		drawn++
+		rows = append(rows, entry...)
+	}
+	pv.shown = drawn
+	rows = rows[:min(len(rows), h)]
+	exact := w >= 16
+	emptyRow := ""
+	if exact {
+		emptyRow = s.bodyAnsi.render(strings.Repeat(" ", w))
+	}
+	for len(rows) < h {
+		rows = append(rows, emptyRow)
+	}
+	return rows, exact
 }
 
 // inlineBoxes are the boxes under a line: the reviewer's comments, the
@@ -313,9 +331,14 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 		state = boxFocused
 	}
 	var out []string
+	prefix := s.bodyAnsi.render("        ")
+	pad := ""
+	if p := w - 8 - max(bw, 8); p > 0 {
+		pad = s.bodyAnsi.render(strings.Repeat(" ", p))
+	}
 	indent := func(lines []string) {
 		for _, b := range lines {
-			out = append(out, s.body.Render("        ")+b)
+			out = append(out, prefix+b+pad)
 		}
 	}
 	_, line := sideOf(l)
@@ -364,7 +387,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 
 // diffTag names the file shown and what lined its versions up, so a
 // fallback to the line diff is never silent.
-func (r *review) diffTag(a *App) string {
+func (r *review) diffTag(a *App, placed bool) string {
 	file := r.pv.current().file
 	doc := r.diffs[file]
 	if doc == nil {
@@ -374,7 +397,7 @@ func (r *review) diffTag(a *App) string {
 	if doc.engine == protocol.EngineLine {
 		tag = file + " · line diff"
 	}
-	if next := r.nextStepTag(a); next != "" {
+	if next := r.nextStepTag(a, placed); next != "" {
 		tag += " · " + next
 	}
 	return tag
