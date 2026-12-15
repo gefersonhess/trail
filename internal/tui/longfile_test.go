@@ -74,7 +74,7 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 
 // openLongFile opens the long file's only path in a real app against
 // longFileServer and hands back the app once its diff is drawn.
-func openLongFile(b *testing.B, layout config.Layout) tea.Model {
+func openLongFile(b testing.TB, layout config.Layout, keys ...tea.KeyMsg) tea.Model {
 	b.Helper()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
@@ -97,8 +97,33 @@ func openLongFile(b *testing.B, layout config.Layout) tea.Model {
 	waitForText(b, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(b, tm, "big.go · difftastic")
+	for _, k := range keys {
+		tm.Send(k)
+	}
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	return tm.FinalModel(b, teatest.WithFinalTimeout(waitFor))
+}
+
+// A step's changed lines sit on red and green backgrounds, and the code
+// outside its function fades into the background, as in the Neovim plugin.
+func TestPathView_DiffColours(t *testing.T) {
+	t.Parallel()
+	const (
+		addLine = "48;2;15;58;46"   // solarized-dark add-soft
+		delLine = "48;2;58;34;40"   // solarized-dark del-soft
+		faded   = "38;2;69;100;107" // solarized-dark dim-text
+	)
+	for _, layout := range []config.Layout{config.LayoutUnified, config.LayoutSideBySide} {
+		t.Run(string(layout), func(t *testing.T) {
+			t.Parallel()
+			// The cursor's own colour shows over the line it is on.
+			view := openLongFile(t, layout, runes("k")).View()
+
+			assert.Contains(t, view, delLine, "deleted lines")
+			assert.Contains(t, view, addLine, "added lines")
+			assert.Contains(t, view, faded, "code outside the function")
+		})
+	}
 }
 
 // Drawing a step of a long file stays well under a frame in both layouts:

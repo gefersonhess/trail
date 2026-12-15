@@ -274,7 +274,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 		var rows []string
 		drawn, cursorShown := 0, false
 		for i := pv.top; i < len(dl) && len(rows) < h; i++ {
-			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false))
+			rows = append(rows, r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w))
 			drawn++
 			if i == pv.cursor {
 				cursorShown = true

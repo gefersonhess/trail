@@ -25,9 +25,17 @@ var readablePairs = [][2]string{
 	{"warn", "warn-soft"}, {"text", "warn-soft"}, {"danger", "danger-soft"},
 	{"ai-text", "ai-bg"}, {"ai-muted", "ai-bg"},
 	{"add-text", "add-soft"}, {"del-text", "del-soft"},
+	{"text", "add-soft"}, {"text", "del-soft"}, {"ok", "add-soft"}, {"danger", "del-soft"},
+	{"add-text", "panel"}, {"del-text", "panel"}, {"add-text", "accent-soft"}, {"del-text", "accent-soft"},
 }
 
 const minContrast = 4.5
+
+// The colours of code outside the step's function, each faded so far into
+// the background that the step's own code stands out, as in the Neovim plugin.
+var fadedTokens = []string{"dim-text", "dim-add", "dim-del"}
+
+const maxFadedContrast = 3.5
 
 var hexColor = regexp.MustCompile(`^#[0-9A-F]{6}$`)
 
@@ -47,6 +55,21 @@ func TestThemes_TextIsReadable(t *testing.T) {
 				require.Regexp(t, hexColor, fg, "token %s", pair[0])
 				require.Regexp(t, hexColor, bg, "token %s", pair[1])
 				assert.GreaterOrEqual(t, contrast(t, fg, bg), minContrast, "%s on %s", pair[0], pair[1])
+			}
+		})
+	}
+}
+
+func TestThemes_FadedCodeRecedes(t *testing.T) {
+	t.Parallel()
+	themes := readThemes(t)
+	for _, name := range []string{"solarized-dark", "solarized-light", "night"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			colors := themes[name]
+			for _, token := range fadedTokens {
+				require.Regexp(t, hexColor, colors[token], "token %s", token)
+				assert.LessOrEqual(t, contrast(t, colors[token], colors["bg"]), maxFadedContrast, "%s on bg", token)
 			}
 		})
 	}

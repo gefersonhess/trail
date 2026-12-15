@@ -643,11 +643,12 @@ func (r *review) chain() string {
 	return strings.Join(names, " › ")
 }
 
-// renderLine draws one diff line. Only the tokens difftastic marked are in
-// colour, as difft draws them, and a line gets + or - only when it has
-// some; lines outside the step's function are faded, their changes too.
-// The unified view numbers both sides, a side-by-side half its own.
-func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool) string {
+// renderLine draws one diff line w cells wide. An added or deleted line sits
+// on a green or red background, its changed tokens in a stronger colour, and
+// gets + or - only when it has some; lines outside the step's function fade
+// into the background, their changes too. The unified view numbers both
+// sides, a side-by-side half its own.
+func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool, w int) string {
 	s := a.styles
 	base := s.body
 	switch {
@@ -655,6 +656,11 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		base = s.selected
 	case cursor:
 		base = s.cursor
+	case l.dim:
+	case l.kind == lineAdd:
+		base = base.Background(s.p.AddSoft)
+	case l.kind == lineDel:
+		base = base.Background(s.p.DelSoft)
 	}
 	if l.kind == lineFold {
 		what := "unchanged"
@@ -663,7 +669,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		}
 		return base.Foreground(s.p.Muted).Render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what))
 	}
-	textStyle, spanStyle, markStyle := base, base, base.Foreground(s.p.Muted)
+	textStyle, spanStyle, markStyle, numStyle := base, base, base.Foreground(s.p.Muted), base.Foreground(s.p.Muted)
 	mark := " "
 	switch l.kind {
 	case lineAdd:
@@ -679,9 +685,16 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 	case lineSame, lineUnset, lineFold:
 	}
 	if l.dim {
-		textStyle = base.Foreground(s.p.Faint)
-		spanStyle = spanStyle.UnsetBold().Faint(true)
-		markStyle = markStyle.UnsetBold().Faint(true)
+		textStyle, numStyle = base.Foreground(s.p.DimText), base.Foreground(s.p.DimText)
+		faded := s.p.DimText
+		switch l.kind {
+		case lineAdd:
+			faded = s.p.DimAdd
+		case lineDel:
+			faded = s.p.DimDel
+		case lineSame, lineUnset, lineFold:
+		}
+		spanStyle, markStyle = base.Foreground(faded), base.Foreground(faded)
 	}
 	if r.marked(file, l) {
 		mark, markStyle = "●", base.Foreground(s.p.Warn)
@@ -694,12 +707,12 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 	if split {
 		nums = fmt.Sprintf("%4s", lineNum(max(l.old, l.new)))
 	}
-	numStyle := base.Foreground(s.p.Muted)
-	if l.dim {
-		numStyle = base.Foreground(s.p.Faint)
-	}
 	prefix := numStyle.Render(nums+" ") + markStyle.Render(mark) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
-	return prefix + highlight(l.text, l.spans, textStyle, spanStyle)
+	line := prefix + highlight(l.text, l.spans, textStyle, spanStyle)
+	if pad := w - lipgloss.Width(line); pad > 0 {
+		line += base.Render(strings.Repeat(" ", pad))
+	}
+	return line
 }
 
 func lineNum(n int) string {
@@ -795,12 +808,12 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
 		left, right := filler, filler
 		if p.left != nil {
-			left = r.renderLine(a, file, *p.left, cur, sel, true)
+			left = r.renderLine(a, file, *p.left, cur, sel, true, half)
 		}
 		if p.right != nil {
 			l := *p.right
 			l.old = 0
-			right = r.renderLine(a, file, l, cur, sel, true)
+			right = r.renderLine(a, file, l, cur, sel, true, w-half-1)
 		}
 		out = append(out, column([]string{left}, half, 1, s.body)+s.border.Render("│")+column([]string{right}, w-half-1, 1, s.body))
 	}

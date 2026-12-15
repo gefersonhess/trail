@@ -59,6 +59,11 @@ type palette struct {
 	BrkText  lipgloss.Color `json:"brk-text"`
 	AddText  lipgloss.Color `json:"add-text"`
 	DelText  lipgloss.Color `json:"del-text"`
+	// DimText, DimAdd and DimDel draw code outside the function a step is
+	// about: text, add-text and del-text faded into the background.
+	DimText lipgloss.Color `json:"dim-text"`
+	DimAdd  lipgloss.Color `json:"dim-add"`
+	DimDel  lipgloss.Color `json:"dim-del"`
 }
 
 // ThemeNamed returns a built-in theme.
