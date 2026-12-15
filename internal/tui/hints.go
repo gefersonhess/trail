@@ -2,66 +2,73 @@ package tui
 
 import (
 	"fmt"
-	"path"
 	"strings"
-)
 
-// A hint is where a jump key lands: a line of the step's lines, or another
-// step.
-type hint struct {
-	key string
-	// line is the line's index in the step's lines, or -1 for a step.
-	line int
-	step int
-	// call names the function ]] goes into from the cursor's line.
-	call string
-}
+	"github.com/charmbracelet/lipgloss"
+)
 
 func (a *App) jumpHints() bool {
 	f := a.opts.Config.Review.JumpHints
 	return f == nil || *f
 }
 
-// hints are where ]c [c ]s [s ]] [[ go from the cursor, worked out by the
-// same functions the keys run.
-func (r *review) hints(a *App, lines []diffLine) []hint {
+// enterChips are the functions the keys enter from the step's lines: on the
+// cursor's line ]] for its first call into the path, 2]] for its second and
+// so on; and ]s on the line calling the next step. It reports whether ]s
+// found its line.
+func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 	pv := &r.pv
 	if !a.jumpHints() || len(lines) == 0 {
-		return nil
+		return nil, false
 	}
-	var out []hint
-	for _, c := range []struct {
-		key string
-		dir int
-	}{{"]c", 1}, {"[c", -1}} {
-		if i, ok := nextChange(lines, pv.cursor, c.dir); ok {
-			out = append(out, hint{key: c.key, line: i})
-		} else if s := pv.at + c.dir; s >= 0 && s < len(pv.steps) {
-			out = append(out, hint{key: c.key, line: -1, step: s})
+	var keys = map[int][]string{}
+	if pv.cursor < len(lines) {
+		for k, c := range r.calls(lines[pv.cursor]) {
+			key := "]]"
+			if k > 0 {
+				key = fmt.Sprintf("%d]]", k+1)
+			}
+			keys[pv.cursor] = append(keys[pv.cursor], key+" "+c.name)
 		}
 	}
-	if pv.at+1 < len(pv.steps) {
-		out = append(out, hint{key: "]s", line: -1, step: pv.at + 1})
-	}
-	if pv.at > 0 {
-		out = append(out, hint{key: "[s", line: -1, step: pv.at - 1})
-	}
-	for k, s := range r.calls(lines) {
-		key := "]]"
-		if k > 0 {
-			key = fmt.Sprintf("%d]]", k+1)
-		}
-		out = append(out, hint{key: key, line: pv.cursor, call: r.stepName(s)})
-	}
-	if n := len(pv.back); n > 0 {
-		j := pv.back[n-1]
-		if j.step == pv.at {
-			out = append(out, hint{key: "[[", line: j.cursor})
-		} else {
-			out = append(out, hint{key: "[[", line: -1, step: j.step})
+	next, placed := pv.at+1, false
+	if next < len(pv.steps) {
+		for i, l := range lines {
+			if !l.dim && slicesHasStep(r.calls(l), next) {
+				keys[i] = append(keys[i], "]s "+r.stepName(next))
+				placed = true
+				break
+			}
 		}
 	}
-	return out
+	style := a.styles.body.Background(a.styles.p.WarnSoft).Foreground(a.styles.p.Warn)
+	out := map[int]string{}
+	for i, ks := range keys {
+		out[i] = style.Render(" " + strings.Join(ks, "  ") + " ")
+	}
+	return out, placed
+}
+
+func slicesHasStep(cs []call, step int) bool {
+	for _, c := range cs {
+		if c.step == step {
+			return true
+		}
+	}
+	return false
+}
+
+// nextStepTag names the next step in the diff box's title when no line of
+// this one calls it.
+func (r *review) nextStepTag(a *App) string {
+	pv := &r.pv
+	if !a.jumpHints() || pv.at+1 >= len(pv.steps) {
+		return ""
+	}
+	if _, placed := r.enterChips(a, r.lines(a)); placed {
+		return ""
+	}
+	return "]s → " + r.stepName(pv.at+1)
 }
 
 // stepName is what a hint calls a step: its function, and its file when
@@ -69,65 +76,44 @@ func (r *review) hints(a *App, lines []diffLine) []hint {
 func (r *review) stepName(i int) string {
 	pv := &r.pv
 	s := pv.steps[i]
-	name := path.Base(s.file)
-	if s.node != nil {
-		name = s.node.Short
-		if s.file != pv.current().file {
-			name += " · " + path.Base(s.file)
-		}
+	if s.node == nil {
+		return s.file
 	}
-	return name
+	if s.file != pv.current().file {
+		return s.node.Short + " · " + s.file
+	}
+	return s.node.Short
 }
 
-// hintChips draws the hints on the lines first to last the view shows:
-// each on its line, one out of view on the first or last line with an arrow
-// and how far it is, another step on the first or last line by its name.
-// Hints landing in the same place share a chip.
-func (r *review) hintChips(a *App, lines []diffLine, first, last int) map[int]string {
-	hs := r.hints(a, lines)
-	if len(hs) == 0 {
+// underlines are the byte ranges of l's text naming a function ]] enters.
+func (r *review) underlines(a *App, l diffLine) [][2]int {
+	if !a.jumpHints() || l.dim {
 		return nil
 	}
-	pv := &r.pv
-	number := func(i int) int {
-		if l := lines[max(0, min(i, len(lines)-1))]; l.new != 0 {
-			return l.new
+	var out [][2]int
+	for _, c := range r.calls(l) {
+		if c.at >= 0 {
+			short := c.name[strings.LastIndex(c.name, ".")+1:]
+			out = append(out, [2]int{c.at, c.at + len(short)})
 		}
-		return lines[max(0, min(i, len(lines)-1))].old
-	}
-	type place struct {
-		row          int
-		arrow, after string
-	}
-	var order []place
-	keys := map[place][]string{}
-	for _, h := range hs {
-		p := place{row: h.line, arrow: "◂"}
-		switch {
-		case h.line < 0 && h.step > pv.at:
-			p = place{row: last, arrow: "↓", after: " " + r.stepName(h.step)}
-		case h.line < 0:
-			p = place{row: first, arrow: "↑", after: " " + r.stepName(h.step)}
-		case h.line < first:
-			p = place{row: first, arrow: "↑", after: fmt.Sprintf(" -%d", number(pv.cursor)-number(h.line))}
-		case h.line > last:
-			p = place{row: last, arrow: "↓", after: fmt.Sprintf(" +%d", number(h.line)-number(pv.cursor))}
-		case h.call != "":
-			p.after = " " + h.call
-		}
-		if _, ok := keys[p]; !ok {
-			order = append(order, p)
-		}
-		keys[p] = append(keys[p], h.key)
-	}
-	style := a.styles.body.Background(a.styles.p.WarnSoft).Foreground(a.styles.p.Warn)
-	out := map[int]string{}
-	for _, p := range order {
-		chip := style.Render(" " + p.arrow + " " + strings.Join(keys[p], " ") + p.after + " ")
-		if out[p.row] != "" {
-			chip = out[p.row] + a.styles.body.Render(" ") + chip
-		}
-		out[p.row] = chip
 	}
 	return out
+}
+
+// underline draws text in style with the ranges in under underlined, tabs
+// expanded.
+func underline(text string, under [][2]int, style lipgloss.Style) string {
+	var b strings.Builder
+	pos := 0
+	for _, u := range under {
+		start, end := max(u[0], pos), min(u[1], len(text))
+		if start >= end {
+			continue
+		}
+		b.WriteString(style.Render(expand(text[pos:start])))
+		b.WriteString(style.Underline(true).Render(expand(text[start:end])))
+		pos = end
+	}
+	b.WriteString(style.Render(expand(text[pos:])))
+	return b.String()
 }

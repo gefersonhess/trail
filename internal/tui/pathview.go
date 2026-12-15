@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -564,41 +565,85 @@ func searchFrom(lines []diffLine, from, dir int, text string) (int, bool) {
 	return 0, false
 }
 
-// follow goes into the function the line's nth call reaches, by the path's
-// edges, pushing where it was so [[ comes back.
+// follow enters the function of the cursor's line's nth call into the path,
+// pushing where it was so [[ comes back. On a line without one it moves to
+// the next line of the step that has one.
 func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	pv := &r.pv
-	targets := r.calls(lines)
-	if len(targets) == 0 {
-		a.notice = "no call on this line the path follows"
+	if pv.cursor >= len(lines) {
+		return nil
+	}
+	here := r.calls(lines[pv.cursor])
+	if len(here) == 0 {
+		for i := pv.cursor + 1; i < len(lines); i++ {
+			if len(r.calls(lines[i])) > 0 {
+				pv.cursor = i
+				pv.clamp(a)
+				return r.markSeen(a)
+			}
+		}
+		a.notice = "no call into the path below"
+		return nil
+	}
+	if n > len(here) {
+		a.notice = fmt.Sprintf("this line makes %s into the path", count(len(here), "call"))
 		return nil
 	}
 	pv.back = append(pv.back, jump{step: pv.at, cursor: pv.cursor})
-	return r.goStep(a, targets[min(n, len(targets))-1])
+	return r.goStep(a, here[n-1].step)
 }
 
-// calls are the steps the cursor's line calls into by the path's edges, in
-// the order the edges list them: where ]], 2]] and so on go.
-func (r *review) calls(lines []diffLine) []int {
+// A call is a call on a line of the step's function into another step of
+// the path.
+type call struct {
+	step int
+	name string
+	// at is where the name starts in the line, or -1 when it isn't there.
+	at int
+}
+
+// calls are the calls l makes into the path's steps by the path's edges,
+// each function once, in the order the line makes them: what ]], 2]] and so
+// on enter.
+func (r *review) calls(l diffLine) []call {
 	pv := &r.pv
 	st := pv.current()
-	if st.node == nil || pv.path == nil || pv.cursor >= len(lines) {
+	if st.node == nil || pv.path == nil || l.new == 0 || l.kind == lineDel {
 		return nil
 	}
-	line := lines[pv.cursor].new
-	var out []int
+	var out []call
 	for _, e := range pv.path.Edges {
-		if e.From != st.node.ID || !slices.Contains(e.Lines, line) {
+		if e.From != st.node.ID || !slices.Contains(e.Lines, l.new) {
 			continue
 		}
 		for i, s := range pv.steps {
-			if s.node != nil && s.node.ID == e.To {
-				out = append(out, i)
+			if s.node != nil && s.node.ID == e.To && !slices.ContainsFunc(out, func(c call) bool { return c.step == i }) {
+				out = append(out, call{step: i, name: s.node.Short, at: callAt(l.text, s.node.Short)})
 				break
 			}
 		}
 	}
+	slices.SortStableFunc(out, func(x, y call) int { return cmp.Compare(uint(x.at), uint(y.at)) })
 	return out
+}
+
+// callAt is where text calls name: name( or name[ first, else name alone,
+// or -1.
+func callAt(text, name string) int {
+	short := name[strings.LastIndex(name, ".")+1:]
+	for i := 0; i+len(short) <= len(text); {
+		j := strings.Index(text[i:], short)
+		if j < 0 {
+			break
+		}
+		k := i + j + len(short)
+		rest := strings.TrimLeft(text[k:], " ")
+		if rest != "" && (rest[0] == '(' || rest[0] == '[') {
+			return i + j
+		}
+		i = k
+	}
+	return strings.Index(text, short)
 }
 
 func (r *review) marked(path string, l diffLine) bool {
@@ -721,7 +766,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		nums = fmt.Sprintf("%4s", lineNum(max(l.old, l.new)))
 	}
 	prefix := numStyle.Render(nums+" ") + markStyle.Render(mark) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
-	return withChips(prefix+highlight(l.text, l.spans, textStyle, spanStyle), chips, base, w)
+	return withChips(prefix+highlight(l.text, l.spans, textStyle, spanStyle, r.underlines(a, l)), chips, base, w)
 }
 
 // withChips ends line with the jump hints that land on it, cutting the
@@ -746,20 +791,29 @@ func lineNum(n int) string {
 
 // highlight draws text with its changed byte spans in spanStyle, tabs
 // expanded.
-func highlight(text string, spans []protocol.ByteRange, style, spanStyle lipgloss.Style) string {
+func highlight(text string, spans []protocol.ByteRange, style, spanStyle lipgloss.Style, under [][2]int) string {
 	var b strings.Builder
 	pos := 0
+	part := func(end int, st lipgloss.Style) {
+		var in [][2]int
+		for _, u := range under {
+			if u[1] > pos && u[0] < end {
+				in = append(in, [2]int{max(u[0], pos) - pos, min(u[1], end) - pos})
+			}
+		}
+		b.WriteString(underline(text[pos:end], in, st))
+		pos = end
+	}
 	for _, sp := range spans {
 		start, end := max(sp[0], pos), min(sp[1], len(text))
 		if start >= end {
 			continue
 		}
-		b.WriteString(style.Render(expand(text[pos:start])))
-		b.WriteString(spanStyle.Render(expand(text[start:end])))
-		pos = end
+		part(start, style)
+		part(end, spanStyle)
 	}
 	if pos < len(text) {
-		b.WriteString(style.Render(expand(text[pos:])))
+		part(len(text), style)
 	}
 	return b.String()
 }
@@ -828,18 +882,7 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 	file := r.pv.current().file
 	filler := s.faint.Render(strings.Repeat("╱", max(half, 0)))
 	pairs = pairs[:min(len(pairs), h)]
-	var chips map[int]string
-	if len(pairs) > 0 {
-		first, last := len(dl), -1
-		for _, p := range pairs {
-			for _, i := range []int{p.leftAt, p.rightAt} {
-				if i >= 0 {
-					first, last = min(first, i), max(last, i)
-				}
-			}
-		}
-		chips = r.hintChips(a, dl, first, max(last, first))
-	}
+	chips, _ := r.enterChips(a, dl)
 	var out []string
 	for _, p := range pairs {
 		cur := p.at == r.pv.cursor

@@ -98,7 +98,7 @@ fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
-jump_hints = true          # mark where ]c [c ]s [s ]] [[ land
+jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
 
@@ -237,10 +237,10 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `]s` `[s` | Next and previous step |
 | `]c` `[c` | Next and previous change, across steps |
 | `]h` `]t` | Next hunk, next thread or comment |
-| `]]` `[[` | Follow the line's call into the function it calls, and back |
+| `]]` `2]]` `[[` | Enter the function the line's first call into the path goes into, `2]]` its second; on a line without one, go down to the next call; `[[` back |
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
-| `◂` `↑` `↓` | Where each jump key lands, at the end of the line: `◂ ]c` on a line in view; `↓ ]c +40` on the last line for a line below, `↑ [c -40` on the first for one above; `↓ ]s Total` for a step, `◂ ]] Total` for the call on the cursor's line |
+| `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
 | `<` `>` `=` | Narrow or widen the sidebar two columns at a time, or fit it to the window again; `config.toml` keeps the width |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
