@@ -568,35 +568,37 @@ func searchFrom(lines []diffLine, from, dir int, text string) (int, bool) {
 // edges, pushing where it was so [[ comes back.
 func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	pv := &r.pv
-	st := pv.current()
-	if st.node == nil || pv.path == nil || len(lines) == 0 {
-		return nil
-	}
-	line := lines[pv.cursor].new
-	var targets []string
-	for _, e := range pv.path.Edges {
-		if e.From != st.node.ID {
-			continue
-		}
-		for _, l := range e.Lines {
-			if l == line {
-				targets = append(targets, e.To)
-				break
-			}
-		}
-	}
+	targets := r.calls(lines)
 	if len(targets) == 0 {
 		a.notice = "no call on this line the path follows"
 		return nil
 	}
-	target := targets[min(n, len(targets))-1]
-	for i, s := range pv.steps {
-		if s.node != nil && s.node.ID == target {
-			pv.back = append(pv.back, jump{step: pv.at, cursor: pv.cursor})
-			return r.goStep(a, i)
+	pv.back = append(pv.back, jump{step: pv.at, cursor: pv.cursor})
+	return r.goStep(a, targets[min(n, len(targets))-1])
+}
+
+// calls are the steps the cursor's line calls into by the path's edges, in
+// the order the edges list them: where ]], 2]] and so on go.
+func (r *review) calls(lines []diffLine) []int {
+	pv := &r.pv
+	st := pv.current()
+	if st.node == nil || pv.path == nil || pv.cursor >= len(lines) {
+		return nil
+	}
+	line := lines[pv.cursor].new
+	var out []int
+	for _, e := range pv.path.Edges {
+		if e.From != st.node.ID || !slices.Contains(e.Lines, line) {
+			continue
+		}
+		for i, s := range pv.steps {
+			if s.node != nil && s.node.ID == e.To {
+				out = append(out, i)
+				break
+			}
 		}
 	}
-	return nil
+	return out
 }
 
 func (r *review) marked(path string, l diffLine) bool {
@@ -659,7 +661,7 @@ func (r *review) chain() string {
 // review.line_tint asks for it, and gets + or - only when it has some; lines outside the step's function fade
 // into the background, their changes too. The unified view numbers both
 // sides, a side-by-side half its own.
-func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool, w int) string {
+func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool, w int, chips string) string {
 	s := a.styles
 	base := s.body
 	switch {
@@ -678,7 +680,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		if l.dim {
 			what = "outside this step"
 		}
-		return base.Foreground(s.p.Muted).Render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what))
+		return withChips(base.Foreground(s.p.Muted).Render(fmt.Sprintf("       ··· %s %s", count(l.folded, "line"), what)), chips, base, w)
 	}
 	textStyle, spanStyle, markStyle, numStyle := base, base, base.Foreground(s.p.Muted), base.Foreground(s.p.Muted)
 	mark := " "
@@ -719,7 +721,16 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		nums = fmt.Sprintf("%4s", lineNum(max(l.old, l.new)))
 	}
 	prefix := numStyle.Render(nums+" ") + markStyle.Render(mark) + base.Foreground(s.p.Ok).Render(reviewed) + base.Render(" ")
-	line := prefix + highlight(l.text, l.spans, textStyle, spanStyle)
+	return withChips(prefix+highlight(l.text, l.spans, textStyle, spanStyle), chips, base, w)
+}
+
+// withChips ends line with the jump hints that land on it, cutting the
+// line's text to make room, and pads it to w in base.
+func withChips(line, chips string, base lipgloss.Style, w int) string {
+	if chips != "" {
+		room := max(w-lipgloss.Width(chips)-1, 0)
+		line = ansi.Truncate(line, room, "…") + base.Render(" ") + chips
+	}
 	if pad := w - lipgloss.Width(line); pad > 0 {
 		line += base.Render(strings.Repeat(" ", pad))
 	}
@@ -772,12 +783,15 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 	type pair struct {
 		left, right *diffLine
 		at          int
+		// leftAt and rightAt are the sides' indices in dl, or -1 for a side
+		// that isn't one of them.
+		leftAt, rightAt int
 	}
 	var pairs []pair
 	for i := min(r.pv.top, len(dl)); i < len(dl) && len(pairs) < h; {
 		if dl[i].kind != lineDel && dl[i].kind != lineAdd {
 			l := dl[i]
-			p := pair{right: &dl[i], at: i}
+			p := pair{right: &dl[i], at: i, leftAt: -1, rightAt: i}
 			if l.kind == lineFold {
 				p.left = &dl[i]
 			} else if l.old != 0 {
@@ -794,14 +808,14 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 			row := doc.rowOf(dl[i])
 			p, ok := byRow[row]
 			if !ok {
-				p = &pair{at: i}
+				p = &pair{at: i, leftAt: -1, rightAt: -1}
 				byRow[row] = p
 				order = append(order, row)
 			}
 			if dl[i].kind == lineDel {
-				p.left = &dl[i]
+				p.left, p.leftAt = &dl[i], i
 			} else {
-				p.right = &dl[i]
+				p.right, p.rightAt = &dl[i], i
 			}
 		}
 		slices.Sort(order)
@@ -813,18 +827,41 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int) []string 
 	}
 	file := r.pv.current().file
 	filler := s.faint.Render(strings.Repeat("╱", max(half, 0)))
+	pairs = pairs[:min(len(pairs), h)]
+	var chips map[int]string
+	if len(pairs) > 0 {
+		first, last := len(dl), -1
+		for _, p := range pairs {
+			for _, i := range []int{p.leftAt, p.rightAt} {
+				if i >= 0 {
+					first, last = min(first, i), max(last, i)
+				}
+			}
+		}
+		chips = r.hintChips(a, dl, first, max(last, first))
+	}
 	var out []string
-	for _, p := range pairs[:min(len(pairs), h)] {
+	for _, p := range pairs {
 		cur := p.at == r.pv.cursor
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
 		left, right := filler, filler
+		// A pair's hints show on its right side, or its left when that is
+		// all it has.
+		here := chips[p.leftAt] + chips[p.rightAt]
+		if p.leftAt == p.rightAt {
+			here = chips[p.rightAt]
+		}
 		if p.left != nil {
-			left = r.renderLine(a, file, *p.left, cur, sel, true, half)
+			on := ""
+			if p.right == nil {
+				on = here
+			}
+			left = r.renderLine(a, file, *p.left, cur, sel, true, half, on)
 		}
 		if p.right != nil {
 			l := *p.right
 			l.old = 0
-			right = r.renderLine(a, file, l, cur, sel, true, w-half-1)
+			right = r.renderLine(a, file, l, cur, sel, true, w-half-1, here)
 		}
 		out = append(out, column([]string{left}, half, 1, s.body)+s.border.Render("│")+column([]string{right}, w-half-1, 1, s.body))
 	}
