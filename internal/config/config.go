@@ -67,6 +67,9 @@ const (
 
 type Layout string
 
+// SidebarMin is the narrowest a sidebar can be: a section name and its count.
+const SidebarMin = 24
+
 const (
 	LayoutUnified    Layout = "unified"
 	LayoutSideBySide Layout = "side-by-side"
@@ -94,9 +97,12 @@ type Review struct {
 	SeenOnScroll  *bool  `toml:"seen_on_scroll,omitempty"`
 	// LineTint draws a changed line on a red or green background, not only
 	// its changed tokens. Off unless the config says so.
-	LineTint    *bool    `toml:"line_tint,omitempty"`
-	CommentKind string   `toml:"comment_kind,omitempty"`
-	Ignore      []string `toml:"ignore,omitempty"`
+	LineTint *bool `toml:"line_tint,omitempty"`
+	// SidebarWidth is the review screen's sidebar in columns; 0 sizes it to
+	// the window.
+	SidebarWidth int      `toml:"sidebar_width,omitempty"`
+	CommentKind  string   `toml:"comment_kind,omitempty"`
+	Ignore       []string `toml:"ignore,omitempty"`
 }
 
 type Host struct {
@@ -234,6 +240,9 @@ func (c Config) check() error {
 	case "", LayoutUnified, LayoutSideBySide:
 	default:
 		return fmt.Errorf("%w: review.layout must be unified or side-by-side", errInvalid)
+	}
+	if w := c.Review.SidebarWidth; w != 0 && w < SidebarMin {
+		return fmt.Errorf("%w: review.sidebar_width must be at least %d", errInvalid, SidebarMin)
 	}
 	if c.Graph.Limit < 0 {
 		return fmt.Errorf("%w: graph.limit can't be negative", errInvalid)
