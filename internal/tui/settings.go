@@ -563,10 +563,14 @@ func (a *App) settingsLines(height int) []string {
 	var out []string
 	switch {
 	case !narrow:
+		a.addHit(0, 1, sideW, len(sideBox), "settings", "categories")
+		a.addHit(sideW+1, 1, mainW, len(mainBox), "settings", "settings")
 		out = a.beside(1, sideBox, mainBox)
 	case focus.name == "categories":
+		a.addHit(0, 1, sideW, len(sideBox), "settings", "categories")
 		out = sideBox
 	default:
+		a.addHit(0, 1, mainW, len(mainBox), "settings", "settings")
 		out = mainBox
 	}
 	return append(append(out, ""), footer...)

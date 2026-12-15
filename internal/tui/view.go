@@ -139,6 +139,8 @@ func newStyles(t Theme) styles {
 }
 
 func (a *App) View() string {
+	a.mouseHits = a.mouseHits[:0]
+	a.tabHits = a.tabHits[:0]
 	height := max(a.height-2, 0)
 	var lines []string
 	switch {
@@ -200,7 +202,9 @@ func (a *App) fill(line string, style lipgloss.Style) string {
 
 func (a *App) tabBar() string {
 	s := a.styles
-	parts := []string{s.brand.Render(" trail ")}
+	brand := s.brand.Render(" trail ")
+	parts := []string{brand}
+	x := lipgloss.Width(brand)
 	for _, sc := range screens {
 		style := s.tab
 		if sc == a.screen {
@@ -210,7 +214,11 @@ func (a *App) tabBar() string {
 		if sc == screenReview && a.review != nil {
 			name = a.review.label()
 		}
-		parts = append(parts, style.Render(" "+name+" "))
+		label := " " + name + " "
+		w := lipgloss.Width(label)
+		a.tabHits = append(a.tabHits, tabHit{rect: rect{x: x, y: 0, w: w, h: 1}, screen: sc})
+		x += w
+		parts = append(parts, style.Render(label))
 	}
 	left := strings.Join(parts, "")
 	if a.notice == "" {

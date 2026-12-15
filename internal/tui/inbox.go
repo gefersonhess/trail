@@ -327,9 +327,10 @@ func (a *App) inboxLines(height int) []string {
 			sections = append(sections, s.body.Render(text))
 		}
 	}
-	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sideW, a.state("inbox", inboxPanes, "inbox"))
-	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys},
-		sideW, a.state("inbox", inboxPanes, "repositories"))...)
+	secBox := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sideW, a.state("inbox", inboxPanes, "inbox"))
+	repoBox := a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys},
+		sideW, a.state("inbox", inboxPanes, "repositories"))
+	side := append(secBox, repoBox...)
 
 	mainW := a.width - sideW - 1
 	if a.width < narrowBelow {
@@ -372,10 +373,16 @@ func (a *App) inboxLines(height int) []string {
 	if a.width < narrowBelow {
 		switch focus, _ := a.focusOf("inbox", inboxPanes); focus.name {
 		case "inbox", "repositories":
+			a.addHit(0, 1, sideW, len(secBox), "inbox", "inbox")
+			a.addHit(0, 1+len(secBox), sideW, len(repoBox), "inbox", "repositories")
 			return side
 		}
+		a.addHit(0, 1, mainW, len(main), "inbox", "pull requests")
 		return main
 	}
+	a.addHit(0, 1, sideW, len(secBox), "inbox", "inbox")
+	a.addHit(0, 1+len(secBox), sideW, len(repoBox), "inbox", "repositories")
+	a.addHit(sideW+1, 1, mainW, len(main), "inbox", "pull requests")
 	return a.beside(1, side, main)
 }
 

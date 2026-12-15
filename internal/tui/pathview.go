@@ -62,6 +62,10 @@ type pathView struct {
 	// shown is how many of the step's lines the diff box drew last, fewer
 	// than its height when boxes sit under some of them.
 	shown int
+	// rowTargets maps each visible inner row of the diff box to its diffLine.
+	rowTargets []rowTarget
+	// graphPick maps each visible inner row of the sidebar graph to its pick index, or -1.
+	graphPick []int
 }
 
 func (r *review) openPath(a *App, i, row int) tea.Cmd {
@@ -906,7 +910,9 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map
 	sep := s.border.Render("│")
 	pairs = pairs[:min(len(pairs), h)]
 	out := make([]string, 0, len(pairs))
+	r.pv.rowTargets = r.pv.rowTargets[:0]
 	for _, p := range pairs {
+		r.pv.rowTargets = append(r.pv.rowTargets, rowTarget{line: p.at})
 		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor
 		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
 		left, right := leftFiller, rightFiller

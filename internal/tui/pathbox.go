@@ -184,8 +184,10 @@ func (r *review) pathLines(a *App, height int) []string {
 	diff := a.render(box{title: r.chain(), tag: r.diffTag(a, placed), tone: toneStructure,
 		rows: rows, exact: exact && w >= 8, keys: diffKeys}, w, diffState)
 	if side == nil {
+		a.addHit(0, 1, max(w, 8), len(diff), "path", "diff")
 		return diff
 	}
+	a.addHit(sideW+1, 1, max(w, 8), len(diff), "path", "diff")
 	return a.besideExact(1, side, sideW, diff, max(w, 8))
 }
 
@@ -202,21 +204,23 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 		cursor = pv.graphAt
 	}
 	graph, refs := r.graph(a, graphOptions{cursor: cursor, current: current, path: current.path})
-	if st("graph") != boxFocused {
-		pick := 0
-		for _, g := range refs {
-			if g.path < 0 {
-				continue
-			}
-			if g == current {
-				pv.graphAt = pick
-			}
-			pick++
+	pv.graphPick = append(pv.graphPick[:0], -1, -1)
+	pick := 0
+	for _, g := range refs {
+		if g.path < 0 {
+			pv.graphPick = append(pv.graphPick, -1)
+			continue
 		}
+		pv.graphPick = append(pv.graphPick, pick)
+		if st("graph") != boxFocused && g == current {
+			pv.graphAt = pick
+		}
+		pick++
 	}
 	rows := append([]string{s.muted.Render(r.pathTag())}, "")
 	rows = append(rows, graph...)
 	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sideW, st("graph"))
+	a.addHit(0, 1, sideW, len(out), "path", "graph")
 
 	var tests []string
 	if cur := pv.current(); cur.node != nil && pv.path != nil {
@@ -237,7 +241,9 @@ func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [
 			tests = append(tests, wrapIn(s.warn, strings.Join(untested, ", "), sideW-4)...)
 		}
 	}
-	return append(out, a.render(box{title: "tests", tone: toneNeutral, rows: tests, keys: keys("tests")}, sideW, st("tests"))...)
+	testsBox := a.render(box{title: "tests", tone: toneNeutral, rows: tests, keys: keys("tests")}, sideW, st("tests"))
+	a.addHit(0, 1+len(out), sideW, len(testsBox), "path", "tests")
+	return append(out, testsBox...)
 }
 
 // pathTag says which path is open and where in it.
@@ -280,7 +286,11 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 	}
 	// Render each line once and drop leading entries when inline boxes push
 	// the cursor past h rows, instead of restarting from pv.top++.
-	entries := make([][]string, 0, h)
+	type lineEntry struct {
+		line int
+		rows []string
+	}
+	entries := make([]lineEntry, 0, h)
 	total := 0
 	for i := pv.top; i < len(dl); i++ {
 		if i > pv.cursor && total >= h {
@@ -291,25 +301,31 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 		entry := make([]string, 0, 1+len(inline))
 		entry = append(entry, line)
 		entry = append(entry, inline...)
-		entries = append(entries, entry)
+		entries = append(entries, lineEntry{line: i, rows: entry})
 		total += len(entry)
 		for pv.top < pv.cursor && len(entries) > 1 && total-len(entry) >= h {
-			total -= len(entries[0])
+			total -= len(entries[0].rows)
 			entries = entries[1:]
 			pv.top++
 		}
 	}
 	rows := make([]string, 0, h)
+	pv.rowTargets = pv.rowTargets[:0]
 	drawn := 0
-	for _, entry := range entries {
+	for _, e := range entries {
 		if len(rows) >= h {
 			break
 		}
 		drawn++
-		rows = append(rows, entry...)
+		for j, row := range e.rows {
+			if len(rows) >= h {
+				break
+			}
+			rows = append(rows, row)
+			pv.rowTargets = append(pv.rowTargets, rowTarget{line: e.line, inline: j > 0})
+		}
 	}
 	pv.shown = drawn
-	rows = rows[:min(len(rows), h)]
 	exact := w >= 16
 	emptyRow := ""
 	if exact {
