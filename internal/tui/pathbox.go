@@ -169,10 +169,10 @@ func (r *review) pathLines(a *App, height int) []string {
 		w -= a.reviewSidebar(a.width) + 1
 	}
 	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
-	diff := a.render(box{title: r.chain(), tag: r.diffTag(), tone: toneStructure,
+	diff := a.render(box{title: r.chain(), tag: r.diffTag(a), tone: toneStructure,
 		rows: r.diffRows(a, w-4, height-2, st("this line") == boxFocused), keys: keys("diff")}, w, map[bool]boxState{true: boxFocused, false: boxDimmed}[diffFocused])
 	if len(panes) < 2 {
-		diff = a.render(box{title: r.chain(), tag: r.diffTag(), tone: toneStructure,
+		diff = a.render(box{title: r.chain(), tag: r.diffTag(a), tone: toneStructure,
 			rows: r.diffRows(a, w-4, height-2, false)}, w, boxPlain)
 	}
 	if side == nil {
@@ -286,7 +286,8 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool) []string {
 			rows = append(rows, r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)...)
 		}
 		if cursorShown || pv.top >= pv.cursor {
-			for i, chips := range r.hintChips(a, dl, pv.top, pv.top+max(drawn-1, 0)) {
+			chips, _ := r.enterChips(a, dl)
+			for i, chips := range chips {
 				if row, ok := at[i]; ok && row < len(rows) {
 					rows[row] = r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips)
 				}
@@ -363,14 +364,18 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 
 // diffTag names the file shown and what lined its versions up, so a
 // fallback to the line diff is never silent.
-func (r *review) diffTag() string {
+func (r *review) diffTag(a *App) string {
 	file := r.pv.current().file
 	doc := r.diffs[file]
 	if doc == nil {
 		return file
 	}
+	tag := file + " · " + string(doc.engine)
 	if doc.engine == protocol.EngineLine {
-		return file + " · line diff"
+		tag = file + " · line diff"
 	}
-	return file + " · " + string(doc.engine)
+	if next := r.nextStepTag(a); next != "" {
+		tag += " · " + next
+	}
+	return tag
 }

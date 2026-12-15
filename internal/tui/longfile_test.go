@@ -30,7 +30,8 @@ const longFileLines = 2000
 
 // longFileServer answers like trail-server for one review of one Go file
 // of longFileLines lines with a change every 40 lines, and one path through
-// the function F in its middle and G, which F calls on line 1000.
+// the function F in its middle into G and H, which F calls on line 1000
+// and G again on line 1010.
 func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 	t.Helper()
 	defer func() { assert.NoError(t, out.Close()) }()
@@ -47,11 +48,15 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 			newCh = append(newCh, protocol.LineChange{Line: i, Spans: []protocol.ByteRange{{len(line), len(line) + 4}}})
 		}
 	}
+	// F calls H then G on line 1000, and G again on line 1010.
+	newLines[999] = "\tsum += H(G(item1000)) * 2"
+	newLines[1009] = "\tsum += G(item1010)"
 	diff, err := json.Marshal(protocol.FileDiffResult{Engine: protocol.EngineDifftastic, OldLines: oldLines, NewLines: newLines,
 		Rows: rows, OldChanges: oldCh, NewChanges: newCh})
 	require.NoError(t, err)
 	node := `{"id":"go:big.F","short":"F","package":"big","kind":"function","status":"changed","path":"big.go","lines":[980,1020],"baseLines":[980,1020],"hunks":["h1"],"test":false},` +
-		`{"id":"go:big.G","short":"G","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1030,1050],"baseLines":[1030,1050],"hunks":["h2"],"test":false}`
+		`{"id":"go:big.G","short":"G","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1030,1050],"baseLines":[1030,1050],"hunks":["h2"],"test":false},` +
+		`{"id":"go:big.H","short":"H","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1070,1090],"baseLines":[1070,1090],"hunks":["h3"],"test":false}`
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
 		var req struct {
@@ -66,12 +71,15 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"1.0","server":{"name":"fake","version":"0"},"languages":[]}}`, req.ID))
 		case "review/open":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"review":"r1","commits":{"base":"b","head":"h","mergeBase":"m"},`+
-				`"files":[{"path":"big.go","status":"modified","binary":false,"hunks":["h1","h2"],"language":"go","test":false}],`+
+				`"files":[{"path":"big.go","status":"modified","binary":false,"hunks":["h1","h2","h3"],"language":"go","test":false}],`+
 				`"hunks":[{"id":"h1","path":"big.go","old":{"start":1000,"count":1},"new":{"start":1000,"count":1}},`+
-				`{"id":"h2","path":"big.go","old":{"start":1040,"count":1},"new":{"start":1040,"count":1}}],"nodes":[%s],"ignored":[]}}`, req.ID, node))
+				`{"id":"h2","path":"big.go","old":{"start":1040,"count":1},"new":{"start":1040,"count":1}},`+
+				`{"id":"h3","path":"big.go","old":{"start":1080,"count":1},"new":{"start":1080,"count":1}}],"nodes":[%s],"ignored":[]}}`, req.ID, node))
 			reply(t, out, `{"jsonrpc":"2.0","method":"review/paths","params":{"review":"r1","final":true,"nodes":[],`+
-				`"paths":[{"id":"p1","entries":["go:big.F"],"changes":["go:big.F","go:big.G"],"rows":[{"node":"go:big.F","depth":0,"join":false},{"node":"go:big.G","depth":1,"join":false}],`+
-				`"edges":[{"from":"go:big.F","to":"go:big.G","kind":"call","lines":[1000],"status":"added"}],"truncated":false,"tests":[],"untested":[]}]}}`)
+				`"paths":[{"id":"p1","entries":["go:big.F"],"changes":["go:big.F","go:big.G","go:big.H"],`+
+				`"rows":[{"node":"go:big.F","depth":0,"join":false},{"node":"go:big.G","depth":1,"join":false},{"node":"go:big.H","depth":1,"join":false}],`+
+				`"edges":[{"from":"go:big.F","to":"go:big.G","kind":"call","lines":[1000,1010],"status":"added"},`+
+				`{"from":"go:big.F","to":"go:big.H","kind":"call","lines":[1000],"status":"added"}],"truncated":false,"tests":[],"untested":[]}]}}`)
 		case "review/fileDiff":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, req.ID, diff))
 		default:
@@ -221,10 +229,11 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 	}
 }
 
-// Each jump key marks where it lands: ◂ on a line in view, ↑ or ↓ with the
-// distance on the first or last row for one out of view, and the step's name
-// for a step elsewhere. ]] marks the call on the cursor's line.
-func TestPathView_JumpHints(t *testing.T) {
+// The function being reviewed marks the calls ]] enters: each call into a
+// step of the path underlined, the cursor's line naming them in the order
+// they are made, ]] for the first and 2]] for the second, and ]s the next
+// step where F calls it.
+func TestPathView_EnterHints(t *testing.T) {
 	t.Parallel()
 	off := false
 	tests := []struct {
@@ -234,21 +243,17 @@ func TestPathView_JumpHints(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{
-			name: "on a change", want: []string{"↓ ]c +", "↑ [c -", "↓ ]s G"},
-			notWant: []string{"[s", "[[", "◂ ]]"},
-		},
-		{name: "the next change in view", keys: []tea.KeyMsg{runes("k")}, want: []string{"◂ ]c"}},
-		{name: "a call on the line", keys: []tea.KeyMsg{runes("j")}, want: []string{"◂ ]] G"}},
-		{name: "the step before", keys: []tea.KeyMsg{runes("]"), runes("s")}, want: []string{"↑ [s F", "G  big.go"}, notWant: []string{"]s", "[["}},
-		{name: "back to the call", keys: []tea.KeyMsg{runes("j"), runes("]"), runes("]")}, want: []string{"[[ F"}},
-		{name: "off in settings", review: config.Review{JumpHints: &off}, notWant: []string{"◂", "↓ ]", "↑ ["}},
+		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  2]] G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
+		{name: "the next step where it is called", want: []string{"]s G"}},
+		{name: "one call on the line", keys: []tea.KeyMsg{runes("1"), runes("1"), runes("j")}, want: []string{"]] G"}, notWant: []string{"2]]"}},
+		{name: "off in settings", review: config.Review{JumpHints: &off}, keys: []tea.KeyMsg{runes("j")}, notWant: []string{"]] H", "]s G"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			view := ansi.Strip(openLongFile(t, tt.review, tt.keys...).View())
-			diff := view[strings.Index(view, "┏"):]
+			// The diff's rows, without its title and the keys under it.
+			diff := view[strings.Index(view, "┏"):strings.Index(view, "┗")]
 
 			for _, w := range tt.want {
 				assert.Contains(t, diff, w)
@@ -256,6 +261,41 @@ func TestPathView_JumpHints(t *testing.T) {
 			for _, w := range tt.notWant {
 				assert.NotContains(t, diff, w)
 			}
+		})
+	}
+}
+
+// Each call ]] enters has its function's name underlined in the code.
+func TestPathView_CallsUnderlined(t *testing.T) {
+	t.Parallel()
+	view := openLongFile(t, config.Review{}).View()
+
+	assert.Regexp(t, `\x1b\[4;[0-9;]*mG\x1b\[0m\x1b\[[0-9;]*m\(item1010\)`, view, "G on line 1010, underlined")
+}
+
+// ]] enters the cursor's line's first call, 2]] its second; on a line without
+// one it goes down to the next call, and past the line's calls it says how
+// many there are.
+func TestPathView_Follow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys []tea.KeyMsg
+		want string
+	}{
+		{name: "the first call", keys: []tea.KeyMsg{runes("j"), runes("]"), runes("]")}, want: "F › H"},
+		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › G"},
+		{name: "past the line's calls", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("]"), runes("]")}, want: "this line makes 2 calls into the path"},
+		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  2]] G"},
+		{name: "then into it", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]"), runes("]"), runes("]")}, want: "F › H"},
+		{name: "no call below", keys: []tea.KeyMsg{runes("G"), runes("]"), runes("]")}, want: "no call into the path below"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			view := ansi.Strip(openLongFile(t, config.Review{}, tt.keys...).View())
+
+			assert.Contains(t, view, tt.want)
 		})
 	}
 }
