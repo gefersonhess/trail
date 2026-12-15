@@ -1,0 +1,259 @@
+//go:build integration
+
+package tui_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/exp/teatest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/tui"
+)
+
+// fakeGitHub answers the pull request read with its threads, and records the
+// replies and resolves the app posts.
+type fakeGitHub struct {
+	// extra are more threads, as GraphQL nodes, after the three of threadsPull.
+	extra    string
+	mu       sync.Mutex
+	replies  []string
+	resolves []string
+}
+
+func (g *fakeGitHub) posted() (replies, resolves []string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.replies...), append([]string(nil), g.resolves...)
+}
+
+const threadsPull = `{"data": {
+	"viewer": {"login": "me"},
+	"rateLimit": {"remaining": 5000, "resetAt": "2030-01-01T00:00:00Z"},
+	"repository": {"pullRequest": {
+		"number": 7, "title": "Tax", "url": "https://h/o/shop/pull/7",
+		"author": {"login": "marta"}, "baseRefName": "main", "headRefName": "feature",
+		"reviewThreads": {"nodes": [
+			{"id": "T1", "isResolved": true, "isOutdated": false, "path": "shop.go", "line": 9,
+			 "comments": {"nodes": [{"databaseId": 11, "author": {"login": "carol"}, "body": "rename Total", "createdAt": "2030-01-01T10:00:00Z"}]}},
+			{"id": "T2", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
+			 "comments": {"nodes": [
+				{"databaseId": 21, "author": {"login": "alice"}, "body": "**question**: does the tax round down?", "createdAt": "2030-01-01T11:00:00Z"},
+				{"databaseId": 22, "author": {"login": "marta"}, "body": "yes, on purpose", "createdAt": "2030-01-01T12:00:00Z"}]}},
+			{"id": "T3", "isResolved": false, "isOutdated": true, "path": "old.go", "line": null,
+			 "comments": {"nodes": [{"databaseId": 31, "author": {"login": "bob"}, "body": "gone now", "createdAt": "2030-01-01T09:00:00Z"}]}}
+		]}
+	}}
+}}`
+
+func (g *fakeGitHub) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		assert.NoError(t, err)
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(req.URL.Path, "/replies"):
+			var in struct {
+				Body string `json:"body"`
+			}
+			assert.NoError(t, json.Unmarshal(body, &in))
+			g.mu.Lock()
+			g.replies = append(g.replies, req.URL.Path+" "+in.Body)
+			g.mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case strings.Contains(string(body), "resolveReviewThread"), strings.Contains(string(body), "unresolveReviewThread"):
+			var in struct {
+				Query     string            `json:"query"`
+				Variables map[string]string `json:"variables"`
+			}
+			assert.NoError(t, json.Unmarshal(body, &in))
+			what := "resolve "
+			if strings.Contains(in.Query, "unresolveReviewThread") {
+				what = "reopen "
+			}
+			g.mu.Lock()
+			g.resolves = append(g.resolves, what+in.Variables["id"])
+			g.mu.Unlock()
+			_, _ = w.Write([]byte(`{"data": {}}`))
+		default:
+			pull := threadsPull
+			if g.extra != "" {
+				pull = strings.Replace(pull, "\n\t\t]}", ",\n"+g.extra+"\n\t\t]}", 1)
+			}
+			_, _ = w.Write([]byte(pull))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// runThreads opens the shop repository as pull request 7 against a fake
+// GitHub and goes to the threads screen.
+func runThreads(t *testing.T) (*teatest.TestModel, *fakeGitHub) {
+	t.Helper()
+	tm, gh := runPull(t, &fakeGitHub{})
+	tm.Send(runes("q"))
+	tm.Send(runes("T"))
+	waitForText(t, tm, "open · 1 resolved")
+	return tm, gh
+}
+
+// runPull opens the shop repository as pull request 7 against gh, on its
+// resume card.
+func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
+	t.Helper()
+	repo := shopRepo(t)
+	srv := gh.serve(t)
+	client := forge.New(forge.Endpoints{REST: srv.URL, GraphQL: srv.URL + "/graphql"},
+		func(context.Context) (string, error) { return "token", nil }, srv.Client())
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
+		Forge:  func(string) *forge.Client { return client },
+	})
+	waitForText(t, tm, "R from the start")
+	return tm, gh
+}
+
+func TestThreads_GroupsAndShowsTheConversation(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	view := quit(t, tm)
+
+	open, resolved := strings.Index(view, "open (2)"), strings.Index(view, "resolved (1)")
+	require.NotEqual(t, -1, open, view)
+	require.NotEqual(t, -1, resolved, view)
+	assert.Less(t, open, resolved, "open threads come first")
+	assert.Less(t, strings.Index(view, "shop.go:14"), resolved)
+	assert.Contains(t, view, "does the tax round down?", "the first open thread's conversation shows")
+	assert.Contains(t, view, "yes, on purpose")
+	assert.Contains(t, view, "outdated")
+}
+
+func TestThreads_ReplyAndResolve(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		keys         []tea.KeyMsg
+		notice       string
+		wantReplies  []string
+		wantResolves []string
+	}{
+		{
+			name:        "ctrl+y posts the reply",
+			keys:        []tea.KeyMsg{runes("r"), runes("on purpose, ok"), {Type: tea.KeyCtrlY}},
+			notice:      "posted",
+			wantReplies: []string{"/repos/o/shop/pulls/7/comments/21/replies on purpose, ok"},
+		},
+		{
+			name:         "tab then ctrl+y replies and resolves",
+			keys:         []tea.KeyMsg{runes("r"), {Type: tea.KeyTab}, runes("thanks"), {Type: tea.KeyCtrlY}},
+			notice:       "replied and resolved the thread on shop.go:14",
+			wantReplies:  []string{"/repos/o/shop/pulls/7/comments/21/replies thanks"},
+			wantResolves: []string{"resolve T2"},
+		},
+		{
+			name:         "x resolves and u reopens",
+			keys:         []tea.KeyMsg{runes("x")},
+			notice:       "resolved the thread on shop.go:14 · u undo",
+			wantResolves: []string{"resolve T2"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm, gh := runThreads(t)
+
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			waitForText(t, tm, tt.notice)
+			quit(t, tm)
+
+			replies, resolves := gh.posted()
+			assert.Equal(t, tt.wantReplies, replies)
+			assert.Equal(t, tt.wantResolves, resolves)
+		})
+	}
+}
+
+func TestThreads_CursorFollowsAResolvedThread(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(runes("x"))
+	waitForText(t, tm, "resolved the thread on shop.go:14")
+	view := quit(t, tm)
+	assert.Contains(t, view, "shop.go:14 · resolved", "the cursor follows the thread into the resolved group")
+}
+
+func TestThreads_UndoResolve(t *testing.T) {
+	t.Parallel()
+	tm, gh := runThreads(t)
+
+	tm.Send(runes("x"))
+	waitForText(t, tm, "resolved the thread on shop.go:14")
+	tm.Send(runes("u"))
+	waitForText(t, tm, "reopened the thread on shop.go:14")
+	view := quit(t, tm)
+
+	_, resolves := gh.posted()
+	assert.Equal(t, []string{"resolve T2", "reopen T2"}, resolves)
+	assert.Contains(t, view, "2 open · 1 resolved")
+}
+
+func TestThreads_Filter(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(runes("f"))
+	waitForText(t, tm, "showing open")
+	view := quit(t, tm)
+
+	assert.NotContains(t, view, "resolved (1)")
+	assert.Contains(t, view, "open (2)")
+}
+
+func TestThreads_OpensAnOutdatedThreadAtItsFile(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(runes("j"))
+	waitForText(t, tm, "old.go · open · outdated")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "the thread is outdated")
+	quit(t, tm)
+}
+
+// With two threads on a line, r in the diff asks which one it answers.
+func TestThreads_PicksAmongThreadsOnALine(t *testing.T) {
+	t.Parallel()
+	tm, gh := runPull(t, &fakeGitHub{extra: `{"id": "T4", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
+		"comments": {"nodes": [{"databaseId": 41, "author": {"login": "dan"}, "body": "and negative sums?", "createdAt": "2030-01-01T13:00:00Z"}]}}`})
+	tm.Send(runes("q"))
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(runes("]t"))
+	tm.Send(runes("x"))
+	waitForText(t, tm, "which thread?")
+	tm.Send(runes("negative"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "resolved the thread on shop.go:14")
+	quit(t, tm)
+
+	_, resolves := gh.posted()
+	assert.Equal(t, []string{"resolve T4"}, resolves)
+}

@@ -258,6 +258,7 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 		r.view = viewSend
 	case "T":
 		r.view = viewThreads
+		return r.showThreads(a)
 	case "C":
 		r.view = viewCommits
 		return a.loadCommits()

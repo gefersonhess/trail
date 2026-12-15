@@ -187,7 +187,9 @@ func (a *App) statusKeys() [][2]string {
 			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"a", "ask the ai"}, {"i", "question"}, {"N", "note"}, {"?", "keys"}}
 		case viewPath:
 			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
-		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+		case viewThreads:
+			return [][2]string{{"r", "reply"}, {"x", "resolve"}, {"u", "undo"}, {"f", "filter"}, {"-", "back"}, {"?", "keys"}}
+		case viewSend, viewCommits, viewMap, viewUnset:
 			return [][2]string{{"⏎", "open"}, {"-", "back"}, {"?", "keys"}}
 		}
 	}
@@ -356,7 +358,15 @@ func (a *App) helpLines() []string {
 				{"v", "verdict"}, {"b", "overall comment"}, {"space", "include a comment or not"}, {"d", "delete"},
 				{"⏎", "go to the comment"}, {"y", "copy as markdown"}, {"S", "send to GitHub"},
 			})
-		case viewThreads, viewCommits, viewMap, viewUnset:
+		case viewThreads:
+			section("review threads", [][2]string{
+				{"j k  gg G", "move"}, {"ctrl+d ctrl+u", "scroll the conversation"},
+				{"⏎", "open the thread at its line; an outdated one at its file"},
+				{"r", "reply: ctrl+s keeps it for the review, ctrl+y posts it now, tab resolves it too"},
+				{"x  u", "resolve or reopen the thread, undo that"}, {"f", "all, open or resolved threads"},
+				{"o", "open the pull request on GitHub"}, {"-", "back to the overview"},
+			})
+		case viewCommits, viewMap, viewUnset:
 		}
 	}
 	for _, draw := range sections {
