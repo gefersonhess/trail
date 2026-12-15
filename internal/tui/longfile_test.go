@@ -237,7 +237,7 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 // The function being reviewed marks the calls ]] enters: each call into a
 // step of the path underlined, the cursor's line naming them in the order
 // they are made, ]] for the first and 2]] for the second, and ]s the next
-// step, C, where F calls it.
+// step, C, where F calls it, alone on that line.
 func TestPathView_EnterHints(t *testing.T) {
 	t.Parallel()
 	off := false
@@ -250,6 +250,7 @@ func TestPathView_EnterHints(t *testing.T) {
 	}{
 		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  2]] G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
 		{name: "the next step where it is called", want: []string{"]s C"}},
+		{name: "the next step's line, without ]]", keys: []tea.KeyMsg{runes("6"), runes("j")}, want: []string{"]s C"}, notWant: []string{"]] C"}},
 		{name: "one call on the line", keys: []tea.KeyMsg{runes("1"), runes("1"), runes("j")}, want: []string{"]] G"}, notWant: []string{"2]]"}},
 		{name: "off in settings", review: config.Review{JumpHints: &off}, keys: []tea.KeyMsg{runes("j")}, notWant: []string{"]] H", "]s G"}},
 	}
