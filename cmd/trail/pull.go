@@ -92,8 +92,8 @@ func parseRemote(remote string) (host, repo string, err error) {
 	return host, repo, nil
 }
 
-// pullReview turns a pull request into what to review: fetched from origin,
-// its base branch against its head ref.
+// pullReview turns a pull request into what to review: the commits GitHub
+// compares, fetched from origin.
 func pullReview(ctx context.Context, gh *forge.Client, ref tui.PullRef, repoDir string) (*tui.Review, error) {
 	host, repo, err := origin(ctx, repoDir)
 	if err != nil {
@@ -107,6 +107,6 @@ func pullReview(ctx context.Context, gh *forge.Client, ref tui.PullRef, repoDir 
 		return nil, fmt.Errorf("reading the pull request: %w", err)
 	}
 	return &tui.Review{
-		Repo: repoDir, Fetch: "origin", Base: p.BaseRef, Head: fmt.Sprintf("refs/pull/%d/head", ref.Number), Pull: &ref,
+		Repo: repoDir, Fetch: "origin", Base: p.BaseSHA, Head: p.HeadSHA, Pull: &ref,
 	}, nil
 }

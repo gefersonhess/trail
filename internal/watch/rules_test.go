@@ -23,7 +23,7 @@ func at(hour int) time.Time {
 // commits.
 func base() forge.PullRequest {
 	return forge.PullRequest{
-		Number: 412, Title: "Store user emails on signup", Author: "marta", HeadSHA: "c2",
+		Number: 412, Title: "Store user emails on signup", Author: "marta", BaseSHA: "b1", HeadSHA: "c2",
 		Commits: []forge.Commit{{SHA: "c1", Subject: "Add email"}, {SHA: "c2", Subject: "Backfill emails"}},
 		Events:  []forge.RequestEvent{{Actor: "marta", Reviewer: me, CreatedAt: at(9)}},
 	}
@@ -208,6 +208,7 @@ func TestClassify_KeepsWhatTheResumeCardShows(t *testing.T) {
 	got, ok := watch.Classify("h", "o/r", me, config.WatchAll, p, watch.Seen{})
 
 	require.True(t, ok)
+	assert.Equal(t, "b1", got.BaseSHA, "the review opens at the commits GitHub compares")
 	assert.Equal(t, "success", got.Checks)
 	assert.Equal(t, []string{"#918"}, got.Issues)
 	assert.Equal(t, 1, got.Approvals)

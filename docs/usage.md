@@ -46,6 +46,11 @@ there are no paths: the review says why and still lists the files
 | `trail watch status` | When each host was last polled, and the inbox's counts |
 | `trail watch install` | Installs `trail watch run` as a user service (systemd or launchd) |
 
+A pull request's review is always its base commit against its head commit,
+as GitHub has them, so it shows what GitHub's own diff shows. From the inbox
+those are the commits trail watch last read; a commit the clone doesn't have
+yet is fetched first.
+
 Files trail keeps:
 
 - `$XDG_CONFIG_HOME/trail/config.toml`: hosts, repositories and settings. The

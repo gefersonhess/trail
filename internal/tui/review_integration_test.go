@@ -163,6 +163,40 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	assert.False(t, asked, "the host doesn't allow AI, so the agent never ran")
 }
 
+// A pull request opens at the commits GitHub names, not at a clone's pull
+// request ref that trail watch hasn't fetched again since the branch moved.
+func TestInbox_OpensAPullRequestAtItsCommits(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	bare := filepath.Join(t.TempDir(), "shop.git")
+	out, err := exec.Command("git", "clone", "-q", "--bare", repo, bare).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	out, err = exec.Command("git", "-C", bare, "update-ref", "refs/pull/7/head", "main").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	out, err = exec.Command("git", "-C", bare, "rev-parse", "main", "feature").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	shas := strings.Fields(string(out))
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
+		{Number: 7, Title: "Tax", BaseRef: "main", BaseSHA: shas[0], HeadSHA: shas[1], Section: store.SectionRequested},
+	}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		ClonePath: func(host, repo string) string { return bare },
+	})
+	waitForText(t, tm, "review requested")
+
+	tm.Send(runes("l"))
+	waitForText(t, tm, "Tax")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "R from the start")
+	tm.Send(runes("R"))
+	waitForText(t, tm, "1 path through the change")
+	quit(t, tm)
+}
+
 // Coming back to a review opens its resume card: the note, the commits since
 // the last review, and what the change does to the public API; r then lists
 // only what changed since.
