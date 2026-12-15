@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -31,7 +32,8 @@ const longFileLines = 2000
 // longFileServer answers like trail-server for one review of one Go file
 // of longFileLines lines with a change every 40 lines, and one path through
 // the function F in its middle into G and H, which F calls on line 1000
-// and G again on line 1010.
+// and G again on line 1010, and the unchanged C, which F calls on line 1005
+// and which calls G too.
 func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 	t.Helper()
 	defer func() { assert.NoError(t, out.Close()) }()
@@ -56,7 +58,8 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 	require.NoError(t, err)
 	node := `{"id":"go:big.F","short":"F","package":"big","kind":"function","status":"changed","path":"big.go","lines":[980,1020],"baseLines":[980,1020],"hunks":["h1"],"test":false},` +
 		`{"id":"go:big.G","short":"G","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1030,1050],"baseLines":[1030,1050],"hunks":["h2"],"test":false},` +
-		`{"id":"go:big.H","short":"H","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1070,1090],"baseLines":[1070,1090],"hunks":["h3"],"test":false}`
+		`{"id":"go:big.H","short":"H","package":"big","kind":"function","status":"changed","path":"big.go","lines":[1070,1090],"baseLines":[1070,1090],"hunks":["h3"],"test":false},` +
+		`{"id":"go:big.C","short":"C","package":"big","kind":"function","status":"context","path":"big.go","lines":[1100,1110],"hunks":[],"test":false}`
 	lines := bufio.NewScanner(in)
 	for lines.Scan() {
 		var req struct {
@@ -77,9 +80,11 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 				`{"id":"h3","path":"big.go","old":{"start":1080,"count":1},"new":{"start":1080,"count":1}}],"nodes":[%s],"ignored":[]}}`, req.ID, node))
 			reply(t, out, `{"jsonrpc":"2.0","method":"review/paths","params":{"review":"r1","final":true,"nodes":[],`+
 				`"paths":[{"id":"p1","entries":["go:big.F"],"changes":["go:big.F","go:big.G","go:big.H"],`+
-				`"rows":[{"node":"go:big.F","depth":0,"join":false},{"node":"go:big.G","depth":1,"join":false},{"node":"go:big.H","depth":1,"join":false}],`+
+				`"rows":[{"node":"go:big.F","depth":0,"join":false},{"node":"go:big.C","depth":1,"join":false},{"node":"go:big.G","depth":2,"join":false},{"node":"go:big.H","depth":1,"join":false}],`+
 				`"edges":[{"from":"go:big.F","to":"go:big.G","kind":"call","lines":[1000,1010],"status":"added"},`+
-				`{"from":"go:big.F","to":"go:big.H","kind":"call","lines":[1000],"status":"added"}],"truncated":false,"tests":[],"untested":[]}]}}`)
+				`{"from":"go:big.F","to":"go:big.H","kind":"call","lines":[1000],"status":"added"},`+
+				`{"from":"go:big.F","to":"go:big.C","kind":"call","lines":[1005],"status":"unchanged"},`+
+				`{"from":"go:big.C","to":"go:big.G","kind":"call","lines":[1105],"status":"unchanged"}],"truncated":false,"tests":[],"untested":[]}]}}`)
 		case "review/fileDiff":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, req.ID, diff))
 		default:
@@ -232,7 +237,7 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 // The function being reviewed marks the calls ]] enters: each call into a
 // step of the path underlined, the cursor's line naming them in the order
 // they are made, ]] for the first and 2]] for the second, and ]s the next
-// step where F calls it.
+// step, C, where F calls it.
 func TestPathView_EnterHints(t *testing.T) {
 	t.Parallel()
 	off := false
@@ -244,7 +249,7 @@ func TestPathView_EnterHints(t *testing.T) {
 		notWant []string
 	}{
 		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  2]] G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
-		{name: "the next step where it is called", want: []string{"]s G"}},
+		{name: "the next step where it is called", want: []string{"]s C"}},
 		{name: "one call on the line", keys: []tea.KeyMsg{runes("1"), runes("1"), runes("j")}, want: []string{"]] G"}, notWant: []string{"2]]"}},
 		{name: "off in settings", review: config.Review{JumpHints: &off}, keys: []tea.KeyMsg{runes("j")}, notWant: []string{"]] H", "]s G"}},
 	}
@@ -284,7 +289,7 @@ func TestPathView_Follow(t *testing.T) {
 		want string
 	}{
 		{name: "the first call", keys: []tea.KeyMsg{runes("j"), runes("]"), runes("]")}, want: "F › H"},
-		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › G"},
+		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › C › G"},
 		{name: "past the line's calls", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("]"), runes("]")}, want: "this line makes 2 calls into the path"},
 		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  2]] G"},
 		{name: "then into it", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]"), runes("]"), runes("]")}, want: "F › H"},
@@ -296,6 +301,47 @@ func TestPathView_Follow(t *testing.T) {
 			view := ansi.Strip(openLongFile(t, config.Review{}, tt.keys...).View())
 
 			assert.Contains(t, view, tt.want)
+		})
+	}
+}
+
+// The graph's tree takes a column a level, the branch against the function's
+// mark; the route from the path's entry to the current step is in the info
+// colour, and a function the change didn't touch fades like code outside the
+// step.
+func TestPathView_GraphTree(t *testing.T) {
+	t.Parallel()
+	const (
+		info  = "38;2;58;155;224;" // solarized-dark info
+		faded = "38;2;69;100;107;" // solarized-dark dim-text
+	)
+	branch := func(colour, glyph string) *regexp.Regexp {
+		return regexp.MustCompile(`\x1b\[` + colour + `[0-9;]*m` + glyph)
+	}
+	tests := []struct {
+		name string
+		keys []tea.KeyMsg
+		// onRoute says, for C's, G's and H's rows, whether its branch is on
+		// the route.
+		onRoute [3]bool
+	}{
+		{name: "on the entry"},
+		{name: "two levels down", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("]"), runes("s")}, onRoute: [3]bool{true, true, false}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lines := strings.Split(openLongFile(t, config.Review{}, tt.keys...).View(), "\n")
+			rows := map[string]string{"C": lines[5], "G": lines[6], "H": lines[7]}
+
+			assert.Regexp(t, `├. C`, ansi.Strip(rows["C"]))
+			assert.Regexp(t, `│└. G`, ansi.Strip(rows["G"]))
+			assert.Regexp(t, `└. H`, ansi.Strip(rows["H"]))
+			assert.Regexp(t, `\x1b\[`+faded+`[0-9;]*mC\x1b`, rows["C"], "C, unchanged, fades")
+			for i, glyph := range []struct{ row, glyph string }{{"C", "├"}, {"G", "└"}, {"H", "└"}} {
+				on := branch(info, glyph.glyph).MatchString(rows[glyph.row])
+				assert.Equal(t, tt.onRoute[i], on, "%s's %s on the route", glyph.row, glyph.glyph)
+			}
 		})
 	}
 }
