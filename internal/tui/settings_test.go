@@ -63,6 +63,35 @@ func TestSettings_WritesTheConfig(t *testing.T) {
 	assert.Equal(t, []string{"vendor", "*.pb.go"}, got.Review.Ignore)
 }
 
+// Line tint starts off, and the settings screen turns it on in config.toml.
+func TestSettings_LineTint(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, config.Save(path, config.Config{}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
+
+	tm.Send(runes("3"))
+	waitForText(t, tm, "no hosts yet")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
+	waitForText(t, tm, "categories  j k category")
+	tm.Send(runes("G"))
+	tm.Send(runes("k"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "tint changed lines")
+	for range 3 {
+		tm.Send(runes("j"))
+	}
+	waitForText(t, tm, "tint changed lines: [OFF] · ON")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "tint changed lines: OFF · [ON]")
+	quit(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	require.NotNil(t, got.Review.LineTint)
+	assert.True(t, *got.Review.LineTint)
+}
+
 func TestSettings_AddsAHost(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "trail", "config.toml")

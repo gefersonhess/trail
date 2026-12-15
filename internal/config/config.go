@@ -89,11 +89,14 @@ type Graph struct {
 }
 
 type Review struct {
-	Layout        Layout   `toml:"layout,omitempty"`
-	FoldUnchanged *bool    `toml:"fold_unchanged,omitempty"`
-	SeenOnScroll  *bool    `toml:"seen_on_scroll,omitempty"`
-	CommentKind   string   `toml:"comment_kind,omitempty"`
-	Ignore        []string `toml:"ignore,omitempty"`
+	Layout        Layout `toml:"layout,omitempty"`
+	FoldUnchanged *bool  `toml:"fold_unchanged,omitempty"`
+	SeenOnScroll  *bool  `toml:"seen_on_scroll,omitempty"`
+	// LineTint draws a changed line on a red or green background, not only
+	// its changed tokens. Off unless the config says so.
+	LineTint    *bool    `toml:"line_tint,omitempty"`
+	CommentKind string   `toml:"comment_kind,omitempty"`
+	Ignore      []string `toml:"ignore,omitempty"`
 }
 
 type Host struct {

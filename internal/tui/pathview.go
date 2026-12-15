@@ -212,6 +212,11 @@ func (a *App) seenOnScroll() bool {
 	return true
 }
 
+func (a *App) lineTint() bool {
+	f := a.opts.Config.Review.LineTint
+	return f != nil && *f
+}
+
 func (pv *pathView) firstChange(a *App, r *review) {
 	defer pv.center(a, r)
 	lines := r.lines(a)
@@ -643,9 +648,9 @@ func (r *review) chain() string {
 	return strings.Join(names, " › ")
 }
 
-// renderLine draws one diff line w cells wide. An added or deleted line sits
-// on a green or red background, its changed tokens in a stronger colour, and
-// gets + or - only when it has some; lines outside the step's function fade
+// renderLine draws one diff line w cells wide. An added or deleted line has
+// its changed tokens in green or red, sits on a tinted background when
+// review.line_tint asks for it, and gets + or - only when it has some; lines outside the step's function fade
 // into the background, their changes too. The unified view numbers both
 // sides, a side-by-side half its own.
 func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, split bool, w int) string {
@@ -656,7 +661,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		base = s.selected
 	case cursor:
 		base = s.cursor
-	case l.dim:
+	case l.dim || !a.lineTint():
 	case l.kind == lineAdd:
 		base = base.Background(s.p.AddSoft)
 	case l.kind == lineDel:
