@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,6 +42,56 @@ func buildAndRun(m *testing.M) int {
 		return 1
 	}
 	return m.Run()
+}
+
+// The service trail watch install writes starts trail through the user's
+// login shell, so a token_env variable the shell's startup files export, even
+// as $(gh auth token), reaches it although the service manager passes none.
+func TestWatchInstall_ServiceSeesTheShellsVariables(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(home, ".profile"), []byte("export ACME_TEST_PAT=$(echo from-the-shell)\n"), 0o600))
+	install := exec.Command(binary, "watch", "install")
+	install.Env = append(os.Environ(), "HOME="+home, "SHELL=/bin/sh")
+	out, err := install.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	args := serviceCommand(t, home)
+	require.Equal(t, []string{"/bin/sh", "-l", "-i", "-c", `exec "$0" watch run`, binary}, args)
+
+	probe := exec.Command(args[0], args[1], args[2], args[3], `echo "$ACME_TEST_PAT"`, args[5])
+	probe.Env = []string{"HOME=" + home}
+	got, err := probe.Output()
+
+	require.NoError(t, err)
+	assert.Equal(t, "from-the-shell\n", string(got))
+}
+
+// serviceCommand reads the program and arguments out of the installed launchd
+// plist or systemd unit.
+func serviceCommand(t *testing.T, home string) []string {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		data, err := os.ReadFile(filepath.Join(home, "Library", "LaunchAgents", "dev.trail.watch.plist"))
+		require.NoError(t, err)
+		var args []string
+		for _, m := range regexp.MustCompile(`<string>([^<]*)</string>`).FindAllStringSubmatch(string(data), -1)[1:] {
+			args = append(args, html.UnescapeString(m[1]))
+		}
+		return args
+	}
+	data, err := os.ReadFile(filepath.Join(home, ".config", "systemd", "user", "trail-watch.service"))
+	require.NoError(t, err)
+	line := regexp.MustCompile(`(?m)^ExecStart=(.*)$`).FindStringSubmatch(string(data))
+	require.NotNil(t, line)
+	var args []string
+	for _, m := range regexp.MustCompile(`"((?:[^"\\]|\\.)*)"|(\S+)`).FindAllStringSubmatch(line[1], -1) {
+		if m[2] != "" {
+			args = append(args, m[2])
+			continue
+		}
+		args = append(args, strings.NewReplacer(`\"`, `"`, `\\`, `\`, `$$`, `$`).Replace(m[1]))
+	}
+	return args
 }
 
 // The cases that end before the app takes over the terminal.

@@ -76,8 +76,9 @@ For each host, trail asks for a token in one of three ways:
   `token_env = "ACME_GITHUB_PAT"`. trail reads it once when it starts and
   removes it from its own environment, so git, the language servers, the AI
   agent and your editor don't inherit it. `trail watch install`'s service
-  doesn't see your shell's variables: set the variable in the service's
-  environment, or use `gh` or `keychain` for that host.
+  starts trail through your login shell (`$SHELL -l -i`), so a variable your
+  shell's startup files export reaches it, even one set from
+  `$(gh auth token)`. Run `trail watch install` again after changing shells.
 
 The token reads pull requests, their threads and code, and posts your reviews
 and replies. A fine-grained token needs Pull requests read and write,
