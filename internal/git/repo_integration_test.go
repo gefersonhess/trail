@@ -274,6 +274,39 @@ func TestReadFile(t *testing.T) {
 	}
 }
 
+// Generated reads linguist-generated from .gitattributes at a commit, not
+// from the working tree, so it works in a bare clone and for any commit.
+func TestGenerated(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.write(".gitattributes", "db/gen/** linguist-generated=true\n*.pb.go linguist-generated\nkeep.pb.go -linguist-generated\n")
+	f.write("a.txt", "a\n")
+	before := f.commit("attributes")
+	f.write(".gitattributes", "")
+	after := f.commit("no attributes")
+	repo := f.open(context.Background())
+	paths := []string{"db/gen/q.go", "db/q.sql", "api/x.pb.go", "keep.pb.go", "dir with space/a b.go"}
+
+	tests := []struct {
+		name string
+		at   core.Commit
+		want map[string]bool
+	}{
+		{name: "marked", at: before, want: map[string]bool{"db/gen/q.go": true, "api/x.pb.go": true}},
+		{name: "unmarked at a later commit", at: after, want: map[string]bool{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := repo.Generated(context.Background(), tt.at, paths)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
 func TestInheritedGitVariablesAreIgnored(t *testing.T) {
 	other := newFixture(t)
 	other.commit("elsewhere")

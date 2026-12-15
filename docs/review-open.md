@@ -64,6 +64,8 @@ git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager rev-parse --v
 git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager rev-parse --verify --quiet --end-of-options feature^{commit}
 git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager merge-base --end-of-options 7a2edba5aea03cbdd6d42c1f87b1926d8f590912 5016222d3830a135b54fd815218dcfb029a8491f
 git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager diff --no-color --no-ext-diff --no-textconv --no-relative --submodule=short -U0 -M --src-prefix=a/ --dst-prefix=b/ --end-of-options 400d44999d9662f3e87bd39fe57234c1085c67ff 5016222d3830a135b54fd815218dcfb029a8491f
+git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager check-attr -z --stdin --source=5016222d3830a135b54fd815218dcfb029a8491f linguist-generated
+git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager cat-file blob 5016222d3830a135b54fd815218dcfb029a8491f:internal/api/users.go
 git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager cat-file blob 400d44999d9662f3e87bd39fe57234c1085c67ff:internal/api/users.go
 git -C /home/claude/scratch/shop -c core.quotePath=true --no-pager cat-file blob 5016222d3830a135b54fd815218dcfb029a8491f:internal/api/users.go
 ```
@@ -83,7 +85,12 @@ What each one is for:
    [why the merge base](#why-the-merge-base).
 4. **`diff`** from the merge base to the head, with the flags explained in
    [diff.md](diff.md#the-command).
-5. **`cat-file blob`**, twice per Go file: the merge base at the old path and
+5. **`check-attr`** and a **`cat-file blob`** of each Go file at the head
+   find generated files, which are left out like ignored ones: those
+   `.gitattributes` at the head marks `linguist-generated`, and Go files whose
+   header says `// Code generated ... DO NOT EDIT.`. The paths go on stdin,
+   so none reaches the command line. This repository has neither.
+6. **`cat-file blob`**, twice per Go file: the merge base at the old path and
    the head at the new one. These are the two versions the changed functions
    are found in. `README.md` isn't read, since no language claims it, and
    `vendor/lib/lib.go` isn't read either, since it's ignored.
