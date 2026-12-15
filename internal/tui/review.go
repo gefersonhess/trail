@@ -280,23 +280,40 @@ func (a *App) save() tea.Cmd {
 	})
 }
 
-// loadDiff asks for a file's diff once.
+// loadDiff asks for a file's diff once. A file outside the diff, which a
+// context step can be in, comes as its head lines, all unchanged.
 func (a *App) loadDiff(path string) tea.Cmd {
 	r := a.review
 	if r.opened == nil || r.diffs[path] != nil || r.loading[path] {
 		return nil
 	}
-	f, ok := r.files[path]
-	if !ok || f.Binary {
+	f, changed := r.files[path]
+	if changed && f.Binary {
 		return nil
 	}
 	r.loading[path] = true
 	id := r.opened.Review
+	if !changed {
+		return a.do(func(ctx context.Context) tea.Msg {
+			var res protocol.FileResult
+			err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": protocol.SideHead, "path": path}, &res)
+			return diffMsg{path: path, result: unchanged(res.Lines), err: err}
+		})
+	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.FileDiffResult
 		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": id, "path": path}, &result)
 		return diffMsg{path: path, result: result, err: err}
 	})
+}
+
+// unchanged is a file's lines as a diff with nothing in it.
+func unchanged(lines []string) protocol.FileDiffResult {
+	rows := make([]protocol.DiffRow, len(lines))
+	for i := range lines {
+		rows[i] = protocol.DiffRow{Old: i + 1, New: i + 1}
+	}
+	return protocol.FileDiffResult{Engine: protocol.EngineLine, OldLines: lines, NewLines: lines, Rows: rows}
 }
 
 func (a *App) loadCommits() tea.Cmd {
