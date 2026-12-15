@@ -487,10 +487,17 @@ func (r *review) graph(a *App, o graphOptions) ([]string, []graphRef) {
 			rows = append(rows, row)
 			rowIdx = append(rowIdx, c.at)
 		}
+		current := -1
+		for k, ri := range rowIdx {
+			if o.current.path == pi && o.current.row == ri {
+				current = k
+			}
+		}
+		onRoute := route(rows, current)
 		for k := range rows {
 			ri := rowIdx[k]
-			active := o.current.path == pi && o.current.row == ri
-			line := r.drawRow(a, rows, k, added, breaking, indent, active, pick == o.cursor)
+			active := k == current
+			line := r.drawRow(a, rows, k, added, breaking, indent, onRoute, active, pick == o.cursor)
 			lines, refs = append(lines, line), append(refs, graphRef{path: pi, row: ri})
 			pick++
 		}
@@ -524,36 +531,47 @@ func addedEdges(p protocol.Path) map[[2]string]bool {
 	return added
 }
 
-func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]string]bool, breaking map[string]bool, indent string, active, cursor bool) string {
+func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]string]bool, breaking map[string]bool, indent string, route map[int]bool, active, cursor bool) string {
 	s := a.styles
 	row := rows[at]
 	n := r.nodes[row.Node]
+	faded := s.body.Foreground(s.p.DimText)
+	onRoute := s.body.Foreground(s.p.Info)
 	line := ""
 	if indent != "" {
 		line = s.body.Render(indent)
 	}
 	if row.Depth > 0 {
 		for d := 1; d < row.Depth; d++ {
-			if hasNextSibling(rows, at, d) {
-				line += s.muted.Render("│ ")
-			} else {
-				line += s.body.Render("  ")
+			next := nextSibling(rows, at, d)
+			switch {
+			case next >= 0 && route[next]:
+				line += onRoute.Render("│")
+			case next >= 0:
+				line += s.muted.Render("│")
+			default:
+				line += s.body.Render(" ")
 			}
 		}
-		branch := "├─"
-		if !hasNextSibling(rows, at, row.Depth) {
-			branch = "└─"
+		branch := "├"
+		if nextSibling(rows, at, row.Depth) < 0 {
+			branch = "└"
 		}
 		if row.Join {
-			branch = strings.ReplaceAll(branch, "─", "┄")
+			branch = "┆"
 		}
 		edgeStyle := s.muted
-		if added[[2]string{parentNode(rows, at), row.Node}] {
+		switch {
+		case route[at]:
+			edgeStyle = onRoute
+		case added[[2]string{parentNode(rows, at), row.Node}]:
 			edgeStyle = s.ok
+		case n.Status == protocol.NodeContext:
+			edgeStyle = faded
 		}
 		line += edgeStyle.Render(branch)
 	}
-	mark, markStyle := "◇", s.muted
+	mark, markStyle := "◇", faded
 	if n.Status != protocol.NodeContext {
 		if r.seen(n) {
 			mark, markStyle = "●", s.ok
@@ -564,7 +582,7 @@ func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]strin
 	if active {
 		mark = "▶"
 	}
-	nameStyle := s.muted
+	nameStyle := faded
 	switch n.Status {
 	case protocol.NodeAdded:
 		nameStyle = s.ok
@@ -583,7 +601,7 @@ func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]strin
 	case active:
 		line += s.activeRow.Render(mark + " " + n.Short)
 	default:
-		line += markStyle.Render(mark+" ") + nameStyle.Render(n.Short)
+		line += markStyle.Render(mark) + s.body.Render(" ") + nameStyle.Render(n.Short)
 	}
 	if newSince(n.Since) {
 		line += s.accentBold.Render("  ● since")
@@ -591,16 +609,36 @@ func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]strin
 	return line
 }
 
-func hasNextSibling(rows []protocol.Row, from, depth int) bool {
+// nextSibling is the next row at depth under the same parent as the row at
+// from, or -1 when it is the last.
+func nextSibling(rows []protocol.Row, from, depth int) int {
 	for i := from + 1; i < len(rows); i++ {
 		if rows[i].Depth < depth {
-			return false
+			return -1
 		}
 		if rows[i].Depth == depth {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+// route are the rows from a tree's root down to the row at, at included: the
+// branches the graph draws in the info colour.
+func route(rows []protocol.Row, at int) map[int]bool {
+	out := map[int]bool{}
+	if at < 0 || at >= len(rows) {
+		return out
+	}
+	out[at] = true
+	depth := rows[at].Depth
+	for i := at - 1; i >= 0 && depth > 0; i-- {
+		if rows[i].Depth < depth {
+			out[i] = true
+			depth = rows[i].Depth
+		}
+	}
+	return out
 }
 
 func parentNode(rows []protocol.Row, at int) string {

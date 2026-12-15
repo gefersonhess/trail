@@ -480,7 +480,7 @@ func (r *review) itemLine(a *App, it item, current bool, w int) string {
 		if len(rows) == 0 {
 			return ""
 		}
-		return r.drawRow(a, rows, at, addedEdges(p), r.breakingNodes(), "    ", false, current)
+		return r.drawRow(a, rows, at, addedEdges(p), r.breakingNodes(), "    ", nil, false, current)
 	case itemFiles:
 		names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 		var n int

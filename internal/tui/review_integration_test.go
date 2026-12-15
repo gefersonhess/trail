@@ -315,7 +315,7 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
-	waitForText(t, tm, "└─○ Total")
+	waitForText(t, tm, "└○ Total")
 	tm.Send(runes("z"))
 	tm.Send(runes("a"))
 	waitForText(t, tm, "▸ 1  Total · 1 change")
@@ -323,7 +323,7 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 
 	assert.Contains(t, view, "▸ 1  Total · 1 change")
 	assert.NotContains(t, view, "◇ Checkout", "a folded path hides its tree")
-	assert.NotContains(t, view, "└─○ Total", "a folded path hides its tree")
+	assert.NotContains(t, view, "└○ Total", "a folded path hides its tree")
 }
 
 // A step shows its whole file the way difftastic lined it up: Checkout,
