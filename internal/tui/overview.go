@@ -154,11 +154,8 @@ func boxOf(it item) string {
 // paths first.
 func (r *review) overviewPanes() []pane {
 	panes := []pane{{name: "paths", row: 1, col: 0, keys: [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"mr", "mark reviewed"}, {"gs", "only since"}}}}
-	if len(r.attention()) > 0 {
-		panes = append(panes, pane{name: "needs your attention", row: 0, col: 0, keys: [][2]string{{"T", "threads"}}})
-	}
 	if len(r.openFindings()) > 0 {
-		panes = append(panes, pane{name: "ai", row: 0, col: 1, keys: [][2]string{{"⏎", "the findings on the card"}}})
+		panes = append(panes, pane{name: "ai", row: 0, col: 0, keys: [][2]string{{"⏎", "the findings on the card"}}})
 	}
 	has := map[string]bool{}
 	for _, it := range r.items() {
@@ -204,10 +201,6 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 		r.within(items, focus.name, 0, false)
 	}
 	switch focus.name {
-	case "needs your attention":
-		if cmd == "enter" {
-			cmd = "T"
-		}
 	case "ai":
 		if cmd == "enter" {
 			r.view = viewResume
@@ -370,20 +363,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 		return nil
 	}
 	var top [][]string
-	attention := r.attention()
 	findings := r.openFindings()
-	left, aw := w, w
-	if len(findings) > 0 && len(attention) > 0 && w >= narrowBelow {
-		cols := split(w, 2, 3, 2)
-		left, aw = cols[0], cols[1]
-	}
-	if len(attention) > 0 {
-		var rows []string
-		for _, l := range attention {
-			rows = append(rows, wrapIn(s.warn, l, left-4)...)
-		}
-		top = append(top, a.render(box{title: "needs your attention", tone: toneAttention, rows: rows, keys: keys("needs your attention")}, left, st("needs your attention")))
-	}
 	if len(findings) > 0 {
 		var rows []string
 		for _, f := range findings[:min(len(findings), 3)] {
@@ -397,7 +377,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 			}
 			rows = append(rows, style.Bold(true).Render(mark+" ")+s.body.Render(f.Text))
 		}
-		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, aw, st("ai")))
+		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, w, st("ai")))
 	}
 	lines = append(lines, a.besideOrStacked(w, top...)...)
 	items := r.items()
