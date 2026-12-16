@@ -257,3 +257,28 @@ func TestSettings_ValuesLineUp(t *testing.T) {
 	assert.Equal(t, watch["strat/kms-lite"], watch["plz/cmk"], view)
 	assert.NotContains(t, view, "N notify", "keys go in the box's edge, not in the rows")
 }
+
+// D on a repository leaves its draft pull requests out, and again lists
+// them.
+func TestSettings_Drafts(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.Config{Hosts: []config.Host{{Name: "github.acme.internal", Repos: []config.Repo{{Name: "accounts/api"}}}}}
+	require.NoError(t, config.Save(path, cfg))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
+
+	tm.Send(runes("3"))
+	waitForText(t, tm, "check every")
+	tm.Send(runes("G"))
+	tm.Send(runes("k"))
+	waitForText(t, tm, "D drafts listed or left out")
+	tm.Send(runes("D"))
+	waitForText(t, tm, "accounts/api  all    no")
+	quit(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	require.Len(t, got.Hosts, 1)
+	require.Len(t, got.Hosts[0].Repos, 1)
+	assert.False(t, got.Hosts[0].Repos[0].ListsDrafts())
+}

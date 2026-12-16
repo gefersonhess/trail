@@ -144,6 +144,9 @@ type Repo struct {
 	Name   string   `toml:"name"`
 	Watch  Watch    `toml:"watch,omitempty"`
 	Notify []Notify `toml:"notify,omitempty"`
+	// Drafts lists the repository's draft pull requests. On unless the
+	// config says otherwise.
+	Drafts *bool `toml:"drafts,omitempty"`
 }
 
 // Duration is a time.Duration written as "2m" or "90s".
@@ -334,6 +337,11 @@ func (r Repo) WatchWhat() Watch {
 		return WatchAll
 	}
 	return r.Watch
+}
+
+// ListsDrafts reports whether r's draft pull requests are followed.
+func (r Repo) ListsDrafts() bool {
+	return r.Drafts == nil || *r.Drafts
 }
 
 // Notifies reports whether r's config asks for n. With none listed, every

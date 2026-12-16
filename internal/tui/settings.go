@@ -189,7 +189,7 @@ var settingsPanes = []pane{
 	{name: "categories", row: 0, col: 0, keys: [][2]string{{"j k", "category"}, {"⏎", "open"}}},
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "a", "d", "h", "l", "esc"}
+var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l", "esc"}
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
@@ -353,6 +353,8 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			} else {
 				r.Watch = config.WatchInvolved
 			}
+		case "D":
+			r.Drafts = toggled(r.ListsDrafts())
 		case "N":
 			i := slices.IndexFunc(notifyChoices, func(n []config.Notify) bool { return slices.Equal(n, r.Notify) })
 			r.Notify = notifyChoices[(i+1)%len(notifyChoices)]
@@ -675,9 +677,9 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			labelW = max(labelW, lipgloss.Width(label))
 		}
 	}
-	// The repository's column is the flex one: watch and notify keep their
+	// The repository's column is the flex one: the others keep their
 	// width, and a long owner/name gives way keeping its end.
-	header := []string{"repository", "watch", "notify"}
+	header := []string{"repository", "watch", "drafts", "notify"}
 	cells := append([][]string{header}, repoCells...)
 	widths := columns(cells, w-2, 0, 2)
 	widest := 0
@@ -752,7 +754,11 @@ func (a *App) repoCells(row settingRow) []string {
 	if r.WatchWhat() == config.WatchInvolved {
 		watch = "involved"
 	}
-	return []string{r.Name, watch, notify}
+	drafts := "yes"
+	if !r.ListsDrafts() {
+		drafts = "no"
+	}
+	return []string{r.Name, watch, drafts, notify}
 }
 
 // valueStyle colours a value by what it is: on in the ok colour, off muted.
@@ -784,7 +790,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 	}
 	switch rows[at].kind {
 	case rowRepo:
-		return [][2]string{{"w", "watch"}, {"N", "notify"}, {"a", "add"}, {"d", "remove"}}
+		return [][2]string{{"w", "watch"}, {"D", "drafts"}, {"N", "notify"}, {"a", "add"}, {"d", "remove"}}
 	case rowAddRepo, rowAddHost:
 		return [][2]string{{"⏎", "add"}}
 	case rowSignIn, rowPoll, rowHostAI:
@@ -883,7 +889,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		}
 		return []string{"OFF", "ON"}, 0, "its code never goes to the AI agent"
 	case rowRepo:
-		return nil, 0, "w all or only where you're involved · N what notifies you · d remove"
+		return nil, 0, "w all or only where you're involved · D drafts listed or left out · N what notifies you · d remove"
 	case rowAddRepo:
 		return nil, 0, "a repository on " + h.Name + ", as owner/name"
 	case rowAddHost:

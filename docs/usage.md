@@ -122,8 +122,15 @@ ai = false                 # true lets this host's code go to the AI agent
 [[host.repo]]
 name = "accounts/api"
 watch = "all"              # or "involved": only pull requests you're part of
+drafts = false             # leave draft pull requests out; default true
 notify = ["requests", "replies", "pushes"]
 ```
+
+With `drafts = false`, `trail watch` leaves the repository's draft pull
+requests out of every section, sends no notifications for them and doesn't
+count them among its open pull requests. A draft marked ready for review
+shows up on the next poll, and a pull request turned back into a draft
+leaves on the next poll.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
 
@@ -327,7 +334,8 @@ The **settings** box on the left lists the categories: each host, then
 appearance, review and ai. The box on the right shows the selected
 category's settings, with every value in one column. A host shows its sign
 in, how often it's checked and whether its code may go to the AI agent, then
-its repositories in a table, with what each watches and what notifies you.
+its repositories in a table, with what each watches, whether it lists draft
+pull requests and what notifies you.
 The host's box says when `trail watch` last polled it and how many API calls
 are left this hour.
 
@@ -343,7 +351,7 @@ current one in brackets, and what it does:
 | `⏎` `space` | Change the value: cycle or toggle it |
 | `a` | Add a repository to the host, or a host |
 | `d` | Remove the repository, or the host |
-| `w` `N` | On a repository: what to watch, what notifies you |
+| `w` `D` `N` | On a repository: what to watch, whether drafts are listed, what notifies you |
 
 In ai, **instructions** are how the review prompt opens: what you ask of
 the agent. `⏎` edits them in a text box under the boxes, starting from
