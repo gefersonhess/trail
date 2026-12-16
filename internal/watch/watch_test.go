@@ -112,9 +112,9 @@ func TestPoll(t *testing.T) {
 		},
 	}
 
-	poll, err := w.Poll(ctx, host)
+	poll, err := w.Poll(ctx, config.Inbox{}, host)
 	require.NoError(t, err)
-	_, err = w.Poll(ctx, host)
+	_, err = w.Poll(ctx, config.Inbox{}, host)
 	require.NoError(t, err)
 
 	assert.Equal(t, 4000, poll.Remaining)
@@ -166,7 +166,7 @@ func TestPoll_RecordsWhatWentWrong(t *testing.T) {
 	w := &watch.Watcher{Store: db, Forge: fakeGitHub(t, 401, `{"message": "Bad credentials"}`)}
 	host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/a"}, {Name: "o/b"}}}
 
-	_, err = w.Poll(ctx, host)
+	_, err = w.Poll(ctx, config.Inbox{}, host)
 
 	require.ErrorIs(t, err, forge.ErrUnauthorized)
 	polls, err := db.Polls(ctx)
@@ -221,7 +221,7 @@ func TestPoll_Drafts(t *testing.T) {
 			}
 			host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/r", Drafts: tt.drafts}}}
 
-			_, err = w.Poll(ctx, host)
+			_, err = w.Poll(ctx, config.Inbox{}, host)
 			require.NoError(t, err)
 
 			pulls, err := db.Pulls(ctx)
@@ -234,4 +234,110 @@ func TestPoll_Drafts(t *testing.T) {
 			assert.Len(t, notices, tt.notices)
 		})
 	}
+}
+
+const labelled = `{"data": {
+	"viewer": {"login": "gefersonhess"},
+	"rateLimit": {"remaining": 4000, "resetAt": "2026-12-12T10:00:00Z"},
+	"repository": {"pullRequests": {"nodes": [
+		{"number": 1, "title": "chore(deps): bump golang.org/x/net", "author": {"login": "marta"}, "headRefOid": "a1", "updatedAt": "2026-12-12T08:00:00Z",
+		 "labels": {"nodes": []}, "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}},
+		{"number": 2, "title": "Store emails", "author": {"login": "jonas"}, "headRefOid": "b1", "updatedAt": "2026-12-12T07:00:00Z",
+		 "labels": {"nodes": [{"name": "Dependencies"}]}, "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}},
+		{"number": 3, "title": "Reject empty names", "author": {"login": "dependabot[bot]"}, "headRefOid": "c1", "updatedAt": "2026-12-12T06:00:00Z",
+		 "labels": {"nodes": []}, "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}},
+		{"number": 4, "title": "Add login", "author": {"login": "ana"}, "headRefOid": "d1", "updatedAt": "2026-12-12T05:00:00Z",
+		 "labels": {"nodes": [{"name": "bug"}]}, "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}}
+	]}}
+}}`
+
+func TestPoll_Ignore(t *testing.T) {
+	t.Parallel()
+	byTitle := config.Ignore{Titles: []string{"CHORE(deps):*"}}
+	byLabel := config.Ignore{Labels: []string{"dependencies"}}
+	byAuthor := config.Ignore{Authors: []string{"Dependabot[bot]"}}
+	tests := []struct {
+		name    string
+		inbox   config.Ignore
+		repo    config.Ignore
+		want    []int
+		notices int
+	}{
+		{name: "no rules", want: []int{1, 2, 3, 4}, notices: 4},
+		{name: "title in the inbox", inbox: byTitle, want: []int{2, 3, 4}, notices: 3},
+		{name: "label in the inbox", inbox: byLabel, want: []int{1, 3, 4}, notices: 3},
+		{name: "author in the inbox", inbox: byAuthor, want: []int{1, 2, 4}, notices: 3},
+		{name: "title in the repository", repo: byTitle, want: []int{2, 3, 4}, notices: 3},
+		{name: "label in the repository", repo: byLabel, want: []int{1, 3, 4}, notices: 3},
+		{name: "author in the repository", repo: byAuthor, want: []int{1, 2, 4}, notices: 3},
+		{name: "inbox and repository together", inbox: byTitle, repo: config.Ignore{Labels: byLabel.Labels, Authors: byAuthor.Authors}, want: []int{4}, notices: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			db, err := store.Open(ctx, filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			var mu sync.Mutex
+			var notices []watch.Notice
+			w := &watch.Watcher{
+				Store: db, Forge: fakeGitHub(t, 200, labelled),
+				Notify: func(_ context.Context, n watch.Notice) error {
+					mu.Lock()
+					defer mu.Unlock()
+					notices = append(notices, n)
+					return nil
+				},
+			}
+			host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/r", Ignore: tt.repo}}}
+
+			_, err = w.Poll(ctx, config.Inbox{Ignore: tt.inbox}, host)
+			require.NoError(t, err)
+
+			assert.ElementsMatch(t, tt.want, numbers(t, db))
+			assert.Len(t, notices, tt.notices)
+		})
+	}
+}
+
+// A pull request that comes to match a rule leaves on the next poll, and
+// comes back once it no longer does.
+func TestPoll_IgnoreChanges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	w := &watch.Watcher{Store: db, Forge: fakeGitHub(t, 200, labelled)}
+	host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/r"}}}
+	ignoring := config.Inbox{Ignore: config.Ignore{Labels: []string{"bug"}}}
+
+	for _, step := range []struct {
+		inbox config.Inbox
+		want  []int
+	}{
+		{want: []int{1, 2, 3, 4}},
+		{inbox: ignoring, want: []int{1, 2, 3}},
+		{want: []int{1, 2, 3, 4}},
+	} {
+		_, err := w.Poll(ctx, step.inbox, host)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, step.want, numbers(t, db))
+	}
+}
+
+func numbers(t *testing.T, db *store.Store) []int {
+	t.Helper()
+	pulls, err := db.Pulls(context.Background())
+	require.NoError(t, err)
+	var got []int
+	for _, p := range pulls {
+		got = append(got, p.Number)
+	}
+	return got
 }

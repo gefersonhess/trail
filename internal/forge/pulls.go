@@ -28,6 +28,7 @@ type PullRequest struct {
 	BaseSHA   string
 	HeadSHA   string
 	Draft     bool
+	Labels    []string
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	// Requested holds the logins of reviewers asked for and not yet heard
@@ -83,6 +84,7 @@ type RequestEvent struct {
 const pullFields = `
 	number title body url isDraft createdAt updatedAt
 	author { login }
+	labels(first: 20) { nodes { name } }
 	baseRefName headRefName baseRefOid headRefOid
 	reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { slug } } } }
 	reviews(last: %[3]d) { nodes { author { login } state submittedAt commit { oid } } }
@@ -125,11 +127,16 @@ type wirePull struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Author    *login    `json:"author"`
-	BaseRef   string    `json:"baseRefName"`
-	HeadRef   string    `json:"headRefName"`
-	BaseOid   string    `json:"baseRefOid"`
-	HeadOid   string    `json:"headRefOid"`
-	Requests  struct {
+	Labels    struct {
+		Nodes []struct {
+			Name string `json:"name"`
+		} `json:"nodes"`
+	} `json:"labels"`
+	BaseRef  string `json:"baseRefName"`
+	HeadRef  string `json:"headRefName"`
+	BaseOid  string `json:"baseRefOid"`
+	HeadOid  string `json:"headRefOid"`
+	Requests struct {
 		Nodes []struct {
 			Reviewer *struct {
 				Login string `json:"login"`
@@ -269,6 +276,9 @@ func (w wirePull) pull() PullRequest {
 		Number: w.Number, Title: w.Title, Body: w.Body, URL: w.URL, Author: w.Author.name(),
 		BaseRef: w.BaseRef, HeadRef: w.HeadRef, BaseSHA: w.BaseOid, HeadSHA: w.HeadOid,
 		Draft: w.IsDraft, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+	}
+	for _, l := range w.Labels.Nodes {
+		p.Labels = append(p.Labels, l.Name)
 	}
 	for _, r := range w.Requests.Nodes {
 		switch {

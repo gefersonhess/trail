@@ -62,17 +62,17 @@ func (w *Watcher) Run(ctx context.Context) error {
 			if now.Before(next[h.Name]) {
 				continue
 			}
-			next[h.Name] = now.Add(w.pollHost(ctx, h))
+			next[h.Name] = now.Add(w.pollHost(ctx, cfg.Inbox, h))
 		}
 		timer.Reset(tick)
 	}
 }
 
 // pollHost polls one host and returns how long to wait before the next.
-func (w *Watcher) pollHost(ctx context.Context, h config.Host) time.Duration {
+func (w *Watcher) pollHost(ctx context.Context, inbox config.Inbox, h config.Host) time.Duration {
 	log := logging.From(ctx).With("host", h.Name)
 	wait := h.PollEvery()
-	poll, err := w.Poll(ctx, h)
+	poll, err := w.Poll(ctx, inbox, h)
 	var limit *forge.RateLimitError
 	switch {
 	case errors.As(err, &limit):
@@ -89,12 +89,12 @@ func (w *Watcher) pollHost(ctx context.Context, h config.Host) time.Duration {
 // Poll reads every repository of a host once: classifies its pull requests
 // into the store, updates its clone when a head moved, sends notices, and
 // records how the poll went.
-func (w *Watcher) Poll(ctx context.Context, h config.Host) (store.Poll, error) {
+func (w *Watcher) Poll(ctx context.Context, inbox config.Inbox, h config.Host) (store.Poll, error) {
 	poll := store.Poll{Host: h.Name, At: time.Now(), Remaining: -1}
 	gh := w.Forge(h.Name)
 	var errs []error
 	for _, repo := range h.Repos {
-		remaining, err := w.pollRepo(ctx, gh, h, repo)
+		remaining, err := w.pollRepo(ctx, gh, h, repo, inbox.For(repo))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", repo.Name, err))
 			var limit *forge.RateLimitError
@@ -115,7 +115,7 @@ func (w *Watcher) Poll(ctx context.Context, h config.Host) (store.Poll, error) {
 	return poll, err
 }
 
-func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host, repo config.Repo) (int, error) {
+func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host, repo config.Repo, ignore config.Ignore) (int, error) {
 	read, err := gh.Pulls(ctx, repo.Name)
 	if err != nil {
 		return -1, err
@@ -135,7 +135,7 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 	var after []store.Pull
 	moved := false
 	for _, p := range read.Pulls {
-		if p.Draft && !repo.ListsDrafts() {
+		if p.Draft && !repo.ListsDrafts() || ignore.Drops(p.Title, p.Author, p.Labels) {
 			continue
 		}
 		old := seen[p.Number]

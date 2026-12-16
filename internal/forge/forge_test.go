@@ -30,6 +30,7 @@ const pullsAnswer = `{"data": {
 		"number": 412, "title": "Store user emails on signup", "body": "Fixes ACC-918", "url": "https://github.acme.internal/accounts/api/pull/412",
 		"isDraft": false, "createdAt": "2026-12-08T09:00:00Z", "updatedAt": "2026-12-12T08:42:00Z",
 		"author": {"login": "marta"},
+		"labels": {"nodes": [{"name": "dependencies"}, {"name": "no-review"}]},
 		"baseRefName": "main", "headRefName": "emails", "baseRefOid": "b1", "headRefOid": "7d02b1f",
 		"reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}, {"requestedReviewer": {"slug": "core"}}, {"requestedReviewer": null}]},
 		"reviews": {"nodes": [{"author": {"login": "gefersonhess"}, "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-09T10:00:00Z", "commit": {"oid": "a41c9e2"}}]},
@@ -99,6 +100,7 @@ func TestPulls(t *testing.T) {
 	p := read.Pulls[0]
 	assert.Equal(t, 412, p.Number)
 	assert.Equal(t, "marta", p.Author)
+	assert.Equal(t, []string{"dependencies", "no-review"}, p.Labels)
 	assert.Equal(t, "7d02b1f", p.HeadSHA)
 	assert.Equal(t, []string{"gefersonhess", "team:core"}, p.Requested)
 	assert.Equal(t, []forge.Review{{Author: "gefersonhess", State: "CHANGES_REQUESTED", Commit: "a41c9e2",

@@ -113,7 +113,7 @@ func watchRun(ctx context.Context, once bool) error {
 	}
 	var errs []error
 	for _, h := range cfg.Hosts {
-		if _, err := w.Poll(ctx, h); err != nil {
+		if _, err := w.Poll(ctx, cfg.Inbox, h); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", h.Name, err))
 		}
 	}

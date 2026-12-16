@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -80,7 +81,21 @@ type Config struct {
 	AI     AI     `toml:"ai,omitempty"`
 	Graph  Graph  `toml:"graph,omitempty"`
 	Review Review `toml:"review,omitempty"`
+	Inbox  Inbox  `toml:"inbox,omitempty"`
 	Hosts  []Host `toml:"host,omitempty"`
+}
+
+// Inbox holds the ignore rules every repository shares.
+type Inbox struct {
+	Ignore
+}
+
+// Ignore leaves pull requests out of trail watch: titles by glob, labels
+// and authors by name, all case-insensitive.
+type Ignore struct {
+	Titles  []string `toml:"ignore_titles,omitempty"`
+	Labels  []string `toml:"ignore_labels,omitempty"`
+	Authors []string `toml:"ignore_authors,omitempty"`
 }
 
 type Thinking string
@@ -147,6 +162,7 @@ type Repo struct {
 	// Drafts lists the repository's draft pull requests. On unless the
 	// config says otherwise.
 	Drafts *bool `toml:"drafts,omitempty"`
+	Ignore
 }
 
 // Duration is a time.Duration written as "2m" or "90s".
@@ -254,7 +270,13 @@ func (c Config) check() error {
 					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes", errInvalid, h.Name, r.Name)
 				}
 			}
+			if err := r.check(); err != nil {
+				return fmt.Errorf("%w: %s/%s: %w", errInvalid, h.Name, r.Name, err)
+			}
 		}
+	}
+	if err := c.Inbox.check(); err != nil {
+		return fmt.Errorf("%w: inbox.%w", errInvalid, err)
 	}
 	switch c.AI.Agent {
 	case AgentNone, AgentClaude, AgentPi:
@@ -348,6 +370,51 @@ func (r Repo) ListsDrafts() bool {
 // kind notifies.
 func (r Repo) Notifies(n Notify) bool {
 	return len(r.Notify) == 0 || slices.Contains(r.Notify, n)
+}
+
+// For is r's ignore rules: the [inbox] ones and its own.
+func (i Inbox) For(r Repo) Ignore {
+	return Ignore{
+		Titles:  slices.Concat(i.Titles, r.Titles),
+		Labels:  slices.Concat(i.Labels, r.Labels),
+		Authors: slices.Concat(i.Authors, r.Authors),
+	}
+}
+
+// Drops reports whether a pull request with this title, author and labels
+// is ignored.
+func (i Ignore) Drops(title, author string, labels []string) bool {
+	for _, p := range i.Titles {
+		if matched, _ := path.Match(titleGlob(p), titleGlob(title)); matched {
+			return true
+		}
+	}
+	for _, a := range i.Authors {
+		if strings.EqualFold(a, author) {
+			return true
+		}
+	}
+	for _, l := range i.Labels {
+		if slices.ContainsFunc(labels, func(name string) bool { return strings.EqualFold(l, name) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// titleGlob lowercases s and hides its slashes, so path.Match's * also
+// spans them: "chore(deps):*" must match "chore(deps): bump golang.org/x/net".
+func titleGlob(s string) string {
+	return strings.ReplaceAll(strings.ToLower(s), "/", "\x00")
+}
+
+func (i Ignore) check() error {
+	for _, p := range i.Titles {
+		if _, err := path.Match(titleGlob(p), ""); err != nil || p == "" {
+			return fmt.Errorf("ignore_titles: %q is not a glob pattern", p)
+		}
+	}
+	return nil
 }
 
 // GraphLimit is how many functions the change graph draws.
