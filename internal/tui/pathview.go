@@ -848,14 +848,15 @@ func expand(s string) string {
 // sideBySide draws the lines as difftastic lined them up: each of the
 // server's rows is one pair, and a side with no line in the row is filled
 // with ╱. A run of changed lines pairs by row; unchanged lines and folds
-// sit on both sides. It pairs only the h rows from the top of the view: a
-// whole long file took most of a frame.
-func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map[int]string) []string {
+// sit on both sides. Inline boxes (comments, threads, AI findings) render
+// under their pair, scrolling further when they would push the cursor off
+// screen.
+func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocused bool, chips map[int]string) ([]string, int) {
 	s := a.styles
 	half := (w - 1) / 2
 	doc := r.diffs[r.pv.current().file]
 	if doc == nil {
-		return nil
+		return nil, 0
 	}
 	type pair struct {
 		left, right *diffLine
@@ -864,8 +865,71 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map
 		// that isn't one of them.
 		leftAt, rightAt int
 	}
-	var pairs []pair
-	for i := min(r.pv.top, len(dl)); i < len(dl) && len(pairs) < h; {
+	type entry struct {
+		start int
+		lines []string
+	}
+	file := r.pv.current().file
+	leftFiller := s.faint.Render(strings.Repeat("╱", max(half, 0)))
+	rightW := w - half - 1
+	rightFiller := leftFiller
+	if pad := rightW - half; pad > 0 {
+		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
+	}
+	sep := s.border.Render("│")
+
+	renderPair := func(p pair) entry {
+		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor
+		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
+		left, right := leftFiller, rightFiller
+		// A pair's hints show on its right side, or its left when that is
+		// all it has.
+		here := chips[p.leftAt] + chips[p.rightAt]
+		if p.leftAt == p.rightAt {
+			here = chips[p.rightAt]
+		}
+		if p.left != nil {
+			on := ""
+			if p.right == nil {
+				on = here
+			}
+			left = r.renderLine(a, file, *p.left, cur, sel, true, half, on)
+		}
+		if p.right != nil {
+			l := *p.right
+			l.old = 0
+			right = r.renderLine(a, file, l, cur, sel, true, rightW, here)
+		}
+		var inline []string
+		if p.left != nil && p.left.kind == lineDel {
+			inline = append(inline, r.inlineBoxes(a, file, *p.left, w, lineFocused && cur)...)
+		}
+		if p.right != nil {
+			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, lineFocused && cur)...)
+		}
+		rows := make([]string, 0, 1+len(inline))
+		rows = append(rows, left+sep+right)
+		rows = append(rows, inline...)
+		return entry{start: p.at, lines: rows}
+	}
+
+	entries := make([]entry, 0, h)
+	total := 0
+	appendPair := func(p pair) {
+		e := renderPair(p)
+		entries = append(entries, e)
+		total += len(e.lines)
+		for r.pv.top < r.pv.cursor && len(entries) > 1 && total-len(e.lines) >= h {
+			total -= len(entries[0].lines)
+			entries = entries[1:]
+			r.pv.top = entries[0].start
+		}
+	}
+
+	for i := min(r.pv.top, len(dl)); i < len(dl); {
+		if i > r.pv.cursor && total >= h {
+			break
+		}
 		if dl[i].kind != lineDel && dl[i].kind != lineAdd {
 			l := dl[i]
 			p := pair{right: &dl[i], at: i, leftAt: -1, rightAt: i}
@@ -875,7 +939,7 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map
 				left := diffLine{kind: lineSame, old: l.old, text: at(doc.oldText, l.old), dim: l.dim}
 				p.left = &left
 			}
-			pairs = append(pairs, p)
+			appendPair(p)
 			i++
 			continue
 		}
@@ -898,45 +962,21 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, chips map
 		slices.Sort(order)
 		for _, row := range order {
 			if p := byRow[row]; p != nil {
-				pairs = append(pairs, *p)
+				appendPair(*p)
 			}
 		}
 	}
-	file := r.pv.current().file
-	leftFiller := s.faint.Render(strings.Repeat("╱", max(half, 0)))
-	rightW := w - half - 1
-	rightFiller := leftFiller
-	if pad := rightW - half; pad > 0 {
-		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
+
+	out := make([]string, 0, h)
+	drawn := 0
+	for _, e := range entries {
+		if len(out) >= h {
+			break
+		}
+		drawn++
+		out = append(out, e.lines...)
 	}
-	sep := s.border.Render("│")
-	pairs = pairs[:min(len(pairs), h)]
-	out := make([]string, 0, len(pairs))
-	for _, p := range pairs {
-		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor
-		sel := r.pv.visual >= 0 && p.at >= from && p.at <= to
-		left, right := leftFiller, rightFiller
-		// A pair's hints show on its right side, or its left when that is
-		// all it has.
-		here := chips[p.leftAt] + chips[p.rightAt]
-		if p.leftAt == p.rightAt {
-			here = chips[p.rightAt]
-		}
-		if p.left != nil {
-			on := ""
-			if p.right == nil {
-				on = here
-			}
-			left = r.renderLine(a, file, *p.left, cur, sel, true, half, on)
-		}
-		if p.right != nil {
-			l := *p.right
-			l.old = 0
-			right = r.renderLine(a, file, l, cur, sel, true, rightW, here)
-		}
-		out = append(out, left+sep+right)
-	}
-	return out
+	return out[:min(len(out), h)], drawn
 }
 
 // wrapIn breaks plain text to width w at spaces, cutting a word only when

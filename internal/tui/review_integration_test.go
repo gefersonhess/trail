@@ -751,3 +751,42 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 	assert.Equal(t, "Should tax round down?", st.Comments[0].Body)
 	assert.Equal(t, 14, st.Comments[0].Line)
 }
+
+// AI findings and draft comments also appear under their line in side-by-side
+// view, and tab focuses "this line" so y makes a finding a draft comment.
+func TestReview_FindingUnderItsLineSideBySide(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	agent := func(context.Context, config.AI, string) (string, error) {
+		return `{"overview": "Total adds tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Agent: agent,
+		Config: config.Config{
+			AI:     config.AI{Agent: config.AgentClaude},
+			Review: config.Review{Layout: config.LayoutSideBySide},
+		},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Should tax round down?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "◆ ai · line 14")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "this line  y make it my comment")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "ctrl+s save")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● your question · line 14")
+	quit(t, tm)
+
+	st, err := db.ReviewState(context.Background(), store.LocalKey(repo, "main", "feature"))
+	require.NoError(t, err)
+	require.Len(t, st.Comments, 1)
+	assert.Equal(t, "Should tax round down?", st.Comments[0].Body)
+	assert.Equal(t, 14, st.Comments[0].Line)
+}

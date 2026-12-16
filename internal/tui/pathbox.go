@@ -26,23 +26,69 @@ func (r *review) pathPanes(a *App) []pane {
 	return panes
 }
 
-// lineKeys are what the boxes under the cursor's line answer.
-func (r *review) lineKeys(a *App) [][2]string {
+// cursorLines are the diff lines on the cursor's visual row: just the cursor's
+// line in unified view, or both halves of a paired row in side-by-side view.
+func (r *review) cursorLines(a *App) []diffLine {
 	dl := r.lines(a)
 	pv := &r.pv
-	if pv.cursor >= len(dl) || pv.side {
+	if pv.cursor >= len(dl) {
 		return nil
 	}
 	l := dl[pv.cursor]
-	file := pv.current().file
+	if !pv.side || (l.kind != lineDel && l.kind != lineAdd) {
+		return []diffLine{l}
+	}
+	doc := r.diffs[pv.current().file]
+	if doc == nil {
+		return []diffLine{l}
+	}
+	row := doc.rowOf(l)
+	lo, hi := pv.cursor, pv.cursor
+	for lo > 0 && (dl[lo-1].kind == lineDel || dl[lo-1].kind == lineAdd) {
+		lo--
+	}
+	for hi+1 < len(dl) && (dl[hi+1].kind == lineDel || dl[hi+1].kind == lineAdd) {
+		hi++
+	}
+	var out []diffLine
+	for i := lo; i <= hi; i++ {
+		if doc.rowOf(dl[i]) == row {
+			out = append(out, dl[i])
+		}
+	}
+	if len(out) == 0 {
+		return []diffLine{l}
+	}
+	return out
+}
+
+// lineKeys are what the boxes under the cursor's line answer.
+func (r *review) lineKeys(a *App) [][2]string {
+	cls := r.cursorLines(a)
+	if len(cls) == 0 {
+		return nil
+	}
+	file := r.pv.current().file
+	var hasComment, hasThread, hasFinding bool
+	for _, l := range cls {
+		if len(r.lineComments(file, l)) > 0 {
+			hasComment = true
+		}
+		if l.kind != lineDel && len(r.threadsAt(file, l.new)) > 0 {
+			hasThread = true
+		}
+		if len(r.lineFindings(file, l)) > 0 {
+			hasFinding = true
+		}
+	}
 	var keys [][2]string
-	if len(r.lineComments(file, l)) > 0 {
+	if hasComment {
 		keys = append(keys, [2]string{"e", "edit"}, [2]string{"d", "delete"})
 	}
-	if l.kind != lineDel && len(r.threadsAt(file, l.new)) > 0 {
+	if hasThread {
 		keys = append(keys, [2]string{"r", "reply"}, [2]string{"x", "resolve"})
 	}
-	if len(r.lineFindings(file, l)) > 0 {
+	if hasFinding {
 		keys = append(keys, [2]string{"y", "make it my comment"}, [2]string{"n", "dismiss"})
 	}
 	return keys
@@ -116,11 +162,10 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 		}
 		return nil, true
 	case "this line":
-		dl := r.lines(a)
-		if pv.cursor >= len(dl) {
+		cls := r.cursorLines(a)
+		if len(cls) == 0 {
 			return nil, false
 		}
-		l := dl[pv.cursor]
 		file := pv.current().file
 		switch cmd {
 		case "e":
@@ -128,7 +173,10 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 		case "d":
 			return r.pathKey(a, "cd", 1), true
 		case "y", "n":
-			fs := r.lineFindings(file, l)
+			var fs []store.Finding
+			for _, l := range cls {
+				fs = append(fs, r.lineFindings(file, l)...)
+			}
 			if len(fs) == 0 {
 				return nil, false
 			}
@@ -274,9 +322,9 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 	}
 	from, to := pv.selection()
 	if pv.side {
-		rows := r.sideBySide(a, dl, w, h, from, to, chips)
-		pv.shown = min(len(rows), h)
-		return rows, w > 0
+		rows, drawn := r.sideBySide(a, dl, w, h, from, to, lineFocused, chips)
+		pv.shown = drawn
+		return rows, w >= 16
 	}
 	// Render each line once and drop leading entries when inline boxes push
 	// the cursor past h rows, instead of restarting from pv.top++.
