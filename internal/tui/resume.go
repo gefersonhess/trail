@@ -57,14 +57,14 @@ func (r *review) opensOnCard() bool {
 }
 
 var resumeKeys = []string{"j", "k", "down", "up", "h", "l", "left", "right", "[", "]", "r", "R", "N", "e", "o", "Y", "q",
-	"a", "i", "J", "K", "y", "n", "enter", "za"}
+	"a", "A", "i", "enter", "za"}
 
 // cardPanes are the resume card's boxes, in the order tab visits them.
 var cardPanes = []pane{
 	{name: "what this changes", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"za", "fold"}, {"h l", "graph / api / deps"}, {"⏎", "open its path"}}},
 	{name: "why you're here", row: 1, col: 0, keys: [][2]string{{"e", "edit the note"}}},
 	{name: "where you stopped", row: 1, col: 1, keys: [][2]string{{"r", "review since"}, {"R", "from the start"}}},
-	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"⏎", "open"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"a", "ai review"}, {"i", "ask ai"}}},
+	{name: "ai", row: 2, col: 0, keys: [][2]string{{"⏎", "triage"}, {"a", "ai review"}, {"i", "ask ai"}}},
 }
 
 func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
@@ -91,13 +91,8 @@ func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 			cmd = "N"
 		}
 	case "ai":
-		switch cmd {
-		case "j", "down":
-			cmd = "J"
-		case "k", "up":
-			cmd = "K"
-		case "enter":
-			return r.openFinding(a)
+		if cmd == "enter" {
+			return r.openAIView(a)
 		}
 	}
 	switch cmd {
@@ -126,20 +121,10 @@ func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 		}
 	case "a":
 		return r.runAI(a)
+	case "A":
+		return r.openAIView(a)
 	case "i":
-		if why := r.aiBlocked(a); why != "" {
-			a.notice = why
-			return nil
-		}
-		return r.openAsk()
-	case "J":
-		r.finding = min(r.finding+1, max(len(r.openFindings())-1, 0))
-	case "K":
-		r.finding = max(r.finding-1, 0)
-	case "y":
-		return r.keepFinding(a)
-	case "n":
-		return r.dismissFinding(a)
+		return r.openAsk(a)
 	}
 	return nil
 }
@@ -277,15 +262,11 @@ func (r *review) resumeLines(a *App, height int) []string {
 	} else {
 		lines = append(lines, a.beside(2, whyBox, whereBox)...)
 	}
-	ai, aiCursor := r.aiLines(a)
-	if r.askInput != nil {
-		ai = append(ai, "", s.accentBold.Render("ask  ")+r.askInput.View(), s.muted.Render("⏎ ask · esc cancel"))
-		aiCursor = len(ai) - 1
-	}
+	ai := r.aiCardLines(a)
 	aiBoxOffset := len(lines) + 1 // +1 for the ai box's top border
 	lines = append(lines, a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
 		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))...)
-	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ai review"}, {"i", "ask ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
+	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"A", "ai triage"}, {"a", "ai review"}, {"i", "ask ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
 	body := r.changeLines(a)
 	// The graph box's frame, tabs line and blank take 5 lines, the "and n
 	// more" line one more; a short window still shows 12.
@@ -300,8 +281,8 @@ func (r *review) resumeLines(a *App, height int) []string {
 	prefix := len(head) + len(graph)
 	lines = append(append(head, graph...), lines...)
 	cursor := 0
-	if f, _ := a.focusOf("card", cardPanes); f.name == "ai" || r.askInput != nil {
-		cursor = prefix + aiBoxOffset + aiCursor
+	if f, _ := a.focusOf("card", cardPanes); f.name == "ai" {
+		cursor = prefix + aiBoxOffset + max(len(ai)-1, 0)
 	}
 	return scrollTo(lines, cursor, height)
 }

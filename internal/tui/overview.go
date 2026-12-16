@@ -136,7 +136,7 @@ func (r *review) hidden() []string {
 	return r.opened.Ignored
 }
 
-var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs", "a", "i",
+var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs", "a", "A", "i",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 // boxOf is the overview box an item sits in.
@@ -155,7 +155,7 @@ func boxOf(it item) string {
 func (r *review) overviewPanes() []pane {
 	panes := []pane{{name: "paths", row: 1, col: 0, keys: [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"mr", "mark reviewed"}, {"gs", "only since"}}}}
 	if len(r.openFindings()) > 0 {
-		panes = append(panes, pane{name: "ai", row: 0, col: 0, keys: [][2]string{{"⏎", "the findings on the card"}}})
+		panes = append(panes, pane{name: "ai", row: 0, col: 0, keys: [][2]string{{"⏎", "triage findings"}}})
 	}
 	has := map[string]bool{}
 	for _, it := range r.items() {
@@ -203,9 +203,7 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 	switch focus.name {
 	case "ai":
 		if cmd == "enter" {
-			r.view = viewResume
-			a.setFocus("card", cardPanes, "ai")
-			return nil
+			return r.openAIView(a)
 		}
 	}
 	switch cmd {
@@ -266,14 +264,10 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 		r.ov.cursor = 0
 	case "a":
 		return r.runAI(a)
+	case "A":
+		return r.openAIView(a)
 	case "i":
-		if why := r.aiBlocked(a); why != "" {
-			a.notice = why
-			return nil
-		}
-		r.view = viewResume
-		a.setFocus("card", cardPanes, "ai")
-		return r.openAsk()
+		return r.openAsk(a)
 	}
 	return nil
 }
@@ -398,7 +392,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 			}
 		}
 		if len(findings) > 3 {
-			rows = append(rows, "", s.muted.Render(fmt.Sprintf("and %d more: ⏎ to open on the card", len(findings)-3)))
+			rows = append(rows, "", s.muted.Render(fmt.Sprintf("and %d more: A to triage", len(findings)-3)))
 		}
 		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, w, st("ai")))
 	}

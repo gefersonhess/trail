@@ -326,7 +326,7 @@ func (a *App) entered() tea.Cmd {
 func (a *App) typing() bool {
 	r := a.review
 	return a.inboxSearch != nil || a.settings.input != nil || a.settings.area != nil ||
-		a.screen == screenReview && r != nil && (r.popup != nil || r.askInput != nil)
+		a.screen == screenReview && r != nil && r.popup != nil
 }
 
 // layout names the boxes of what's on screen, for moving the focus.
@@ -345,7 +345,7 @@ func (a *App) layout() (string, []pane) {
 			return "overview", r.overviewPanes()
 		case viewPath:
 			return "path", r.pathPanes(a)
-		case viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+		case viewAI, viewThreads, viewSend, viewCommits, viewMap, viewUnset:
 		}
 	}
 	return "", nil

@@ -346,7 +346,7 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 var pathKeys = []string{
 	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u", "{", "}", "]s", "[s", "]c", "[c", "]h", "[h", "]t", "[t",
 	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "-", "/", "n", "N", "V", "esc",
-	"r", "x", "T", "S", "C", "gm", "ctrl+p", "enter", "y", "d", "<", ">", "=",
+	"r", "x", "T", "S", "C", "A", "a", "i", "gm", "ctrl+p", "enter", "y", "d", "<", ">", "=",
 }
 
 func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
@@ -495,6 +495,12 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 	case "C":
 		r.view = viewCommits
 		return a.loadCommits()
+	case "A":
+		return r.openAIView(a)
+	case "a":
+		return r.runAI(a)
+	case "i":
+		return r.openAsk(a)
 	case "gm":
 		r.view = viewMap
 	case "ctrl+p":
