@@ -477,7 +477,7 @@ func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {
 	require.NoError(t, err)
 
 	tm.Send(runes("s"))
-	waitForText(t, tm, "1 path · 1 change · 1 untested")
+	waitForText(t, tm, "1p 1c 1u")
 	view := quit(t, tm)
 
 	assert.Nil(t, before.Size, "nothing is measured until asked")
