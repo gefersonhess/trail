@@ -372,12 +372,23 @@ func (r *review) openFindings() []store.Finding {
 // before it is theirs.
 func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 	r.markFinding(f, store.FindingKept)
-	c := store.Comment{ID: newCommentID(), Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
+	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
 	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
 		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
 	}
 	r.openCompose(commentTitle(c), c, -1, f.Text)
 	return a.save()
+}
+
+// shownKind is the kind finding f shows: its comment's, once the reviewer
+// kept it, since they may have changed it.
+func (r *review) shownKind(f store.Finding) store.CommentKind {
+	for _, c := range r.state.Comments {
+		if c.Finding == f.ID {
+			return c.Kind
+		}
+	}
+	return f.Severity
 }
 
 func (r *review) dismiss(a *App, f store.Finding) tea.Cmd {

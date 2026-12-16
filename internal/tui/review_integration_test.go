@@ -712,6 +712,33 @@ func longFileRepo(t *testing.T) string {
 	return dir
 }
 
+// A kept finding shows the kind its comment was saved as, not the agent's.
+func TestReview_KeptFindingShowsCommentKind(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	agent := func(context.Context, config.AI, string) (string, error) {
+		return `{"overview": "Total adds tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentClaude}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Should tax round down?")
+	tm.Send(runes("A"))
+	waitForText(t, tm, "findings (1)")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "question comment · shop.go:14")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "nit comment · shop.go:14")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(runes("f"))
+	waitForText(t, tm, "· nit ✓ kept")
+	quit(t, tm)
+}
+
 // An AI finding shows in a box under its line in the path view; tab focuses
 // it, and y there makes it a draft comment.
 func TestReview_FindingUnderItsLine(t *testing.T) {
