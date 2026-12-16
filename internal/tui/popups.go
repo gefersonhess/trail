@@ -33,6 +33,8 @@ const (
 	popupFind
 	// popupSearch reads a search.
 	popupSearch
+	// popupAsk is the floating Ask AI conversation palette.
+	popupAsk
 )
 
 type popup struct {
@@ -47,6 +49,11 @@ type popup struct {
 	choices []string
 	pick    func(a *App, choice string) tea.Cmd
 	cursor  int
+
+	// For popupAsk: captured code/finding context and auto-scroll.
+	askCtx    askContext
+	askScoped bool
+	follow    bool
 
 	// For popupCompose: what the text becomes.
 	comment store.Comment
@@ -584,6 +591,8 @@ func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		return cmd
 	case popupCompose:
 		return r.composeKey(a, msg)
+	case popupAsk:
+		return r.askPopupKey(a, msg)
 	case popupUnset:
 	}
 	return nil
@@ -756,10 +765,27 @@ func (r *review) popupView(a *App, width, height int) string {
 			body = append(body, line)
 		}
 		body = append(body, "", s.muted.Render("type to filter · ⏎ open · esc close"))
+	case popupAsk:
+		body = r.askPopupBody(a, p, w, height)
 	case popupUnset:
 	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(s.p.Accent).
+	borderColor := s.p.Accent
+	titleStyle := s.accentBold
+	if p.kind == popupAsk {
+		borderColor = s.p.AIAccent
+		titleStyle = lipgloss.NewStyle().Background(s.p.Panel).Foreground(s.p.AIAccent).Bold(true)
+	}
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(borderColor).
 		Padding(0, 1).Width(w).Background(s.p.Panel).Foreground(s.p.Text)
-	title := s.accentBold.Render(p.title)
+	title := titleStyle.Render(p.title)
+	if p.kind == popupAsk {
+		if m := a.opts.Config.AI.Model; m != "" {
+			tag := m
+			if a.opts.Config.AI.Thinking != "" {
+				tag += " (" + string(a.opts.Config.AI.Thinking) + ")"
+			}
+			title += lipgloss.NewStyle().Background(s.p.Panel).Foreground(s.p.Muted).Render("  " + tag)
+		}
+	}
 	return box.Render(lipgloss.JoinVertical(lipgloss.Left, append([]string{title}, body...)...))
 }

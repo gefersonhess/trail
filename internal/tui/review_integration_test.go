@@ -246,7 +246,8 @@ func TestReview_ResumeCard(t *testing.T) {
 }
 
 // The agent's findings stay suggestions until y makes one a draft comment of
-// the reviewer's; a question gets an answer in the pane.
+// the reviewer's; A opens the triage workbench with a live diff preview, and i
+// opens the floating Ask AI palette.
 func TestReview_AskTheAI(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -272,11 +273,18 @@ func TestReview_AskTheAI(t *testing.T) {
 	tm.Send(runes("c"))
 	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
+	waitForText(t, tm, "1 open finding (?1)")
+	tm.Send(runes("A"))
+	waitForText(t, tm, "return sum + sum/10")
+	tm.Send(runes("n"))
+	waitForText(t, tm, "all findings triaged")
+	tm.Send(runes("u"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("y"))
 	waitForText(t, tm, "question comment · shop.go:14")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
 	tm.Send(runes("i"))
+	waitForText(t, tm, "ask ai")
 	tm.Type("does it round?")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "It rounds down")
@@ -361,14 +369,60 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 	tm.Send(runes("g"))
 	tm.Send(runes("c"))
 	waitForText(t, tm, "Adds 10% tax in Total.")
-	// Focus the ai pane so it scrolls into view and verify wrapped text + model footer, then Enter jumps to shop.go.
+	// Focus the compact ai strip on the card, check model/thinking metadata,
+	// press Enter to open the triage workbench, and Enter again to jump to shop.go.
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "gateway/heavy-1 (high)")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "Document integer rounding")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "return sum + sum/10")
 	quit(t, tm)
+}
+
+// Pressing i inside a path opens the floating Ask AI palette anchored to the
+// current file, line, and function, and tab toggles back to the whole change.
+func TestReview_AskAIFromPathWithContext(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	prompts := make(chan string, 1)
+	agent := func(_ context.Context, _ config.AI, prompt string) (string, error) {
+		prompts <- prompt
+		return "Integer division truncates fractional cents.", nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+
+	tm.Send(runes("i"))
+	waitForText(t, tm, "shop.go:14 · Total")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "whole change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "shop.go:14 · Total")
+	tm.Type("does this truncate?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "Integer division truncates")
+	quit(t, tm)
+
+	prompt := <-prompts
+	assert.Contains(t, prompt, "Focused context (shop.go:14 · Total):")
+	assert.Contains(t, prompt, "return sum + sum/10")
+	st, err := db.ReviewState(context.Background(), store.LocalKey(repo, "main", "feature"))
+	require.NoError(t, err)
+	require.NotNil(t, st.AI)
+	require.Len(t, st.AI.Asked, 1)
+	assert.Equal(t, "shop.go:14 · Total", st.AI.Asked[0].Context)
 }
 
 // An AI error stays visible in the ai pane after subsequent keypresses clear
@@ -678,7 +732,7 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 	tm.Send(runes("g"))
 	tm.Send(runes("c"))
 	tm.Send(runes("a"))
-	waitForText(t, tm, "Should tax round down?")
+	waitForText(t, tm, "1 open finding (?1)")
 	tm.Send(runes("R"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "◆ ai · line 14")

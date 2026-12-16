@@ -283,7 +283,9 @@ func (a *App) statusKeys() [][2]string {
 		case viewOverview:
 			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"gc", "card"}, {"S", "send"}, {"?", "keys"}}
 		case viewResume:
-			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"a", "ai review"}, {"i", "ask ai"}, {"N", "note"}, {"?", "keys"}}
+			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"A", "ai triage"}, {"a", "ai review"}, {"i", "ask ai"}, {"N", "note"}, {"?", "keys"}}
+		case viewAI:
+			return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"u", "undo"}, {"⏎", "open"}, {"i", "ask ai"}, {"f", "filter"}, {"-", "back"}, {"?", "keys"}}
 		case viewPath:
 			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
 		case viewThreads:
@@ -427,16 +429,23 @@ func (a *App) helpLines() []string {
 				{"r", "resume where you stopped"}, {"mr", "mark the path reviewed, or not"}, {"ctrl+p", "find a changed function"},
 				{"T", "review threads"}, {"S", "send the review"}, {"C", "commits"}, {"gm", "map of the paths"},
 				{"gc", "the resume card"}, {"gs", "only what changed since your last review, or everything"},
-				{"a", "run an AI review in the background"}, {"i", "ask the AI a question"},
+				{"A", "open the AI review triage workbench"}, {"a", "run an AI review in the background"}, {"i", "ask the AI a question"},
 			})
 		case viewResume:
 			section("resume card", [][2]string{
 				{"r", "review what changed since your last review"}, {"R", "review from the start"},
 				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"}, {"za", "in the graph, fold or unfold the path"},
 				{"N", "write the note: why you're here"}, {"o  Y", "open the pull request on GitHub, copy its link"},
-				{"a", "run an AI review (overview and findings) in the background"}, {"i", "ask the AI a question"},
-				{"J K", "pick a finding"}, {"y  n", "make the finding your draft comment, or dismiss it"},
+				{"A", "open the AI review triage workbench"}, {"a", "run an AI review (overview and findings) in the background"}, {"i", "ask the AI a question"},
 				{"q", "to the overview"},
+			})
+		case viewAI:
+			section("ai review triage", [][2]string{
+				{"j k  gg G", "pick a finding (preview follows)"}, {"ctrl+d ctrl+u", "scroll the diff preview"},
+				{"y  n", "make the finding your draft comment, or dismiss it"}, {"u", "undo the last keep or dismiss"},
+				{"⏎", "open the finding in the full path diff"}, {"f", "filter: open, all, blocking, question, nit"},
+				{"i", "ask the AI about the selected finding"}, {"a", "run or re-run the AI review"},
+				{"-  esc", "back"},
 			})
 		case viewPath:
 			section("inside a path", [][2]string{
@@ -451,6 +460,7 @@ func (a *App) helpLines() []string {
 				{"V", "select lines"}, {"/  n N", "search"}, {"mh", "mark the hunk seen, or not"}, {"mr", "mark the path reviewed"},
 				{"cc cb cq cn", "comment: your default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
 				{"⏎", "open the thread on the line"}, {"r  x", "reply to the thread, resolve it"},
+				{"i", "ask the AI about the current line or selection"}, {"A  a", "open AI triage, run an AI review"},
 				{"-", "back to the overview"},
 			})
 		case viewSend:

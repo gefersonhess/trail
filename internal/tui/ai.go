@@ -95,37 +95,53 @@ func (r *review) runAI(a *App) tea.Cmd {
 	})
 }
 
-func (r *review) ask(a *App, question string) tea.Cmd {
+type askContext struct {
+	// label is the short chip shown in the palette and saved on store.Asked.
+	label string
+	// extra is the code or finding snippet injected into askPrompt.
+	extra string
+}
+
+func (r *review) ask(a *App, ctx askContext, question string) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
 		a.notice = why
 		return nil
 	}
 	if r.aiRun != aiIdle {
+		a.notice = "wait for the current AI run to finish"
 		return nil
 	}
 	r.aiRun = aiAsking
 	r.aiErr = ""
+	ctxLabel := ""
+	if ctx.extra != "" {
+		ctxLabel = ctx.label
+	}
+	r.ai.pendingQuestion = question
+	r.ai.pendingContext = ctxLabel
 	aiCfg := a.opts.Config.AI
 	material := r.material(a)
 	var before []store.Asked
 	if r.state.AI != nil {
 		before = r.state.AI.Asked
 	}
-	return a.do(func(ctx context.Context) tea.Msg {
-		diffs, err := r.diffText(ctx, a)
+	return a.do(func(ctxRun context.Context) tea.Msg {
+		diffs, err := r.diffText(ctxRun, a)
 		if err != nil {
 			return askedMsg{err: err}
 		}
-		out, err := a.opts.Agent(ctx, aiCfg, askPrompt(material, diffs, before, question))
+		out, err := a.opts.Agent(ctxRun, aiCfg, askPrompt(material, diffs, before, ctx, question))
 		if err != nil {
 			return askedMsg{err: fmt.Errorf("asking the agent: %w", err)}
 		}
-		return askedMsg{asked: store.Asked{Question: question, Answer: strings.TrimSpace(out)}}
+		return askedMsg{asked: store.Asked{Context: ctxLabel, Question: question, Answer: strings.TrimSpace(out)}}
 	})
 }
 
 func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 	r.aiRun = aiIdle
+	r.ai.pendingQuestion = ""
+	r.ai.pendingContext = ""
 	switch msg := msg.(type) {
 	case aiMsg:
 		if msg.err != nil {
@@ -140,7 +156,11 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 			answer.Asked = r.state.AI.Asked
 		}
 		r.state.AI = &answer
-		r.finding = 0
+		r.ai.at = 0
+		r.ai.previewTop = 0
+		if r.view == viewAI {
+			return tea.Batch(a.save(), r.loadFindingDiff(a))
+		}
 		return a.save()
 	case askedMsg:
 		if msg.err != nil {
@@ -154,6 +174,9 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 			r.state.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
 		}
 		r.state.AI.Asked = append(r.state.AI.Asked, msg.asked)
+		if r.popup != nil && r.popup.kind == popupAsk {
+			r.popup.follow = true
+		}
 		return a.save()
 	}
 	return nil
@@ -252,13 +275,20 @@ func reviewPrompt(instructions, material, diffs, nonce string) string {
 		"\nThe diff, each line with its line number:\n" + diffs
 }
 
-func askPrompt(material, diffs string, before []store.Asked, question string) string {
+func askPrompt(material, diffs string, before []store.Asked, ctx askContext, question string) string {
 	var b strings.Builder
 	b.WriteString("You help a person review a change. Answer their question about it in a few sentences of plain text, naming files and lines where it helps.\n\n")
 	b.WriteString(material)
 	b.WriteString("\nThe diff:\n" + diffs)
 	for _, q := range before {
-		fmt.Fprintf(&b, "\nThey asked: %s\nYou answered: %s\n", q.Question, q.Answer)
+		if q.Context != "" {
+			fmt.Fprintf(&b, "\nThey asked (about %s): %s\nYou answered: %s\n", q.Context, q.Question, q.Answer)
+		} else {
+			fmt.Fprintf(&b, "\nThey asked: %s\nYou answered: %s\n", q.Question, q.Answer)
+		}
+	}
+	if ctx.extra != "" {
+		fmt.Fprintf(&b, "\nFocused context (%s):\n%s\n", ctx.label, ctx.extra)
 	}
 	fmt.Fprintf(&b, "\nTheir question: %s\n", question)
 	return b.String()
@@ -338,20 +368,10 @@ func (r *review) openFindings() []store.Finding {
 	return out
 }
 
-// keepFinding writes the finding into a draft comment of the reviewer's,
-// to edit before it is theirs.
-func (r *review) keepFinding(a *App) tea.Cmd {
-	open := r.openFindings()
-	if r.finding >= len(open) {
-		return nil
-	}
-	return r.keep(a, open[r.finding])
-}
-
 // keep writes finding f into a draft comment of the reviewer's, to edit
 // before it is theirs.
 func (r *review) keep(a *App, f store.Finding) tea.Cmd {
-	r.markFinding(f.ID, store.FindingKept)
+	r.markFinding(f, store.FindingKept)
 	c := store.Comment{ID: newCommentID(), Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
 	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
 		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
@@ -360,66 +380,276 @@ func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 	return a.save()
 }
 
-func (r *review) openFinding(a *App) tea.Cmd {
-	open := r.openFindings()
-	if r.finding >= len(open) {
-		return nil
-	}
-	f := open[r.finding]
-	if f.Path == "" {
-		return nil
-	}
-	return r.openAtLine(a, f.Path, max(f.Line, 1))
-}
-
-func (r *review) dismissFinding(a *App) tea.Cmd {
-	open := r.openFindings()
-	if r.finding >= len(open) {
-		return nil
-	}
-	f := open[r.finding]
-	r.finding = min(r.finding, max(len(open)-2, 0))
-	return r.dismiss(a, f)
-}
-
 func (r *review) dismiss(a *App, f store.Finding) tea.Cmd {
-	r.markFinding(f.ID, store.FindingDismissed)
+	r.markFinding(f, store.FindingDismissed)
 	return a.save()
 }
 
-func (r *review) markFinding(id string, st store.FindingState) {
+func (r *review) markFinding(f store.Finding, st store.FindingState) {
 	if r.state.Findings == nil {
 		r.state.Findings = map[string]store.FindingState{}
 	}
-	r.state.Findings[id] = st
+	prev, hadPrev := r.state.Findings[f.ID]
+	r.ai.undo = append(r.ai.undo, findingUndo{id: f.ID, prev: prev, hadPrev: hadPrev, where: findingWhere(f)})
+	r.state.Findings[f.ID] = st
 }
 
-func (r *review) openAsk() tea.Cmd {
+// undoFinding reverses the last keep or dismiss action on an AI finding.
+func (r *review) undoFinding(a *App) tea.Cmd {
+	if len(r.ai.undo) == 0 {
+		a.notice = "nothing to undo"
+		return nil
+	}
+	last := r.ai.undo[len(r.ai.undo)-1]
+	r.ai.undo = r.ai.undo[:len(r.ai.undo)-1]
+	if last.hadPrev {
+		if r.state.Findings == nil {
+			r.state.Findings = map[string]store.FindingState{}
+		}
+		r.state.Findings[last.id] = last.prev
+	} else {
+		delete(r.state.Findings, last.id)
+	}
+	for i, f := range r.shownFindings() {
+		if f.ID == last.id {
+			r.ai.at = i
+			r.ai.previewTop = 0
+			break
+		}
+	}
+	a.notice = "undid triage on " + last.where
+	return tea.Batch(a.save(), r.loadFindingDiff(a))
+}
+
+func (r *review) currentAskContext(a *App) askContext {
+	switch r.view {
+	case viewPath:
+		dl := r.lines(a)
+		st := r.pv.current()
+		if len(dl) == 0 || st.file == "" {
+			return askContext{label: "whole change"}
+		}
+		from, to := r.pv.selection()
+		from = max(0, min(from, len(dl)-1))
+		to = max(from, min(to, len(dl)-1))
+		_, startLine := sideOf(dl[from])
+		_, endLine := sideOf(dl[to])
+		label := st.file
+		switch {
+		case startLine > 0 && endLine > startLine:
+			label = fmt.Sprintf("%s:%d-%d", st.file, startLine, endLine)
+		case startLine > 0:
+			label = fmt.Sprintf("%s:%d", st.file, startLine)
+		}
+		if st.node != nil && st.node.Short != "" {
+			label += " · " + st.node.Short
+		}
+		// Include the exact selection, or ±5 lines around a single cursor line.
+		lo, hi := from, to
+		if lo == hi {
+			lo = max(0, from-5)
+			hi = min(len(dl)-1, to+5)
+		}
+		var b strings.Builder
+		for i := lo; i <= hi; i++ {
+			l := dl[i]
+			switch l.kind {
+			case lineAdd:
+				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
+			case lineDel:
+				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
+			case lineSame:
+				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
+			case lineFold, lineUnset:
+			}
+		}
+		return askContext{label: label, extra: strings.TrimSpace(b.String())}
+	case viewAI:
+		f, ok := r.selectedFinding()
+		if !ok {
+			return askContext{label: "whole change"}
+		}
+		label := "finding · " + findingWhere(f)
+		if f.Function != "" {
+			label += " · " + f.Function
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "AI finding (%s) at %s: %s\n", f.Severity, findingWhere(f), f.Text)
+		if doc := r.diffs[f.Path]; doc != nil && len(doc.lines) > 0 {
+			target := findingLineIndex(doc.lines, f.Line)
+			lo := max(0, target-5)
+			hi := min(len(doc.lines)-1, target+5)
+			b.WriteString("\nCode around the finding:\n")
+			for i := lo; i <= hi; i++ {
+				l := doc.lines[i]
+				switch l.kind {
+				case lineAdd:
+					fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
+				case lineDel:
+					fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
+				case lineSame:
+					fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
+				case lineFold, lineUnset:
+				}
+			}
+		}
+		return askContext{label: label, extra: strings.TrimSpace(b.String())}
+	case viewOverview, viewThreads, viewSend, viewCommits, viewMap, viewResume, viewUnset:
+	}
+	return askContext{label: "whole change"}
+}
+
+func (r *review) openAsk(a *App) tea.Cmd {
+	if why := r.aiBlocked(a); why != "" {
+		a.notice = why
+		return nil
+	}
+	ctx := r.currentAskContext(a)
 	in := textinput.New()
 	in.Prompt = "> "
 	in.Placeholder = "ask about this change"
 	in.Focus()
 	in.Cursor.SetMode(cursor.CursorStatic)
-	r.askInput = &in
+	r.popup = &popup{
+		kind:      popupAsk,
+		title:     "ask ai",
+		input:     in,
+		askCtx:    ctx,
+		askScoped: ctx.extra != "",
+		follow:    true,
+	}
 	return nil
 }
 
-func (r *review) askKey(a *App, msg tea.KeyMsg) tea.Cmd {
+func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
+	p := r.popup
 	switch msg.String() {
 	case "esc":
-		r.askInput = nil
-	case "enter":
-		q := strings.TrimSpace(r.askInput.Value())
-		r.askInput = nil
-		if q != "" {
-			return r.ask(a, q)
+		r.popup = nil
+		return nil
+	case "tab":
+		if p.askCtx.extra != "" {
+			p.askScoped = !p.askScoped
 		}
+		return nil
+	case "up":
+		p.follow = false
+		p.top = max(p.top-1, 0)
+		return nil
+	case "down":
+		p.follow = false
+		p.top++
+		return nil
+	case "ctrl+u", "pgup":
+		p.follow = false
+		p.top = max(p.top-8, 0)
+		return nil
+	case "ctrl+d", "pgdown":
+		p.follow = false
+		p.top += 8
+		return nil
+	case "enter":
+		q := strings.TrimSpace(p.input.Value())
+		if q == "" {
+			return nil
+		}
+		if r.aiRun != aiIdle {
+			a.notice = "wait for the current AI run to finish"
+			return nil
+		}
+		ctx := askContext{label: "whole change"}
+		if p.askScoped {
+			ctx = p.askCtx
+		}
+		p.input.SetValue("")
+		p.follow = true
+		return r.ask(a, ctx, q)
 	default:
-		in, cmd := r.askInput.Update(msg)
-		r.askInput = &in
+		var cmd tea.Cmd
+		p.input, cmd = p.input.Update(msg)
 		return cmd
 	}
-	return nil
+}
+
+func (r *review) askPopupBody(a *App, p *popup, w, height int) []string {
+	s := a.styles
+	innerW := max(w-4, 24)
+
+	var history []string
+	if r.state.AI != nil {
+		for i, q := range r.state.AI.Asked {
+			if i > 0 {
+				history = append(history, "")
+			}
+			who := s.accentBold.Render("you")
+			if q.Context != "" {
+				who += s.muted.Render(" · " + q.Context)
+			}
+			history = append(history, who)
+			for _, wl := range wrapIn(s.body, q.Question, max(innerW-2, 20)) {
+				history = append(history, "  "+wl)
+			}
+			history = append(history, s.ai.Bold(true).Render("ai"))
+			for _, wl := range wrapIn(s.body, q.Answer, max(innerW-2, 20)) {
+				history = append(history, "  "+wl)
+			}
+		}
+	}
+	if r.aiRun == aiAsking && r.ai.pendingQuestion != "" {
+		if len(history) > 0 {
+			history = append(history, "")
+		}
+		who := s.accentBold.Render("you")
+		if r.ai.pendingContext != "" {
+			who += s.muted.Render(" · " + r.ai.pendingContext)
+		}
+		history = append(history, who)
+		for _, wl := range wrapIn(s.body, r.ai.pendingQuestion, max(innerW-2, 20)) {
+			history = append(history, "  "+wl)
+		}
+		history = append(history, s.muted.Render("  "+r.aiStatus(a)))
+	}
+	if r.aiErr != "" {
+		if len(history) > 0 {
+			history = append(history, "")
+		}
+		history = append(history, wrapIn(s.danger, "error: "+r.aiErr, innerW)...)
+	}
+	if len(history) == 0 {
+		history = []string{
+			s.muted.Render("Ask a question about this change. Answers stay saved for this review."),
+		}
+	}
+
+	maxHist := max(min(height-10, 18), 5)
+	if len(history) <= maxHist {
+		p.top = 0
+	} else {
+		maxTop := len(history) - maxHist
+		if p.follow {
+			p.top = maxTop
+		} else {
+			p.top = max(0, min(p.top, maxTop))
+		}
+		history = history[p.top:min(p.top+maxHist, len(history))]
+	}
+
+	ctxLabel := "whole change"
+	if p.askScoped && p.askCtx.label != "" {
+		ctxLabel = p.askCtx.label
+	}
+	ctxLine := s.muted.Render("ctx  ") + s.accentBold.Render(clip(ctxLabel, max(innerW-6, 16)))
+
+	p.input.Width = max(innerW-4, 16)
+	body := []string{ctxLine, s.border.Render(strings.Repeat("─", innerW))}
+	body = append(body, history...)
+	body = append(body, s.border.Render(strings.Repeat("─", innerW)), p.input.View(), "")
+	hints := "⏎ ask · ctrl+u/d scroll · esc close"
+	if p.askCtx.extra != "" {
+		hints = "⏎ ask · tab toggle ctx · ctrl+u/d scroll · esc close"
+	}
+	body = append(body, s.muted.Render(hints))
+	return body
 }
 
 // aiStatus returns a short badge while an AI job runs in the background.
@@ -435,90 +665,86 @@ func (r *review) aiStatus(a *App) string {
 	return ""
 }
 
-// aiLines is the card's ai pane and the line index of the selected finding
-// within it, so the resume card can scroll the focused finding into view.
-func (r *review) aiLines(a *App) ([]string, int) {
+// aiCardLines is the resume card's compact AI summary strip.
+func (r *review) aiCardLines(a *App) []string {
 	s := a.styles
 	w := max(a.width-8, 24)
 	var lines []string
-	cursorLine := 0
 	ai := r.state.AI
-	switch {
-	case r.aiRun != aiIdle:
+	if r.aiRun != aiIdle {
 		lines = append(lines, s.muted.Render(r.aiStatus(a)))
-	case r.aiErr != "":
+	}
+	if r.aiErr != "" {
 		lines = append(lines, wrapIn(s.danger, "error: "+r.aiErr, w)...)
-		if ai == nil {
-			lines = append(lines, s.muted.Render("a runs an ai review · i asks a question"))
-			return lines, 0
-		}
-	case ai == nil:
-		if why := r.aiBlocked(a); why != "" {
-			return append(lines, s.muted.Render(why)), 0
-		}
-		return append(lines, s.muted.Render("a runs an ai review · i asks a question")), 0
 	}
 	if ai == nil {
-		return lines, 0
+		if r.aiRun != aiIdle {
+			return lines
+		}
+		if r.aiErr != "" {
+			return append(lines, s.muted.Render("a runs an ai review · i asks a question"))
+		}
+		if why := r.aiBlocked(a); why != "" {
+			return []string{s.muted.Render(why)}
+		}
+		return []string{s.muted.Render("a runs an ai review · i asks a question")}
 	}
-	lines = append(lines, wrapIn(s.title, ai.Overview, w)...)
-	lines = append(lines, "")
+	if ai.Overview != "" {
+		lines = append(lines, wrapIn(s.title, ai.Overview, w)...)
+	}
 	open := r.openFindings()
-	r.finding = min(r.finding, max(len(open)-1, 0))
-	focused := false
-	if f, _ := a.focusOf("card", cardPanes); f.name == "ai" {
-		focused = true
+	var parts []string
+	switch {
+	case len(open) > 0:
+		parts = append(parts, count(len(open), "open finding")+severityCounts(open))
+	case len(ai.Findings) > 0:
+		parts = append(parts, "all findings triaged")
+	default:
+		parts = append(parts, "no findings")
 	}
-	for i, f := range open {
-		mark, style := "?", s.warn
-		switch f.Severity {
-		case store.KindBlocking:
-			mark, style = "!", s.danger
-		case store.KindNit, store.KindNote:
-			mark, style = "·", s.muted
-		case store.KindQuestion:
-		}
-		where := f.Path
-		if f.Line > 0 {
-			where = fmt.Sprintf("%s:%d", f.Path, f.Line)
-		}
-		if f.Function != "" {
-			where += " · " + f.Function
-		}
-		if i > 0 {
-			lines = append(lines, "")
-		}
-		if i == r.finding {
-			cursorLine = len(lines)
-		}
-		pointer := "  "
-		textStyle := s.body
-		if i == r.finding && focused {
-			pointer = "▸ "
-			textStyle = s.cursor.Bold(true)
-		}
-		header := s.accentBold.Render(pointer) + style.Bold(true).Render(mark+" "+string(f.Severity)) + s.muted.Render("  "+where)
-		lines = append(lines, header)
-		for _, wl := range wrapIn(textStyle, f.Text, max(w-4, 20)) {
-			lines = append(lines, "    "+wl)
-		}
+	if len(ai.Asked) > 0 {
+		parts = append(parts, fmt.Sprintf("%d asked", len(ai.Asked)))
 	}
-	meta := fmt.Sprintf("ran on %s · %s", short(ai.Head), count(len(open), "open finding"))
 	model := ai.Model
 	if model == "" {
 		model = "default model"
 	}
-	meta += " · " + model
 	if ai.Thinking != "" {
-		meta += " (" + ai.Thinking + ")"
+		model += " (" + ai.Thinking + ")"
 	}
+	parts = append(parts, "ran on "+short(ai.Head), model)
+	meta := strings.Join(parts, " · ")
 	if r.opened != nil && ai.Head != r.opened.Commits.Head {
 		meta += " · older than the head: a runs again"
 	}
 	lines = append(lines, "", s.muted.Render(meta))
-	for _, q := range ai.Asked {
-		lines = append(lines, "", s.muted.Render("you: ")+s.body.Render(clip(q.Question, max(w-6, 16))))
-		lines = append(lines, wrapIn(s.body, q.Answer, w)...)
+	return lines
+}
+
+func severityCounts(findings []store.Finding) string {
+	var blocking, question, nit int
+	for _, f := range findings {
+		switch f.Severity {
+		case store.KindBlocking:
+			blocking++
+		case store.KindQuestion:
+			question++
+		case store.KindNit, store.KindNote:
+			nit++
+		}
 	}
-	return lines, cursorLine
+	var bits []string
+	if blocking > 0 {
+		bits = append(bits, fmt.Sprintf("!%d", blocking))
+	}
+	if question > 0 {
+		bits = append(bits, fmt.Sprintf("?%d", question))
+	}
+	if nit > 0 {
+		bits = append(bits, fmt.Sprintf("·%d", nit))
+	}
+	if len(bits) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(bits, " ") + ")"
 }

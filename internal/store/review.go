@@ -102,6 +102,7 @@ type Finding struct {
 
 // Asked is a question to the agent and its answer.
 type Asked struct {
+	Context  string `json:"context,omitempty"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
 }

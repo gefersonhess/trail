@@ -40,9 +40,6 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if r.popup != nil {
 		return r.popupKey(a, msg), true
 	}
-	if r.askInput != nil {
-		return r.askKey(a, msg), true
-	}
 	k := msg.String()
 	if r.opened == nil {
 		return nil, false
@@ -64,6 +61,8 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		commands = listKeys
 	case viewResume:
 		commands, counts = resumeKeys, false
+	case viewAI:
+		commands, counts = aiKeys, false
 	case viewUnset:
 	}
 	cmd, n, done := a.keys.feed(k, commands, counts)
@@ -72,6 +71,14 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	if cmd == "" {
 		return nil, false
+	}
+	if r.view == viewAI && (cmd == "-" || cmd == "esc" || cmd == "q") {
+		if r.ai.returnView != viewUnset && r.ai.returnView != viewAI {
+			r.view = r.ai.returnView
+		} else {
+			r.view = viewOverview
+		}
+		return nil, true
 	}
 	if r.view != viewOverview && (cmd == "-" || cmd == "esc" || cmd == "q") && r.view != viewPath {
 		r.view = viewOverview
@@ -102,6 +109,8 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		return r.mapKey(a, cmd), true
 	case viewResume:
 		return r.resumeKey(a, cmd), true
+	case viewAI:
+		return r.aiViewKey(a, cmd), true
 	case viewUnset:
 	}
 	return nil, false
@@ -121,6 +130,8 @@ func (r *review) lines2(a *App, height int) []string {
 		return r.mapLines(a, height)
 	case viewResume:
 		return r.resumeLines(a, height)
+	case viewAI:
+		return r.aiViewLines(a, height)
 	case viewOverview, viewUnset:
 	}
 	return r.overviewLines(a, height)

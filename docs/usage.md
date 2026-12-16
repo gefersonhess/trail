@@ -181,7 +181,7 @@ The card shows:
 - **Where you stopped**: verdict, hunks seen, and the head you last sent a
   review at.
 - **Since your review**: the commits pushed after it.
-- **The ai pane.**
+- **The ai summary**: the overview and finding counts.
 
 | Keys | What they do |
 | --- | --- |
@@ -190,9 +190,9 @@ The card shows:
 | `h` `l` | Graph, public API, dependencies |
 | `za` | In the graph, fold or unfold the path |
 | `N` | Write the note: why you're here |
+| `A` | Open the AI review triage workbench |
 | `a` | Run an AI review (overview and findings) in the background |
-| `i` | Ask the AI a question |
-| `J` `K`, `⏎`, `y`, `n` | Pick a finding, jump to its line, make it your draft comment, dismiss it |
+| `i` | Open the floating Ask AI palette |
 | `o` `Y` | Open the pull request on GitHub, copy its link |
 | `q` | To the overview |
 
@@ -216,7 +216,7 @@ so it has none.
 | `ctrl+p` | Find a changed function |
 | `gs` | Only what changed since your last review, or everything |
 | `gc` `gm` | The resume card, the map of the paths |
-| `a` `i` | Run an AI review in the background, ask the AI a question |
+| `A` `a` `i` | Open AI triage, run an AI review in the background, ask the AI a question |
 | `T` `C` `S` | Review threads, commits, send the review |
 
 ### Inside a path
@@ -260,9 +260,36 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` | Mark the hunk seen |
 | `e` | Open the file in `$EDITOR` at this line |
+| `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
+| `A` `a` | Open the AI triage workbench, run an AI review in the background |
 | `-` | Back to the overview |
 
 Comments are drafts kept in the store until you send them.
+
+### AI review triage and Ask AI
+
+`A` (from the resume card, overview, or inside a path) opens the **AI review
+triage** workbench: the overview at the top, open findings on the left, and a
+live diff preview centered on the selected finding's line on the right.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move between findings; the diff preview follows |
+| `ctrl+d` `ctrl+u` | Scroll the diff preview |
+| `y` `n` | Make the finding your draft comment, or dismiss it |
+| `u` | Undo the last keep or dismiss |
+| `⏎` | Open the finding in the full path diff |
+| `f` | Filter: open, all, blocking, question, nit |
+| `i` | Open Ask AI anchored to the selected finding |
+| `a` | Run or re-run the AI review |
+| `-` `esc` | Back to where you came from |
+
+`i` from any review screen opens the floating **Ask AI** palette without
+leaving your screen. Inside a path it attaches the cursor's line (or `V`
+selection); in AI triage it attaches the selected finding. `tab` toggles
+between that focused context and the whole change, `ctrl+u`/`ctrl+d` scrolls
+past answers, and `esc` closes the palette while an answer finishes in the
+background.
 
 ### Review threads
 

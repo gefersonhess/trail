@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
@@ -26,6 +25,7 @@ const (
 	viewCommits
 	viewMap
 	viewResume
+	viewAI
 )
 
 // review is one open review: what the server said about it, the reviewer's
@@ -63,13 +63,10 @@ type review struct {
 	projErr     error
 	// sinceOnly limits the overview to what changed since the last review.
 	sinceOnly bool
-	// aiRun tracks a background AI run; aiErr keeps the last error visible in
-	// the ai pane; finding is the open finding the card points at; askInput is
-	// the ask box.
+	// aiRun tracks a background AI run; aiErr keeps the last error visible.
 	aiRun    aiState
 	aiErr    string
-	finding  int
-	askInput *textinput.Model
+	ai       aiView
 	sending  bool
 	sentURL  string
 	reopened string
