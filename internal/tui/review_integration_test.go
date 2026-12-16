@@ -141,7 +141,7 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
 		ClonePath: func(host, repo string) string { return bare },
 		Config:    config.Config{AI: config.AI{Agent: config.AgentClaude}, Hosts: []config.Host{{Name: "h"}}},
-		Agent: func(context.Context, config.Agent, string) (string, error) {
+		Agent: func(context.Context, config.AI, string) (string, error) {
 			asked = true
 			return "{}", nil
 		},
@@ -254,7 +254,7 @@ func TestReview_AskTheAI(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 	prompts := make(chan string, 2)
-	agent := func(_ context.Context, a config.Agent, prompt string) (string, error) {
+	agent := func(_ context.Context, _ config.AI, prompt string) (string, error) {
 		prompts <- prompt
 		if strings.Contains(prompt, "Their question") {
 			return "It rounds down: integer division.", nil
@@ -303,7 +303,7 @@ func TestReview_AIInstructions(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
 	prompts := make(chan string, 1)
-	agent := func(_ context.Context, _ config.Agent, prompt string) (string, error) {
+	agent := func(_ context.Context, _ config.AI, prompt string) (string, error) {
 		prompts <- prompt
 		return `{"overview": "Total adds tax.", "findings": []}`, nil
 	}
@@ -336,19 +336,21 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 	repo := shopRepo(t)
 	release := make(chan struct{})
 	markerRe := regexp.MustCompile(`<trail-review-json:(tr[0-9a-f]+)>`)
-	agent := func(_ context.Context, _ config.Agent, prompt string) (string, error) {
+	agent := func(_ context.Context, ai config.AI, prompt string) (string, error) {
+		assert.Equal(t, "gateway/heavy-1", ai.Model)
+		assert.Equal(t, config.ThinkingHigh, ai.Thinking)
 		<-release
 		m := markerRe.FindStringSubmatch(prompt)
 		require.Len(t, m, 2, "prompt carries a per-run marker nonce")
 		nonce := m[1]
 		return "Prose with {braces} before.\n" +
 			"<trail-review-json:" + nonce + ">\n" +
-			`{"overview": "Adds 10% tax in Total.", "findings": [{"severity": "nit", "path": "shop.go", "line": 14, "function": "Total", "text": "Document rounding."}]}` +
+			`{"overview": "Adds 10% tax in Total.", "findings": [{"severity": "nit", "path": "shop.go", "line": 14, "function": "Total", "text": "Document integer rounding behavior so callers know fractional cents are truncated rather than rounded to nearest."}]}` +
 			"\n</trail-review-json:" + nonce + ">\nAnd trailing {braces}.", nil
 	}
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
-		Config: config.Config{AI: config.AI{Agent: config.AgentPi}},
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi, Model: "gateway/heavy-1", Thinking: config.ThinkingHigh}},
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
 	waitForText(t, tm, "1 path through the change")
@@ -359,9 +361,14 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 	tm.Send(runes("g"))
 	tm.Send(runes("c"))
 	waitForText(t, tm, "Adds 10% tax in Total.")
-	screen := ansi.Strip(quit(t, tm))
-	assert.Contains(t, screen, "Adds 10% tax in Total.")
-	assert.Contains(t, screen, "Document rounding.")
+	// Focus the ai pane so it scrolls into view and verify wrapped text + model footer, then Enter jumps to shop.go.
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "gateway/heavy-1 (high)")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "return sum + sum/10")
+	quit(t, tm)
 }
 
 // An AI error stays visible in the ai pane after subsequent keypresses clear
@@ -369,7 +376,7 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 func TestReview_AIErrorStaysInPane(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
-	agent := func(context.Context, config.Agent, string) (string, error) {
+	agent := func(context.Context, config.AI, string) (string, error) {
 		return "", errors.New("pi: rate limit exceeded")
 	}
 	tm := run(t, tui.Options{
@@ -659,7 +666,7 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
-	agent := func(context.Context, config.Agent, string) (string, error) {
+	agent := func(context.Context, config.AI, string) (string, error) {
 		return `{"overview": "Total adds tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
 	}
 	tm := run(t, tui.Options{

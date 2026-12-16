@@ -376,7 +376,7 @@ func (r *review) overviewLines(a *App, height int) []string {
 	findings := r.openFindings()
 	if len(findings) > 0 {
 		var rows []string
-		for _, f := range findings[:min(len(findings), 3)] {
+		for i, f := range findings[:min(len(findings), 3)] {
 			mark, style := "?", s.warn
 			switch f.Severity {
 			case store.KindBlocking:
@@ -385,7 +385,20 @@ func (r *review) overviewLines(a *App, height int) []string {
 				mark, style = "·", s.muted
 			case store.KindQuestion:
 			}
-			rows = append(rows, style.Bold(true).Render(mark+" ")+s.body.Render(f.Text))
+			where := f.Path
+			if f.Line > 0 {
+				where = fmt.Sprintf("%s:%d", f.Path, f.Line)
+			}
+			if i > 0 {
+				rows = append(rows, "")
+			}
+			rows = append(rows, style.Bold(true).Render(mark+" "+string(f.Severity))+s.muted.Render("  "+where))
+			for _, wl := range wrapIn(s.body, f.Text, max(w-8, 20)) {
+				rows = append(rows, "  "+wl)
+			}
+		}
+		if len(findings) > 3 {
+			rows = append(rows, "", s.muted.Render(fmt.Sprintf("and %d more: ⏎ to open on the card", len(findings)-3)))
 		}
 		top = append(top, a.render(box{title: "ai", tag: "suggestions", tone: toneAI, rows: rows, keys: keys("ai")}, w, st("ai")))
 	}

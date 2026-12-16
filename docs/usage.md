@@ -94,6 +94,8 @@ theme = "solarized-dark"   # solarized-light, night, terminal
 
 [ai]
 agent = "claude"           # or "pi"; leave out for no AI
+model = ""                 # optional model override (e.g. "gateway/heavy-1" or "sonnet")
+thinking = ""              # optional pi reasoning level: off, minimal, low, medium, high, xhigh, max
 instructions = """
 You help a person review a change. Look hard at error handling.
 """                        # leave out for trail's own; the answer's format is always added
@@ -190,7 +192,7 @@ The card shows:
 | `N` | Write the note: why you're here |
 | `a` | Run an AI review (overview and findings) in the background |
 | `i` | Ask the AI a question |
-| `J` `K`, `y`, `n` | Pick a finding, make it your draft comment, dismiss it |
+| `J` `K`, `⏎`, `y`, `n` | Pick a finding, jump to its line, make it your draft comment, dismiss it |
 | `o` `Y` | Open the pull request on GitHub, copy its link |
 | `q` | To the overview |
 

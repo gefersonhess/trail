@@ -64,7 +64,7 @@ var cardPanes = []pane{
 	{name: "what this changes", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"za", "fold"}, {"h l", "graph / api / deps"}, {"⏎", "open its path"}}},
 	{name: "why you're here", row: 1, col: 0, keys: [][2]string{{"e", "edit the note"}}},
 	{name: "where you stopped", row: 1, col: 1, keys: [][2]string{{"r", "review since"}, {"R", "from the start"}}},
-	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"a", "ai review"}, {"i", "ask ai"}}},
+	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"⏎", "open"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"a", "ai review"}, {"i", "ask ai"}}},
 }
 
 func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
@@ -96,6 +96,8 @@ func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
 			cmd = "J"
 		case "k", "up":
 			cmd = "K"
+		case "enter":
+			return r.openFinding(a)
 		}
 	}
 	switch cmd {
@@ -275,10 +277,12 @@ func (r *review) resumeLines(a *App, height int) []string {
 	} else {
 		lines = append(lines, a.beside(2, whyBox, whereBox)...)
 	}
-	ai := r.aiLines(a)
+	ai, aiCursor := r.aiLines(a)
 	if r.askInput != nil {
 		ai = append(ai, "", s.accentBold.Render("ask  ")+r.askInput.View(), s.muted.Render("⏎ ask · esc cancel"))
+		aiCursor = len(ai) - 1
 	}
+	aiBoxOffset := len(lines) + 1 // +1 for the ai box's top border
 	lines = append(lines, a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
 		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))...)
 	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ai review"}, {"i", "ask ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
@@ -293,8 +297,13 @@ func (r *review) resumeLines(a *App, height int) []string {
 		rows = append(rows, s.muted.Render(fmt.Sprintf("and %d more lines: j to scroll", len(body)-end)))
 	}
 	graph := a.render(box{title: "what this changes", tone: toneStructure, rows: rows, keys: cardPanes[0].keys}, w, st("what this changes"))
+	prefix := len(head) + len(graph)
 	lines = append(append(head, graph...), lines...)
-	return scrollTo(lines, 0, height)
+	cursor := 0
+	if f, _ := a.focusOf("card", cardPanes); f.name == "ai" || r.askInput != nil {
+		cursor = prefix + aiBoxOffset + aiCursor
+	}
+	return scrollTo(lines, cursor, height)
 }
 
 func (r *review) meta() []string {

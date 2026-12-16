@@ -32,6 +32,8 @@ const (
 	rowTheme
 	rowGraph
 	rowAgent
+	rowAIModel
+	rowAIThinking
 	rowInstructions
 	rowLayout
 	rowFold
@@ -116,9 +118,14 @@ func (a *App) loadPolls() tea.Cmd {
 }
 
 var (
-	pollChoices   = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute}
-	graphChoices  = []int{15, 30, 60, 120}
-	agentChoices  = []config.Agent{config.AgentNone, config.AgentClaude, config.AgentPi}
+	pollChoices     = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute}
+	graphChoices    = []int{15, 30, 60, 120}
+	agentChoices    = []config.Agent{config.AgentNone, config.AgentClaude, config.AgentPi}
+	thinkingChoices = []config.Thinking{
+		config.ThinkingDefault, config.ThinkingOff, config.ThinkingMinimal,
+		config.ThinkingLow, config.ThinkingMedium, config.ThinkingHigh,
+		config.ThinkingXHigh, config.ThinkingMax,
+	}
 	notifyChoices = [][]config.Notify{nil, {config.NotifyRequests, config.NotifyReplies}, {config.NotifyReplies}, {config.NotifyRequests}}
 )
 
@@ -156,7 +163,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryReview:
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
-		return []settingRow{{kind: rowAgent}, {kind: rowInstructions}}
+		return []settingRow{{kind: rowAgent}, {kind: rowAIModel}, {kind: rowAIThinking}, {kind: rowInstructions}}
 	}
 	return nil
 }
@@ -393,6 +400,28 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.AI.Agent = next(agentChoices, cfg.AI.Agent)
+	case rowAIModel:
+		switch {
+		case activate:
+			return a.ask("model", cfg.AI.Model, func(a *App, text string) tea.Cmd {
+				cfg := a.opts.Config
+				cfg.AI.Model = strings.TrimSpace(text)
+				return a.saveConfig(cfg)
+			})
+		case cmd == "d":
+			cfg.AI.Model = ""
+		default:
+			return nil
+		}
+	case rowAIThinking:
+		switch {
+		case activate:
+			cfg.AI.Thinking = next(thinkingChoices, cfg.AI.Thinking)
+		case cmd == "d":
+			cfg.AI.Thinking = config.ThinkingDefault
+		default:
+			return nil
+		}
 	case rowInstructions:
 		switch {
 		case activate:
@@ -493,8 +522,9 @@ func (a *App) writeInstructions() tea.Cmd {
 	area.CharLimit = 0
 	area.SetValue(text)
 	area.Focus()
+	area.Cursor.SetMode(cursor.CursorStatic)
 	a.settings.area = &area
-	return textarea.Blink
+	return nil
 }
 
 // instructionsKey types into the open text area; ctrl+s keeps the text,
@@ -688,7 +718,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 				lines = append(lines, "")
 			}
 			put(i, label, "", s.muted, s.muted)
-		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowInstructions,
+		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
 			rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
@@ -759,6 +789,10 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "add"}}
 	case rowSignIn, rowPoll, rowHostAI:
 		return [][2]string{{"⏎", "change"}, {"a", "add repository"}, {"d", "remove host"}}
+	case rowAIModel:
+		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
+	case rowAIThinking:
+		return [][2]string{{"⏎", "change"}, {"d", "default"}}
 	case rowInstructions:
 		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
 	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
@@ -874,6 +908,22 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 			v = "none"
 		}
 		return list, index(list, v), "a fresh session per review; it suggests, it never reviews"
+	case rowAIModel:
+		return nil, 0, "model passed to the agent (e.g. gateway/heavy-1 or sonnet); empty uses the agent's default"
+	case rowAIThinking:
+		list := make([]string, len(thinkingChoices))
+		for i, t := range thinkingChoices {
+			if t == config.ThinkingDefault {
+				list[i] = "default"
+			} else {
+				list[i] = string(t)
+			}
+		}
+		v := string(cfg.AI.Thinking)
+		if v == "" {
+			v = "default"
+		}
+		return list, index(list, v), "reasoning level passed to pi; default uses pi's own setting"
 	case rowInstructions:
 		return nil, 0, "what the review prompt asks of the agent; the answer's format is always added"
 	case rowLayout:
@@ -949,6 +999,16 @@ func (a *App) settingText(row settingRow) (label, value string) {
 			agent = "none"
 		}
 		return "agent", agent
+	case rowAIModel:
+		if cfg.AI.Model == "" {
+			return "model", "default"
+		}
+		return "model", cfg.AI.Model
+	case rowAIThinking:
+		if cfg.AI.Thinking == config.ThinkingDefault {
+			return "thinking", "default"
+		}
+		return "thinking", string(cfg.AI.Thinking)
 	case rowInstructions:
 		if cfg.AI.Instructions == "" {
 			return "instructions", "default"

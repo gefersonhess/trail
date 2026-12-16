@@ -143,3 +143,39 @@ func TestSave_RefusesAnInvalidConfig(t *testing.T) {
 	require.Error(t, err)
 	assert.NoFileExists(t, path)
 }
+
+func TestParse_AIModelAndThinking(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		toml    string
+		wantErr string
+		model   string
+		think   config.Thinking
+	}{
+		{
+			name:  "valid model and thinking",
+			toml:  "[ai]\nagent = \"pi\"\nmodel = \"gateway/heavy-1\"\nthinking = \"high\"\n",
+			model: "gateway/heavy-1",
+			think: config.ThinkingHigh,
+		},
+		{
+			name:    "invalid thinking",
+			toml:    "[ai]\nagent = \"pi\"\nthinking = \"turbo\"\n",
+			wantErr: "ai.thinking must be",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := config.Parse([]byte(tt.toml))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.model, got.AI.Model)
+			assert.Equal(t, tt.think, got.AI.Thinking)
+		})
+	}
+}

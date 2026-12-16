@@ -82,6 +82,8 @@ type ReviewState struct {
 // AIAnswer is what the agent said about a review at one head.
 type AIAnswer struct {
 	Head     string    `json:"head"`
+	Model    string    `json:"model,omitempty"`
+	Thinking string    `json:"thinking,omitempty"`
 	Overview string    `json:"overview,omitempty"`
 	Findings []Finding `json:"findings,omitempty"`
 	Asked    []Asked   `json:"asked,omitempty"`
