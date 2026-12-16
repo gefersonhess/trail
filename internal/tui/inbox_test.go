@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
 )
@@ -184,18 +185,19 @@ func TestInbox_RepositoriesByHostAndOwner(t *testing.T) {
 	waitForText(t, tm, "repositories  j k repository")
 	for _, tag := range []string{
 		"github.com", "gefersonhess", "gefersonhess/trail",
-		"github.concur.com", "cmk", "cmk/docs", "strat", "strat/kms-lite",
+		"github.concur.com", "strat", "strat/kms-lite", "strat/kms-stout", "cmk", "cmk/docs",
 	} {
 		tm.Send(runes("j"))
 		waitForText(t, tm, tag+" · leaves when")
 	}
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Contains(t, view, "Lite change")
-	for _, other := range []string{"Stout change", "Docs change", "Trail change"} {
-		assert.NotContains(t, view, other, "strat/kms-lite holds only Lite change")
+	assert.Contains(t, view, "Docs change")
+	for _, other := range []string{"Lite change", "Stout change", "Trail change"} {
+		assert.NotContains(t, view, other, "cmk/docs holds only Docs change")
 	}
-	for _, line := range []string{"● github.concur.com        3", "    ▾ cmk                  1", "      docs                 1", "    ▾ strat                2"} {
+	assert.Less(t, strings.Index(view, "▾ strat"), strings.Index(view, "▾ cmk"), "the busiest owner first")
+	for _, line := range []string{"● github.concur.com        3", "    ▾ cmk                  1", "▸     docs                 1", "    ▾ strat                2"} {
 		assert.Contains(t, view, line, "hosts add up their owners, and repositories show without their owner")
 	}
 }
@@ -210,8 +212,8 @@ func TestInbox_RepositoryLinesFilter(t *testing.T) {
 		want  []string
 	}{
 		{name: "a host holds its owners' pull requests", steps: 4, tag: "github.concur.com", want: []string{"Lite change", "Stout change", "Docs change"}},
-		{name: "an owner holds its repositories'", steps: 5, tag: "cmk", want: []string{"Docs change"}},
-		{name: "another owner", steps: 7, tag: "strat", want: []string{"Lite change", "Stout change"}},
+		{name: "an owner holds its repositories'", steps: 5, tag: "strat", want: []string{"Lite change", "Stout change"}},
+		{name: "another owner", steps: 8, tag: "cmk", want: []string{"Docs change"}},
 		{name: "past the last line comes all of them", steps: 11, tag: "github.com", want: []string{"Trail change"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -243,7 +245,7 @@ func TestInbox_FoldAnOwner(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlJ})
 	waitForText(t, tm, "repositories  j k repository")
-	for range 7 {
+	for range 5 {
 		tm.Send(runes("j"))
 	}
 	waitForText(t, tm, "strat · leaves when")
@@ -251,12 +253,12 @@ func TestInbox_FoldAnOwner(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "▸ strat")
 	tm.Send(runes("j"))
-	waitForText(t, tm, "  all repositories · leaves when")
+	waitForText(t, tm, "  cmk · leaves when")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "    ▸ strat                2", "a folded owner keeps its count")
 	assert.NotContains(t, view, "┃       kms-stout", "strat is folded")
-	assert.Contains(t, view, "    ▾ cmk")
+	assert.Contains(t, view, "▸   ▾ cmk")
 }
 
 func ownersStore(t *testing.T) *store.Store {
@@ -483,4 +485,97 @@ func TestInbox_SortedByEvent(t *testing.T) {
 			assert.Equal(t, tc.want, got, view)
 		})
 	}
+}
+
+// The repositories box hides what has no open pull requests; a shows it, and
+// a again hides it.
+func TestInbox_EmptyRepositoriesHidden(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		presses int
+		shown   bool
+	}{
+		{name: "hidden at first", presses: 0},
+		{name: "a shows them", presses: 1, shown: true},
+		{name: "a again hides them", presses: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{Hosts: []config.Host{{Name: "github.concur.com", Repos: []config.Repo{
+				{Name: "strat/kms-lite"}, {Name: "quiet/idle"},
+			}}}}
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			require.NoError(t, db.PutPulls(context.Background(), "github.concur.com", "strat/kms-lite", []store.Pull{
+				{Number: 1, Title: "Lite change", Section: store.SectionWaiting, UpdatedAt: time.Now()},
+			}))
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Config: cfg})
+			waitForText(t, tm, "Lite change")
+			tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+			tm.Send(tea.KeyMsg{Type: tea.KeyCtrlJ})
+			waitForText(t, tm, "repositories  j k repository")
+			for range tc.presses {
+				tm.Send(runes("a"))
+			}
+			if tc.shown {
+				waitForText(t, tm, "idle")
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			assert.Contains(t, view, "      kms-lite             1")
+			if tc.shown {
+				assert.Contains(t, view, "    ▾ quiet                0")
+				assert.Contains(t, view, "      idle                 0")
+			} else {
+				assert.NotContains(t, view, "quiet", "an owner with nothing open is hidden")
+				assert.NotContains(t, view, "idle", "a repository with nothing open is hidden")
+			}
+		})
+	}
+}
+
+// A host with nothing open still shows when its last poll failed, so its
+// error stays in sight; a quiet host without one is hidden.
+func TestInbox_FailedHostStays(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Hosts: []config.Host{{Name: "ghe.broken"}, {Name: "ghe.quiet"}, {Name: "github.com"}}}
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "github.com", "accounts/api", []store.Pull{
+		{Number: 1, Title: "Lite change", Section: store.SectionWaiting, UpdatedAt: time.Now()},
+	}))
+	require.NoError(t, db.RecordPoll(context.Background(), store.Poll{Host: "ghe.broken", At: time.Now(), Error: "401 bad token", Remaining: -1}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Config: cfg})
+	waitForText(t, tm, "401 bad token")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "ghe.broken")
+	assert.NotContains(t, view, "ghe.quiet")
+}
+
+// The selected repository stays in the box after its last pull request is
+// marked done.
+func TestInbox_SelectionStays(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "github.com", "accounts/api", []store.Pull{
+		{Number: 1, Title: "Lite change", Section: store.SectionWaiting, UpdatedAt: time.Now()},
+	}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "Lite change")
+	for range 3 {
+		tm.Send(runes("J"))
+	}
+	waitForText(t, tm, "accounts/api · leaves when")
+	tm.Send(runes("d"))
+	waitForText(t, tm, "nothing here")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "▸     api                  0", "the selection keeps its line")
+	assert.Contains(t, view, "accounts/api · leaves when")
 }

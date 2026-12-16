@@ -398,6 +398,7 @@ func (a *App) helpLines() []string {
 	if a.screen == screenInbox {
 		section("inbox", [][2]string{
 			{"j k  gg G", "move in the focused box"}, {"h l  [ ]", "previous and next section"}, {"J K", "previous and next repository, owner or host"}, {"za", "in the repositories, fold or unfold an owner"},
+			{"a", "in the repositories, show or hide the ones with no open pull requests"},
 			{"⏎", "open the pull request's review"},
 			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
 			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},

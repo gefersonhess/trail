@@ -36,7 +36,9 @@ type inbox struct {
 	// folded are the owners whose repositories the repositories box hides,
 	// by host and owner.
 	folded map[[2]string]bool
-	err    error
+	// allRepos shows the repositories box's lines without open pull requests too.
+	allRepos bool
+	err      error
 }
 
 type (
@@ -146,7 +148,7 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s", "za"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s", "za", "a"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -173,6 +175,9 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		return nil, true
 	case focus.name == "repositories" && cmd == "za":
 		a.fold()
+		return nil, true
+	case focus.name == "repositories" && cmd == "a":
+		in.allRepos = !in.allRepos
 		return nil, true
 	}
 	switch cmd {
@@ -298,7 +303,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 var inboxPanes = []pane{
 	{name: "pull requests", row: 0, col: 1, keys: [][2]string{{"⏎", "open"}, {"s", "size"}, {"d", "done"}, {"m", "mute"}, {"o", "github"}, {"/", "filter"}}},
 	{name: "inbox", row: 0, col: 0, keys: [][2]string{{"j k", "section"}}},
-	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}, {"za", "fold"}}},
+	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}, {"za", "fold"}, {"a", "all"}}},
 }
 
 func (a *App) inboxLines(height int) []string {
@@ -409,9 +414,11 @@ func ownerOf(repo string) string {
 	return owner
 }
 
-// repoChoices are the lines of the repositories box: all of them, then
-// each host, its owners, and each open owner's repositories, by name. They
-// come from the config and from the inbox's pull requests.
+// repoChoices are the lines of the repositories box: all of them, then each
+// host by name, its owners, and each open owner's repositories, the busiest
+// first. They come from the config and from the inbox's pull requests. Unless
+// the box shows all, a line with no open pull requests is left out, save the
+// selection and its parents, and a host whose last poll failed.
 func (a *App) repoChoices() []repoChoice {
 	byHost := map[string]map[string]map[string]bool{}
 	add := func(host, repo string) {
@@ -436,20 +443,59 @@ func (a *App) repoChoices() []repoChoice {
 	for _, p := range a.inbox.pulls {
 		add(p.Host, p.Repo)
 	}
+	open := a.openCounts()
+	failed := map[string]bool{}
+	for _, p := range a.inbox.polls {
+		failed[p.Host] = p.Error != ""
+	}
+	sel := a.inbox.repo
+	keep := func(c repoChoice) bool {
+		holdsSelection := sel.host == c.host && (c.owner == "" || c.owner == sel.owner) && (c.repo == "" || c.repo == sel.repo)
+		return a.inbox.allRepos || open[c] > 0 || holdsSelection || (c.owner == "" && failed[c.host])
+	}
+	busiest := func(names []string, at func(string) repoChoice) []string {
+		slices.SortStableFunc(names, func(x, y string) int { return open[at(y)] - open[at(x)] })
+		return names
+	}
 	out := []repoChoice{{}}
 	for _, h := range sortedNames(byHost) {
+		if !keep(repoChoice{host: h}) {
+			continue
+		}
 		out = append(out, repoChoice{host: h})
-		for _, o := range sortedNames(byHost[h]) {
+		for _, o := range busiest(sortedNames(byHost[h]), func(o string) repoChoice { return repoChoice{host: h, owner: o} }) {
+			if !keep(repoChoice{host: h, owner: o}) {
+				continue
+			}
 			out = append(out, repoChoice{host: h, owner: o})
 			if a.inbox.folded[[2]string{h, o}] {
 				continue
 			}
-			for _, r := range sortedNames(byHost[h][o]) {
-				out = append(out, repoChoice{host: h, owner: o, repo: r})
+			for _, r := range busiest(sortedNames(byHost[h][o]), func(r string) repoChoice { return repoChoice{host: h, owner: o, repo: r} }) {
+				if keep(repoChoice{host: h, owner: o, repo: r}) {
+					out = append(out, repoChoice{host: h, owner: o, repo: r})
+				}
 			}
 		}
 	}
 	return out
+}
+
+// openCounts are each line's open pull requests, a host's adding up its
+// owners' and an owner's its repositories'.
+func (a *App) openCounts() map[repoChoice]int {
+	open := map[repoChoice]int{}
+	for _, p := range a.inbox.pulls {
+		if p.Done {
+			continue
+		}
+		owner := ownerOf(p.Repo)
+		open[repoChoice{}]++
+		open[repoChoice{host: p.Host}]++
+		open[repoChoice{host: p.Host, owner: owner}]++
+		open[repoChoice{host: p.Host, owner: owner, repo: p.Repo}]++
+	}
+	return open
 }
 
 func sortedNames[V any](m map[string]V) []string {
@@ -516,21 +562,10 @@ func (a *App) repoName() string {
 }
 
 // repoRows draws the repositories box w cells wide: each line with its open
-// pull requests, a host's adding up its owners' and an owner's its
-// repositories'.
+// pull requests.
 func (a *App) repoRows(w int) []string {
 	s := a.styles
-	open := map[repoChoice]int{}
-	for _, p := range a.inbox.pulls {
-		if p.Done {
-			continue
-		}
-		owner := ownerOf(p.Repo)
-		open[repoChoice{}]++
-		open[repoChoice{host: p.Host}]++
-		open[repoChoice{host: p.Host, owner: owner}]++
-		open[repoChoice{host: p.Host, owner: owner, repo: p.Repo}]++
-	}
+	open := a.openCounts()
 	errs := map[string]string{}
 	for _, p := range a.inbox.polls {
 		errs[p.Host] = p.Error
