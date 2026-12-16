@@ -54,6 +54,8 @@ since the code is already on your machine and in your hands.
   - A question in the ask box is a new run, given the earlier questions and
     answers.
 - **The prompt** holds:
+  - the instructions: trail's own, or `ai.instructions` from `config.toml`
+    when set, which replace only them;
   - the projections (`review/projections`);
   - the paths' names;
   - each changed file's diff, cut at a size limit;

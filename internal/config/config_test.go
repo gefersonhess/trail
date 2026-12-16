@@ -17,6 +17,9 @@ theme = "solarized-light"
 
 [ai]
 agent = "claude"
+instructions = """
+Look hard at error handling.
+Don't praise."""
 
 [review]
 layout = "side-by-side"
@@ -45,6 +48,7 @@ func TestParse(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "solarized-light", c.Theme)
 	assert.Equal(t, config.AgentClaude, c.AI.Agent)
+	assert.Equal(t, "Look hard at error handling.\nDon't praise.", c.AI.Instructions)
 	assert.Equal(t, config.LayoutSideBySide, c.Review.Layout)
 	require.Len(t, c.Hosts, 2)
 	acme, gh := c.Hosts[0], c.Hosts[1]

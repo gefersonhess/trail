@@ -147,6 +147,43 @@ func TestSettings_SignInWithAnEnvironmentVariable(t *testing.T) {
 	assert.Equal(t, "ACME_GITHUB_PAT", got.Hosts[0].TokenEnv)
 }
 
+// The ai category edits the review prompt's instructions in a text area,
+// starting from trail's own, and d goes back to them.
+func TestSettings_AIInstructions(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, config.Save(path, config.Config{}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
+
+	tm.Send(runes("3"))
+	waitForText(t, tm, "no hosts yet")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
+	waitForText(t, tm, "categories  j k category")
+	tm.Send(runes("G"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(runes("j"))
+	waitForText(t, tm, "instructions  default")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "ctrl+s save")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Type("Look hard at rounding.")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "instructions  custom")
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(got.AI.Instructions, "You help a person review a change."), got.AI.Instructions)
+	assert.True(t, strings.HasSuffix(got.AI.Instructions, "\nLook hard at rounding."), got.AI.Instructions)
+
+	tm.Send(runes("d"))
+	waitForText(t, tm, "instructions  default")
+	quit(t, tm)
+
+	got, err = config.Load(path)
+	require.NoError(t, err)
+	assert.Empty(t, got.AI.Instructions)
+}
+
 // A host's settings and repositories line up in columns whatever the
 // repositories are called, and no line passes the window.
 func TestSettings_ValuesLineUp(t *testing.T) {

@@ -85,6 +85,8 @@ type Config struct {
 
 type AI struct {
 	Agent Agent `toml:"agent,omitempty"`
+	// Instructions replace the review prompt's opening; empty keeps trail's.
+	Instructions string `toml:"instructions,omitempty"`
 }
 
 type Graph struct {

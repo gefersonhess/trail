@@ -325,7 +325,7 @@ func (a *App) entered() tea.Cmd {
 // typing reports whether a text box has the keys.
 func (a *App) typing() bool {
 	r := a.review
-	return a.inboxSearch != nil || a.settings.input != nil ||
+	return a.inboxSearch != nil || a.settings.input != nil || a.settings.area != nil ||
 		a.screen == screenReview && r != nil && (r.popup != nil || r.askInput != nil)
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
+	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -31,6 +32,7 @@ const (
 	rowTheme
 	rowGraph
 	rowAgent
+	rowInstructions
 	rowLayout
 	rowFold
 	rowSeen
@@ -94,6 +96,8 @@ type settings struct {
 	input *textinput.Model
 	label string
 	done  func(a *App, text string) tea.Cmd
+	// area is open while the AI's instructions are written.
+	area *textarea.Model
 }
 
 type pollsMsg struct {
@@ -152,7 +156,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryReview:
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
-		return []settingRow{{kind: rowAgent}}
+		return []settingRow{{kind: rowAgent}, {kind: rowInstructions}}
 	}
 	return nil
 }
@@ -182,6 +186,9 @@ var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w"
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
+	if st.area != nil {
+		return a.instructionsKey(msg), true
+	}
 	if st.input != nil {
 		switch msg.String() {
 		case "esc":
@@ -386,6 +393,15 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.AI.Agent = next(agentChoices, cfg.AI.Agent)
+	case rowInstructions:
+		switch {
+		case activate:
+			return a.writeInstructions()
+		case cmd == "d":
+			cfg.AI.Instructions = ""
+		default:
+			return nil
+		}
 	case rowLayout:
 		if !activate {
 			return nil
@@ -463,6 +479,45 @@ func (a *App) ask(label, value string, done func(a *App, text string) tea.Cmd) t
 	in.Cursor.SetMode(cursor.CursorStatic)
 	a.settings.input, a.settings.label, a.settings.done = &in, label, done
 	return nil
+}
+
+// writeInstructions opens the text area on the AI's instructions, trail's
+// own when none are set, so there is something to edit.
+func (a *App) writeInstructions() tea.Cmd {
+	text := a.opts.Config.AI.Instructions
+	if text == "" {
+		text = defaultInstructions
+	}
+	area := textarea.New()
+	area.ShowLineNumbers = false
+	area.CharLimit = 0
+	area.SetValue(text)
+	area.Focus()
+	a.settings.area = &area
+	return textarea.Blink
+}
+
+// instructionsKey types into the open text area; ctrl+s keeps the text,
+// unless it is trail's own or empty, which both mean the default.
+func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
+	st := &a.settings
+	switch msg.String() {
+	case "esc":
+		st.area = nil
+		return nil
+	case "ctrl+s":
+		text := strings.TrimSpace(st.area.Value())
+		st.area = nil
+		if text == defaultInstructions {
+			text = ""
+		}
+		cfg := a.opts.Config
+		cfg.AI.Instructions = text
+		return a.saveConfig(cfg)
+	}
+	area, cmd := st.area.Update(msg)
+	st.area = &area
+	return cmd
 }
 
 // saveConfig keeps cfg when it is valid and writes it, where trail watch
@@ -633,7 +688,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 				lines = append(lines, "")
 			}
 			put(i, label, "", s.muted, s.muted)
-		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent,
+		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowInstructions,
 			rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
@@ -677,7 +732,7 @@ func (a *App) valueStyle(row settingRow) lipgloss.Style {
 	switch value {
 	case "ON":
 		return s.ok
-	case "OFF", "none", "nothing":
+	case "OFF", "none", "nothing", "default":
 		return s.muted
 	}
 	return s.body
@@ -704,6 +759,8 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "add"}}
 	case rowSignIn, rowPoll, rowHostAI:
 		return [][2]string{{"⏎", "change"}, {"a", "add repository"}, {"d", "remove host"}}
+	case rowInstructions:
+		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
 	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
@@ -715,6 +772,12 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 func (a *App) settingsFooter(w int) []string {
 	s := a.styles
 	st := &a.settings
+	if st.area != nil {
+		st.area.SetWidth(max(w-4, 10))
+		st.area.SetHeight(8)
+		return append(strings.Split(st.area.View(), "\n"),
+			s.muted.Render("  ctrl+s save · esc cancel · empty keeps trail's own"))
+	}
 	if st.input != nil {
 		return []string{
 			s.accentBold.Render("  "+st.label+"  ") + st.input.View(),
@@ -811,6 +874,8 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 			v = "none"
 		}
 		return list, index(list, v), "a fresh session per review; it suggests, it never reviews"
+	case rowInstructions:
+		return nil, 0, "what the review prompt asks of the agent; the answer's format is always added"
 	case rowLayout:
 		list := []string{string(config.LayoutUnified), string(config.LayoutSideBySide)}
 		return list, index(list, string(cfg.Review.Layout)), "how a diff opens; t switches it"
@@ -884,6 +949,11 @@ func (a *App) settingText(row settingRow) (label, value string) {
 			agent = "none"
 		}
 		return "agent", agent
+	case rowInstructions:
+		if cfg.AI.Instructions == "" {
+			return "instructions", "default"
+		}
+		return "instructions", "custom"
 	case rowLayout:
 		layout := string(cfg.Review.Layout)
 		if layout == "" {
