@@ -63,9 +63,11 @@ type review struct {
 	projErr     error
 	// sinceOnly limits the overview to what changed since the last review.
 	sinceOnly bool
-	// asking is true while the agent works; finding is the open finding
-	// the card points at; askInput is the ask box.
-	asking   bool
+	// aiRun tracks a background AI run; aiErr keeps the last error visible in
+	// the ai pane; finding is the open finding the card points at; askInput is
+	// the ask box.
+	aiRun    aiState
+	aiErr    string
 	finding  int
 	askInput *textinput.Model
 	sending  bool

@@ -188,8 +188,8 @@ The card shows:
 | `h` `l` | Graph, public API, dependencies |
 | `za` | In the graph, fold or unfold the path |
 | `N` | Write the note: why you're here |
-| `a` | Ask the AI agent for an overview and findings |
-| `i` | Ask the agent a question |
+| `a` | Run an AI review (overview and findings) in the background |
+| `i` | Ask the AI a question |
 | `J` `K`, `y`, `n` | Pick a finding, make it your draft comment, dismiss it |
 | `o` `Y` | Open the pull request on GitHub, copy its link |
 | `q` | To the overview |
@@ -214,6 +214,7 @@ so it has none.
 | `ctrl+p` | Find a changed function |
 | `gs` | Only what changed since your last review, or everything |
 | `gc` `gm` | The resume card, the map of the paths |
+| `a` `i` | Run an AI review in the background, ask the AI a question |
 | `T` `C` `S` | Review threads, commits, send the review |
 
 ### Inside a path

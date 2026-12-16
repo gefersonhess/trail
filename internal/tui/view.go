@@ -213,10 +213,18 @@ func (a *App) tabBar() string {
 		parts = append(parts, style.Render(" "+name+" "))
 	}
 	left := strings.Join(parts, "")
-	if a.notice == "" {
+	badge := a.notice
+	badgeStyle := s.notice
+	if badge == "" && a.screen == screenReview && a.review != nil {
+		if st := a.review.aiStatus(a); st != "" {
+			badge = st
+			badgeStyle = s.muted
+		}
+	}
+	if badge == "" {
 		return a.fill(left, s.bar)
 	}
-	right := s.notice.Render(" " + clip(a.notice, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
+	right := badgeStyle.Render(" " + clip(badge, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
 	if gap < 1 {
 		return a.fill(left, s.bar)
@@ -275,7 +283,7 @@ func (a *App) statusKeys() [][2]string {
 		case viewOverview:
 			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"gc", "card"}, {"S", "send"}, {"?", "keys"}}
 		case viewResume:
-			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"a", "ask the ai"}, {"i", "question"}, {"N", "note"}, {"?", "keys"}}
+			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"a", "ai review"}, {"i", "ask ai"}, {"N", "note"}, {"?", "keys"}}
 		case viewPath:
 			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
 		case viewThreads:
@@ -419,13 +427,14 @@ func (a *App) helpLines() []string {
 				{"r", "resume where you stopped"}, {"mr", "mark the path reviewed, or not"}, {"ctrl+p", "find a changed function"},
 				{"T", "review threads"}, {"S", "send the review"}, {"C", "commits"}, {"gm", "map of the paths"},
 				{"gc", "the resume card"}, {"gs", "only what changed since your last review, or everything"},
+				{"a", "run an AI review in the background"}, {"i", "ask the AI a question"},
 			})
 		case viewResume:
 			section("resume card", [][2]string{
 				{"r", "review what changed since your last review"}, {"R", "review from the start"},
 				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"}, {"za", "in the graph, fold or unfold the path"},
 				{"N", "write the note: why you're here"}, {"o  Y", "open the pull request on GitHub, copy its link"},
-				{"a", "ask the AI agent for an overview and findings"}, {"i", "ask the agent a question"},
+				{"a", "run an AI review (overview and findings) in the background"}, {"i", "ask the AI a question"},
 				{"J K", "pick a finding"}, {"y  n", "make the finding your draft comment, or dismiss it"},
 				{"q", "to the overview"},
 			})

@@ -136,7 +136,7 @@ func (r *review) hidden() []string {
 	return r.opened.Ignored
 }
 
-var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs",
+var overviewKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "za", "r", "mr", "S", "T", "C", "gm", "ctrl+p", "gc", "gs", "a", "i",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 // boxOf is the overview box an item sits in.
@@ -264,6 +264,16 @@ func (r *review) overviewKey(a *App, cmd string) tea.Cmd {
 	case "gs":
 		r.sinceOnly = !r.sinceOnly && r.hasSince()
 		r.ov.cursor = 0
+	case "a":
+		return r.runAI(a)
+	case "i":
+		if why := r.aiBlocked(a); why != "" {
+			a.notice = why
+			return nil
+		}
+		r.view = viewResume
+		a.setFocus("card", cardPanes, "ai")
+		return r.openAsk()
 	}
 	return nil
 }

@@ -4,10 +4,12 @@ package tui_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -268,7 +270,7 @@ func TestReview_AskTheAI(t *testing.T) {
 
 	tm.Send(runes("g"))
 	tm.Send(runes("c"))
-	waitForText(t, tm, "a asks the agent")
+	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("y"))
@@ -314,7 +316,7 @@ func TestReview_AIInstructions(t *testing.T) {
 
 	tm.Send(runes("g"))
 	tm.Send(runes("c"))
-	waitForText(t, tm, "a asks the agent")
+	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Total adds tax.")
 	quit(t, tm)
@@ -324,6 +326,67 @@ func TestReview_AIInstructions(t *testing.T) {
 	assert.NotContains(t, prompt, "Don't praise", "trail's own opening is replaced")
 	assert.Contains(t, prompt, "Answer with one JSON object and nothing else")
 	assert.Contains(t, prompt, "+   14 \treturn sum + sum/10")
+}
+
+// Pressing a on the overview starts the AI review in the background, shows a
+// live status badge in the top bar while running, and extracts the JSON from
+// the per-run marker tags even when surrounding prose contains braces.
+func TestReview_AIMarkerAndBackground(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	release := make(chan struct{})
+	markerRe := regexp.MustCompile(`<trail-review-json:(tr[0-9a-f]+)>`)
+	agent := func(_ context.Context, _ config.Agent, prompt string) (string, error) {
+		<-release
+		m := markerRe.FindStringSubmatch(prompt)
+		require.Len(t, m, 2, "prompt carries a per-run marker nonce")
+		nonce := m[1]
+		return "Prose with {braces} before.\n" +
+			"<trail-review-json:" + nonce + ">\n" +
+			`{"overview": "Adds 10% tax in Total.", "findings": [{"severity": "nit", "path": "shop.go", "line": 14, "function": "Total", "text": "Document rounding."}]}` +
+			"\n</trail-review-json:" + nonce + ">\nAnd trailing {braces}.", nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("a"))
+	waitForText(t, tm, "ai reviewing (pi)…")
+	close(release)
+	tm.Send(runes("g"))
+	tm.Send(runes("c"))
+	waitForText(t, tm, "Adds 10% tax in Total.")
+	screen := ansi.Strip(quit(t, tm))
+	assert.Contains(t, screen, "Adds 10% tax in Total.")
+	assert.Contains(t, screen, "Document rounding.")
+}
+
+// An AI error stays visible in the ai pane after subsequent keypresses clear
+// the one-line top-bar notice.
+func TestReview_AIErrorStaysInPane(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	agent := func(context.Context, config.Agent, string) (string, error) {
+		return "", errors.New("pi: rate limit exceeded")
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("g"))
+	tm.Send(runes("c"))
+	waitForText(t, tm, "a runs an ai review")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "error: asking the agent: pi: rate limit exceeded")
+	tm.Send(runes("j"))
+	screen := ansi.Strip(quit(t, tm))
+	assert.Contains(t, screen, "error: asking the agent: pi: rate limit exceeded")
 }
 
 // s measures a pull request only when asked, and the inbox line keeps the
