@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,6 +24,15 @@ const (
 	// past them is cut, and the prompt says so.
 	promptFiles = 40
 	promptBytes = 96 << 10
+	markerTag   = "trail-review-json"
+)
+
+type aiState int
+
+const (
+	aiIdle aiState = iota
+	aiReviewing
+	aiAsking
 )
 
 var errNoJSON = errors.New("the agent's answer has no JSON object")
@@ -60,24 +70,26 @@ func (r *review) runAI(a *App) tea.Cmd {
 		a.notice = why
 		return nil
 	}
-	if r.asking {
+	if r.aiRun != aiIdle {
 		return nil
 	}
-	r.asking = true
+	r.aiRun = aiReviewing
+	r.aiErr = ""
 	agent := a.opts.Config.AI.Agent
 	instructions := a.opts.Config.AI.Instructions
 	head := r.opened.Commits.Head
 	material := r.material(a)
+	nonce := makeNonce()
 	return a.do(func(ctx context.Context) tea.Msg {
 		diffs, err := r.diffText(ctx, a)
 		if err != nil {
 			return aiMsg{err: err}
 		}
-		out, err := a.opts.Agent(ctx, agent, reviewPrompt(instructions, material, diffs))
+		out, err := a.opts.Agent(ctx, agent, reviewPrompt(instructions, material, diffs, nonce))
 		if err != nil {
 			return aiMsg{err: fmt.Errorf("asking the agent: %w", err)}
 		}
-		answer, err := parseAnswer(out, head)
+		answer, err := parseAnswer(out, head, nonce)
 		return aiMsg{answer: answer, err: err}
 	})
 }
@@ -87,7 +99,11 @@ func (r *review) ask(a *App, question string) tea.Cmd {
 		a.notice = why
 		return nil
 	}
-	r.asking = true
+	if r.aiRun != aiIdle {
+		return nil
+	}
+	r.aiRun = aiAsking
+	r.aiErr = ""
 	agent := a.opts.Config.AI.Agent
 	material := r.material(a)
 	var before []store.Asked
@@ -108,13 +124,16 @@ func (r *review) ask(a *App, question string) tea.Cmd {
 }
 
 func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
-	r.asking = false
+	r.aiRun = aiIdle
 	switch msg := msg.(type) {
 	case aiMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.logErr("ai.review", msg.err)
+			r.aiErr = errorText(msg.err)
+			a.notice = r.aiErr
 			return nil
 		}
+		r.aiErr = ""
 		answer := msg.answer
 		if r.state.AI != nil && r.state.AI.Head == answer.Head {
 			answer.Asked = r.state.AI.Asked
@@ -124,9 +143,12 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 		return a.save()
 	case askedMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.logErr("ai.ask", msg.err)
+			r.aiErr = errorText(msg.err)
+			a.notice = r.aiErr
 			return nil
 		}
+		r.aiErr = ""
 		if r.state.AI == nil {
 			r.state.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
 		}
@@ -201,17 +223,31 @@ func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 // ai.instructions replace them.
 const defaultInstructions = `You help a person review a change. They read every line themselves; you orient them and point at what deserves a closer look. Don't praise, don't summarise each file, and only report findings you can point at a line for.`
 
+func makeNonce() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return "tr" + hex.EncodeToString(b[:])
+}
+
+func markerOpen(nonce string) string  { return "<" + markerTag + ":" + nonce + ">" }
+func markerClose(nonce string) string { return "</" + markerTag + ":" + nonce + ">" }
+
 // answerFormat stays whatever the instructions say: parseAnswer reads it.
-const answerFormat = `Answer with one JSON object and nothing else:
-{"overview": "two or three sentences on what the change does to the system", "findings": [{"severity": "blocking|question|nit", "path": "file path", "line": 0, "function": "name", "text": "one sentence"}]}
+func answerFormat(nonce string) string {
+	openTag, closeTag := markerOpen(nonce), markerClose(nonce)
+	return fmt.Sprintf(
+		"Answer with one JSON object and nothing else, wrapped in %s and %s:\n%s\n"+
+			`{"overview": "two or three sentences on what the change does to the system", "findings": [{"severity": "blocking|question|nit", "path": "file path", "line": 0, "function": "name", "text": "one sentence"}]}`+
+			"\n%s\n\nLine numbers are the new file's, as in the diff below. An empty findings list is a fine answer.",
+		openTag, closeTag, openTag, closeTag,
+	)
+}
 
-Line numbers are the new file's, as in the diff below. An empty findings list is a fine answer.`
-
-func reviewPrompt(instructions, material, diffs string) string {
+func reviewPrompt(instructions, material, diffs, nonce string) string {
 	if strings.TrimSpace(instructions) == "" {
 		instructions = defaultInstructions
 	}
-	return strings.TrimSpace(instructions) + "\n\n" + answerFormat + "\n\n" + material +
+	return strings.TrimSpace(instructions) + "\n\n" + answerFormat(nonce) + "\n\n" + material +
 		"\nThe diff, each line with its line number:\n" + diffs
 }
 
@@ -227,11 +263,34 @@ func askPrompt(material, diffs string, before []store.Asked, question string) st
 	return b.String()
 }
 
-// parseAnswer reads the JSON object out of the agent's answer, which may
-// come wrapped in prose or a code fence.
-func parseAnswer(out, head string) (store.AIAnswer, error) {
+// extractJSONPayload pulls the JSON object out of the agent's answer. When a
+// per-run marker nonce is present in the output, the last complete marked
+// block wins so braces in prose or diffs cannot break parsing.
+func extractJSONPayload(out, nonce string) (string, bool) {
+	if nonce != "" {
+		openTag, closeTag := markerOpen(nonce), markerClose(nonce)
+		if end := strings.LastIndex(out, closeTag); end >= 0 {
+			if start := strings.LastIndex(out[:end], openTag); start >= 0 {
+				block := out[start+len(openTag) : end]
+				s, e := strings.Index(block, "{"), strings.LastIndex(block, "}")
+				if s >= 0 && e >= s {
+					return block[s : e+1], true
+				}
+			}
+		}
+	}
 	start, end := strings.Index(out, "{"), strings.LastIndex(out, "}")
 	if start < 0 || end < start {
+		return "", false
+	}
+	return out[start : end+1], true
+}
+
+// parseAnswer reads the JSON object out of the agent's answer, which may
+// come wrapped in marker tags, prose, or a code fence.
+func parseAnswer(out, head, nonce string) (store.AIAnswer, error) {
+	payload, ok := extractJSONPayload(out, nonce)
+	if !ok {
 		return store.AIAnswer{}, errNoJSON
 	}
 	var raw struct {
@@ -244,7 +303,7 @@ func parseAnswer(out, head string) (store.AIAnswer, error) {
 			Text     string `json:"text"`
 		} `json:"findings"`
 	}
-	if err := json.Unmarshal([]byte(out[start:end+1]), &raw); err != nil {
+	if err := json.Unmarshal([]byte(payload), &raw); err != nil {
 		return store.AIAnswer{}, fmt.Errorf("reading the agent's answer: %w", err)
 	}
 	answer := store.AIAnswer{Head: head, Overview: strings.TrimSpace(raw.Overview)}
@@ -350,6 +409,19 @@ func (r *review) askKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// aiStatus returns a short badge while an AI job runs in the background.
+func (r *review) aiStatus(a *App) string {
+	agent := string(a.opts.Config.AI.Agent)
+	switch r.aiRun {
+	case aiReviewing:
+		return "ai reviewing (" + agent + ")…"
+	case aiAsking:
+		return "asking " + agent + "…"
+	case aiIdle:
+	}
+	return ""
+}
+
 // aiLines is the card's ai pane.
 func (r *review) aiLines(a *App) []string {
 	s := a.styles
@@ -357,13 +429,19 @@ func (r *review) aiLines(a *App) []string {
 	var lines []string
 	ai := r.state.AI
 	switch {
-	case r.asking:
-		lines = append(lines, s.muted.Render("asking "+string(a.opts.Config.AI.Agent)))
+	case r.aiRun != aiIdle:
+		lines = append(lines, s.muted.Render(r.aiStatus(a)))
+	case r.aiErr != "":
+		lines = append(lines, wrapIn(s.danger, "error: "+r.aiErr, w)...)
+		if ai == nil {
+			lines = append(lines, s.muted.Render("a runs an ai review · i asks a question"))
+			return lines
+		}
 	case ai == nil:
 		if why := r.aiBlocked(a); why != "" {
 			return append(lines, s.muted.Render(why))
 		}
-		return append(lines, s.muted.Render("a asks the agent for an overview and findings · i asks a question"))
+		return append(lines, s.muted.Render("a runs an ai review · i asks a question"))
 	}
 	if ai == nil {
 		return lines

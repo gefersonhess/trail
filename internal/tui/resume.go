@@ -64,7 +64,7 @@ var cardPanes = []pane{
 	{name: "what this changes", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"za", "fold"}, {"h l", "graph / api / deps"}, {"⏎", "open its path"}}},
 	{name: "why you're here", row: 1, col: 0, keys: [][2]string{{"e", "edit the note"}}},
 	{name: "where you stopped", row: 1, col: 1, keys: [][2]string{{"r", "review since"}, {"R", "from the start"}}},
-	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"i", "ask"}, {"a", "ask again"}}},
+	{name: "ai", row: 2, col: 0, keys: [][2]string{{"j k", "finding"}, {"y", "make it my comment"}, {"n", "dismiss"}, {"a", "ai review"}, {"i", "ask ai"}}},
 }
 
 func (r *review) resumeKey(a *App, cmd string) tea.Cmd {
@@ -281,7 +281,7 @@ func (r *review) resumeLines(a *App, height int) []string {
 	}
 	lines = append(lines, a.render(box{title: "ai", tag: "suggestions, not your review: you still read every line", tone: toneAI,
 		rows: ai, keys: cardPanes[3].keys}, w, st("ai"))...)
-	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ask the ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
+	lines = append(lines, "", keyHints(s, [][2]string{{"r", "review what changed since"}, {"R", "from the start"}, {"a", "ai review"}, {"i", "ask ai"}, {"o", "GitHub"}, {"Y", "copy link"}}, "   "))
 	body := r.changeLines(a)
 	// The graph box's frame, tabs line and blank take 5 lines, the "and n
 	// more" line one more; a short window still shows 12.
