@@ -14,7 +14,6 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -143,6 +142,7 @@ func (a *App) sectionPulls() []store.Pull {
 		}
 		out = append(out, p)
 	}
+	slices.SortStableFunc(out, byEvent)
 	return out
 }
 
@@ -360,10 +360,11 @@ func (a *App) inboxLines(height int) []string {
 	case len(pulls) == 0:
 		rows = append(rows, s.muted.Render("nothing here"))
 	}
+	layout := a.layoutRows(pulls)
 	for i, p := range pulls {
-		rows = append(rows, a.pullLines(p, i == in.cursor, mainW-4)...)
+		rows = append(rows, a.pullLine(p, i == in.cursor, layout, mainW-4))
 	}
-	rows = scrollTo(rows, in.cursor*3, height-2)
+	rows = scrollTo(rows, in.cursor, height-2)
 	for len(rows) < height-2 {
 		rows = append(rows, "")
 	}
@@ -573,62 +574,168 @@ func (a *App) repoRows(w int) []string {
 	return rows
 }
 
-func (a *App) pullLines(p store.Pull, current bool, w int) []string {
+// tagW is the width of what happened: "2 comments" fits.
+const tagW = 10
+
+// tag is what happened to p, in a word or two.
+func tag(p store.Pull) string {
+	switch {
+	case p.Badge != "":
+		return p.Badge
+	case p.Draft:
+		return "draft"
+	case p.Section == store.SectionWatching && p.Author != "":
+		return "by " + p.Author
+	case p.Section == store.SectionYours:
+		return "waiting"
+	}
+	return ""
+}
+
+// events rank what happened, most pressing first; a pull request whose tag
+// names none of them comes after all of them.
+var events = []string{"replies", "again", "new", "changes", "failing", "comments", "updated", "draft"}
+
+func eventRank(p store.Pull) int {
+	t := tag(p)
+	if _, rest, ok := strings.Cut(t, " "); ok && t[0] >= '0' && t[0] <= '9' {
+		t = rest
+	}
+	switch t {
+	case "reply":
+		t = "replies"
+	case "comment":
+		t = "comments"
+	}
+	if i := slices.Index(events, t); i >= 0 {
+		return i
+	}
+	return len(events)
+}
+
+// byEvent orders pull requests by what happened, then newest first.
+func byEvent(a, b store.Pull) int {
+	if c := eventRank(a) - eventRank(b); c != 0 {
+		return c
+	}
+	return b.UpdatedAt.Compare(a.UpdatedAt)
+}
+
+// pullColumns is what the rows of one section share, so their columns line up.
+type pullColumns struct {
+	numberW, whereW, sizeW, ageW int
+	hosts                        bool
+}
+
+func (a *App) layoutRows(pulls []store.Pull) pullColumns {
+	hosts := map[string]bool{}
+	for _, h := range a.opts.Config.Hosts {
+		hosts[h.Name] = true
+	}
+	for _, p := range a.inbox.pulls {
+		hosts[p.Host] = true
+	}
+	l := pullColumns{ageW: 3, hosts: len(hosts) > 1 && a.inbox.repo.host == ""}
+	for _, p := range pulls {
+		l.numberW = max(l.numberW, lipgloss.Width(fmt.Sprintf("#%d", p.Number)))
+		l.whereW = max(l.whereW, lipgloss.Width(a.where(p, l)))
+		l.sizeW = max(l.sizeW, lipgloss.Width(a.sizeText(p)))
+		l.ageW = max(l.ageW, lipgloss.Width(ago(p.UpdatedAt)))
+	}
+	return l
+}
+
+// where is p's repository, unless the inbox shows only that one, and its
+// host when the inbox shows more than one.
+func (a *App) where(p store.Pull, l pullColumns) string {
+	switch {
+	case a.inbox.repo.repo != "":
+		return ""
+	case l.hosts:
+		return p.Repo + " · " + p.Host
+	}
+	return p.Repo
+}
+
+// formatWhere fits p's location in maxW cells, letting the host give way
+// before cutting the repository name from the left.
+func formatWhere(repo, host string, showHost bool, maxW int) string {
+	if !showHost {
+		return clipLeft(repo, maxW)
+	}
+	full := repo + " · " + host
+	if lipgloss.Width(full) <= maxW {
+		return full
+	}
+	if repoW := lipgloss.Width(repo); repoW+4 <= maxW {
+		return repo + " · " + clip(host, maxW-repoW-3)
+	}
+	return clipLeft(repo, maxW)
+}
+
+func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string {
 	s := a.styles
 	style := s.body
 	if current {
 		style = s.cursor
 	}
 	bar := s.p.Accent
-	mark := "●"
 	switch {
-	case p.Section == store.SectionWaiting && strings.Contains(p.Badge, "repl"):
-		mark, bar = "↩", s.p.Warn
-	case p.Section == store.SectionWaiting:
-		mark = "↑"
-	case p.Section == store.SectionYours && p.Badge != "":
-		mark, bar = "!", s.p.Danger
-	case p.Section == store.SectionWatching || p.Section == store.SectionDone:
+	case p.Section == store.SectionWatching || p.Section == store.SectionDone || p.Done || p.Draft:
 		bar = s.p.Muted
+	case p.Section == store.SectionWaiting && eventRank(p) == 0:
+		bar = s.p.Warn
+	case p.Section == store.SectionYours && p.Badge != "":
+		bar = s.p.Danger
 	}
+	edge := "▌"
 	if p.Muted {
-		mark = "◌"
+		edge = "◌"
 	}
-	edge := style.Foreground(bar).Render("▌")
-	badge := style.Foreground(bar).Render(" " + mark + " " + cell(clip(p.Badge, 9), 9, false) + " ")
-	age := ago(p.UpdatedAt)
-	ageW := max(lipgloss.Width(age), 3)
-	// The title takes what the repository and the age leave. Where it is gets
-	// at most half: the host gives way first, then the repository's name,
-	// keeping its end.
-	rest := w - lipgloss.Width(edge) - lipgloss.Width(badge) - ageW - 2
-	number := fmt.Sprintf(" #%d", p.Number)
-	half := rest / 2
-	where := clipLeft(p.Repo, max(half-lipgloss.Width(number), 4)) + number
-	if host := " · " + p.Host; lipgloss.Width(where+host) <= half {
-		where += host
+	gap := style.Render("  ")
+	line := style.Foreground(bar).Render(edge) + style.Render(" ") +
+		style.Foreground(s.p.Muted).Render(cell(fmt.Sprintf("#%d", p.Number), l.numberW, false)) + gap +
+		style.Foreground(bar).Render(cell(tag(p), tagW, false)) + gap
+	var tail string
+	// The title takes what the rest leaves; where it is gets at most half,
+	// keeping the end of its name.
+	fixed := lipgloss.Width(line) + 2 + 1 + 2 + l.ageW
+	if l.sizeW > 0 {
+		fixed += l.sizeW + 2
 	}
-	titleW := max(rest-lipgloss.Width(where)-2, 1)
-	first := edge + badge +
-		style.Bold(true).Render(cell(p.Title, titleW, false)) +
-		style.Foreground(s.p.Muted).Render("  "+where) +
-		style.Render("  ") +
-		style.Foreground(s.p.Muted).Render(cell(age, ageW, true))
-	// The reason starts under the title and, with what follows it, ends at
-	// the box's edge.
-	indent := lipgloss.Width(badge)
-	reason := style.Foreground(s.p.Muted).Render(p.Reason)
-	if p.Checks == "failure" && p.Section != store.SectionYours {
-		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Danger).Render("checks failing")
+	avail := max(w-fixed, 1)
+	whereW := 0
+	if l.whereW > 0 {
+		whereW = min(l.whereW, max(avail/2-2, 4))
+		avail -= whereW + 2
 	}
-	if size := a.sizeText(p); size != "" {
-		reason += style.Foreground(s.p.Muted).Render(" · ") + style.Foreground(s.p.Info).Render(size)
+	titleW := max(avail, 1)
+	if whereW > 0 {
+		tail += style.Foreground(s.p.Muted).Render(cell(formatWhere(p.Repo, p.Host, l.hosts, whereW), whereW, false)) + gap
 	}
-	second := edge + style.Render(spaces(indent)) + ansi.Truncate(reason, max(w-lipgloss.Width(edge)-indent, 1), "…")
-	if pad := w - lipgloss.Width(second); pad > 0 {
-		second += style.Render(strings.Repeat(" ", pad))
+	if l.sizeW > 0 {
+		size := style.Foreground(s.p.Info)
+		if p.Size != nil && p.Size.Head != p.HeadSHA && !a.sizes.busy[pullID(p)] {
+			size = style.Foreground(s.p.Muted)
+		}
+		tail += size.Render(cell(a.sizeText(p), l.sizeW, false)) + gap
 	}
-	return []string{first, second, ""}
+	check, tone := " ", s.p.Muted
+	switch strings.ToLower(p.Checks) {
+	case "success":
+		check, tone = "✓", s.p.Ok
+	case "failure", "error":
+		check, tone = "✗", s.p.Danger
+	case "pending":
+		check, tone = "●", s.p.Warn
+	}
+	tail += style.Foreground(tone).Render(check) + gap +
+		style.Foreground(s.p.Muted).Render(cell(ago(p.UpdatedAt), l.ageW, true))
+	line += style.Bold(true).Render(cell(p.Title, titleW, false)) + gap + tail
+	if pad := w - lipgloss.Width(line); pad > 0 {
+		line += style.Render(spaces(pad))
+	}
+	return line
 }
 
 func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {

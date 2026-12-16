@@ -51,7 +51,7 @@ func TestInbox(t *testing.T) {
 
 	tm.Send(runes("d"))
 	tm.Send(runes("l"))
-	waitForText(t, tm, "requested by jonas")
+	waitForText(t, tm, "Split settlement batches")
 	view := quit(t, tm)
 
 	assert.Contains(t, view, "▸ review requested")
@@ -152,7 +152,7 @@ func TestInbox_LongRepositoryNames(t *testing.T) {
 		{Number: 7, Title: "Fix", Section: store.SectionWaiting, Badge: "new", Reason: "requested by jonas", UpdatedAt: now.Add(-3 * time.Hour)},
 	}))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
-	waitForText(t, tm, "requested by jonas")
+	waitForText(t, tm, "strat/kms-lite")
 	view := ansi.Strip(quit(t, tm))
 
 	ends := map[string]int{}
@@ -166,7 +166,7 @@ func TestInbox_LongRepositoryNames(t *testing.T) {
 	}
 	require.Len(t, ends, 2, view)
 	assert.Equal(t, ends["5m"], ends["3h"], view)
-	assert.Contains(t, view, "datasource #1042", "the end of a long name says the most")
+	assert.Contains(t, view, "datasource", "the end of a long name says the most")
 }
 
 // The repositories box groups repositories by host, then owner. j and k
@@ -307,4 +307,179 @@ func TestInbox_FoldFromARepository(t *testing.T) {
 
 	assert.Contains(t, view, "▸   ▸ strat", "the selected owner, folded")
 	assert.NotContains(t, view, "┃     kms-lite", "its repositories are hidden")
+}
+
+// rowOf is the screen line that holds text.
+func rowOf(t *testing.T, view, text string) string {
+	t.Helper()
+	for _, line := range strings.Split(view, "\n") {
+		if strings.Contains(line, text) {
+			return line
+		}
+	}
+	require.Failf(t, "no line holds the text", "%q in\n%s", text, view)
+	return ""
+}
+
+// inOrder asserts each of parts shows in line, left to right.
+func inOrder(t *testing.T, line string, parts ...string) {
+	t.Helper()
+	at := 0
+	for _, p := range parts {
+		i := strings.Index(line[at:], p)
+		if !assert.GreaterOrEqual(t, i, 0, "%q after %d in %q", p, at, line) {
+			return
+		}
+		at += i + len(p)
+	}
+}
+
+// A pull request takes one line: its number, what happened, the title, the
+// repository, its size and checks, then its age.
+func TestInbox_OneLineRows(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	now := time.Now()
+	require.NoError(t, db.PutPulls(context.Background(), "github.com", "accounts/api", []store.Pull{
+		{Number: 42, Title: "Fix token refresh", Section: store.SectionWaiting, Badge: "2 replies", Checks: "success",
+			HeadSHA: "abc", Reason: "marta answered your thread", UpdatedAt: now.Add(-3 * time.Hour)},
+		{Number: 51, Title: "Add retry backoff", Section: store.SectionWaiting, Badge: "again", Checks: "pending",
+			UpdatedAt: now.Add(-24 * time.Hour)},
+		{Number: 7, Title: "Migrate session store", Section: store.SectionWaiting, Badge: "2 new", Checks: "failure",
+			Reason: "2 commits since your review", UpdatedAt: now.Add(-4 * time.Hour)},
+	}))
+	require.NoError(t, db.SetSize(context.Background(), "github.com", "accounts/api", 42, store.Size{Head: "abc", Paths: 2, Changes: 4, Untested: 1}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "Migrate session store")
+	view := ansi.Strip(quit(t, tm))
+
+	inOrder(t, rowOf(t, view, "Fix token refresh"), "▌", "#42", "2 replies", "Fix token refresh", "accounts/api", "2p 4c 1u", "✓", "3h")
+	inOrder(t, rowOf(t, view, "Add retry backoff"), "▌", "#51", "again", "Add retry backoff", "accounts/api", "●", "24h")
+	inOrder(t, rowOf(t, view, "Migrate session store"), "▌", "#7", "2 new", "Migrate session store", "accounts/api", "✗", "4h")
+	assert.NotContains(t, view, "marta answered", "the reason sentence is gone")
+	assert.NotContains(t, view, "github.com ·", "one host needs no name")
+	lines := strings.Split(view, "\n")
+	first := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "Fix token refresh") })
+	assert.Contains(t, lines[first+1], "Add retry backoff", "no line between rows")
+	assert.Contains(t, lines[first+2], "Migrate session store", "no line between rows")
+}
+
+// Where a pull request is shows only what the inbox doesn't already say:
+// nothing when it shows one repository, and the host only when there are
+// several.
+func TestInbox_RowLocation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		hosts []string
+		steps int
+		want  string
+		not   []string
+	}{
+		{name: "one host shows the repository alone", hosts: []string{"github.com"}, want: "accounts/api", not: []string{"github.com"}},
+		{name: "several hosts show the host too", hosts: []string{"github.com", "ghe.acme.internal"}, want: "accounts/api · github.com"},
+		{name: "one repository shows neither", hosts: []string{"github.com"}, steps: 3, not: []string{"accounts/api", "github.com"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			for i, h := range tc.hosts {
+				require.NoError(t, db.PutPulls(context.Background(), h, "accounts/api", []store.Pull{
+					{Number: i + 1, Title: []string{"Lite change", "Other change"}[i], Section: store.SectionWaiting, UpdatedAt: time.Now()},
+				}))
+			}
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+			waitForText(t, tm, "Lite change")
+			for range tc.steps {
+				tm.Send(runes("J"))
+			}
+			if tc.steps > 0 {
+				waitForText(t, tm, "accounts/api · leaves when")
+			}
+			row := rowOf(t, ansi.Strip(quit(t, tm)), "Lite change")
+
+			if tc.want != "" {
+				assert.Contains(t, row, tc.want)
+			}
+			for _, n := range tc.not {
+				assert.NotContains(t, row, n)
+			}
+		})
+	}
+}
+
+// A section lists its pull requests by what happened, most pressing first,
+// and the newest first among the same.
+func TestInbox_SortedByEvent(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for _, tc := range []struct {
+		name  string
+		steps int
+		pulls []store.Pull
+		want  []string
+	}{
+		{
+			name: "waiting on you: replies, again, then new commits",
+			pulls: []store.Pull{
+				{Number: 1, Title: "New commits", Section: store.SectionWaiting, Badge: "2 new", UpdatedAt: now.Add(-time.Minute)},
+				{Number: 2, Title: "Asked again", Section: store.SectionWaiting, Badge: "again", UpdatedAt: now.Add(-2 * time.Minute)},
+				{Number: 3, Title: "Older reply", Section: store.SectionWaiting, Badge: "1 reply", UpdatedAt: now.Add(-4 * time.Minute)},
+				{Number: 4, Title: "Newer replies", Section: store.SectionWaiting, Badge: "2 replies", UpdatedAt: now.Add(-3 * time.Minute)},
+			},
+			want: []string{"Newer replies", "Older reply", "Asked again", "New commits"},
+		},
+		{
+			name:  "your pull requests: changes, failing, comments, then waiting",
+			steps: 2,
+			pulls: []store.Pull{
+				{Number: 1, Title: "Waiting one", Section: store.SectionYours, UpdatedAt: now.Add(-time.Minute)},
+				{Number: 2, Title: "Commented one", Section: store.SectionYours, Badge: "2 comments", UpdatedAt: now.Add(-2 * time.Minute)},
+				{Number: 3, Title: "Failing one", Section: store.SectionYours, Badge: "failing", UpdatedAt: now.Add(-3 * time.Minute)},
+				{Number: 4, Title: "Changes one", Section: store.SectionYours, Badge: "changes", UpdatedAt: now.Add(-4 * time.Minute)},
+			},
+			want: []string{"Changes one", "Failing one", "Commented one", "Waiting one"},
+		},
+		{
+			name:  "watching: updated, draft, then rest",
+			steps: 3,
+			pulls: []store.Pull{
+				{Number: 1, Title: "Quiet one", Section: store.SectionWatching, Author: "marta", UpdatedAt: now.Add(-time.Minute)},
+				{Number: 2, Title: "Draft one", Section: store.SectionWatching, Author: "jonas", Draft: true, UpdatedAt: now.Add(-2 * time.Minute)},
+				{Number: 3, Title: "Updated one", Section: store.SectionWatching, Author: "sara", Badge: "updated", UpdatedAt: now.Add(-3 * time.Minute)},
+			},
+			want: []string{"Updated one", "Draft one", "Quiet one"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			require.NoError(t, db.PutPulls(context.Background(), "github.com", "accounts/api", tc.pulls))
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+			if tc.steps > 0 {
+				waitForText(t, tm, "waiting on you")
+				for range tc.steps {
+					tm.Send(runes("l"))
+				}
+			}
+			waitForText(t, tm, tc.want[0])
+			view := ansi.Strip(quit(t, tm))
+
+			var got []string
+			for _, line := range strings.Split(view, "\n") {
+				for _, title := range tc.want {
+					if strings.Contains(line, title) {
+						got = append(got, title)
+					}
+				}
+			}
+			assert.Equal(t, tc.want, got, view)
+		})
+	}
 }

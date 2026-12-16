@@ -197,21 +197,19 @@ func (a *App) closeReview(id protocol.ReviewID) tea.Cmd {
 	})
 }
 
-// sizeText is the inbox's words for p's size.
+// sizeText is the inbox's words for p's size: paths, changed functions and
+// changes no test reaches.
 func (a *App) sizeText(p store.Pull) string {
 	switch {
 	case a.sizes.busy[pullID(p)]:
-		return "measuring"
+		return "…"
 	case p.Size == nil:
 		return ""
 	}
 	s := *p.Size
-	text := fmt.Sprintf("%s · %s", count(s.Paths, "path"), count(s.Changes, "change"))
+	text := fmt.Sprintf("%dp %dc", s.Paths, s.Changes)
 	if s.Untested > 0 {
-		text += fmt.Sprintf(" · %d untested", s.Untested)
-	}
-	if s.Head != p.HeadSHA {
-		text += " · older head, s measures again"
+		text += fmt.Sprintf(" %du", s.Untested)
 	}
 	return text
 }

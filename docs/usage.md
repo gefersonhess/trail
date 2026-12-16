@@ -141,10 +141,9 @@ review is asked for), waiting (your threads have replies), yours, watching
 and done. **repositories** lists your repositories by host, then by owner,
 each line with its open pull requests, and a host's last poll error under its
 name. Selecting a host, an owner or a repository narrows the list to it, and
-`za` folds an owner's repositories away. **pull
-requests** lists the section's pull requests, each with a line saying why
-it's there. Moving in the sections or the repositories changes what the
-list shows.
+`za` folds an owner's repositories away. **pull requests** lists the section's pull requests as compact single-line rows,
+sorted by what happened and then newest first. Moving in the sections or the
+repositories changes what the list shows.
 
 | Keys | What they do |
 | --- | --- |
