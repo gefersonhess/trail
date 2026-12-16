@@ -522,8 +522,9 @@ func (a *App) writeInstructions() tea.Cmd {
 	area.CharLimit = 0
 	area.SetValue(text)
 	area.Focus()
+	area.Cursor.SetMode(cursor.CursorStatic)
 	a.settings.area = &area
-	return textarea.Blink
+	return nil
 }
 
 // instructionsKey types into the open text area; ctrl+s keeps the text,
