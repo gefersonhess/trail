@@ -158,7 +158,10 @@ The inbox has three boxes. **inbox** lists the sections: requested (your
 review is asked for), waiting (your threads have replies), yours, watching
 and done. **repositories** lists your repositories by host, then by owner,
 each line with its open pull requests, and a host's last poll error under its
-name. Selecting a host, an owner or a repository narrows the list to it, and
+name. Hosts go by name; inside each, the owners and their repositories with
+the most open pull requests come first. A line with none is hidden, unless it
+is the selection or a host whose last poll failed; `a` shows them all, and
+`a` again hides them. Selecting a host, an owner or a repository narrows the list to it, and
 `za` folds an owner's repositories away. **pull requests** lists the section's pull requests as compact single-line rows,
 sorted by what happened and then newest first. A header names the columns: the
 number, the event (what happened, such as `2 replies` or `new`), the title, the
@@ -173,6 +176,7 @@ repositories changes what the list shows.
 | `h` `l` `[` `]` | Previous and next section, from any box |
 | `J` `K` | Previous and next repository, owner or host, from any box |
 | `za` | In the repositories, fold or unfold an owner |
+| `a` | In the repositories, show or hide the ones with no open pull requests |
 | `⏎` | Review the pull request in trail watch's clone |
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |
