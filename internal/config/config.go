@@ -83,8 +83,25 @@ type Config struct {
 	Hosts  []Host `toml:"host,omitempty"`
 }
 
+type Thinking string
+
+const (
+	ThinkingDefault Thinking = ""
+	ThinkingOff     Thinking = "off"
+	ThinkingMinimal Thinking = "minimal"
+	ThinkingLow     Thinking = "low"
+	ThinkingMedium  Thinking = "medium"
+	ThinkingHigh    Thinking = "high"
+	ThinkingXHigh   Thinking = "xhigh"
+	ThinkingMax     Thinking = "max"
+)
+
 type AI struct {
 	Agent Agent `toml:"agent,omitempty"`
+	// Model overrides the agent's default model; empty uses the agent's own.
+	Model string `toml:"model,omitempty"`
+	// Thinking overrides the reasoning level; empty uses the agent's own.
+	Thinking Thinking `toml:"thinking,omitempty"`
 	// Instructions replace the review prompt's opening; empty keeps trail's.
 	Instructions string `toml:"instructions,omitempty"`
 }
@@ -240,6 +257,11 @@ func (c Config) check() error {
 	case AgentNone, AgentClaude, AgentPi:
 	default:
 		return fmt.Errorf("%w: ai.agent must be claude or pi", errInvalid)
+	}
+	switch c.AI.Thinking {
+	case ThinkingDefault, ThinkingOff, ThinkingMinimal, ThinkingLow, ThinkingMedium, ThinkingHigh, ThinkingXHigh, ThinkingMax:
+	default:
+		return fmt.Errorf("%w: ai.thinking must be off, minimal, low, medium, high, xhigh or max", errInvalid)
 	}
 	switch c.Review.Layout {
 	case "", LayoutUnified, LayoutSideBySide:

@@ -75,8 +75,7 @@ func (r *review) runAI(a *App) tea.Cmd {
 	}
 	r.aiRun = aiReviewing
 	r.aiErr = ""
-	agent := a.opts.Config.AI.Agent
-	instructions := a.opts.Config.AI.Instructions
+	aiCfg := a.opts.Config.AI
 	head := r.opened.Commits.Head
 	material := r.material(a)
 	nonce := makeNonce()
@@ -85,11 +84,13 @@ func (r *review) runAI(a *App) tea.Cmd {
 		if err != nil {
 			return aiMsg{err: err}
 		}
-		out, err := a.opts.Agent(ctx, agent, reviewPrompt(instructions, material, diffs, nonce))
+		out, err := a.opts.Agent(ctx, aiCfg, reviewPrompt(aiCfg.Instructions, material, diffs, nonce))
 		if err != nil {
 			return aiMsg{err: fmt.Errorf("asking the agent: %w", err)}
 		}
 		answer, err := parseAnswer(out, head, nonce)
+		answer.Model = aiCfg.Model
+		answer.Thinking = string(aiCfg.Thinking)
 		return aiMsg{answer: answer, err: err}
 	})
 }
@@ -104,7 +105,7 @@ func (r *review) ask(a *App, question string) tea.Cmd {
 	}
 	r.aiRun = aiAsking
 	r.aiErr = ""
-	agent := a.opts.Config.AI.Agent
+	aiCfg := a.opts.Config.AI
 	material := r.material(a)
 	var before []store.Asked
 	if r.state.AI != nil {
@@ -115,7 +116,7 @@ func (r *review) ask(a *App, question string) tea.Cmd {
 		if err != nil {
 			return askedMsg{err: err}
 		}
-		out, err := a.opts.Agent(ctx, agent, askPrompt(material, diffs, before, question))
+		out, err := a.opts.Agent(ctx, aiCfg, askPrompt(material, diffs, before, question))
 		if err != nil {
 			return askedMsg{err: fmt.Errorf("asking the agent: %w", err)}
 		}
@@ -359,6 +360,18 @@ func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 	return a.save()
 }
 
+func (r *review) openFinding(a *App) tea.Cmd {
+	open := r.openFindings()
+	if r.finding >= len(open) {
+		return nil
+	}
+	f := open[r.finding]
+	if f.Path == "" {
+		return nil
+	}
+	return r.openAtLine(a, f.Path, max(f.Line, 1))
+}
+
 func (r *review) dismissFinding(a *App) tea.Cmd {
 	open := r.openFindings()
 	if r.finding >= len(open) {
@@ -422,11 +435,13 @@ func (r *review) aiStatus(a *App) string {
 	return ""
 }
 
-// aiLines is the card's ai pane.
-func (r *review) aiLines(a *App) []string {
+// aiLines is the card's ai pane and the line index of the selected finding
+// within it, so the resume card can scroll the focused finding into view.
+func (r *review) aiLines(a *App) ([]string, int) {
 	s := a.styles
-	w := a.width - 8
+	w := max(a.width-8, 24)
 	var lines []string
+	cursorLine := 0
 	ai := r.state.AI
 	switch {
 	case r.aiRun != aiIdle:
@@ -435,16 +450,16 @@ func (r *review) aiLines(a *App) []string {
 		lines = append(lines, wrapIn(s.danger, "error: "+r.aiErr, w)...)
 		if ai == nil {
 			lines = append(lines, s.muted.Render("a runs an ai review · i asks a question"))
-			return lines
+			return lines, 0
 		}
 	case ai == nil:
 		if why := r.aiBlocked(a); why != "" {
-			return append(lines, s.muted.Render(why))
+			return append(lines, s.muted.Render(why)), 0
 		}
-		return append(lines, s.muted.Render("a runs an ai review · i asks a question"))
+		return append(lines, s.muted.Render("a runs an ai review · i asks a question")), 0
 	}
 	if ai == nil {
-		return lines
+		return lines, 0
 	}
 	lines = append(lines, wrapIn(s.title, ai.Overview, w)...)
 	lines = append(lines, "")
@@ -467,20 +482,43 @@ func (r *review) aiLines(a *App) []string {
 		if f.Line > 0 {
 			where = fmt.Sprintf("%s:%d", f.Path, f.Line)
 		}
-		pointer, text := "  ", s.body.Render(clip(f.Text, w-len(where)-8))
-		if i == r.finding && focused {
-			pointer, text = "▸ ", s.cursor.Bold(true).Render(clip(f.Text, w-len(where)-8))
+		if f.Function != "" {
+			where += " · " + f.Function
 		}
-		lines = append(lines, s.accentBold.Render(pointer)+style.Bold(true).Render(mark+" ")+text+s.muted.Render("  "+where))
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		if i == r.finding {
+			cursorLine = len(lines)
+		}
+		pointer := "  "
+		textStyle := s.body
+		if i == r.finding && focused {
+			pointer = "▸ "
+			textStyle = s.cursor.Bold(true)
+		}
+		header := s.accentBold.Render(pointer) + style.Bold(true).Render(mark+" "+string(f.Severity)) + s.muted.Render("  "+where)
+		lines = append(lines, header)
+		for _, wl := range wrapIn(textStyle, f.Text, max(w-4, 20)) {
+			lines = append(lines, "    "+wl)
+		}
 	}
-	stale := ""
+	meta := fmt.Sprintf("ran on %s · %s", short(ai.Head), count(len(open), "open finding"))
+	model := ai.Model
+	if model == "" {
+		model = "default model"
+	}
+	meta += " · " + model
+	if ai.Thinking != "" {
+		meta += " (" + ai.Thinking + ")"
+	}
 	if r.opened != nil && ai.Head != r.opened.Commits.Head {
-		stale = " · older than the head: a asks again"
+		meta += " · older than the head: a runs again"
 	}
-	lines = append(lines, "", s.muted.Render(fmt.Sprintf("ran on %s · %s%s", short(ai.Head), count(len(open), "open finding"), stale)))
+	lines = append(lines, "", s.muted.Render(meta))
 	for _, q := range ai.Asked {
-		lines = append(lines, "", s.muted.Render("you: ")+s.body.Render(clip(q.Question, w-6)))
+		lines = append(lines, "", s.muted.Render("you: ")+s.body.Render(clip(q.Question, max(w-6, 16))))
 		lines = append(lines, wrapIn(s.body, q.Answer, w)...)
 	}
-	return lines
+	return lines, cursorLine
 }

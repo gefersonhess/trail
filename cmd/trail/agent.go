@@ -28,7 +28,7 @@ var (
 
 // runAgent runs one fresh agent session on prompt in an empty directory and
 // returns its answer (ADR 0020).
-func runAgent(ctx context.Context, agent config.Agent, prompt string) (string, error) {
+func runAgent(ctx context.Context, ai config.AI, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, agentTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "trail-ai-")
@@ -37,12 +37,16 @@ func runAgent(ctx context.Context, agent config.Agent, prompt string) (string, e
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	var cmd *exec.Cmd
-	switch agent {
+	switch ai.Agent {
 	case config.AgentClaude:
-		cmd = exec.CommandContext(ctx, "claude", "-p", "--output-format", "json")
+		args := []string{"-p", "--output-format", "json"}
+		if m := strings.TrimSpace(ai.Model); m != "" {
+			args = append(args, "--model", m)
+		}
+		cmd = exec.CommandContext(ctx, "claude", args...)
 		cmd.Stdin = strings.NewReader(prompt)
 	case config.AgentPi:
-		cmd = exec.CommandContext(ctx, "pi",
+		args := []string{
 			"--mode", "json",
 			"--no-session",
 			"--no-tools",
@@ -50,8 +54,15 @@ func runAgent(ctx context.Context, agent config.Agent, prompt string) (string, e
 			"--no-skills",
 			"--no-prompt-templates",
 			"--no-context-files",
-			"-p",
-		)
+		}
+		if m := strings.TrimSpace(ai.Model); m != "" {
+			args = append(args, "--model", m)
+		}
+		if ai.Thinking != config.ThinkingDefault {
+			args = append(args, "--thinking", string(ai.Thinking))
+		}
+		args = append(args, "-p")
+		cmd = exec.CommandContext(ctx, "pi", args...)
 		cmd.Stdin = strings.NewReader(prompt)
 	case config.AgentNone:
 	}
@@ -65,7 +76,7 @@ func runAgent(ctx context.Context, agent config.Agent, prompt string) (string, e
 	if err != nil {
 		return "", fmt.Errorf("running the agent: %w: %s", err, firstLine(stderr.String()))
 	}
-	switch agent {
+	switch ai.Agent {
 	case config.AgentClaude:
 		return parseClaudeJSON(out)
 	case config.AgentPi:

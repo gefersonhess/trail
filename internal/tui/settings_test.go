@@ -161,7 +161,7 @@ func TestSettings_AIInstructions(t *testing.T) {
 	waitForText(t, tm, "categories  j k category")
 	tm.Send(runes("G"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	tm.Send(runes("j"))
+	tm.Send(runes("G"))
 	waitForText(t, tm, "instructions  default")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "ctrl+s save")
@@ -182,6 +182,36 @@ func TestSettings_AIInstructions(t *testing.T) {
 	got, err = config.Load(path)
 	require.NoError(t, err)
 	assert.Empty(t, got.AI.Instructions)
+}
+
+// The ai category sets and resets model and thinking in config.toml.
+func TestSettings_AIModelAndThinking(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, config.Save(path, config.Config{}))
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
+
+	tm.Send(runes("3"))
+	waitForText(t, tm, "no hosts yet")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
+	waitForText(t, tm, "categories  j k category")
+	tm.Send(runes("G"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(runes("j"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Type("gateway/heavy-1")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "model         gateway/heavy-1")
+
+	tm.Send(runes("j"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "thinking      off")
+	quit(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, "gateway/heavy-1", got.AI.Model)
+	assert.Equal(t, config.ThinkingOff, got.AI.Thinking)
 }
 
 // A host's settings and repositories line up in columns whatever the
