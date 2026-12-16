@@ -175,3 +175,63 @@ func TestPoll_RecordsWhatWentWrong(t *testing.T) {
 	assert.Contains(t, polls[0].Error, "o/a")
 	assert.NotContains(t, polls[0].Error, "o/b", "refused credentials stop the poll")
 }
+
+const draftAndReady = `{"data": {
+	"viewer": {"login": "gefersonhess"},
+	"rateLimit": {"remaining": 4000, "resetAt": "2026-12-12T10:00:00Z"},
+	"repository": {"pullRequests": {"nodes": [
+		{"number": 1, "title": "Draft", "isDraft": true, "author": {"login": "marta"}, "headRefOid": "a1", "updatedAt": "2026-12-12T08:00:00Z",
+		 "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}},
+		{"number": 2, "title": "Ready", "author": {"login": "jonas"}, "headRefOid": "b1", "updatedAt": "2026-12-12T07:00:00Z",
+		 "reviewRequests": {"nodes": [{"requestedReviewer": {"login": "gefersonhess"}}]}, "reviews": {"nodes": []},
+		 "reviewThreads": {"nodes": []}, "commits": {"nodes": []}, "closingIssuesReferences": {"nodes": []}, "timelineItems": {"nodes": []}}
+	]}}
+}}`
+
+func TestPoll_Drafts(t *testing.T) {
+	t.Parallel()
+	off := false
+	tests := []struct {
+		name    string
+		drafts  *bool
+		want    []int
+		notices int
+	}{
+		{name: "listed by default", want: []int{1, 2}, notices: 2},
+		{name: "left out with drafts = false", drafts: &off, want: []int{2}, notices: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			db, err := store.Open(ctx, filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			var mu sync.Mutex
+			var notices []watch.Notice
+			w := &watch.Watcher{
+				Store: db, Forge: fakeGitHub(t, 200, draftAndReady),
+				Notify: func(_ context.Context, n watch.Notice) error {
+					mu.Lock()
+					defer mu.Unlock()
+					notices = append(notices, n)
+					return nil
+				},
+			}
+			host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/r", Drafts: tt.drafts}}}
+
+			_, err = w.Poll(ctx, host)
+			require.NoError(t, err)
+
+			pulls, err := db.Pulls(ctx)
+			require.NoError(t, err)
+			var got []int
+			for _, p := range pulls {
+				got = append(got, p.Number)
+			}
+			assert.ElementsMatch(t, tt.want, got)
+			assert.Len(t, notices, tt.notices)
+		})
+	}
+}

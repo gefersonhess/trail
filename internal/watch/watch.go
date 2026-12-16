@@ -135,6 +135,9 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 	var after []store.Pull
 	moved := false
 	for _, p := range read.Pulls {
+		if p.Draft && !repo.ListsDrafts() {
+			continue
+		}
 		old := seen[p.Number]
 		pull, ok := Classify(h.Name, repo.Name, read.Viewer, repo.WatchWhat(), p, Seen{Head: old.SeenHead})
 		if !ok {
