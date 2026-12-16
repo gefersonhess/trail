@@ -160,7 +160,11 @@ and done. **repositories** lists your repositories by host, then by owner,
 each line with its open pull requests, and a host's last poll error under its
 name. Selecting a host, an owner or a repository narrows the list to it, and
 `za` folds an owner's repositories away. **pull requests** lists the section's pull requests as compact single-line rows,
-sorted by what happened and then newest first. Moving in the sections or the
+sorted by what happened and then newest first. A header names the columns: the
+number, the event (what happened, such as `2 replies` or `new`), the title, the
+repository (and host, when there are several), the size once `s` has measured
+it (`3p 5c 1u`: paths, changed functions, untested), the checks (`✓` `✗` `●`)
+and the age of the last update. Moving in the sections or the
 repositories changes what the list shows.
 
 | Keys | What they do |

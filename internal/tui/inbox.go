@@ -361,10 +361,14 @@ func (a *App) inboxLines(height int) []string {
 		rows = append(rows, s.muted.Render("nothing here"))
 	}
 	layout := a.layoutRows(pulls)
+	var header []string
+	if len(pulls) > 0 {
+		header = []string{a.pullHeader(layout, mainW-4)}
+	}
 	for i, p := range pulls {
 		rows = append(rows, a.pullLine(p, i == in.cursor, layout, mainW-4))
 	}
-	rows = scrollTo(rows, in.cursor, height-2)
+	rows = append(header, scrollTo(rows, in.cursor, height-2-len(header))...)
 	for len(rows) < height-2 {
 		rows = append(rows, "")
 	}
@@ -673,6 +677,44 @@ func formatWhere(repo, host string, showHost bool, maxW int) string {
 	return clipLeft(repo, maxW)
 }
 
+// rowWidths is how wide the title and repository columns are in a row.
+type rowWidths struct{ title, where int }
+
+// widths splits a row w cells wide: the title takes what the other columns
+// leave, and the repository gets at most half of it, keeping the end of its name.
+func (l pullColumns) widths(w int) rowWidths {
+	fixed := 2 + l.numberW + 2 + tagW + 2 + 2 + 1 + 2 + l.ageW
+	if l.sizeW > 0 {
+		fixed += l.sizeW + 2
+	}
+	avail := max(w-fixed, 1)
+	var r rowWidths
+	if l.whereW > 0 {
+		r.where = min(l.whereW, max(avail/2-2, 4))
+		avail -= r.where + 2
+	}
+	r.title = max(avail, 1)
+	return r
+}
+
+// pullHeader names the columns of the rows pullLine draws with l, w cells wide.
+func (a *App) pullHeader(l pullColumns, w int) string {
+	r := l.widths(w)
+	where := "repository"
+	if l.hosts {
+		where = "repository · host"
+	}
+	cols := []string{"  " + cell("#", l.numberW, false), cell("event", tagW, false), cell("title", r.title, false)}
+	if r.where > 0 {
+		cols = append(cols, cell(where, r.where, false))
+	}
+	if l.sizeW > 0 {
+		cols = append(cols, cell("size", l.sizeW, false))
+	}
+	cols = append(cols, "✓", cell("age", l.ageW, true))
+	return a.styles.muted.Render(cell(strings.Join(cols, "  "), w, false))
+}
+
 func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string {
 	s := a.styles
 	style := s.body
@@ -697,21 +739,9 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 		style.Foreground(s.p.Muted).Render(cell(fmt.Sprintf("#%d", p.Number), l.numberW, false)) + gap +
 		style.Foreground(bar).Render(cell(tag(p), tagW, false)) + gap
 	var tail string
-	// The title takes what the rest leaves; where it is gets at most half,
-	// keeping the end of its name.
-	fixed := lipgloss.Width(line) + 2 + 1 + 2 + l.ageW
-	if l.sizeW > 0 {
-		fixed += l.sizeW + 2
-	}
-	avail := max(w-fixed, 1)
-	whereW := 0
-	if l.whereW > 0 {
-		whereW = min(l.whereW, max(avail/2-2, 4))
-		avail -= whereW + 2
-	}
-	titleW := max(avail, 1)
-	if whereW > 0 {
-		tail += style.Foreground(s.p.Muted).Render(cell(formatWhere(p.Repo, p.Host, l.hosts, whereW), whereW, false)) + gap
+	r := l.widths(w)
+	if r.where > 0 {
+		tail += style.Foreground(s.p.Muted).Render(cell(formatWhere(p.Repo, p.Host, l.hosts, r.where), r.where, false)) + gap
 	}
 	if l.sizeW > 0 {
 		size := style.Foreground(s.p.Info)
@@ -731,7 +761,7 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	}
 	tail += style.Foreground(tone).Render(check) + gap +
 		style.Foreground(s.p.Muted).Render(cell(ago(p.UpdatedAt), l.ageW, true))
-	line += style.Bold(true).Render(cell(p.Title, titleW, false)) + gap + tail
+	line += style.Bold(true).Render(cell(p.Title, r.title, false)) + gap + tail
 	if pad := w - lipgloss.Width(line); pad > 0 {
 		line += style.Render(spaces(pad))
 	}

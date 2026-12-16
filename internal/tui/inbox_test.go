@@ -55,6 +55,7 @@ func TestInbox(t *testing.T) {
 	view := quit(t, tm)
 
 	assert.Contains(t, view, "▸ review requested")
+	assert.Regexp(t, `#\s+event\s+title\s+repository · host\s+✓\s+age`, ansi.Strip(view), "a header names the columns")
 	pulls, err := db.Pulls(context.Background())
 	require.NoError(t, err)
 	done := map[int]bool{}
