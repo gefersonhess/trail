@@ -94,6 +94,9 @@ theme = "solarized-dark"   # solarized-light, night, terminal
 
 [ai]
 agent = "claude"           # or "pi"; leave out for no AI
+instructions = """
+You help a person review a change. Look hard at error handling.
+"""                        # leave out for trail's own; the answer's format is always added
 
 [graph]
 limit = 30                 # functions the resume card's graph draws
@@ -311,6 +314,13 @@ current one in brackets, and what it does:
 | `a` | Add a repository to the host, or a host |
 | `d` | Remove the repository, or the host |
 | `w` `N` | On a repository: what to watch, what notifies you |
+
+In ai, **instructions** are how the review prompt opens: what you ask of
+the agent. `⏎` edits them in a text box under the boxes, starting from
+trail's own; `ctrl+s` saves and `esc` cancels. Saving trail's own text, or
+nothing, keeps the default, and `d` goes back to it. trail always adds the
+answer's format, the review's material and the diff after them, so the
+findings still parse. Questions asked with `i` keep their own prompt.
 
 Below 80 columns one box shows at a time: `⏎` opens a category and `esc` or
 `h` comes back.

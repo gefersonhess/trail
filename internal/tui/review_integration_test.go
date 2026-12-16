@@ -295,6 +295,37 @@ func TestReview_AskTheAI(t *testing.T) {
 	require.Len(t, st.AI.Asked, 1)
 }
 
+// Instructions from config.toml replace the review prompt's opening; the
+// answer's format and the material stay, so the answer still parses.
+func TestReview_AIInstructions(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	prompts := make(chan string, 1)
+	agent := func(_ context.Context, _ config.Agent, prompt string) (string, error) {
+		prompts <- prompt
+		return `{"overview": "Total adds tax.", "findings": []}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi, Instructions: "Look only at rounding."}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("g"))
+	tm.Send(runes("c"))
+	waitForText(t, tm, "a asks the agent")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Total adds tax.")
+	quit(t, tm)
+
+	prompt := <-prompts
+	assert.True(t, strings.HasPrefix(prompt, "Look only at rounding."), "the instructions open the prompt")
+	assert.NotContains(t, prompt, "Don't praise", "trail's own opening is replaced")
+	assert.Contains(t, prompt, "Answer with one JSON object and nothing else")
+	assert.Contains(t, prompt, "+   14 \treturn sum + sum/10")
+}
+
 // s measures a pull request only when asked, and the inbox line keeps the
 // counts.
 func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {

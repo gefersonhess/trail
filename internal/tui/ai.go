@@ -65,6 +65,7 @@ func (r *review) runAI(a *App) tea.Cmd {
 	}
 	r.asking = true
 	agent := a.opts.Config.AI.Agent
+	instructions := a.opts.Config.AI.Instructions
 	head := r.opened.Commits.Head
 	material := r.material(a)
 	return a.do(func(ctx context.Context) tea.Msg {
@@ -72,7 +73,7 @@ func (r *review) runAI(a *App) tea.Cmd {
 		if err != nil {
 			return aiMsg{err: err}
 		}
-		out, err := a.opts.Agent(ctx, agent, reviewPrompt(material, diffs))
+		out, err := a.opts.Agent(ctx, agent, reviewPrompt(instructions, material, diffs))
 		if err != nil {
 			return aiMsg{err: fmt.Errorf("asking the agent: %w", err)}
 		}
@@ -196,15 +197,22 @@ func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 	return b.String(), nil
 }
 
-func reviewPrompt(material, diffs string) string {
-	return `You help a person review a change. They read every line themselves; you orient them and point at what deserves a closer look. Don't praise, don't summarise each file, and only report findings you can point at a line for.
+// defaultInstructions open the review prompt unless config.toml's
+// ai.instructions replace them.
+const defaultInstructions = `You help a person review a change. They read every line themselves; you orient them and point at what deserves a closer look. Don't praise, don't summarise each file, and only report findings you can point at a line for.`
 
-Answer with one JSON object and nothing else:
+// answerFormat stays whatever the instructions say: parseAnswer reads it.
+const answerFormat = `Answer with one JSON object and nothing else:
 {"overview": "two or three sentences on what the change does to the system", "findings": [{"severity": "blocking|question|nit", "path": "file path", "line": 0, "function": "name", "text": "one sentence"}]}
 
-Line numbers are the new file's, as in the diff below. An empty findings list is a fine answer.
+Line numbers are the new file's, as in the diff below. An empty findings list is a fine answer.`
 
-` + material + "\nThe diff, each line with its line number:\n" + diffs
+func reviewPrompt(instructions, material, diffs string) string {
+	if strings.TrimSpace(instructions) == "" {
+		instructions = defaultInstructions
+	}
+	return strings.TrimSpace(instructions) + "\n\n" + answerFormat + "\n\n" + material +
+		"\nThe diff, each line with its line number:\n" + diffs
 }
 
 func askPrompt(material, diffs string, before []store.Asked, question string) string {
