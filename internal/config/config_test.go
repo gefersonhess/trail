@@ -25,6 +25,9 @@ Don't praise."""
 layout = "side-by-side"
 ignore = ["*.pb.go"]
 
+[inbox]
+ignore_labels = ["dependencies"]
+
 [[host]]
 name = "github.acme.internal"
 poll = "5m"
@@ -34,6 +37,7 @@ ai = true
 name = "accounts/api"
 watch = "involved"
 notify = ["replies"]
+ignore_authors = ["release-bot"]
 
 [[host]]
 name = "github.com"
@@ -89,6 +93,8 @@ func TestParse_Rejects(t *testing.T) {
 		{name: "variable without env", toml: "[[host]]\nname = \"a\"\ntoken_env = \"A_PAT\"", want: "sign_in = \"env\""},
 		{name: "host with a scheme", toml: "[[host]]\nname = \"https://github.acme.internal\"", want: "without https://"},
 		{name: "host with a path", toml: "[[host]]\nname = \"github.acme.internal/acme\"", want: "without https://"},
+		{name: "bad inbox title glob", toml: "[inbox]\nignore_titles = [\"dep([\"]", want: "inbox.ignore_titles"},
+		{name: "bad repository title glob", toml: "[[host]]\nname = \"a\"\n[[host.repo]]\nname = \"o/r\"\nignore_titles = [\"[\"]", want: "a/o/r: ignore_titles"},
 		{name: "unusable variable name", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"\ntoken_env = \"a pat\"", want: "token_env"},
 	}
 	for _, tt := range tests {
@@ -99,6 +105,58 @@ func TestParse_Rejects(t *testing.T) {
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestInbox_For(t *testing.T) {
+	t.Parallel()
+	c, err := config.Parse([]byte(`
+[inbox]
+ignore_titles = ["dep(*", "chore(deps):*", '*\[WIP\]*']
+ignore_labels = ["dependencies"]
+ignore_authors = ["dependabot[bot]"]
+
+[[host]]
+name = "h"
+
+[[host.repo]]
+name = "o/api"
+ignore_titles = ["release(*"]
+ignore_labels = ["no-review"]
+ignore_authors = ["release-bot"]
+
+[[host.repo]]
+name = "o/web"
+`))
+	require.NoError(t, err)
+	api, web := c.Inbox.For(c.Hosts[0].Repos[0]), c.Inbox.For(c.Hosts[0].Repos[1])
+	tests := []struct {
+		name   string
+		title  string
+		author string
+		labels []string
+		api    bool
+		web    bool
+	}{
+		{name: "global title glob", title: "dep(go): bump x", api: true, web: true},
+		{name: "title glob across a slash", title: "chore(deps): bump golang.org/x/net", api: true, web: true},
+		{name: "title case-insensitive", title: "DEP(go): bump", api: true, web: true},
+		{name: "escaped bracket", title: "Add login [wip]", api: true, web: true},
+		{name: "brackets not in the title", title: "Add login wip"},
+		{name: "global label", title: "x", labels: []string{"bug", "Dependencies"}, api: true, web: true},
+		{name: "global author", title: "x", author: "Dependabot[bot]", api: true, web: true},
+		{name: "repository title", title: "release(1.2)", api: true},
+		{name: "repository label", title: "x", labels: []string{"no-review"}, api: true},
+		{name: "repository author", title: "x", author: "release-bot", api: true},
+		{name: "nothing matches", title: "Store user emails", author: "marta", labels: []string{"bug"}},
+		{name: "label is exact", title: "x", labels: []string{"dependencies-later"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.api, api.Drops(tt.title, tt.author, tt.labels), "o/api")
+			assert.Equal(t, tt.web, web.Drops(tt.title, tt.author, tt.labels), "o/web")
 		})
 	}
 }

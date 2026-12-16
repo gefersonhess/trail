@@ -113,6 +113,11 @@ jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
 
+[inbox]
+ignore_titles = ["dep(*", "chore(deps):*", '*\[WIP\]*']
+ignore_labels = ["dependencies", "wip"]
+ignore_authors = ["dependabot[bot]"]
+
 [[host]]
 name = "github.acme.internal"
 sign_in = "gh"             # or "keychain", or "env" with token_env = "ACME_GITHUB_PAT"
@@ -124,6 +129,9 @@ name = "accounts/api"
 watch = "all"              # or "involved": only pull requests you're part of
 drafts = false             # leave draft pull requests out; default true
 notify = ["requests", "replies", "pushes"]
+ignore_titles = ["release(*"]     # added to [inbox]'s rules
+ignore_labels = ["no-review"]
+ignore_authors = ["release-bot"]
 ```
 
 With `drafts = false`, `trail watch` leaves the repository's draft pull
@@ -131,6 +139,16 @@ requests out of every section, sends no notifications for them and doesn't
 count them among its open pull requests. A draft marked ready for review
 shows up on the next poll, and a pull request turned back into a draft
 leaves on the next poll.
+
+`ignore_titles`, `ignore_labels` and `ignore_authors` leave pull requests
+out the same way: no section, no notifications, not counted. Each
+repository uses `[inbox]`'s rules together with its own. Titles match glob
+patterns, and `*` also spans `/`. To match a literal `[`, escape it as `\[`;
+`[abc]` is a character class. Labels and authors must match the name
+exactly. All three are case-insensitive. A pull request that comes to
+match, through a new label or title, leaves on the next poll and comes back
+once it no longer matches. A pattern that isn't a valid glob makes the
+config fail to load.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
 
