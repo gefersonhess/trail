@@ -234,7 +234,9 @@ func TestThreads_OpensAnOutdatedThreadAtItsFile(t *testing.T) {
 	waitForText(t, tm, "old.go · open · outdated")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "the thread is outdated")
-	quit(t, tm)
+	view := quit(t, tm)
+
+	assert.Contains(t, view, "the thread is outdated", "the file's error doesn't hide why the thread opened at the top")
 }
 
 // With two threads on a line, r in the diff asks which one it answers.

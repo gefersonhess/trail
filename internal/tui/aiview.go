@@ -325,7 +325,8 @@ func (r *review) findingListRows(a *App, findings []store.Finding, w int) ([]str
 		if i == r.ai.at {
 			cursorRow = len(rows)
 		}
-		mark, sevStyle := findingStyle(s, f.Severity)
+		kind := r.shownKind(f)
+		mark, sevStyle := findingStyle(s, kind)
 		pointer := "  "
 		textStyle := s.body
 		if i == r.ai.at {
@@ -342,7 +343,7 @@ func (r *review) findingListRows(a *App, findings []store.Finding, w int) ([]str
 			}
 		}
 		where := clipLeft(findingWhere(f), max(w-18, 12))
-		head := s.accentBold.Render(pointer) + sevStyle.Bold(true).Render(mark+" "+string(f.Severity)) + badge + s.muted.Render("  "+where)
+		head := s.accentBold.Render(pointer) + sevStyle.Bold(true).Render(mark+" "+string(kind)) + badge + s.muted.Render("  "+where)
 		rows = append(rows, head)
 		for _, wl := range wrapIn(textStyle, f.Text, max(w-4, 16)) {
 			rows = append(rows, "    "+wl)
@@ -353,13 +354,14 @@ func (r *review) findingListRows(a *App, findings []store.Finding, w int) ([]str
 
 func (r *review) findingPreview(a *App, f store.Finding, w, room int) []string {
 	s := a.styles
-	mark, sevStyle := findingStyle(s, f.Severity)
+	kind := r.shownKind(f)
+	mark, sevStyle := findingStyle(s, kind)
 	where := findingWhere(f)
 	if f.Function != "" {
 		where += " · " + f.Function
 	}
 	rows := []string{
-		sevStyle.Bold(true).Render(mark+" "+string(f.Severity)) + s.muted.Render("  "+where),
+		sevStyle.Bold(true).Render(mark+" "+string(kind)) + s.muted.Render("  "+where),
 	}
 	rows = append(rows, wrapIn(s.body, f.Text, w)...)
 	rows = append(rows, s.border.Render(strings.Repeat("─", max(w, 4))))

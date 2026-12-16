@@ -109,9 +109,11 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	switch cmd {
 	case "enter":
 		if t.Line == 0 {
-			a.notice = "the thread is outdated: its line is gone, so the file opens at the top"
+			return tea.Sequence(r.openAtLine(a, t.Path, 1), func() tea.Msg {
+				return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
+			})
 		}
-		return r.openAtLine(a, t.Path, max(t.Line, 1))
+		return r.openAtLine(a, t.Path, t.Line)
 	case "r":
 		return r.reply(t)
 	case "x":

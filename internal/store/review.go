@@ -126,6 +126,8 @@ type Comment struct {
 	Body    string      `json:"body"`
 	// ReplyTo is the review thread a reply answers.
 	ReplyTo string `json:"replyTo,omitempty"`
+	// Finding is the AI finding the comment was kept from.
+	Finding string `json:"finding,omitempty"`
 	// Unselected leaves a comment out of the next send.
 	Unselected bool      `json:"unselected,omitempty"`
 	Sent       bool      `json:"sent,omitempty"`
