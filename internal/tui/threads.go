@@ -334,7 +334,7 @@ func (r *review) conversation(a *App, t forge.Thread, w int) []string {
 		if i > 0 {
 			rows = append(rows, "")
 		}
-		rows = append(rows, s.accentBold.Render(c.Author)+s.muted.Render(" · "+c.CreatedAt.Format("Jan 2 15:04")))
+		rows = append(rows, s.accentBold.Render(c.Author)+s.muted.Render(" · "+c.CreatedAt.Local().Format("Jan 2 15:04")))
 		kind, body := splitKind(c.Body)
 		if kind != "" {
 			rows = append(rows, kindStyle(s, kind).Render(string(kind)))

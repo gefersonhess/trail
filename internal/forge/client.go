@@ -32,7 +32,7 @@ type RateLimitError struct {
 }
 
 func (e *RateLimitError) Error() string {
-	return "GitHub's rate limit is spent until " + e.Reset.Format(time.Kitchen)
+	return "GitHub's rate limit is spent until " + e.Reset.Local().Format(time.Kitchen)
 }
 
 // Endpoints are where a host's APIs live.

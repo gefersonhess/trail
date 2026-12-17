@@ -455,7 +455,7 @@ func (r *review) showThread(a *App, lines []diffLine) tea.Cmd {
 func threadPopup(t forge.Thread) *popup {
 	var lines []string
 	for _, c := range t.Comments {
-		lines = append(lines, c.Author+" · "+c.CreatedAt.Format("Jan 2 15:04"))
+		lines = append(lines, c.Author+" · "+c.CreatedAt.Local().Format("Jan 2 15:04"))
 		lines = append(lines, strings.Split(c.Body, "\n")...)
 		lines = append(lines, "")
 	}
