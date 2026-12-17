@@ -386,6 +386,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	for _, id := range f.Hunks {
 		h := r.hunks[id]
 		last, lastLit := -1, -1
+		changed, lit := false, false
 		for i, l := range lines {
 			if l.kind == lineFold {
 				continue
@@ -394,9 +395,18 @@ func (r *review) markSeen(a *App) tea.Cmd {
 				(h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) {
 				last = i
 			}
-			if !l.dim && inHunk(l, h) {
-				lastLit = i
+			if inHunk(l, h) {
+				changed = changed || l.kind == lineAdd || l.kind == lineDel
+				if !l.dim {
+					lit, lastLit = true, i
+				}
 			}
+		}
+		// difftastic saw nothing but formatting in the hunk, so it draws no
+		// change to scroll to: showing its function is enough.
+		if !changed && lit {
+			ids = append(ids, id)
+			continue
 		}
 		if last >= 0 && lines[last].dim && lastLit >= 0 {
 			last = lastLit

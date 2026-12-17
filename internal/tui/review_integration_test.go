@@ -1347,6 +1347,63 @@ func Total(items []int) int {
 	assert.Len(t, st.Seen, 1, "the hunk's lines in Total were on screen")
 }
 
+// A hunk that only reformats has nothing to read: difftastic sees no change
+// in it, so it counts as seen once its step is on screen.
+func TestReview_FormattingOnlyHunkIsSeen(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(out))
+	}
+	write := func(text string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "shop.go"), []byte(text), 0o600))
+	}
+	const shop = `package shop
+
+type Order struct {
+	ID    int
+	Total int
+}
+
+// Checkout charges for the items.
+func Checkout(items []int) Order {
+%s	return Order{
+%s	}
+}
+`
+	filler := strings.Repeat("\t_ = len(items)\n", 80)
+	git("init", "-q", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/shop\n\ngo 1.22\n"), 0o600))
+	write(fmt.Sprintf(shop, filler, "\t\tID:    1,\n\t\tTotal: len(items),\n"))
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "feature")
+	write(fmt.Sprintf(shop, filler, "\t\tID:     1,\n\t\tTotal:  len(items),\n"))
+	git("commit", "-q", "-am", "feature")
+
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: dir, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "func Checkout")
+	quit(t, tm)
+
+	st, err := db.ReviewState(context.Background(), store.LocalKey(dir, "main", "feature"))
+	require.NoError(t, err)
+	assert.Len(t, st.Seen, 1, "the reformatted hunk was on screen")
+}
+
 // Once every change on a path is seen, the app says so and opens the next
 // path; when that path's one change shows as it opens, it says the review
 // is through and stays.
