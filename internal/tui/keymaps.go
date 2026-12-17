@@ -121,6 +121,7 @@ var commitsMap = join(keymap{
 	{keys: []string{"enter"}, label: "⏎", long: "review this commit, or the marked run"},
 	{keys: []string{"V"}, label: "V", long: "start or stop marking a run"},
 	{keys: []string{"a"}, label: "a", long: "back to the whole change"},
+	{keys: []string{"}", "{"}, label: "} {", long: "the commits since your review, or those before"},
 }, moveKeys, paneMap)
 
 var sendMap = join(keymap{

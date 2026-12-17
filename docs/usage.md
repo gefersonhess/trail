@@ -399,7 +399,9 @@ which `ctrl+y` does in one go; with no text it only resolves.
 ### Commits
 
 `C`, or `commits` in the rail, lists the branch's commits in the right box,
-oldest first: the short id, the author and the subject. Reviewing one commit
+oldest first: the short id, the author and the subject. After a review you
+sent, they split under `── ✓ REVIEWED BEFORE` and `── Δ SINCE YOUR REVIEW`,
+and `}` `{` jump between the two. Reviewing one commit
 or a run of them reopens the review on that range, and the header names it
 (`#412 Fix routing · d4e5f6a`); `a` goes back to the whole change.
 
@@ -408,6 +410,7 @@ or a run of them reopens the review on that range, and the header names it
 | `j` `k` `gg` `G` | Move |
 | `⏎` | Review this commit, or the marked run |
 | `V` | Start or stop marking a run; the top edge counts it |
+| `}` `{` | The first commit since your review, or the first before it |
 | `a` | Back to the whole change |
 | `esc` | Stop marking; then back to the rail |
 | `-` `q` `h` | Back to the rail |
