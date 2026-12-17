@@ -217,16 +217,24 @@ Every review opens as one two-pane workbench ([ADR 0022](adr/0022-review-workben
 the **review** rail on the left and a live preview or **diff** box on the
 right. The cursor always starts on **overview** at the top of the rail.
 
+The review always says which commits it covers: the overview's first row
+reads `scope  all 12 commits`, or `scope  Δ 3 commits since <sha>` once `gs`
+narrows it to what changed since your last review, and says what `gs`
+switches to. The rail's top edge carries the same (`all 12` or `Δ 3`) beside
+the seen count.
+
 ### The review rail
 
 The rail has up to four sections, and moving `j` `k` updates the box on the
 right immediately:
 
-- **overview** (`✗ N` when CI checks are failing): shows progress, failing
+- **overview** (`✗ N` when CI checks are failing): the scope and progress,
+  then one section each, under a ruled header, for whatever there is: failing
   checks (`o` opens the check or pull request), why you're here and your note
-  (`N`), the pull request's description, the AI's overview and finding counts,
-  commits pushed since your last sent review, and public API or dependency
-  changes when there are any.
+  (`N`), public API changes, dependency changes, the AI's overview with its
+  first open findings, the pull request's description, and commits pushed
+  since your last sent review. `}` and `{` jump to the next and previous
+  section.
 - **needs you** (shown only when something waits on you):
   - unresolved threads where someone else spoke last, or where you have an
     unsent reply (`● author · file:line`): the right box shows the diff hunk
@@ -235,12 +243,13 @@ right immediately:
   - commits since your last review (`Δ N commits since <sha>`): lists those
     commits and touched functions, `⏎` narrows the paths to them, and `C`
     opens the commits pane with them marked;
-  - open AI findings (`!`, `?`, `·`): shows the finding above its diff context,
-    `y` turns it into your draft comment, `n` dismisses it, and `u` undoes.
-- **review**: `threads` (how many are open), `commits` (how many the branch
-  has) and `send` (how many drafts wait). The right box shows each one, and
-  `⏎` or `l` gives it the focus; `T`, `C` and `S` do both from anywhere in the
-  review. `esc`, `-` or `q` there gives the focus back to the rail, its cursor
+  - open blocking AI findings (`!`): shows the finding above its diff
+    context, `y` turns it into your draft comment, `n` dismisses it, and `u`
+    undoes. Questions and nits wait only in the ai pane.
+- **review**: `ai` (open findings by severity), `threads` (how many are
+  open), `commits` (how many the branch has) and `send` (how many drafts
+  wait). The right box shows each one, and `⏎` or `l` gives it the focus;
+  `A`, `T`, `C` and `S` do both from anywhere in the review. `esc`, `-` or `q` there gives the focus back to the rail, its cursor
   where it was.
 - **paths**: each path named by its first changed function (`1`–`9` jump to one
   from anywhere in the rail, `gs` toggles between everything and only what
@@ -262,18 +271,19 @@ Nothing it does marks code as seen. For a pull request, its host needs
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the rail; the right box previews the selection |
 | `ctrl+d` `ctrl+u` | Scroll the preview on the right; its bottom edge says so while the rail has the focus |
+| `}` `{` | Jump to the overview's next or previous section |
 | `⏎` `l` `1`-`9` | Start reviewing from `overview`, enter the selected path/step/file, or jump to path `1`–`9` |
 | `za` | Unfold or fold a path's call tree or a file group |
 | `h` | Fold the row's call tree or file group, or go up to the row it is under |
 | `gs` | Only what changed since your last review, or everything |
 | `r` `R` | Reply on a thread in `needs you`, or resume review; `R` reviews all from the start |
 | `x` `u` | Resolve a thread in `needs you`; undo the last resolve or finding triage |
-| `y` `n` | Make an AI finding in `needs you` your draft comment, or dismiss it |
+| `y` `n` | Make a blocking AI finding in `needs you` your draft comment, or dismiss it |
 | `mr` `ctrl+p` | Mark the path reviewed; find a changed function |
 | `N` `o` `Y` | Edit your note; open a failing check or the pull request on GitHub; copy its link |
-| `a` `A` `i` | Run an AI review in the background, jump to open AI findings, ask the AI a question |
+| `a` `A` `i` | Run an AI review in the background, open the ai pane, ask the AI a question |
 | `\` `<` `>` `=` | Hide or show the rail; narrow, widen or fit the sidebar |
-| `T` `C` `S` | The threads, commits and send panes |
+| `T` `C` `S` `A` | The threads, commits, send and ai panes |
 | `esc` `-` `q` | Back to the inbox, or quit when trail opened on this review |
 
 ### Inside the diff
@@ -315,7 +325,7 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `mh` `mr` | Mark the hunk seen, mark the path reviewed |
 | `e` | Open the file in `$EDITOR` at this line |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
-| `A` `a` | Jump to open AI findings in the rail, run an AI review in the background |
+| `A` `a` | Open the ai pane, run an AI review in the background |
 | `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or send pane you came from |
 | `-` `q` | Leave the diff at once, skipping the layers `esc` peels; `q` never quits from here |
 
@@ -333,6 +343,22 @@ selection); on an AI finding in `needs you` it attaches that finding and its
 surrounding code. `tab` toggles between that focused context and the whole
 change, `ctrl+u`/`ctrl+d` scrolls past answers, and `esc` closes the palette
 while an answer finishes in the background.
+
+### AI
+
+The **ai** pane lists the AI's overview and its findings grouped under
+`◆ OPEN`, `✓ KEPT` and `✗ DISMISSED`, with the questions you asked under
+`? ASKED`. Below the list, the finding under the cursor shows above its code.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move between findings |
+| `}` `{` | The first finding of the next or previous group |
+| `y` `n` `u` | Make the finding your draft comment, dismiss it; undo that |
+| `⏎` `l` | Open the finding at its line; `esc` comes back to the pane |
+| `ctrl+d` `ctrl+u` | Scroll the finding's code |
+| `a` `i` | Run the AI review again; ask the AI |
+| `h` `esc` | Back to the rail |
 
 ### Review threads
 

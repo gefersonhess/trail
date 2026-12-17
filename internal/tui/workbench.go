@@ -31,6 +31,8 @@ const (
 	railThreads
 	railCommits
 	railSend
+	// railAI is the review group's ai row, which opens the ai pane.
+	railAI
 )
 
 type railItem struct {
@@ -83,6 +85,8 @@ func (r *review) rightName() string {
 			return "commits"
 		case railSend:
 			return "send"
+		case railAI:
+			return "ai"
 		case railOverview, railThread, railSince, railFinding, railPath, railStep, railFiles, railFile, railUnset:
 		}
 	}
@@ -93,7 +97,7 @@ func (r *review) rightName() string {
 func (r *review) listPane(a *App) string {
 	focus, _ := a.focusOf("workbench", r.workbenchPanes(a))
 	switch focus.name {
-	case "threads", "commits", "send":
+	case "threads", "commits", "send", "ai":
 		return focus.name
 	}
 	return ""
@@ -119,7 +123,7 @@ func (r *review) showsDiff() bool {
 		return cur.group != "hidden" && len(r.pv.steps) > 0
 	case railFiles:
 		return cur.group != "hidden" && len(r.pv.steps) > 0
-	case railThreads, railCommits, railSend:
+	case railThreads, railCommits, railSend, railAI:
 		return false
 	case railOverview, railThread, railSince, railFinding, railUnset:
 	}
@@ -144,7 +148,7 @@ func (r *review) railPaneKeys() [][2]string {
 		return [][2]string{{"⏎", "diff"}, {"za", "fold"}, {"mr", "seen"}}
 	case railFiles, railFile:
 		return [][2]string{{"⏎", "open"}, {"za", "fold"}}
-	case railThreads, railCommits, railSend, railUnset:
+	case railThreads, railCommits, railSend, railAI, railUnset:
 	}
 	return [][2]string{{"⏎", "open"}}
 }
@@ -165,6 +169,8 @@ func (r *review) rightPaneKeys() [][2]string {
 		return threadBoxKeys
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
+	case railAI:
+		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
 	case railSend:
 		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"S", "send"}, {"esc", "rail"}}
 	case railOverview, railPath, railStep, railFiles, railFile, railUnset:
@@ -199,21 +205,14 @@ func (r *review) focusRail(a *App) {
 }
 
 func (r *review) focusFirstFinding(a *App) tea.Cmd {
-	r.focusRail(a)
-	for i, it := range r.railItems() {
-		if it.kind == railFinding {
-			r.wb.cursor = i
-			return r.syncPreview(a)
-		}
-	}
-	r.wb.cursor = 0
-	return r.syncPreview(a)
+	r.aiPane.at, r.aiPane.top = 0, 0
+	return r.openPane(a, railAI)
 }
 
 func (r *review) railItems() []railItem {
 	items := []railItem{{kind: railOverview}}
 	items = append(items, r.needsYouItems()...)
-	items = append(items, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
+	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
 
 	for i, p := range r.pathList() {
 		if r.sinceOnly && !r.pathSince(p) {
@@ -278,7 +277,9 @@ func (r *review) needsYouItems() []railItem {
 	}
 
 	for _, f := range r.openFindings() {
-		out = append(out, railItem{kind: railFinding, findingID: f.ID})
+		if r.shownKind(f) == store.KindBlocking {
+			out = append(out, railItem{kind: railFinding, findingID: f.ID})
+		}
 	}
 	return out
 }
@@ -354,7 +355,7 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 	r.wb.inDiff = false
 	it := items[r.wb.cursor]
 	switch it.kind {
-	case railOverview, railSince, railCommits, railSend, railUnset:
+	case railOverview, railSince, railCommits, railSend, railAI, railUnset:
 		return nil
 	case railThreads:
 		return r.showThreads(a)
@@ -599,7 +600,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		if (cmd == "enter" || cmd == "l" || cmd == "right") && cur.group != "hidden" {
 			return r.openFiles(a, cur.group, cur.file)
 		}
-	case railThreads, railCommits, railSend:
+	case railThreads, railCommits, railSend, railAI:
 		if cmd == "enter" || cmd == "l" || cmd == "right" {
 			return r.openPane(a, cur.kind)
 		}
@@ -610,7 +611,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 
 // paneKinds are the keys that open the review group's panes from anywhere
 // in the workbench.
-var paneKinds = map[string]railKind{"T": railThreads, "C": railCommits, "S": railSend}
+var paneKinds = map[string]railKind{"T": railThreads, "C": railCommits, "S": railSend, "A": railAI}
 
 // openPane puts the rail's cursor on a pane of the review group and gives
 // that pane the focus.
@@ -630,6 +631,8 @@ func (r *review) openPane(a *App, kind railKind) tea.Cmd {
 		if r.commits == nil {
 			return a.loadCommits()
 		}
+	case railAI:
+		return r.showFinding(a)
 	case railOverview, railThread, railSince, railFinding, railPath, railStep, railFiles, railFile, railSend, railUnset:
 	}
 	return nil
@@ -665,7 +668,7 @@ func (r *review) railOut(cur railItem) {
 		if r.wb.unfolded[cur.group] {
 			r.toggleFold(cur)
 		}
-	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railUnset:
+	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railAI, railUnset:
 	}
 }
 
@@ -710,7 +713,7 @@ func (r *review) toggleFold(cur railItem) {
 				}
 			}
 		}
-	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railUnset:
+	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railAI, railUnset:
 	}
 }
 
@@ -840,7 +843,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			}
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
 
-		case railThreads, railCommits, railSend:
+		case railThreads, railCommits, railSend, railAI:
 			if !groupDrawn {
 				groupDrawn = true
 				rows = append(rows, "", s.accentBold.Render("review"))
@@ -1018,6 +1021,14 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		return "commits", strconv.Itoa(len(r.commits))
 	case railSend:
 		return "send", count(len(r.unsent()), "draft")
+	case railAI:
+		switch {
+		case r.aiRun != aiIdle:
+			return "ai", "◆…"
+		case r.state.AI == nil:
+			return "ai", "—"
+		}
+		return "ai", r.aiCounts()
 	case railOverview, railThread, railSince, railFinding, railPath, railStep, railFiles, railFile, railUnset:
 	}
 	return "", ""
@@ -1124,7 +1135,7 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 		pad := max(inner-lipgloss.Width(left)-lipgloss.Width(right), 0)
 		return left + spaces(pad) + right
 
-	case railOverview, railPath, railStep, railFiles, railFile, railThreads, railCommits, railSend, railUnset:
+	case railOverview, railPath, railStep, railFiles, railFile, railThreads, railCommits, railSend, railAI, railUnset:
 	}
 	return ""
 }
@@ -1156,6 +1167,8 @@ func (r *review) renderRightBox(a *App, w, height int, state boxState, lineFocus
 		return r.renderCommitsPane(a, w, height, state, keys)
 	case railSend:
 		return r.renderSendPane(a, w, height, state, keys)
+	case railAI:
+		return r.renderAIPane(a, w, height, state, keys)
 	case railThread:
 		return r.renderThreadPreviewBox(a, cur, w, height, state, keys)
 	case railSince:

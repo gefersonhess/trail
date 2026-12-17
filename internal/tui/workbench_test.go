@@ -75,7 +75,7 @@ func TestWorkbench_PaneKeysFocusThePaneAndEscReturnsToTheRail(t *testing.T) {
 func TestWorkbench_HFoldsThePath(t *testing.T) {
 	t.Parallel()
 	tm := runTypeReview(t)
-	for range 4 {
+	for range 5 {
 		tm.Send(runes("j"))
 	}
 	tm.Send(runes("za"))

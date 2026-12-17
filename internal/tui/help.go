@@ -47,10 +47,11 @@ func (a *App) helpSections() (string, []helpSection) {
 			add("threads", threadsMap)
 			add("commits", commitsMap)
 			add("send", sendMap)
+			add("ai", aiMap)
 			switch p := a.focusedPane().name; p {
 			case "review":
 				focused = "review rail"
-			case "diff", "this line", "threads", "commits", "send":
+			case "diff", "this line", "threads", "commits", "send", "ai":
 				focused = p
 			}
 		}
