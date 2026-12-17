@@ -294,6 +294,7 @@ func TestSettings_NumberedCategories(t *testing.T) {
 		{name: "the categories are numbered, + add a host isn't", want: []string{"1 github.acme.internal", "  + add a host", "2 appearance", "4 ai"}},
 		{name: "a digit opens a category", keys: []tea.KeyMsg{runes("3")}, want: []string{"diff layout", " settings  "}},
 		{name: "a digit works from the categories too", keys: []tea.KeyMsg{runes("h"), runes("2")}, want: []string{"theme", " settings  "}},
+		{name: "? lists D", keys: []tea.KeyMsg{runes("?")}, want: []string{"D", "on a repository: whether draft pull requests are listed"}},
 		{name: "] goes to the next category", keys: []tea.KeyMsg{runes("]")}, want: []string{"▸ 2 appearance"}},
 		{name: "[ wraps to the last", keys: []tea.KeyMsg{runes("[")}, want: []string{"▸ 4 ai"}},
 		{name: "the header names a repository row", keys: []tea.KeyMsg{runes("G"), runes("k")}, want: []string{"│ github.acme.internal › accounts/api"}},

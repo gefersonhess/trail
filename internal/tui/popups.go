@@ -15,7 +15,6 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -731,37 +730,44 @@ func (r *review) popupView(a *App, width, height int) string {
 	s := a.styles
 	p := r.popup
 	w := min(width-8, proseMax)
-	var body []string
+	var body [][2]string
+	var rows []string
+	tone := toneContext
+	title := p.title
 	switch p.kind {
 	case popupText:
 		end := min(p.top+height-6, len(p.lines))
 		for _, l := range p.lines[p.top:end] {
-			body = append(body, clip(l, w-4))
+			rows = append(rows, clip(l, w-4))
 		}
-		body = append(body, "", s.muted.Render("j k scroll · esc close"))
+		body = [][2]string{{"j k", "scroll"}, {"esc", "close"}}
 	case popupCompose:
 		p.area.SetWidth(w - 4)
 		p.area.SetHeight(min(8, height-8))
-		body = append(body, p.area.View(), "")
-		hints := "ctrl+s save · esc cancel"
-		if r.target.Pull != nil && p.into == nil {
-			hints = "ctrl+s keep for the review · ctrl+y post now · esc cancel"
-		}
+		rows = strings.Split(p.area.View(), "\n")
 		switch {
 		case p.thread != nil && p.thread.Resolved:
-			hints = "tab reply / reopen · " + hints
+			body = append(body, [2]string{"tab", "reply / reopen"})
 		case p.thread != nil:
-			hints = "tab reply / resolve · " + hints
+			body = append(body, [2]string{"tab", "reply / resolve"})
 		case p.into == nil && p.comment.ReplyTo == "":
-			hints = "tab kind · " + hints
+			body = append(body, [2]string{"tab", "kind"})
 		}
-		body = append(body, s.muted.Render(hints))
+		if r.target.Pull != nil && p.into == nil {
+			body = append(body, [2]string{"ctrl+s", "keep for the review"}, [2]string{"ctrl+y", "post now"})
+		} else {
+			body = append(body, [2]string{"ctrl+s", "save"})
+		}
+		body = append(body, [2]string{"esc", "cancel"})
 	case popupSearch:
-		body = append(body, p.input.View())
+		if title == "" {
+			title = "search"
+		}
+		rows = []string{p.input.View()}
+		body = [][2]string{{"⏎", "find"}, {"esc", "close"}}
 	case popupFind:
-		body = append(body, p.input.View(), "")
-		choices := p.filtered()
-		for i, c := range choices {
+		rows = append(rows, p.input.View(), "")
+		for i, c := range p.filtered() {
 			if i >= height-10 {
 				break
 			}
@@ -769,30 +775,19 @@ func (r *review) popupView(a *App, width, height int) string {
 			if i == p.cursor {
 				line = s.cursor.Render("▸ " + clip(c, w-6))
 			}
-			body = append(body, line)
+			rows = append(rows, line)
 		}
-		body = append(body, "", s.muted.Render("type to filter · ⏎ open · esc close"))
+		body = [][2]string{{"⏎", "open"}, {"esc", "close"}}
 	case popupAsk:
-		body = r.askPopupBody(a, p, w, height)
+		tone = toneAI
+		rows, body = r.askPopupBody(a, p, w, height)
+		if m := a.opts.Config.AI.Model; m != "" {
+			title += "  " + m
+			if a.opts.Config.AI.Thinking != "" {
+				title += " (" + string(a.opts.Config.AI.Thinking) + ")"
+			}
+		}
 	case popupUnset:
 	}
-	borderColor := s.p.Accent
-	titleStyle := s.accentBold
-	if p.kind == popupAsk {
-		borderColor = s.p.AIAccent
-		titleStyle = lipgloss.NewStyle().Background(s.p.Panel).Foreground(s.p.AIAccent).Bold(true)
-	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(borderColor).
-		Padding(0, 1).Width(w).Background(s.p.Panel).Foreground(s.p.Text)
-	title := titleStyle.Render(p.title)
-	if p.kind == popupAsk {
-		if m := a.opts.Config.AI.Model; m != "" {
-			tag := m
-			if a.opts.Config.AI.Thinking != "" {
-				tag += " (" + string(a.opts.Config.AI.Thinking) + ")"
-			}
-			title += lipgloss.NewStyle().Background(s.p.Panel).Foreground(s.p.Muted).Render("  " + tag)
-		}
-	}
-	return box.Render(lipgloss.JoinVertical(lipgloss.Left, append([]string{title}, body...)...))
+	return strings.Join(a.render(box{title: title, tone: tone, rows: rows, keys: body}, w, boxFocused), "\n")
 }

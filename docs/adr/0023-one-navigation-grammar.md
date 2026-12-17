@@ -94,8 +94,11 @@ turns it on.
 - **`keymap`** (`internal/tui/keymap.go`) holds `binding`s: `keys` for
   `keyseq`, `label` for `?`, `short` for the bottom edge and the status line,
   `chip` when the label is too long for an edge, and `long` for `?`.
-  `globalKeys` is the "everywhere" table. The screens' own panes move to
-  keymaps one plan at a time (`plans/ui/`).
+  `globalKeys` is the "everywhere" table. Each pane's keymap is in
+  `internal/tui/keymaps.go`, and its key handler reads only the keys the
+  keymap names (`keymap.commands()`), so a key can't work without being in
+  `?`. The `?` overlay (`help.go`) lists the focused pane's keymap, then the
+  screen's other panes, then `globalKeys`.
 - **Digits.** `alt+N` picks screen N, from anywhere a text box doesn't have
   the keys. Bare digits reach the screen: paths in the review rail, counts in
   the diff, and, next, numbered sidebar items in the inbox and settings.

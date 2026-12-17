@@ -130,6 +130,29 @@ func keyHints(s styles, keys [][2]string, sep string) string {
 	return strings.Join(parts, s.muted.Render(sep))
 }
 
+// emptyBox is an empty or loading state: a box w by h holding muted lines,
+// centred top to bottom.
+func (a *App) emptyBox(title string, t tone, w, h int, state boxState, keys [][2]string, lines ...string) []string {
+	styled := make([]string, len(lines))
+	for i, l := range lines {
+		styled[i] = a.styles.muted.Render(l)
+	}
+	return a.messageBox(box{title: title, tone: t, keys: keys}, w, h, state, styled...)
+}
+
+// messageBox is b, w by h, holding styled lines centred top to bottom.
+func (a *App) messageBox(b box, w, h int, state boxState, lines ...string) []string {
+	room := max(h-2, 1)
+	b.rows = make([]string, room)
+	top := max((room-len(lines))/2, 0)
+	for i, l := range lines {
+		if top+i < room {
+			b.rows[top+i] = l
+		}
+	}
+	return a.render(b, w, state)
+}
+
 // beside lays out columns of lines left to right, gap cells apart, each
 // column as wide as its widest line.
 func (a *App) beside(gap int, columns ...[]string) []string {

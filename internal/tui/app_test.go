@@ -184,3 +184,30 @@ func TestApp_QuitsAtTheTop(t *testing.T) {
 	view := ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitFor)).View())
 	assert.Contains(t, view, "pull requests waiting on you", "the second q goes back to the inbox, the third quits")
 }
+
+// An empty or loading screen is a box holding a muted message.
+func TestApp_EmptyStatesAreBoxes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys []tea.KeyMsg
+		want string
+	}{
+		{name: "the inbox without trail watch", want: "╭─ inbox ─"},
+		{name: "no review open", keys: []tea.KeyMsg{alt("2")}, want: "╭─ review ─"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test"})
+			waitForText(t, tm, "trail main..feature")
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			assert.Contains(t, view, tt.want)
+			assert.Contains(t, view, "trail main..feature")
+		})
+	}
+}

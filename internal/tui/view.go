@@ -181,13 +181,7 @@ func (s styles) markdown(src string, w int) []string {
 
 func (a *App) View() string {
 	height := max(a.height-2, 0)
-	var lines []string
-	switch {
-	case a.help:
-		lines = a.helpLines()
-	default:
-		lines = a.screenLines(height)
-	}
+	lines := a.screenLines(height)
 	if a.screen == screenReview && a.review != nil && a.review.popup != nil {
 		lines = overlay(lines, a.review.popupView(a, a.width, height), height)
 	}
@@ -195,7 +189,10 @@ func (a *App) View() string {
 		r := &review{popup: a.inboxSearch}
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
-	filled := !a.help && a.screen == screenReview && a.review != nil &&
+	if a.help != nil {
+		lines = a.helpOverlay(lines, height)
+	}
+	filled := a.help == nil && a.screen == screenReview && a.review != nil &&
 		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	b.WriteString(a.header())
@@ -310,8 +307,8 @@ func (a *App) statusLine() string {
 
 // focusedPane is the box with the focus; a screen of one box names itself.
 func (a *App) focusedPane() pane {
-	if a.help {
-		return pane{name: "keys", keys: [][2]string{{"esc", "close"}}}
+	if a.help != nil {
+		return pane{name: "keys", keys: helpKeys}
 	}
 	if name, panes := a.layout(); len(panes) > 0 {
 		p, _ := a.focusOf(name, panes)
@@ -335,7 +332,7 @@ func (a *App) screenLines(height int) []string {
 	switch a.screen {
 	case screenReview:
 		if a.review == nil {
-			return []string{"", a.styles.muted.Render("  No review open. Start one with trail main..feature")}
+			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "No review open. Start one with trail main..feature")
 		}
 		return a.review.workbenchLines(a, height)
 	case screenSettings:
@@ -343,13 +340,9 @@ func (a *App) screenLines(height int) []string {
 	case screenInbox, screenUnset:
 	}
 	if a.opts.Store == nil {
-		return []string{
-			"",
-			a.styles.title.Render("  Inbox"),
-			"",
-			a.styles.muted.Render("  The pull requests waiting on you will show here once trail watch runs."),
-			a.styles.muted.Render("  To review two revisions now: trail main..feature"),
-		}
+		return a.emptyBox("inbox", toneContext, a.width, height, boxPlain, nil,
+			"The pull requests waiting on you will show here once trail watch runs.",
+			"To review two revisions now: trail main..feature")
 	}
 	return a.inboxLines(height)
 }
@@ -369,97 +362,6 @@ func (a *App) pathsLine() string {
 		return "finding paths: starting the " + r.progress.Language + " language server"
 	}
 	return "finding paths"
-}
-
-func (a *App) helpLines() []string {
-	s := a.styles
-	lines := []string{"", s.title.Render("  Keys")}
-	// keyW lines every section's descriptions up in one column: two cells
-	// past the longest key on the screen.
-	keyW := 0
-	var sections []func()
-	section := func(name string, keys [][2]string) {
-		for _, k := range keys {
-			keyW = max(keyW, lipgloss.Width(k[0]))
-		}
-		sections = append(sections, func() {
-			lines = append(lines, "", s.accentBold.Render("  "+name))
-			for _, k := range keys {
-				lines = append(lines, s.body.Render("  "+cell(k[0], keyW+2, false))+s.muted.Render(clip(k[1], a.width-keyW-4)))
-			}
-		})
-	}
-	if a.screen == screenInbox {
-		section("inbox", [][2]string{
-			{"j k  gg G", "move in the focused box"}, {"h l  [ ]", "previous and next section"}, {"J K", "previous and next repository, owner or host"}, {"za", "in the repositories, fold or unfold an owner"},
-			{"a", "in the repositories, show or hide the ones with no open pull requests"},
-			{"⏎", "open the pull request's review"},
-			{"d", "done: out of the inbox until it changes"}, {"m", "mute: no notifications"},
-			{"/", "filter by title, repository or author"}, {"o", "open it on GitHub"},
-			{"s", "measure it: paths, changed functions, changes no test reaches"},
-		})
-	}
-	if a.screen == screenSettings {
-		section("settings", [][2]string{
-			{"j k  gg G", "move in the focused box"}, {"⏎  l", "in the categories, open one"}, {"h", "back to the categories"},
-			{"⏎  space", "change the value: cycle or toggle it"},
-			{"a", "add a repository to the host, or a host"}, {"d", "remove the repository, or the host"},
-			{"w  D  N", "on a repository: what to watch, whether drafts are listed, what notifies you"},
-		})
-	}
-	section("everywhere", globalKeys.help())
-	if a.screen == screenReview && a.review != nil {
-		{
-			section("review rail", [][2]string{
-				{"j k  gg G", "move in the rail (right pane previews)"}, {"⏎  l  1-9", "enter the diff, or jump to path 1-9"},
-				{"za", "fold or unfold a path's call tree or file group"}, {"gs", "only what changed since your last review, or everything"},
-				{"r  R", "reply on a thread or resume review; R reviews all from the start"},
-				{"x  u", "resolve a thread in needs you; undo resolve or finding triage"},
-				{"y  n", "make an AI finding your draft comment, or dismiss it"},
-				{"a  A  i", "run an AI review, jump to open findings, ask the AI a question"},
-				{"N  o  Y", "write why-you're-here note, open failing check or PR on GitHub, copy link"},
-				{"mr  ctrl+p", "mark path reviewed, find a changed function"},
-				{"T  C  S", "the threads, commits and send panes, from anywhere in the review"},
-				{"h", "fold the row's tree, or go up to its parent row"},
-			})
-			section("inside the diff", [][2]string{
-				{"j k  gg G", "move, with a count: 5j"}, {"ctrl+d ctrl+u", "half a page"}, {"{ }", "previous and next change"},
-				{"]s [s", "next and previous step"}, {"]c [c", "next and previous change, across steps"},
-				{"]h [h", "next and previous hunk"}, {"]t [t", "next and previous thread or comment"},
-				{"]]  2]]", "enter the function the line's first, second call goes into; [[ back"},
-				{"K  gd  e", "step's whole function, peek definition, open in $EDITOR"},
-				{"t  o", "unified or side by side; fold away code outside the step"},
-				{"\\  < >  =", "hide or show the rail; narrow, widen or fit the sidebar"},
-				{"V  / n N", "select lines; search"}, {"mh  mr", "mark hunk seen, mark path reviewed"},
-				{"cc cb cq cn", "comment: default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
-				{"⏎  r  x", "open thread on line, reply, resolve"}, {"esc", "cancel the selection, leave this line, then the diff"}, {"-  q", "focus the review rail"},
-			})
-		}
-		switch a.review.listPane(a) {
-		case "send":
-			section("send", [][2]string{
-				{"v", "verdict"}, {"b", "overall comment"}, {"space", "include a comment or not"}, {"d", "delete"},
-				{"⏎", "go to the comment"}, {"y", "copy as markdown"}, {"S", "send to GitHub"},
-			})
-		case "threads":
-			section("review threads", [][2]string{
-				{"j k  gg G", "move"}, {"ctrl+d ctrl+u", "scroll the conversation"},
-				{"⏎", "open the thread at its line; an outdated one at its file"},
-				{"r", "reply: ctrl+s keeps it for the review, ctrl+y posts it now, tab resolves it too"},
-				{"x  u", "resolve or reopen the thread, undo that"}, {"f", "all, open or resolved threads"},
-				{"o", "open the pull request on GitHub"},
-			})
-		case "commits":
-			section("commits", [][2]string{
-				{"j k  gg G", "move"}, {"⏎", "review this commit, or the marked run"},
-				{"V", "start or stop marking a run"}, {"a", "back to the whole change"},
-			})
-		}
-	}
-	for _, draw := range sections {
-		draw()
-	}
-	return lines
 }
 
 func short(commit string) string {

@@ -31,8 +31,6 @@ type commitList struct {
 	marking bool
 }
 
-var listKeys = []string{"j", "k", "down", "up", "gg", "G", "enter"}
-
 // key routes a key to the popup or the current view. It reports false for
 // keys the review leaves to the app.
 func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
@@ -59,17 +57,15 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	list := r.listPane(a)
 	switch {
 	case inDiff:
-		commands = pathKeys
+		commands = join(diffMap, lineMap).commands()
 	case list == "threads":
-		commands = append(slices.Clone(threadKeys), paneKeys...)
+		commands = threadsMap.commands()
 	case list == "send":
-		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "y")
-		commands = append(commands, paneKeys...)
+		commands = sendMap.commands()
 	case list == "commits":
-		commands = append(slices.Clone(listKeys), "V", "a")
-		commands = append(commands, paneKeys...)
+		commands = commitsMap.commands()
 	default:
-		commands, counts = railKeys, false
+		commands, counts = railMap.commands(), false
 	}
 	cmd, n, done := a.keys.feed(k, commands, counts)
 	if !done {
@@ -98,10 +94,6 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	return r.workbenchKey(a, cmd), true
 }
-
-// paneKeys are what every pane of the review group answers besides its own
-// keys: the other panes, and the rail's width.
-var paneKeys = []string{"T", "C", "S", "h", "left", "\\", "<", ">", "="}
 
 // paneKey answers paneKeys in a pane of the review group; send keeps S for
 // itself.
@@ -441,8 +433,7 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 	inner := max(w-4, 8)
 	b := box{title: "commits", tone: toneStructure, keys: keys}
 	if r.commits == nil {
-		b.rows = slicePreview([]string{s.muted.Render("reading the commits")}, 0, room)
-		return a.render(b, w, state)
+		return a.emptyBox(b.title, b.tone, w, height, state, keys, "reading the commits")
 	}
 	b.tag = fmt.Sprintf("%d · oldest first", len(r.commits))
 	if r.cl.marking {

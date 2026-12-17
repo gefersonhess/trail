@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/cursor"
@@ -576,7 +577,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	}
 }
 
-func (r *review) askPopupBody(a *App, p *popup, w, height int) []string {
+func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]string) {
 	s := a.styles
 	innerW := max(w-4, 24)
 
@@ -649,12 +650,11 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) []string {
 	body := []string{ctxLine, s.border.Render(strings.Repeat("─", innerW))}
 	body = append(body, history...)
 	body = append(body, s.border.Render(strings.Repeat("─", innerW)), p.input.View(), "")
-	hints := "⏎ ask · ctrl+u/d scroll · esc close"
+	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}, {"esc", "close"}}
 	if p.askCtx.extra != "" {
-		hints = "⏎ ask · tab toggle ctx · ctrl+u/d scroll · esc close"
+		keys = slices.Insert(keys, 1, [2]string{"tab", "context"})
 	}
-	body = append(body, s.muted.Render(hints))
-	return body
+	return body, keys
 }
 
 // aiStatus returns a short badge while an AI job runs in the background.

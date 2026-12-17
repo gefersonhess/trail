@@ -1,5 +1,7 @@
 package tui
 
+import "slices"
+
 // binding is one command: the keys that run it, how the key is shown, a
 // word or two for a box's bottom edge and the status line, and a sentence
 // for the keys overlay.
@@ -17,11 +19,15 @@ type binding struct {
 // edge, the status line and the keys overlay, so they can't disagree.
 type keymap []binding
 
-// help is the keymap as the keys overlay lists it.
-func (m keymap) help() [][2]string {
-	out := make([][2]string, 0, len(m))
+// commands are every key the keymap names, for keyseq.feed.
+func (m keymap) commands() []string {
+	var out []string
 	for _, b := range m {
-		out = append(out, [2]string{b.label, b.long})
+		for _, k := range b.keys {
+			if !slices.Contains(out, k) {
+				out = append(out, k)
+			}
+		}
 	}
 	return out
 }

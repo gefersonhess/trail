@@ -239,9 +239,6 @@ var settingsPanes = []pane{
 	{name: "categories", row: 0, col: 0, keys: [][2]string{{"j k", "category"}, {"⏎", "open"}}},
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l", "left", "right", "[", "]",
-	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
-
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
 	if st.area != nil {
@@ -265,7 +262,7 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	}
-	cmd, _, ok := a.keys.feed(msg.String(), settingsKeys, false)
+	cmd, _, ok := a.keys.feed(msg.String(), settingsMap.commands(), false)
 	if !ok {
 		return nil, true
 	}
