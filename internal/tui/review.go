@@ -67,6 +67,9 @@ type review struct {
 	popup   *popup
 	threads threadList
 	aiPane  aiList
+	// jumped is set when a path just completed opened the next, so the next
+	// path completing as it opens doesn't jump again before a key.
+	jumped bool
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
 	send         listCursor

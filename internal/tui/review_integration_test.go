@@ -1239,3 +1239,75 @@ func TestReview_SendPaneSections(t *testing.T) {
 	}
 	assert.NotContains(t, view, "REPLIES", "no section without comments")
 }
+
+// twoPathRepo changes Total and Refund, which nothing shares, so gopls finds
+// two paths: Checkout to Total, and Return to Refund.
+func twoPathRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+	}
+	write := func(text string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "shop.go"), []byte(text), 0o600))
+	}
+	const shop = `package shop
+
+// Checkout charges for the items.
+func Checkout(items []int) int {
+	return Total(items)
+}
+
+// Total adds the items up.
+func Total(items []int) int {
+	return %s
+}
+
+// Return gives the money back. The comment runs long so that Total's
+// change and Refund's sit in hunks of their own:
+//
+%s
+func Return(sum int) int {
+	return Refund(sum)
+}
+
+// Refund is what goes back.
+func Refund(sum int) int {
+	return %s
+}
+`
+	git("init", "-q", "-b", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/shop\n\ngo 1.22\n"), 0o600))
+	filler := strings.Repeat("//\n", 60)
+	write(fmt.Sprintf(shop, "len(items)", filler, "sum"))
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "feature")
+	write(fmt.Sprintf(shop, "len(items) * 2", filler, "sum - 1"))
+	git("commit", "-q", "-am", "feature")
+	return dir
+}
+
+// Once every change on a path is seen, the app says so and opens the next
+// path; when that path's one change shows as it opens, it says the review
+// is through and stays.
+func TestReview_PathDoneOpensTheNext(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: twoPathRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "2 paths through the change")
+
+	tm.Send(runes("1"))
+	waitForAll(t, tm, "✓ path 1 reviewed", "all paths reviewed")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2 · ✓ all paths reviewed")
+	assert.Contains(t, view, "Return › Refund", "the last path stays open")
+}

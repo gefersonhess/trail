@@ -396,9 +396,81 @@ func (r *review) markSeen(a *App) tea.Cmd {
 			}
 		}
 	}
-	if r.markHunks(ids, true) {
-		return a.save()
+	before, wasOpen := r.openPathProgress()
+	if !r.markHunks(ids, true) {
+		return nil
 	}
+	if after, _ := r.openPathProgress(); wasOpen && before < after && r.pathDone() && len(r.visiblePathIndices()) > 1 {
+		if r.jumped {
+			if r.allPathsDone() {
+				a.notice += " · ✓ all paths reviewed · S to send"
+			}
+			return a.save()
+		}
+		r.jumped = true
+		return tea.Batch(a.save(), r.nextPath(a))
+	}
+	return a.save()
+}
+
+// openPathProgress is how many changes of the open path are seen, and
+// whether a path is open.
+func (r *review) openPathProgress() (int, bool) {
+	for _, p := range r.pathList() {
+		if p.ID == r.pv.pathID {
+			done, _ := r.pathProgress(p)
+			return done, true
+		}
+	}
+	return 0, false
+}
+
+// allPathsDone reports whether every shown path's changes are seen.
+func (r *review) allPathsDone() bool {
+	paths := r.pathList()
+	for _, i := range r.visiblePathIndices() {
+		if done, all := r.pathProgress(paths[i]); done < all {
+			return false
+		}
+	}
+	return true
+}
+
+// pathDone reports whether every change on the open path is seen.
+func (r *review) pathDone() bool {
+	for _, p := range r.pathList() {
+		if p.ID == r.pv.pathID {
+			done, all := r.pathProgress(p)
+			return all > 0 && done == all
+		}
+	}
+	return false
+}
+
+// nextPath says the open path is reviewed and opens the next one with
+// changes left to see, after it and then from the top; when none is left it
+// says the review is through and stays.
+func (r *review) nextPath(a *App) tea.Cmd {
+	paths := r.pathList()
+	shown := r.visiblePathIndices()
+	at := -1
+	for k, i := range shown {
+		if paths[i].ID == r.pv.pathID {
+			at = k
+		}
+	}
+	if at < 0 {
+		return nil
+	}
+	name := r.pathName(paths[shown[at]])
+	for step := 1; step < len(shown); step++ {
+		i := shown[(at+step)%len(shown)]
+		if done, all := r.pathProgress(paths[i]); done < all {
+			a.notice = fmt.Sprintf("✓ path %d reviewed: %s · → path %d", shown[at]+1, name, i+1)
+			return r.openPath(a, i, -1)
+		}
+	}
+	a.notice = "✓ all paths reviewed · S to send"
 	return nil
 }
 

@@ -44,6 +44,7 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 }
 
 func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
+	r.jumped = false
 	if r.popup != nil {
 		return r.popupKey(a, msg), true
 	}

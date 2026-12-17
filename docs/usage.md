@@ -262,6 +262,12 @@ right immediately:
 Previewing a path or step from the rail never marks hunks as seen; pressing `⏎`
 or `l` focuses the diff so scrolling marks visible hunks seen.
 
+When scrolling marks the last change of a path seen, a notice says so
+(`✓ path 1 reviewed: Total · → path 2`) and the next path with changes left
+opens, after the current one and then from the top. Once none is left, the
+notice ends with `✓ all paths reviewed · S to send` and the diff stays where
+it is. A review with a single path neither shows the notice nor moves.
+
 The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).
 Its findings become comments only through `y`, and you edit them first.
 Nothing it does marks code as seen. For a pull request, its host needs
