@@ -1144,3 +1144,61 @@ func TestReview_AIPane(t *testing.T) {
 	assert.Contains(t, view, "! Overflows for big sums.", "a blocking finding waits under needs you")
 	assert.NotContains(t, view, "? Should tax round down?  shop.go", "a question doesn't")
 }
+
+// The commits pane, oldest first, sets the commits you reviewed apart from
+// those after your last review, and } and { jump between them.
+func TestReview_CommitsPaneGroups(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		reviewed bool
+		want     []string
+		absent   []string
+	}{
+		{name: "never reviewed", want: []string{"── ≡ COMMITS"}, absent: []string{"SINCE YOUR REVIEW"}},
+		{name: "reviewed before", reviewed: true, want: []string{"── ✓ REVIEWED BEFORE", "── Δ SINCE YOUR REVIEW"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := twoCommitRepo(t)
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			if tt.reviewed {
+				out, err := exec.Command("git", "-C", repo, "rev-parse", "feature^").CombinedOutput()
+				require.NoError(t, err, "%s", out)
+				require.NoError(t, db.SaveReviewState(context.Background(), store.LocalKey(repo, "main", "feature"), store.ReviewState{ReviewedHead: strings.TrimSpace(string(out))}))
+			}
+			tm := run(t, tui.Options{
+				Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+				Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+			})
+			waitForText(t, tm, "1 path through the change")
+			tm.Send(runes("C"))
+			waitForText(t, tm, tt.want[0])
+			if tt.reviewed {
+				tm.Send(runes("}"))
+				waitForText(t, tm, "▸ ")
+			}
+			view := ansi.Strip(quit(t, tm))
+			last := -1
+			for _, w := range tt.want {
+				at := strings.Index(view, w)
+				assert.Greater(t, at, last, w)
+				last = at
+			}
+			for _, w := range tt.absent {
+				assert.NotContains(t, view, w)
+			}
+			if tt.reviewed {
+				lines := strings.Split(view, "\n")
+				for _, l := range lines {
+					if strings.Contains(l, "▸ ") && strings.Contains(l, "┃ ▸") {
+						assert.Contains(t, l, "notes", "} lands on the first commit since the review")
+					}
+				}
+			}
+		})
+	}
+}

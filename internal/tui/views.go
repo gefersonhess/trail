@@ -390,6 +390,8 @@ func (r *review) commitsKey(a *App, cmd string) tea.Cmd {
 	case "V":
 		r.cl.marking = !r.cl.marking
 		r.cl.mark = r.cl.at
+	case "}", "{":
+		r.cl.at = jumpGroup(groupStarts(n, r.commitGroup), r.cl.at, cmd == "}")
 	case "a":
 		return a.reopen(r.target.Base, r.target.Head, "all commits")
 	case "enter":
@@ -448,8 +450,26 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 		cells = append(cells, []string{c.Short, c.Author, c.Subject})
 	}
 	widths := columns(cells, inner-2, 2, 2)
-	rows := make([]string, 0, len(r.commits))
+	rows := make([]string, 0, len(r.commits)+4)
+	cursorRow := 0
+	since := r.sinceCount()
 	for i, c := range cells {
+		if i == 0 || r.commitGroup(i) != r.commitGroup(i-1) {
+			if i > 0 {
+				rows = append(rows, "")
+			}
+			switch {
+			case since < 0:
+				rows = append(rows, sectionHeader(s, "≡", "commits", strconv.Itoa(len(cells)), inner))
+			case r.commitGroup(i) == 0:
+				rows = append(rows, sectionHeader(s, "✓", "reviewed before", strconv.Itoa(len(cells)-since), inner))
+			default:
+				rows = append(rows, sectionHeader(s, "Δ", "since your review ("+short(r.state.ReviewedHead)+")", strconv.Itoa(since), inner))
+			}
+		}
+		if i == r.cl.at {
+			cursorRow = len(rows)
+		}
 		style := s.body
 		inMark := r.cl.marking && i >= min(r.cl.mark, r.cl.at) && i <= max(r.cl.mark, r.cl.at)
 		switch {
@@ -465,6 +485,14 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 		text := mark + cell(c[0], widths[0], false) + "  " + cell(c[1], widths[1], false) + "  " + clip(c[2], widths[2])
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
 	}
-	b.rows = slicePreview(scrollTo(rows, r.cl.at, room), 0, room)
+	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
+}
+
+// commitGroup is 1 for a commit after the head last reviewed, 0 otherwise.
+func (r *review) commitGroup(i int) int {
+	if since := r.sinceCount(); since >= 0 && i >= len(r.commits)-since {
+		return 1
+	}
+	return 0
 }
