@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -51,11 +52,11 @@ func TestInbox(t *testing.T) {
 	waitForText(t, tm, "Bump gRPC to 1.71")
 
 	tm.Send(runes("d"))
-	tm.Send(runes("l"))
+	tm.Send(runes("]"))
 	waitForText(t, tm, "Split settlement batches")
 	view := quit(t, tm)
 
-	assert.Contains(t, view, "▸ review requested")
+	assert.Contains(t, ansi.Strip(view), "▸ 2 review requested")
 	assert.Regexp(t, `#\s+event\s+title\s+repository · host\s+✓\s+age`, ansi.Strip(view), "a header names the columns")
 	pulls, err := db.Pulls(context.Background())
 	require.NoError(t, err)
@@ -468,7 +469,7 @@ func TestInbox_SortedByEvent(t *testing.T) {
 			if tc.steps > 0 {
 				waitForText(t, tm, "waiting on you")
 				for range tc.steps {
-					tm.Send(runes("l"))
+					tm.Send(runes("]"))
 				}
 			}
 			waitForText(t, tm, tc.want[0])
@@ -578,4 +579,70 @@ func TestInbox_SelectionStays(t *testing.T) {
 
 	assert.Contains(t, view, "▸     api                  0", "the selection keeps its line")
 	assert.Contains(t, view, "accounts/api · leaves when")
+}
+
+func TestInbox_NumberedSections(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		keys    []tea.KeyMsg
+		want    []string
+		notWant string
+	}{
+		{
+			name: "a digit picks a section and the list keeps the focus", keys: []tea.KeyMsg{runes("2")},
+			want: []string{"▸ 2 review requested", "Split settlement batches", " pull requests  ⏎ open"},
+		},
+		{name: "the sections are numbered", want: []string{"▸ 1 waiting on you", "  5 done"}},
+		{name: "] from done wraps to waiting", keys: []tea.KeyMsg{runes("5"), runes("]")}, want: []string{"▸ 1 waiting on you"}},
+		{name: "[ from waiting wraps to done", keys: []tea.KeyMsg{runes("[")}, want: []string{"▸ 5 done"}},
+		{name: "h focuses the sections", keys: []tea.KeyMsg{runes("h")}, want: []string{" inbox  "}, notWant: " pull requests  ⏎ open"},
+		{name: "l from the sections focuses the list", keys: []tea.KeyMsg{runes("h"), runes("l")}, want: []string{" pull requests  ⏎ open"}},
+		{
+			name: "j in the sections moves to the next one", keys: []tea.KeyMsg{runes("h"), runes("j")},
+			want: []string{"▸ 2 review requested", " inbox  "},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db, _ := inboxStore(t)
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+			waitForText(t, tm, "Store user emails on signup")
+
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			for _, w := range tt.want {
+				assert.Contains(t, view, w)
+			}
+			if tt.notWant != "" {
+				assert.NotContains(t, view, tt.notWant)
+			}
+		})
+	}
+}
+
+// esc peels one layer at a time, so q never quits while a filter or a
+// repository narrows the list.
+func TestInbox_EscPeelsTheFilterThenTheRepository(t *testing.T) {
+	t.Parallel()
+	db, _ := inboxStore(t)
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+	waitForText(t, tm, "Store user emails on signup")
+	tm.Send(runes("J"))
+	tm.Send(runes("/"))
+	tm.Type("store")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "waiting on you › github.acme.internal › /store")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "waiting on you › github.acme.internal ")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.Send(runes("q"))
+
+	view := ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitFor)).View())
+	assert.Regexp(t, `│ waiting on you *\n`, view, "the second esc clears the repository, then q quits")
 }

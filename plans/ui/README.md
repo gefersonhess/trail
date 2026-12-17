@@ -7,7 +7,7 @@ breadcrumb, the code changes, the tests and its PR.
 | # | Plan | Depends on |
 | --- | --- | --- |
 | 00 | ✅ [Shared foundation](00-foundation.md): ADR, header, nav stack, key tables, status line — merged in #139 | — |
-| 01 | [Inbox](01-inbox.md) | 00 |
+| 01 | ✅ [Inbox](01-inbox.md) — merged in #147 | 00 |
 | 02 | ✅ [Review: rail and preview](02-review-rail.md) — merged in #141 | 00 |
 | 03 | ✅ [Review: diff and this line](03-review-diff.md) — merged in #146 | 00, 02 |
 | 04 | ✅ [Review: threads](04-review-threads.md) — merged in #143 | 00, 02 |

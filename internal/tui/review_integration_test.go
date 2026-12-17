@@ -149,7 +149,7 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	})
 	waitForText(t, tm, "review requested")
 
-	tm.Send(runes("l"))
+	tm.Send(runes("2"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "1 path through the change")
@@ -187,7 +187,7 @@ func TestInbox_QOnTheRailGoesBackToTheInbox(t *testing.T) {
 		Config:    config.Config{Hosts: []config.Host{{Name: "h"}}},
 	})
 	waitForText(t, tm, "review requested")
-	tm.Send(runes("l"))
+	tm.Send(runes("2"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "1 path through the change")
@@ -224,7 +224,7 @@ func TestInbox_OpensAPullRequestAtItsCommits(t *testing.T) {
 	})
 	waitForText(t, tm, "review requested")
 
-	tm.Send(runes("l"))
+	tm.Send(runes("2"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "1 path through the change")
@@ -509,7 +509,7 @@ func TestInbox_MeasuresAPullRequestOnDemand(t *testing.T) {
 		ClonePath: func(host, repo string) string { return bare },
 	})
 	waitForText(t, tm, "review requested")
-	tm.Send(runes("l"))
+	tm.Send(runes("2"))
 	waitForText(t, tm, "Tax")
 	before, err := db.Pull(context.Background(), "h", "o/shop", 7)
 	require.NoError(t, err)
