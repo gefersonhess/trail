@@ -14,9 +14,6 @@ const (
 	// narrowBelow is the width under which a screen shows one box at a time:
 	// two boxes side by side would leave neither room for a line of code.
 	narrowBelow = 80
-	// fullFrom is the width from which every box shows, sidebars included,
-	// leaving the main box at least 80 columns.
-	fullFrom = 120
 	// A sidebar is about a quarter of the window, never narrower than a
 	// section name and its count, never wider than a long owner/name with
 	// its border and marker.

@@ -1,0 +1,1218 @@
+package tui
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
+)
+
+type railKind int
+
+const (
+	railUnset railKind = iota
+	railOverview
+	railThread
+	railSince
+	railFinding
+	railPath
+	railStep
+	railFiles
+	railFile
+)
+
+type railItem struct {
+	kind      railKind
+	threadID  string
+	storedThr *store.Thread
+	findingID string
+	path      int
+	row       int
+	group     string
+	file      string
+}
+
+type workbench struct {
+	cursor     int
+	unfolded   map[string]bool
+	previewTop int
+	railHidden bool
+	inDiff     bool
+	diffExact  bool
+}
+
+var railKeys = []string{
+	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u",
+	"enter", "l", "right", "za", "r", "R", "mr", "gs",
+	"N", "e", "o", "Y", "a", "A", "i", "y", "n", "u", "x",
+	"S", "T", "C", "ctrl+p", "\\", "<", ">", "=", "-",
+	"1", "2", "3", "4", "5", "6", "7", "8", "9",
+}
+
+func (r *review) workbenchPanes(a *App) []pane {
+	var panes []pane
+	if !r.wb.railHidden {
+		panes = append(panes, pane{name: "review", row: 0, col: 0, keys: r.railPaneKeys()})
+	}
+	panes = append(panes, pane{name: "diff", row: 0, col: 1, keys: r.rightPaneKeys()})
+	if r.showsDiff() {
+		if keys := r.lineKeys(a); len(keys) > 0 {
+			panes = append(panes, pane{name: "this line", row: 1, col: 1, keys: keys})
+		}
+	}
+	return panes
+}
+
+func (r *review) diffFocused(a *App) bool {
+	if r.view != viewWorkbench || !r.showsDiff() {
+		return false
+	}
+	focus, _ := a.focusOf("workbench", r.workbenchPanes(a))
+	return focus.name == "diff" || focus.name == "this line"
+}
+
+func (r *review) showsDiff() bool {
+	if r.wb.inDiff && len(r.pv.steps) > 0 {
+		return true
+	}
+	cur := r.currentRailItem()
+	switch cur.kind {
+	case railPath, railStep:
+		return len(r.pv.steps) > 0
+	case railFile:
+		return cur.group != "hidden" && len(r.pv.steps) > 0
+	case railFiles:
+		return cur.group != "hidden" && len(r.pv.steps) > 0
+	case railOverview, railThread, railSince, railFinding, railUnset:
+	}
+	return r.wb.railHidden && len(r.pv.steps) > 0
+}
+
+func (r *review) railPaneKeys() [][2]string {
+	cur := r.currentRailItem()
+	switch cur.kind {
+	case railOverview:
+		if r.hasSince() {
+			return [][2]string{{"⏎", "open"}, {"gs", "since"}, {"a", "ai"}}
+		}
+		return [][2]string{{"⏎", "open"}, {"a", "ai"}, {"N", "note"}}
+	case railThread:
+		return [][2]string{{"r", "reply"}, {"x", "resolve"}}
+	case railSince:
+		return [][2]string{{"⏎", "review"}, {"C", "commits"}}
+	case railFinding:
+		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"u", "undo"}}
+	case railPath, railStep:
+		return [][2]string{{"⏎", "diff"}, {"za", "fold"}, {"mr", "seen"}}
+	case railFiles, railFile:
+		return [][2]string{{"⏎", "open"}, {"za", "fold"}}
+	case railUnset:
+	}
+	return [][2]string{{"⏎", "open"}}
+}
+
+func (r *review) rightPaneKeys() [][2]string {
+	if r.showsDiff() {
+		return [][2]string{{"]c", "change"}, {"]]", "follow call"}, {"cc", "comment"}, {"t", "side by side"}, {"\\", "rail"}, {"-", "back"}}
+	}
+	cur := r.currentRailItem()
+	switch cur.kind {
+	case railThread:
+		return [][2]string{{"r", "reply"}, {"x", "resolve"}, {"ctrl+d/u", "scroll"}}
+	case railFinding:
+		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"i", "ask ai"}, {"ctrl+d/u", "scroll"}}
+	case railOverview, railSince, railPath, railStep, railFiles, railFile, railUnset:
+	}
+	return [][2]string{{"ctrl+d/u", "scroll"}, {"⏎", "review"}}
+}
+
+func (r *review) toggleRail(a *App) tea.Cmd {
+	r.wb.railHidden = !r.wb.railHidden
+	if r.wb.railHidden {
+		var cmd tea.Cmd
+		if len(r.pv.steps) == 0 {
+			cmd = r.resume(a)
+		}
+		r.wb.inDiff = len(r.pv.steps) > 0
+		a.setFocus("workbench", r.workbenchPanes(a), "diff")
+		return tea.Batch(cmd, r.markSeen(a))
+	}
+	if r.showsDiff() {
+		a.setFocus("workbench", r.workbenchPanes(a), "diff")
+	} else {
+		a.setFocus("workbench", r.workbenchPanes(a), "review")
+	}
+	return nil
+}
+
+func (r *review) focusRail(a *App) {
+	r.wb.railHidden = false
+	r.wb.inDiff = false
+	a.setFocus("workbench", r.workbenchPanes(a), "review")
+}
+
+func (r *review) focusFirstFinding(a *App) tea.Cmd {
+	r.focusRail(a)
+	for i, it := range r.railItems() {
+		if it.kind == railFinding {
+			r.wb.cursor = i
+			return r.syncPreview(a)
+		}
+	}
+	r.wb.cursor = 0
+	return r.syncPreview(a)
+}
+
+func (r *review) railItems() []railItem {
+	items := []railItem{{kind: railOverview}}
+	items = append(items, r.needsYouItems()...)
+
+	for i, p := range r.pathList() {
+		if r.sinceOnly && !r.pathSince(p) {
+			continue
+		}
+		items = append(items, railItem{kind: railPath, path: i})
+		if r.wb.unfolded[p.ID] {
+			for _, c := range r.callRows(p) {
+				items = append(items, railItem{kind: railStep, path: i, row: c.at})
+			}
+		}
+	}
+
+	tests, unpathed := r.fileGroups()
+	groups := []struct {
+		name  string
+		files []string
+	}{{"tests", tests}, {"unpathed", unpathed}, {"hidden", r.hidden()}}
+	for _, g := range groups {
+		if len(g.files) == 0 {
+			continue
+		}
+		items = append(items, railItem{kind: railFiles, group: g.name})
+		if r.wb.unfolded[g.name] {
+			for _, f := range g.files {
+				items = append(items, railItem{kind: railFile, group: g.name, file: f})
+			}
+		}
+	}
+	return items
+}
+
+func (r *review) needsYouItems() []railItem {
+	var out []railItem
+	if r.pull != nil {
+		var drafts []railItem
+		for _, t := range r.pull.Threads {
+			if t.Resolved {
+				continue
+			}
+			answered := len(t.Comments) > 0 && (r.viewer == "" || t.Comments[len(t.Comments)-1].Author != r.viewer)
+			if answered {
+				out = append(out, railItem{kind: railThread, threadID: t.ID})
+				continue
+			}
+			if r.unsentReplies(t) > 0 {
+				drafts = append(drafts, railItem{kind: railThread, threadID: t.ID})
+			}
+		}
+		out = append(out, drafts...)
+	} else if r.stored != nil {
+		for i := range r.stored.Threads {
+			st := &r.stored.Threads[i]
+			if !st.Resolved && st.Answered {
+				out = append(out, railItem{kind: railThread, threadID: st.ID, storedThr: st})
+			}
+		}
+	}
+
+	if r.hasDelta() {
+		out = append(out, railItem{kind: railSince})
+	}
+
+	for _, f := range r.openFindings() {
+		out = append(out, railItem{kind: railFinding, findingID: f.ID})
+	}
+	return out
+}
+
+func (r *review) hasDelta() bool {
+	if r.hasSince() {
+		return true
+	}
+	if r.state.ReviewedHead != "" && r.opened != nil && r.state.ReviewedHead != r.opened.Commits.Head {
+		return true
+	}
+	return r.stored != nil && len(r.stored.Since) > 0
+}
+
+func (r *review) currentRailItem() railItem {
+	items := r.railItems()
+	if len(items) == 0 {
+		return railItem{kind: railOverview}
+	}
+	idx := max(0, min(r.wb.cursor, len(items)-1))
+	return items[idx]
+}
+
+func (r *review) findingByID(id string) (store.Finding, bool) {
+	if r.state.AI == nil {
+		return store.Finding{}, false
+	}
+	for _, f := range r.state.AI.Findings {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return store.Finding{}, false
+}
+
+func (r *review) threadByID(id string) (forge.Thread, bool) {
+	if r.pull == nil {
+		return forge.Thread{}, false
+	}
+	for _, t := range r.pull.Threads {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return forge.Thread{}, false
+}
+
+func (r *review) syncPreview(a *App) tea.Cmd {
+	items := r.railItems()
+	if len(items) == 0 {
+		return nil
+	}
+	r.wb.cursor = max(0, min(r.wb.cursor, len(items)-1))
+	r.wb.previewTop = 0
+	r.wb.inDiff = false
+	it := items[r.wb.cursor]
+	switch it.kind {
+	case railOverview, railSince, railUnset:
+		return nil
+	case railThread:
+		if t, ok := r.threadByID(it.threadID); ok && t.Path != "" && t.Line > 0 {
+			return a.loadDiff(t.Path)
+		}
+		if it.storedThr != nil && it.storedThr.Path != "" && it.storedThr.Line > 0 {
+			return a.loadDiff(it.storedThr.Path)
+		}
+		return nil
+	case railFinding:
+		if f, ok := r.findingByID(it.findingID); ok && f.Path != "" {
+			return a.loadDiff(f.Path)
+		}
+		return nil
+	case railPath:
+		return r.previewPath(a, it.path, -1)
+	case railStep:
+		return r.previewPath(a, it.path, it.row)
+	case railFiles:
+		if it.group == "hidden" {
+			return nil
+		}
+		tests, unpathed := r.fileGroups()
+		files := map[string][]string{"tests": tests, "unpathed": unpathed}[it.group]
+		if len(files) == 0 {
+			return nil
+		}
+		return r.previewFiles(a, it.group, files[0])
+	case railFile:
+		if it.group == "hidden" {
+			return nil
+		}
+		return r.previewFiles(a, it.group, it.file)
+	}
+	return nil
+}
+
+func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
+	items := r.railItems()
+	r.wb.cursor = max(0, min(r.wb.cursor, max(len(items)-1, 0)))
+	cur := r.currentRailItem()
+
+	switch cmd {
+	case "j", "down":
+		r.wb.cursor = min(r.wb.cursor+1, max(len(items)-1, 0))
+		return r.syncPreview(a)
+	case "k", "up":
+		r.wb.cursor = max(r.wb.cursor-1, 0)
+		return r.syncPreview(a)
+	case "gg":
+		r.wb.cursor = 0
+		return r.syncPreview(a)
+	case "G":
+		r.wb.cursor = max(len(items)-1, 0)
+		return r.syncPreview(a)
+	case "ctrl+d":
+		r.wb.previewTop += 8
+		return nil
+	case "ctrl+u":
+		r.wb.previewTop = max(r.wb.previewTop-8, 0)
+		return nil
+	case "\\":
+		return r.toggleRail(a)
+	case "<":
+		return a.resizeSidebar(-2)
+	case ">":
+		return a.resizeSidebar(2)
+	case "=":
+		return a.resizeSidebar(0)
+	case "-":
+		r.focusRail(a)
+		return nil
+	case "za":
+		r.toggleFold(cur)
+		return r.syncPreview(a)
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		n, _ := strconv.Atoi(cmd)
+		shown := r.visiblePathIndices()
+		if n >= 1 && n <= len(shown) {
+			return r.openPath(a, shown[n-1], -1)
+		}
+		return nil
+	case "gs":
+		r.sinceOnly = !r.sinceOnly && r.hasSince()
+		return r.syncPreview(a)
+	case "R":
+		r.sinceOnly = false
+		return r.resume(a)
+	case "N":
+		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
+		r.popup.into = &r.state.Note
+		return nil
+	case "e":
+		if cur.kind == railOverview {
+			r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
+			r.popup.into = &r.state.Note
+		}
+		return nil
+	case "o":
+		if cur.kind == railOverview {
+			for _, fc := range r.failingChecks() {
+				if fc.URL != "" {
+					return openURL(a, fc.URL)
+				}
+			}
+		}
+		if r.pull != nil && r.pull.URL != "" {
+			return openURL(a, r.pull.URL)
+		}
+		if r.stored != nil && r.stored.URL != "" {
+			return openURL(a, r.stored.URL)
+		}
+		return nil
+	case "Y":
+		if r.pull != nil && r.pull.URL != "" {
+			return copyText(a, r.pull.URL)
+		}
+		if r.stored != nil && r.stored.URL != "" {
+			return copyText(a, r.stored.URL)
+		}
+		return nil
+	case "a":
+		return r.runAI(a)
+	case "A":
+		return r.focusFirstFinding(a)
+	case "i":
+		return r.openAsk(a)
+	case "S":
+		r.view = viewSend
+		return nil
+	case "T":
+		r.view = viewThreads
+		return r.showThreads(a)
+	case "C":
+		r.view = viewCommits
+		return a.loadCommits()
+	case "ctrl+p":
+		r.openFinder()
+		return nil
+	case "mr":
+		if cur.kind == railPath || cur.kind == railStep {
+			return r.markPath(a, cur.path)
+		}
+		return nil
+	case "u":
+		if cur.kind == railThread || (len(r.ai.undo) == 0 && r.lastResolved != nil) {
+			return r.undoResolve(a)
+		}
+		return r.undoFinding(a)
+	}
+
+	switch cur.kind {
+	case railOverview:
+		switch cmd {
+		case "enter":
+			return r.resume(a)
+		case "r":
+			if r.hasSince() {
+				r.sinceOnly = true
+			}
+			return r.resume(a)
+		}
+	case railThread:
+		switch cmd {
+		case "r":
+			if t, ok := r.threadByID(cur.threadID); ok {
+				return r.reply(t)
+			}
+		case "x":
+			if t, ok := r.threadByID(cur.threadID); ok {
+				return r.resolve(a, t)
+			}
+		case "enter":
+			path, line := r.threadLocation(cur)
+			if path == "" {
+				return nil
+			}
+			if line == 0 {
+				return tea.Sequence(r.openAtLine(a, path, 1), func() tea.Msg {
+					return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
+				})
+			}
+			return r.openAtLine(a, path, line)
+		}
+	case railSince:
+		if cmd == "enter" || cmd == "r" {
+			r.sinceOnly = r.hasSince()
+			return r.resume(a)
+		}
+	case railFinding:
+		f, ok := r.findingByID(cur.findingID)
+		if !ok {
+			return nil
+		}
+		switch cmd {
+		case "y":
+			saveCmd := r.keep(a, f)
+			if len(r.needsYouItems()) == 0 {
+				r.wb.cursor = 0
+			}
+			return tea.Batch(saveCmd, r.syncPreview(a))
+		case "n":
+			saveCmd := r.dismiss(a, f)
+			if len(r.needsYouItems()) == 0 {
+				r.wb.cursor = 0
+			}
+			return tea.Batch(saveCmd, r.syncPreview(a))
+		case "enter":
+			if f.Path == "" {
+				return nil
+			}
+			return r.openAtLine(a, f.Path, max(f.Line, 1))
+		}
+	case railPath:
+		switch cmd {
+		case "enter", "l", "right":
+			return r.openPath(a, cur.path, -1)
+		case "r":
+			return r.resume(a)
+		}
+	case railStep:
+		switch cmd {
+		case "enter", "l", "right":
+			return r.openPath(a, cur.path, cur.row)
+		case "r":
+			return r.resume(a)
+		}
+	case railFiles:
+		if cmd == "enter" || cmd == "l" || cmd == "right" {
+			r.toggleFold(cur)
+			return r.syncPreview(a)
+		}
+	case railFile:
+		if (cmd == "enter" || cmd == "l" || cmd == "right") && cur.group != "hidden" {
+			return r.openFiles(a, cur.group, cur.file)
+		}
+	case railUnset:
+	}
+	return nil
+}
+
+func (r *review) visiblePathIndices() []int {
+	var out []int
+	for i, p := range r.pathList() {
+		if r.sinceOnly && !r.pathSince(p) {
+			continue
+		}
+		out = append(out, i)
+	}
+	return out
+}
+
+func (r *review) toggleFold(cur railItem) {
+	if r.wb.unfolded == nil {
+		r.wb.unfolded = map[string]bool{}
+	}
+	switch cur.kind {
+	case railPath, railStep:
+		paths := r.pathList()
+		if cur.path < 0 || cur.path >= len(paths) {
+			return
+		}
+		key := paths[cur.path].ID
+		r.wb.unfolded[key] = !r.wb.unfolded[key]
+		if cur.kind == railStep && !r.wb.unfolded[key] {
+			for i, it := range r.railItems() {
+				if it.kind == railPath && it.path == cur.path {
+					r.wb.cursor = i
+					break
+				}
+			}
+		}
+	case railFiles, railFile:
+		r.wb.unfolded[cur.group] = !r.wb.unfolded[cur.group]
+		if cur.kind == railFile && !r.wb.unfolded[cur.group] {
+			for i, it := range r.railItems() {
+				if it.kind == railFiles && it.group == cur.group {
+					r.wb.cursor = i
+					break
+				}
+			}
+		}
+	case railOverview, railThread, railSince, railFinding, railUnset:
+	}
+}
+
+func (r *review) threadLocation(it railItem) (string, int) {
+	if t, ok := r.threadByID(it.threadID); ok {
+		return t.Path, t.Line
+	}
+	if it.storedThr != nil {
+		return it.storedThr.Path, it.storedThr.Line
+	}
+	return "", 0
+}
+
+func (r *review) failingChecks() []forge.Check {
+	if r.pull != nil && len(r.pull.FailingChecks) > 0 {
+		return r.pull.FailingChecks
+	}
+	if r.stored != nil && len(r.stored.Failing) > 0 {
+		out := make([]forge.Check, 0, len(r.stored.Failing))
+		for _, c := range r.stored.Failing {
+			out = append(out, forge.Check{Name: c.Name, State: "FAILURE", URL: c.URL})
+		}
+		return out
+	}
+	return nil
+}
+
+// --- rendering
+
+func (r *review) workbenchLines(a *App, height int) []string {
+	s := a.styles
+	r.wb.diffExact = false
+	if r.opened == nil {
+		lines := []string{"", s.title.Render("  " + r.title())}
+		if r.err != nil {
+			return append(lines, "", s.danger.Render("  "+errorText(r.err)))
+		}
+		return append(lines, "", s.muted.Render("  opening"))
+	}
+
+	panes := r.workbenchPanes(a)
+	focus, _ := a.focusOf("workbench", panes)
+	railFocused := focus.name == "review"
+	rightFocused := focus.name == "diff" || focus.name == "this line"
+
+	if a.width < narrowBelow {
+		if railFocused && !r.wb.railHidden {
+			return r.renderRailBox(a, a.width, height, boxFocused)
+		}
+		return r.renderRightBox(a, a.width, height, boxFocused, focus.name == "this line")
+	}
+
+	if r.wb.railHidden {
+		state := boxPlain
+		if len(panes) > 1 {
+			state = boxFocused
+		}
+		out := r.renderRightBox(a, a.width, height, state, focus.name == "this line")
+		return out
+	}
+
+	sideW := a.reviewSidebar(a.width)
+	rightW := max(a.width-sideW-1, 8)
+	railState := boxDimmed
+	rightState := boxFocused
+	if railFocused {
+		railState = boxFocused
+		rightState = boxDimmed
+	} else if !rightFocused {
+		rightState = boxPlain
+	}
+	railBox := r.renderRailBox(a, sideW, height, railState)
+	rightBox := r.renderRightBox(a, rightW, height, rightState, focus.name == "this line")
+	r.wb.diffExact = r.showsDiff() && rightW >= 20
+	return a.besideExact(1, railBox, sideW, rightBox, rightW)
+}
+
+func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
+	s := a.styles
+	inner := max(w-4, 8)
+	room := max(height-2, 4)
+
+	items := r.railItems()
+	r.wb.cursor = max(0, min(r.wb.cursor, max(len(items)-1, 0)))
+
+	var rows []string
+	cursorRow := 0
+	needsHeaderDrawn := false
+	pathsHeaderDrawn := false
+	needsCount := len(r.needsYouItems())
+	breaking := r.breakingNodes()
+	drawnNodes := map[string]bool{}
+	skippedNodes := map[string]bool{}
+	limit := a.opts.Config.GraphLimit()
+
+	for i, it := range items {
+		isCur := i == r.wb.cursor && state != boxDimmed
+		switch it.kind {
+		case railOverview:
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			badge := ""
+			if fc := r.failingChecks(); len(fc) > 0 {
+				badge = s.danger.Bold(true).Render(fmt.Sprintf(" ✗%d", len(fc)))
+			} else if r.aiRun != aiIdle {
+				badge = s.muted.Render(" ◆…")
+			}
+			label := "  overview"
+			if isCur {
+				label = "▸ overview"
+			}
+			style := s.body
+			if isCur {
+				style = s.cursor.Bold(true)
+			}
+			avail := max(inner-lipgloss.Width(badge), 4)
+			rows = append(rows, style.Render(cell(label, avail, false))+badge)
+
+		case railThread, railSince, railFinding:
+			if !needsHeaderDrawn {
+				needsHeaderDrawn = true
+				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
+			}
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
+
+		case railPath:
+			if !pathsHeaderDrawn {
+				pathsHeaderDrawn = true
+				rows = append(rows, "", r.pathsHeaderLine(a, inner))
+			}
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			p := r.pathList()[it.path]
+			done, all := r.pathProgress(p)
+			fold := "▸"
+			if r.wb.unfolded[p.ID] {
+				fold = "▾"
+			}
+			info := fmt.Sprintf(" %d/%d", done, all)
+			if r.pathHasFinding(p) {
+				info = " ◆" + info
+			}
+			label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.pathName(p))
+			style := s.body
+			if isCur {
+				style = s.cursor
+			}
+			avail := max(inner-lipgloss.Width(info), 4)
+			rows = append(rows, style.Render(cell(label, avail, false))+s.muted.Render(info))
+			if r.wb.unfolded[p.ID] {
+				if types := r.changedTypes(p); len(types) > 0 {
+					rows = append(rows, s.muted.Render(clip("  changed types: "+strings.Join(types, ", "), inner)))
+				}
+			}
+
+		case railStep:
+			p := r.pathList()[it.path]
+			calls := r.callRows(p)
+			kept := make([]protocol.Row, 0, len(calls))
+			at := -1
+			for _, c := range calls {
+				if len(drawnNodes) >= limit && !drawnNodes[c.row.Node] {
+					skippedNodes[c.row.Node] = true
+					continue
+				}
+				drawnNodes[c.row.Node] = true
+				if c.at == it.row {
+					at = len(kept)
+				}
+				kept = append(kept, c.row)
+			}
+			if at < 0 || at >= len(kept) {
+				continue
+			}
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			currentAt := -1
+			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
+				curRow := r.pv.steps[r.pv.at].row
+				for k, c := range calls {
+					if k < len(kept) && c.at == curRow {
+						currentAt = k
+						break
+					}
+				}
+			}
+			onRoute := route(kept, currentAt)
+			line := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", onRoute, at == currentAt, isCur)
+			rows = append(rows, line)
+
+		case railFiles:
+			if !pathsHeaderDrawn {
+				pathsHeaderDrawn = true
+				rows = append(rows, "", r.pathsHeaderLine(a, inner))
+				if len(r.pathList()) == 0 {
+					rows = append(rows, r.emptyPathsLine(a, inner))
+				}
+			}
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
+			tests, unpathed := r.fileGroups()
+			n := len(r.hidden())
+			switch it.group {
+			case "tests":
+				n = len(tests)
+			case "unpathed":
+				n = len(unpathed)
+			}
+			fold := "▸"
+			if r.wb.unfolded[it.group] {
+				fold = "▾"
+			}
+			style := s.body
+			if isCur {
+				style = s.cursor
+			}
+			info := fmt.Sprintf(" %d", n)
+			avail := max(inner-lipgloss.Width(info), 4)
+			rows = append(rows, style.Render(cell(fold+" "+names[it.group], avail, false))+s.muted.Render(info))
+
+		case railFile:
+			if i == r.wb.cursor {
+				cursorRow = len(rows)
+			}
+			style := s.body
+			if isCur {
+				style = s.cursor
+			}
+			rows = append(rows, style.Render(cell("   "+clipLeft(it.file, max(inner-3, 4)), inner, false)))
+
+		case railUnset:
+		}
+	}
+
+	if !pathsHeaderDrawn {
+		rows = append(rows, "", r.pathsHeaderLine(a, inner), r.emptyPathsLine(a, inner))
+	}
+	for id := range drawnNodes {
+		delete(skippedNodes, id)
+	}
+	if len(skippedNodes) > 0 {
+		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", len(skippedNodes))))
+	}
+
+	rows = scrollTo(rows, cursorRow, room)
+	for len(rows) < room {
+		rows = append(rows, "")
+	}
+
+	tag := ""
+	if seen, total := r.seenCount(); total > 0 {
+		tag = fmt.Sprintf("%d/%d seen", seen, total)
+	}
+	if r.sinceOnly {
+		tag = "Δ since " + short(r.state.ReviewedHead)
+	}
+	var keys [][2]string
+	if state == boxFocused {
+		keys = r.railPaneKeys()
+	}
+	return a.render(box{title: "review", tag: tag, tone: toneStructure, rows: rows, keys: keys}, w, state)
+}
+
+func (r *review) pathsHeaderLine(a *App, inner int) string {
+	s := a.styles
+	label := "paths"
+	if r.sinceOnly {
+		label = "paths · Δ only"
+	} else if n := len(r.visiblePathIndices()); n > 0 {
+		label = fmt.Sprintf("paths (%d)", n)
+	}
+	return s.accentBold.Render(clip(label, inner))
+}
+
+func (r *review) emptyPathsLine(a *App, inner int) string {
+	s := a.styles
+	if r.failed != nil {
+		return s.danger.Render(clip("  no paths: "+r.failed.Error.Message, inner))
+	}
+	return s.muted.Render(clip("  "+a.pathsLine(), inner))
+}
+
+func (r *review) pathHasFinding(p protocol.Path) bool {
+	open := r.openFindings()
+	if len(open) == 0 {
+		return false
+	}
+	for _, row := range p.Rows {
+		n := r.nodes[row.Node]
+		if n.Status == protocol.NodeContext {
+			continue
+		}
+		for _, f := range open {
+			if f.Path == n.Path && f.Line >= n.Lines[0] && f.Line <= n.Lines[1] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) string {
+	s := a.styles
+	style := s.body
+	if isCur {
+		style = s.cursor
+	}
+	switch it.kind {
+	case railThread:
+		who, where, draft := "", "", false
+		if t, ok := r.threadByID(it.threadID); ok {
+			if len(t.Comments) > 0 {
+				who = t.Comments[len(t.Comments)-1].Author
+			}
+			where = t.Path
+			if t.Line > 0 {
+				where = fmt.Sprintf("%s:%d", t.Path, t.Line)
+			}
+			draft = r.unsentReplies(t) > 0
+		} else if it.storedThr != nil {
+			who = it.storedThr.LastBy
+			where = it.storedThr.Path
+			if it.storedThr.Line > 0 {
+				where = fmt.Sprintf("%s:%d", it.storedThr.Path, it.storedThr.Line)
+			}
+		}
+		prefix := "● " + who
+		if draft {
+			prefix += " ✎"
+		}
+		loc := " · " + clipLeft(where, max(inner-lipgloss.Width(prefix)-3, 6))
+		if isCur {
+			return style.Render(cell(prefix+loc, inner, false))
+		}
+		pad := max(inner-lipgloss.Width(prefix)-lipgloss.Width(loc), 0)
+		return s.warn.Render("● ") + s.body.Render(strings.TrimPrefix(prefix, "● ")) + s.muted.Render(loc) + spaces(pad)
+
+	case railSince:
+		label := "Δ changes since " + short(r.state.ReviewedHead)
+		if lines := r.sinceLines(a, inner); len(lines) > 0 {
+			label = fmt.Sprintf("Δ %s since %s", count(len(lines), "commit"), short(r.state.ReviewedHead))
+		}
+		if isCur {
+			return style.Render(cell(label, inner, false))
+		}
+		return s.accentBold.Render(cell(label, inner, false))
+
+	case railFinding:
+		f, ok := r.findingByID(it.findingID)
+		if !ok {
+			return ""
+		}
+		kind := r.shownKind(f)
+		mark, sevStyle := findingStyle(s, kind)
+		where := clipLeft(findingWhere(f), max(inner/2, 8))
+		text := clip(firstLine(f.Text), max(inner-lipgloss.Width(where)-4, 6))
+		if isCur {
+			return style.Render(cell(mark+" "+text+" "+where, inner, false))
+		}
+		left := sevStyle.Bold(true).Render(mark+" ") + s.body.Render(text)
+		right := s.muted.Render(" " + where)
+		pad := max(inner-lipgloss.Width(left)-lipgloss.Width(right), 0)
+		return left + spaces(pad) + right
+
+	case railOverview, railPath, railStep, railFiles, railFile, railUnset:
+	}
+	return ""
+}
+
+func (r *review) renderRightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
+	var keys [][2]string
+	if state == boxFocused {
+		keys = r.rightPaneKeys()
+	}
+	if r.showsDiff() {
+		chips, placed := r.enterChips(a, r.lines(a))
+		rows, exact := r.diffRows(a, w-4, max(height-2, 1), lineFocused, chips)
+		return a.render(box{
+			title: r.chain(),
+			tag:   r.diffTag(a, placed),
+			tone:  toneStructure,
+			rows:  rows,
+			exact: exact && w >= 8,
+			keys:  keys,
+		}, w, state)
+	}
+
+	cur := r.currentRailItem()
+	switch cur.kind {
+	case railThread:
+		return r.renderThreadPreviewBox(a, cur, w, height, state, keys)
+	case railSince:
+		return r.renderSincePreviewBox(a, w, height, state, keys)
+	case railFinding:
+		return r.renderFindingPreviewBox(a, cur, w, height, state, keys)
+	case railFiles:
+		return r.renderHiddenFilesBox(a, w, height, state, keys)
+	case railOverview, railPath, railStep, railFile, railUnset:
+	}
+	return r.renderOverviewBox(a, w, height, state, keys)
+}
+
+func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [][2]string) []string {
+	s := a.styles
+	inner := max(w-4, 16)
+	proseW := min(inner, proseMax)
+	room := max(height-2, 4)
+
+	seen, total := r.seenCount()
+	statusParts := []string{fmt.Sprintf("%d of %s seen", seen, count(total, "hunk")), a.pathsLine()}
+	if v := r.state.Verdict; v != "" {
+		statusParts = append([]string{string(v)}, statusParts...)
+	}
+	if h := r.state.ReviewedHead; h != "" {
+		statusParts = append(statusParts, "reviewed at "+short(h))
+	}
+	rows := []string{
+		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
+	}
+	if r.sinceOnly {
+		rows = append(rows, s.accentBold.Render("only what changed since "+short(r.state.ReviewedHead))+s.muted.Render(" · gs shows everything"))
+	}
+
+	if failing := r.failingChecks(); len(failing) > 0 {
+		rows = append(rows, "", s.danger.Bold(true).Render("✗ "+count(len(failing), "failing check")))
+		for _, fc := range failing {
+			line := s.danger.Render("  ✗ ") + s.body.Render(fc.Name)
+			if fc.URL != "" {
+				line += s.muted.Render("  " + clipLeft(fc.URL, max(inner-lipgloss.Width(fc.Name)-8, 12)))
+			}
+			rows = append(rows, line)
+		}
+	}
+
+	var why []string
+	if r.stored != nil && r.stored.Reason != "" {
+		why = append(why, wrapIn(s.body, r.stored.Reason, proseW)...)
+	}
+	if r.state.Note != "" {
+		for i, l := range wrapIn(s.body, r.state.Note, max(proseW-6, 16)) {
+			label := "      "
+			if i == 0 {
+				label = "note  "
+			}
+			why = append(why, s.muted.Render(label)+l)
+		}
+	}
+	for _, att := range r.attention() {
+		why = append(why, wrapIn(s.warn, att, proseW)...)
+	}
+	if len(why) > 0 {
+		rows = append(rows, "", s.muted.Render("why you're here"))
+		rows = append(rows, why...)
+	}
+
+	body := ""
+	switch {
+	case r.pull != nil && strings.TrimSpace(r.pull.Body) != "":
+		body = strings.TrimSpace(r.pull.Body)
+	case r.stored != nil && strings.TrimSpace(r.stored.Body) != "":
+		body = strings.TrimSpace(r.stored.Body)
+	}
+	if body != "" {
+		rows = append(rows, "", s.muted.Render("description"))
+		rows = append(rows, wrapIn(s.body, body, proseW)...)
+	}
+
+	if aiLines := r.aiOverviewLines(a, proseW); len(aiLines) > 0 {
+		rows = append(rows, "", s.ai.Bold(true).Render(" ◆ ai "))
+		rows = append(rows, aiLines...)
+	}
+
+	if since := r.sinceLines(a, inner); len(since) > 0 {
+		headLabel := "last review"
+		if r.state.ReviewedHead != "" {
+			headLabel = short(r.state.ReviewedHead)
+		}
+		rows = append(rows, "", s.muted.Render("commits since "+headLabel))
+		rows = append(rows, since...)
+	}
+
+	apiLines := r.projectionLines(a, "api", inner)
+	depLines := r.projectionLines(a, "dependencies", inner)
+	if len(apiLines) > 0 {
+		rows = append(rows, "", s.muted.Render("public api"))
+		rows = append(rows, apiLines...)
+	}
+	if len(depLines) > 0 {
+		rows = append(rows, "", s.muted.Render("dependencies"))
+		rows = append(rows, depLines...)
+	}
+
+	rows = slicePreview(rows, r.wb.previewTop, room)
+	return a.render(box{
+		title: r.title(),
+		tag:   strings.Join(r.meta(), " · "),
+		tone:  toneContext,
+		rows:  rows,
+		keys:  keys,
+	}, w, state)
+}
+
+func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, state boxState, keys [][2]string) []string {
+	s := a.styles
+	inner := max(w-4, 16)
+	room := max(height-2, 4)
+
+	if t, ok := r.threadByID(it.threadID); ok {
+		var rows []string
+		if t.Path != "" && t.Line > 0 {
+			snippetRoom := min(max(room/3, 4), 8)
+			f := store.Finding{Path: t.Path, Line: t.Line}
+			rows = append(rows, r.findingDiffLines(a, f, inner, snippetRoom, 0)...)
+			rows = append(rows, s.border.Render(strings.Repeat("─", inner)))
+		}
+		talk := r.conversation(a, t, min(inner, proseMax))
+		rows = append(rows, talk...)
+		rows = slicePreview(rows, r.wb.previewTop, room)
+		return a.render(box{
+			title: threadTitle(t),
+			tone:  threadTone(t),
+			rows:  rows,
+			keys:  keys,
+		}, w, state)
+	}
+
+	var rows []string
+	title := "thread"
+	if st := it.storedThr; st != nil {
+		title = st.Path
+		if st.Line > 0 {
+			title = fmt.Sprintf("%s:%d", st.Path, st.Line)
+		}
+		rows = append(rows, s.accentBold.Render(st.LastBy)+s.muted.Render(" answered this thread"))
+		if st.First != "" {
+			rows = append(rows, "", s.muted.Render("started with: ")+s.body.Render(st.First))
+		}
+		if r.pullErr != nil {
+			rows = append(rows, "", s.danger.Render("GitHub: "+errorText(r.pullErr)))
+		} else {
+			rows = append(rows, "", s.muted.Render("reading full conversation from GitHub…"))
+		}
+	}
+	rows = slicePreview(rows, r.wb.previewTop, room)
+	return a.render(box{title: title, tone: toneAttention, rows: rows, keys: keys}, w, state)
+}
+
+func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, keys [][2]string) []string {
+	s := a.styles
+	inner := max(w-4, 16)
+	room := max(height-2, 4)
+	var rows []string
+
+	if since := r.sinceLines(a, inner); len(since) > 0 {
+		rows = append(rows, s.muted.Render("commits pushed since your review"))
+		rows = append(rows, since...)
+	}
+	var touched []string
+	for _, n := range r.changedNodes() {
+		if newSince(n.Since) {
+			touched = append(touched, fmt.Sprintf("  %s  %s", n.Short, n.Path))
+		}
+	}
+	if len(touched) > 0 {
+		if len(rows) > 0 {
+			rows = append(rows, "")
+		}
+		rows = append(rows, s.muted.Render("changed declarations"))
+		for _, line := range touched {
+			rows = append(rows, s.body.Render(clip(line, inner)))
+		}
+	}
+	if len(rows) == 0 {
+		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.state.ReviewedHead)))
+	}
+	rows = slicePreview(rows, r.wb.previewTop, room)
+	return a.render(box{
+		title: "since " + short(r.state.ReviewedHead),
+		tag:   "⏎ review changes since",
+		tone:  toneContext,
+		rows:  rows,
+		keys:  keys,
+	}, w, state)
+}
+
+func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, state boxState, keys [][2]string) []string {
+	inner := max(w-4, 16)
+	room := max(height-2, 4)
+	f, ok := r.findingByID(it.findingID)
+	if !ok {
+		return a.render(box{title: "ai finding", tone: toneAI, rows: make([]string, room), keys: keys}, w, state)
+	}
+	rows := r.findingPreview(a, f, inner, room, r.wb.previewTop)
+	for len(rows) < room {
+		rows = append(rows, "")
+	}
+	rows = rows[:room]
+	return a.render(box{
+		title: "ai finding · " + findingWhere(f),
+		tag:   "y draft comment · n dismiss",
+		tone:  toneAI,
+		rows:  rows,
+		keys:  keys,
+	}, w, state)
+}
+
+func (r *review) renderHiddenFilesBox(a *App, w, height int, state boxState, keys [][2]string) []string {
+	s := a.styles
+	inner := max(w-4, 16)
+	room := max(height-2, 4)
+	rows := []string{s.muted.Render("ignored by review.ignore in config.toml"), ""}
+	for _, f := range r.hidden() {
+		rows = append(rows, s.body.Render("  "+clipLeft(f, inner-2)))
+	}
+	rows = slicePreview(rows, r.wb.previewTop, room)
+	return a.render(box{title: "hidden files", tone: toneNeutral, rows: rows, keys: keys}, w, state)
+}
+
+func slicePreview(rows []string, top, room int) []string {
+	if len(rows) == 0 {
+		return make([]string, max(room, 0))
+	}
+	maxTop := max(len(rows)-room, 0)
+	start := min(max(top, 0), maxTop)
+	out := append([]string(nil), rows[start:min(start+room, len(rows))]...)
+	for len(out) < room {
+		out = append(out, "")
+	}
+	return out
+}

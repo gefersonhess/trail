@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
@@ -333,7 +334,7 @@ func TestPathView_GraphTree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lines := strings.Split(openLongFile(t, config.Review{}, tt.keys...).View(), "\n")
-			rows := map[string]string{"C": lines[5], "G": lines[6], "H": lines[7]}
+			rows := map[string]string{"C": lines[7], "G": lines[8], "H": lines[9]}
 
 			assert.Regexp(t, `├. C`, ansi.Strip(rows["C"]))
 			assert.Regexp(t, `│└. G`, ansi.Strip(rows["G"]))
@@ -386,6 +387,38 @@ func BenchmarkPathView_Scroll(b *testing.B) {
 						dir = down
 					}
 				}
+			}
+		})
+	}
+}
+
+// Across narrow (70) and wide (100, 120, 160) windows, no line exceeds the
+// window width, and under 80 columns one box shows at a time (ADR 0021).
+func TestWorkbench_Widths(t *testing.T) {
+	t.Parallel()
+	for _, w := range []int{70, 100, 120, 160} {
+		t.Run(fmt.Sprintf("%d_cols", w), func(t *testing.T) {
+			t.Parallel()
+			model := openLongFile(t, config.Review{})
+			model, _ = model.Update(tea.WindowSizeMsg{Width: w, Height: 40})
+			diffView := model.View()
+			for i, line := range strings.Split(diffView, "\n") {
+				assert.LessOrEqual(t, lipgloss.Width(line), w, "diff row %d at width %d", i, w)
+			}
+			plain := ansi.Strip(diffView)
+			if w < 80 {
+				assert.NotContains(t, plain, "paths (1)", "under 80 columns only the focused diff box shows")
+			} else {
+				assert.Contains(t, plain, "paths (1)", "from 80 columns the rail sits beside the diff")
+			}
+
+			// Return focus to the rail and check overview too.
+			model, _ = model.Update(runes("-"))
+			model, _ = model.Update(runes("g"))
+			model, _ = model.Update(runes("g"))
+			ovView := model.View()
+			for i, line := range strings.Split(ovView, "\n") {
+				assert.LessOrEqual(t, lipgloss.Width(line), w, "overview row %d at width %d", i, w)
 			}
 		})
 	}

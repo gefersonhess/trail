@@ -32,6 +32,9 @@ func Classify(host, repo, viewer string, watch config.Watch, p forge.PullRequest
 	for _, i := range p.Issues {
 		out.Issues = append(out.Issues, fmt.Sprintf("#%d", i))
 	}
+	for _, c := range p.FailingChecks {
+		out.Failing = append(out.Failing, store.Check{Name: c.Name, URL: c.URL})
+	}
 	latest := latestReviews(p.Reviews)
 	for _, state := range latest {
 		if state.State == "APPROVED" {

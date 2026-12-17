@@ -100,8 +100,9 @@ func TestGraph_TypesAreNotRows(t *testing.T) {
 	})
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 	waitForText(t, tm, "1 path through the change")
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
+	tm.Send(runes("j"))
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
 	waitForText(t, tm, "changed types: Server")
 	view := ansi.Strip(quit(t, tm))
 

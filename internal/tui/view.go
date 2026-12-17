@@ -155,7 +155,7 @@ func (a *App) View() string {
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
 	filled := !a.help && a.screen == screenReview && a.review != nil &&
-		a.review.opened != nil && a.review.view == viewPath && a.review.popup == nil && a.width >= 8
+		a.review.opened != nil && a.review.view == viewWorkbench && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	b.WriteString(a.tabBar())
 	for i := range height {
@@ -280,17 +280,11 @@ func (a *App) focusLine(layout string, panes []pane) string {
 func (a *App) statusKeys() [][2]string {
 	if a.screen == screenReview && a.review != nil && a.review.opened != nil {
 		switch a.review.view {
-		case viewOverview:
-			return [][2]string{{"⏎", "open"}, {"za", "unfold"}, {"r", "resume"}, {"gc", "card"}, {"S", "send"}, {"?", "keys"}}
-		case viewResume:
-			return [][2]string{{"r", "review the changes"}, {"R", "from the start"}, {"A", "ai triage"}, {"a", "ai review"}, {"i", "ask ai"}, {"N", "note"}, {"?", "keys"}}
-		case viewAI:
-			return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"u", "undo"}, {"⏎", "open"}, {"i", "ask ai"}, {"f", "filter"}, {"-", "back"}, {"?", "keys"}}
-		case viewPath:
-			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"gd", "peek"}, {"-", "back"}, {"?", "keys"}}
+		case viewWorkbench:
+			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"\\", "rail"}, {"-", "back"}, {"?", "keys"}}
 		case viewThreads:
 			return [][2]string{{"r", "reply"}, {"x", "resolve"}, {"u", "undo"}, {"f", "filter"}, {"-", "back"}, {"?", "keys"}}
-		case viewSend, viewCommits, viewMap, viewUnset:
+		case viewSend, viewCommits, viewUnset:
 			return [][2]string{{"⏎", "open"}, {"-", "back"}, {"?", "keys"}}
 		}
 	}
@@ -314,7 +308,7 @@ func (a *App) context() string {
 		if r.reopened != "" {
 			ctx += " · " + r.reopened
 		}
-		if r.view == viewPath {
+		if r.view == viewWorkbench && r.diffFocused(a) {
 			pv := &r.pv
 			ctx = pv.current().file + fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
 		}
@@ -424,45 +418,29 @@ func (a *App) helpLines() []string {
 	})
 	if a.screen == screenReview && a.review != nil {
 		switch a.review.view {
-		case viewOverview:
-			section("review overview", [][2]string{
-				{"j k  gg G", "move"}, {"⏎  1-9", "open a path, or a step of its tree"}, {"za", "unfold a path or a group"},
-				{"r", "resume where you stopped"}, {"mr", "mark the path reviewed, or not"}, {"ctrl+p", "find a changed function"},
-				{"T", "review threads"}, {"S", "send the review"}, {"C", "commits"}, {"gm", "map of the paths"},
-				{"gc", "the resume card"}, {"gs", "only what changed since your last review, or everything"},
-				{"A", "open the AI review triage workbench"}, {"a", "run an AI review in the background"}, {"i", "ask the AI a question"},
+		case viewWorkbench:
+			section("review rail", [][2]string{
+				{"j k  gg G", "move in the rail (right pane previews)"}, {"⏎  l  1-9", "enter the diff, or jump to path 1-9"},
+				{"za", "fold or unfold a path's call tree or file group"}, {"gs", "only what changed since your last review, or everything"},
+				{"r  R", "reply on a thread or resume review; R reviews all from the start"},
+				{"x  u", "resolve a thread in needs you; undo resolve or finding triage"},
+				{"y  n", "make an AI finding your draft comment, or dismiss it"},
+				{"a  A  i", "run an AI review, jump to open findings, ask the AI a question"},
+				{"N  o  Y", "write why-you're-here note, open failing check or PR on GitHub, copy link"},
+				{"mr  ctrl+p", "mark path reviewed, find a changed function"},
+				{"T  C  S", "all review threads, commits range picker, send the review"},
 			})
-		case viewResume:
-			section("resume card", [][2]string{
-				{"r", "review what changed since your last review"}, {"R", "review from the start"},
-				{"h l  [ ]", "graph, public api, dependencies"}, {"j k", "scroll the view"}, {"za", "in the graph, fold or unfold the path"},
-				{"N", "write the note: why you're here"}, {"o  Y", "open the pull request on GitHub, copy its link"},
-				{"A", "open the AI review triage workbench"}, {"a", "run an AI review (overview and findings) in the background"}, {"i", "ask the AI a question"},
-				{"q", "to the overview"},
-			})
-		case viewAI:
-			section("ai review triage", [][2]string{
-				{"j k  gg G", "pick a finding (preview follows)"}, {"ctrl+d ctrl+u", "scroll the diff preview"},
-				{"y  n", "make the finding your draft comment, or dismiss it"}, {"u", "undo the last keep or dismiss"},
-				{"⏎", "open the finding in the full path diff"}, {"f", "filter: open, all, blocking, question, nit"},
-				{"i", "ask the AI about the selected finding"}, {"a", "run or re-run the AI review"},
-				{"-  esc", "back"},
-			})
-		case viewPath:
-			section("inside a path", [][2]string{
+			section("inside the diff", [][2]string{
 				{"j k  gg G", "move, with a count: 5j"}, {"ctrl+d ctrl+u", "half a page"}, {"{ }", "previous and next change"},
 				{"]s [s", "next and previous step"}, {"]c [c", "next and previous change, across steps"},
 				{"]h [h", "next and previous hunk"}, {"]t [t", "next and previous thread or comment"},
-				{"]]  2]]", "enter the function the line's first, second call goes into; on a line without one, down to the next call"}, {"[[", "back to the call"},
-				{"K", "the step's whole function"}, {"gd", "peek the definition of a call on the line"},
-				{"e", "open the file in your editor at this line"}, {"t", "unified or side by side"}, {"o", "fold away the code outside the step, or show it"},
-				{"< >  =", "narrow or widen the sidebar, or fit it to the window"},
-				{"]] G", "the functions ]] and ]s enter, at the line's end; settings turns them off"},
-				{"V", "select lines"}, {"/  n N", "search"}, {"mh", "mark the hunk seen, or not"}, {"mr", "mark the path reviewed"},
-				{"cc cb cq cn", "comment: your default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
-				{"⏎", "open the thread on the line"}, {"r  x", "reply to the thread, resolve it"},
-				{"i", "ask the AI about the current line or selection"}, {"A  a", "open AI triage, run an AI review"},
-				{"-", "back to the overview"},
+				{"]]  2]]", "enter the function the line's first, second call goes into; [[ back"},
+				{"K  gd  e", "step's whole function, peek definition, open in $EDITOR"},
+				{"t  o", "unified or side by side; fold away code outside the step"},
+				{"\\  < >  =", "hide or show the rail; narrow, widen or fit the sidebar"},
+				{"V  / n N", "select lines; search"}, {"mh  mr", "mark hunk seen, mark path reviewed"},
+				{"cc cb cq cn", "comment: default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
+				{"⏎  r  x", "open thread on line, reply, resolve"}, {"-", "focus the review rail"},
 			})
 		case viewSend:
 			section("send", [][2]string{
@@ -475,9 +453,9 @@ func (a *App) helpLines() []string {
 				{"⏎", "open the thread at its line; an outdated one at its file"},
 				{"r", "reply: ctrl+s keeps it for the review, ctrl+y posts it now, tab resolves it too"},
 				{"x  u", "resolve or reopen the thread, undo that"}, {"f", "all, open or resolved threads"},
-				{"o", "open the pull request on GitHub"}, {"-", "back to the overview"},
+				{"o", "open the pull request on GitHub"}, {"-", "back to the workbench"},
 			})
-		case viewCommits, viewMap, viewUnset:
+		case viewCommits, viewUnset:
 		}
 	}
 	for _, draw := range sections {

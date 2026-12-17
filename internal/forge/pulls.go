@@ -3,6 +3,7 @@ package forge
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -40,10 +41,17 @@ type PullRequest struct {
 	Commits []Commit
 	// Checks is the head commit's combined state: SUCCESS, FAILURE,
 	// PENDING, ERROR or EXPECTED, or empty when it has none.
-	Checks string
-	Issues []int
+	Checks        string
+	FailingChecks []Check
+	Issues        []int
 	// Events are when reviews were requested, and by whom, oldest first.
 	Events []RequestEvent
+}
+
+type Check struct {
+	Name  string
+	State string
+	URL   string
 }
 
 type Review struct {
@@ -92,7 +100,14 @@ const pullFields = `
 		id isResolved isOutdated path line
 		comments(first: %[2]d) { nodes { databaseId author { login } body createdAt } }
 	} }
-	commits(last: %[4]d) { nodes { commit { oid messageHeadline statusCheckRollup { state } } } }
+	commits(last: %[4]d) { nodes { commit { oid messageHeadline } } }
+	headCommit: commits(last: 1) { nodes { commit { statusCheckRollup {
+		state
+		contexts(first: 20) { nodes {
+			... on CheckRun { name conclusion detailsUrl }
+			... on StatusContext { context state targetUrl }
+		} }
+	} } } }
 	closingIssuesReferences(first: 10) { nodes { number } }
 	timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes {
 		... on ReviewRequestedEvent { createdAt actor { login } requestedReviewer { ... on User { login } } }
@@ -174,14 +189,19 @@ type wirePull struct {
 	Commits struct {
 		Nodes []struct {
 			Commit struct {
-				Oid      string `json:"oid"`
-				Headline string `json:"messageHeadline"`
-				Rollup   *struct {
-					State string `json:"state"`
-				} `json:"statusCheckRollup"`
+				Oid      string      `json:"oid"`
+				Headline string      `json:"messageHeadline"`
+				Rollup   *wireRollup `json:"statusCheckRollup"`
 			} `json:"commit"`
 		} `json:"nodes"`
 	} `json:"commits"`
+	HeadCommit struct {
+		Nodes []struct {
+			Commit struct {
+				Rollup *wireRollup `json:"statusCheckRollup"`
+			} `json:"commit"`
+		} `json:"nodes"`
+	} `json:"headCommit"`
 	Issues struct {
 		Nodes []struct {
 			Number int `json:"number"`
@@ -309,8 +329,10 @@ func (w wirePull) pull() PullRequest {
 	for _, c := range w.Commits.Nodes {
 		p.Commits = append(p.Commits, Commit{SHA: c.Commit.Oid, Subject: c.Commit.Headline})
 	}
-	if n := len(w.Commits.Nodes); n > 0 && w.Commits.Nodes[n-1].Commit.Rollup != nil {
-		p.Checks = w.Commits.Nodes[n-1].Commit.Rollup.State
+	rollup := w.headRollup()
+	if rollup != nil {
+		p.Checks = rollup.State
+		p.FailingChecks = rollup.failing()
 	}
 	for _, i := range w.Issues.Nodes {
 		p.Issues = append(p.Issues, i.Number)
@@ -322,4 +344,47 @@ func (w wirePull) pull() PullRequest {
 		p.Events = append(p.Events, RequestEvent{Actor: e.Actor.name(), Reviewer: e.Reviewer.Login, CreatedAt: e.CreatedAt})
 	}
 	return p
+}
+
+type wireRollup struct {
+	State    string `json:"state"`
+	Contexts struct {
+		Nodes []struct {
+			Name       string `json:"name"`
+			Conclusion string `json:"conclusion"`
+			DetailsURL string `json:"detailsUrl"`
+			Context    string `json:"context"`
+			State      string `json:"state"`
+			TargetURL  string `json:"targetUrl"`
+		} `json:"nodes"`
+	} `json:"contexts"`
+}
+
+func (w wirePull) headRollup() *wireRollup {
+	if n := len(w.HeadCommit.Nodes); n > 0 && w.HeadCommit.Nodes[n-1].Commit.Rollup != nil {
+		return w.HeadCommit.Nodes[n-1].Commit.Rollup
+	}
+	if n := len(w.Commits.Nodes); n > 0 && w.Commits.Nodes[n-1].Commit.Rollup != nil {
+		return w.Commits.Nodes[n-1].Commit.Rollup
+	}
+	return nil
+}
+
+func (r *wireRollup) failing() []Check {
+	var out []Check
+	for _, n := range r.Contexts.Nodes {
+		switch {
+		case n.Name != "":
+			st := strings.ToUpper(n.Conclusion)
+			if st == "FAILURE" || st == "TIMED_OUT" || st == "CANCELLED" || st == "ACTION_REQUIRED" || st == "STARTUP_FAILURE" {
+				out = append(out, Check{Name: n.Name, State: st, URL: n.DetailsURL})
+			}
+		case n.Context != "":
+			st := strings.ToUpper(n.State)
+			if st == "FAILURE" || st == "ERROR" {
+				out = append(out, Check{Name: n.Context, State: st, URL: n.TargetURL})
+			}
+		}
+	}
+	return out
 }

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -9,22 +10,6 @@ import (
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
-
-// pathPanes are the path view's boxes: the diff first, so it has the focus
-// when a path opens, and "this line" while the cursor's line has a comment,
-// a thread or an AI finding under it.
-func (r *review) pathPanes(a *App) []pane {
-	panes := []pane{{name: "diff", row: 0, col: 1, keys: [][2]string{{"]c", "change"}, {"]]", "follow the call"}, {"cc", "comment"}, {"V", "select"}, {"mh", "seen"}, {"t", "side by side"}}}}
-	if keys := r.lineKeys(a); len(keys) > 0 {
-		panes = append(panes, pane{name: "this line", row: 1, col: 1, keys: keys})
-	}
-	if a.width >= fullFrom {
-		panes = append(panes,
-			pane{name: "graph", row: 0, col: 0, keys: [][2]string{{"j k", "function"}, {"⏎", "show it"}}},
-			pane{name: "tests", row: 1, col: 0, keys: [][2]string{{"]s", "next step"}}})
-	}
-	return panes
-}
 
 // cursorLines are the diff lines on the cursor's visual row: just the cursor's
 // line in unified view, or both halves of a paired row in side-by-side view.
@@ -121,70 +106,35 @@ func (r *review) lineFindings(file string, l diffLine) []store.Finding {
 	return out
 }
 
-// pathFocusKey answers the keys that mean something else in the focused
-// box: moving in the graph, or acting on the boxes under the line.
+// pathFocusKey answers the keys that act on the inline boxes under the
+// cursor's line when "this line" has the focus.
 func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
-	focus, _ := a.focusOf("path", r.pathPanes(a))
-	pv := &r.pv
-	switch focus.name {
-	case "graph":
-		_, refs := r.graph(a, graphOptions{cursor: -1, current: graphRef{path: -1, row: -1}, path: r.pathIndex()})
-		var picks []graphRef
-		for _, g := range refs {
-			if g.path >= 0 {
-				picks = append(picks, g)
-			}
+	focus, _ := a.focusOf("workbench", r.workbenchPanes(a))
+	if focus.name != "this line" {
+		return nil, false
+	}
+	cls := r.cursorLines(a)
+	if len(cls) == 0 {
+		return nil, false
+	}
+	file := r.pv.current().file
+	switch cmd {
+	case "e":
+		return r.pathKey(a, "ce", 1), true
+	case "d":
+		return r.pathKey(a, "cd", 1), true
+	case "y", "n":
+		var fs []store.Finding
+		for _, l := range cls {
+			fs = append(fs, r.lineFindings(file, l)...)
 		}
-		switch cmd {
-		case "j", "down":
-			pv.graphAt = min(pv.graphAt+1, max(len(picks)-1, 0))
-		case "k", "up":
-			pv.graphAt = max(pv.graphAt-1, 0)
-		case "gg":
-			pv.graphAt = 0
-		case "G":
-			pv.graphAt = max(len(picks)-1, 0)
-		case "enter":
-			if pv.graphAt < len(picks) {
-				g := picks[pv.graphAt]
-				a.setFocus("path", r.pathPanes(a), "diff")
-				if g.path == r.pathIndex() {
-					for i, st := range pv.steps {
-						if st.row == g.row {
-							return r.goStep(a, i), true
-						}
-					}
-				}
-				return r.openPath(a, g.path, g.row), true
-			}
-		default:
+		if len(fs) == 0 {
 			return nil, false
 		}
-		return nil, true
-	case "this line":
-		cls := r.cursorLines(a)
-		if len(cls) == 0 {
-			return nil, false
+		if cmd == "y" {
+			return r.keep(a, fs[0]), true
 		}
-		file := pv.current().file
-		switch cmd {
-		case "e":
-			return r.pathKey(a, "ce", 1), true
-		case "d":
-			return r.pathKey(a, "cd", 1), true
-		case "y", "n":
-			var fs []store.Finding
-			for _, l := range cls {
-				fs = append(fs, r.lineFindings(file, l)...)
-			}
-			if len(fs) == 0 {
-				return nil, false
-			}
-			if cmd == "y" {
-				return r.keep(a, fs[0]), true
-			}
-			return r.dismiss(a, fs[0]), true
-		}
+		return r.dismiss(a, fs[0]), true
 	}
 	return nil, false
 }
@@ -197,104 +147,6 @@ func (r *review) pathIndex() int {
 		}
 	}
 	return -1
-}
-
-func (r *review) pathLines(a *App, height int) []string {
-	panes := r.pathPanes(a)
-	st := func(name string) boxState { return a.state("path", panes, name) }
-	keys := func(name string) [][2]string {
-		for _, p := range panes {
-			if p.name == name {
-				return p.keys
-			}
-		}
-		return nil
-	}
-	w := a.width
-	var side []string
-	sideW := 0
-	if w >= fullFrom {
-		sideW = a.reviewSidebar(a.width)
-		side = r.sideBoxes(a, st, keys)
-		w -= sideW + 1
-	}
-	diffFocused := st("diff") == boxFocused || st("this line") == boxFocused
-	diffState := boxPlain
-	var diffKeys [][2]string
-	lineFocused := false
-	if len(panes) >= 2 {
-		diffState = map[bool]boxState{true: boxFocused, false: boxDimmed}[diffFocused]
-		diffKeys = keys("diff")
-		lineFocused = st("this line") == boxFocused
-	}
-	chips, placed := r.enterChips(a, r.lines(a))
-	rows, exact := r.diffRows(a, w-4, height-2, lineFocused, chips)
-	diff := a.render(box{title: r.chain(), tag: r.diffTag(a, placed), tone: toneStructure,
-		rows: rows, exact: exact && w >= 8, keys: diffKeys}, w, diffState)
-	if side == nil {
-		return diff
-	}
-	return a.besideExact(1, side, sideW, diff, max(w, 8))
-}
-
-func (r *review) sideBoxes(a *App, st func(string) boxState, keys func(string) [][2]string) []string {
-	s := a.styles
-	pv := &r.pv
-	sideW := a.reviewSidebar(a.width)
-	current := graphRef{path: r.pathIndex(), row: -1}
-	if pv.at < len(pv.steps) {
-		current.row = pv.steps[pv.at].row
-	}
-	cursor := -1
-	if st("graph") == boxFocused {
-		cursor = pv.graphAt
-	}
-	graph, refs := r.graph(a, graphOptions{cursor: cursor, current: current, path: current.path})
-	if st("graph") != boxFocused {
-		pick := 0
-		for _, g := range refs {
-			if g.path < 0 {
-				continue
-			}
-			if g == current {
-				pv.graphAt = pick
-			}
-			pick++
-		}
-	}
-	rows := append([]string{s.muted.Render(r.pathTag())}, "")
-	rows = append(rows, graph...)
-	out := a.render(box{title: "graph", tone: toneStructure, rows: rows, keys: keys("graph")}, sideW, st("graph"))
-
-	var tests []string
-	if cur := pv.current(); cur.node != nil && pv.path != nil {
-		for _, t := range pv.path.Tests {
-			if t.Calls == cur.node.ID {
-				tests = append(tests, s.ok.Render("+ "+r.short(t.Test))+s.muted.Render(" → "+cur.node.Short))
-			}
-		}
-		if len(tests) == 0 {
-			tests = append(tests, s.muted.Render("no test calls "+cur.node.Short))
-		}
-		var untested []string
-		for _, id := range pv.path.Untested {
-			untested = append(untested, r.short(id))
-		}
-		if len(untested) > 0 {
-			tests = append(tests, "", s.warn.Render("none reach:"))
-			tests = append(tests, wrapIn(s.warn, strings.Join(untested, ", "), sideW-4)...)
-		}
-	}
-	return append(out, a.render(box{title: "tests", tone: toneNeutral, rows: tests, keys: keys("tests")}, sideW, st("tests"))...)
-}
-
-// pathTag says which path is open and where in it.
-func (r *review) pathTag() string {
-	pv := &r.pv
-	if i := r.pathIndex(); i >= 0 {
-		return fmt.Sprintf("path %d of %d · step %d/%d", i+1, len(r.pathList()), pv.at+1, len(pv.steps))
-	}
-	return fmt.Sprintf("step %d/%d", pv.at+1, len(pv.steps))
 }
 
 // diffRows draws the step's lines from the top of the view, each comment,
@@ -433,17 +285,34 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 	return out
 }
 
-// diffTag names the file shown and what lined its versions up, so a
-// fallback to the line diff is never silent.
+// diffTag names the file shown, what lined its versions up, where in the
+// path the step sits, and its test coverage.
 func (r *review) diffTag(a *App, placed bool) string {
-	file := r.pv.current().file
-	doc := r.diffs[file]
-	if doc == nil {
-		return file
+	pv := &r.pv
+	cur := pv.current()
+	file := cur.file
+	tag := file
+	if doc := r.diffs[file]; doc != nil {
+		tag = file + " · " + string(doc.engine)
+		if doc.engine == protocol.EngineLine {
+			tag = file + " · line diff"
+		}
 	}
-	tag := file + " · " + string(doc.engine)
-	if doc.engine == protocol.EngineLine {
-		tag = file + " · line diff"
+	if len(pv.steps) > 0 {
+		tag += fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
+	}
+	if cur.node != nil && pv.path != nil {
+		var tests []string
+		for _, t := range pv.path.Tests {
+			if t.Calls == cur.node.ID {
+				tests = append(tests, "+"+r.short(t.Test))
+			}
+		}
+		if len(tests) > 0 {
+			tag += " · " + strings.Join(tests, ", ")
+		} else if slices.Contains(pv.path.Untested, cur.node.ID) {
+			tag += " · untested"
+		}
 	}
 	if next := r.nextStepTag(a, placed); next != "" {
 		tag += " · " + next

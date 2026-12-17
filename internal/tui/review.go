@@ -3,8 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -18,14 +20,10 @@ type view int
 
 const (
 	viewUnset view = iota
-	viewOverview
-	viewPath
+	viewWorkbench
 	viewThreads
 	viewSend
 	viewCommits
-	viewMap
-	viewResume
-	viewAI
 )
 
 // review is one open review: what the server said about it, the reviewer's
@@ -72,7 +70,7 @@ type review struct {
 	reopened string
 
 	view    view
-	ov      overview
+	wb      workbench
 	pv      pathView
 	popup   *popup
 	threads threadList
@@ -80,8 +78,10 @@ type review struct {
 	lastResolved *resolvedMsg
 	send         listCursor
 	cl           commitList
-	mp           listCursor
-	card         resumeCard
+
+	nextSave  uint64
+	saveMu    sync.Mutex
+	lastSaved uint64
 }
 
 func newReview(target Review) *review {
@@ -90,7 +90,7 @@ func newReview(target Review) *review {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
 	}
 	return &review{
-		target: target, stateKey: key, view: viewOverview,
+		target: target, stateKey: key, view: viewWorkbench,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{},
 	}
@@ -173,9 +173,6 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 		r.opened = &msg.result
 		r.state = msg.state
 		r.stored = msg.stored
-		if r.opensOnCard() {
-			r.view = viewResume
-		}
 		r.index(msg.result.Nodes)
 		for _, h := range msg.result.Hunks {
 			r.hunks[h.ID] = h
@@ -196,7 +193,7 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		r.diffs[msg.path] = newDiffDoc(msg.path, msg.result)
-		if r.view == viewPath && r.pv.current().file == msg.path {
+		if r.view == viewWorkbench && r.pv.current().file == msg.path {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
@@ -269,16 +266,43 @@ func (r *review) note(a *App, n notification) {
 	}
 }
 
-// save writes the review state to the store.
+// save writes the review state to the store, skipping snapshots superseded by
+// a newer save.
 func (a *App) save() tea.Cmd {
 	r := a.review
 	if a.opts.Store == nil || r == nil {
 		return nil
 	}
-	state, key := r.state, r.stateKey
+	r.nextSave++
+	seq := r.nextSave
+	state, key := cloneState(r.state), r.stateKey
 	return a.do(func(ctx context.Context) tea.Msg {
-		return savedMsg{err: a.opts.Store.SaveReviewState(ctx, key, state)}
+		r.saveMu.Lock()
+		defer r.saveMu.Unlock()
+		if seq <= r.lastSaved {
+			return savedMsg{}
+		}
+		err := a.opts.Store.SaveReviewState(ctx, key, state)
+		if err == nil {
+			r.lastSaved = seq
+		}
+		return savedMsg{err: err}
 	})
+}
+
+func cloneState(s store.ReviewState) store.ReviewState {
+	out := s
+	out.Seen = maps.Clone(s.Seen)
+	out.Positions = maps.Clone(s.Positions)
+	out.Comments = slices.Clone(s.Comments)
+	out.Findings = maps.Clone(s.Findings)
+	if s.AI != nil {
+		ai := *s.AI
+		ai.Findings = slices.Clone(s.AI.Findings)
+		ai.Asked = slices.Clone(s.AI.Asked)
+		out.AI = &ai
+	}
+	return out
 }
 
 // loadDiff asks for a file's diff once. A file outside the diff, which a

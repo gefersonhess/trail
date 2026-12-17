@@ -57,14 +57,12 @@ type pathView struct {
 	search string
 	// cursorTo is a head line to put the cursor on once the diff is in.
 	cursorTo int
-	// graphAt is the graph's function under its cursor.
-	graphAt int
 	// shown is how many of the step's lines the diff box drew last, fewer
 	// than its height when boxes sit under some of them.
 	shown int
 }
 
-func (r *review) openPath(a *App, i, row int) tea.Cmd {
+func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 	paths := r.pathList()
 	if i < 0 || i >= len(paths) {
 		return nil
@@ -79,15 +77,13 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 		steps = append(steps, step{node: &n, file: n.Path, depth: c.row.Depth, row: c.at})
 	}
 	at := 0
-	for i, st := range steps {
+	for si, st := range steps {
 		if st.node.Status != protocol.NodeContext {
-			at = i
+			at = si
 			break
 		}
 	}
 	if row >= 0 {
-		// row is a row of the path; its step is the one drawn for it, or the
-		// nearest one before it when that row isn't drawn.
 		for si, st := range steps {
 			if st.row <= row {
 				at = si
@@ -96,9 +92,37 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	} else if pos, ok := r.state.Positions[p.ID]; ok {
 		at = pos.Step
 	}
-	r.pv = pathView{title: fmt.Sprintf("path %d · %s", i+1, r.pathName(p)), pathID: p.ID, path: &paths[i], steps: steps, visual: -1, side: a.sideBySide()}
-	r.view = viewPath
-	return tea.Batch(r.goStep(a, min(at, max(len(steps)-1, 0))), r.prefetch(a))
+	at = min(at, max(len(steps)-1, 0))
+	side := a.sideBySide()
+	if len(r.pv.steps) > 0 {
+		side = r.pv.side
+	}
+	r.pv = pathView{
+		title:  fmt.Sprintf("path %d · %s", i+1, r.pathName(p)),
+		pathID: p.ID, path: &paths[i], steps: steps, at: at, visual: -1, side: side,
+	}
+	r.pv.firstChange(a, r)
+	if len(steps) == 0 {
+		return nil
+	}
+	return tea.Batch(a.loadDiff(steps[at].file), r.prefetch(a))
+}
+
+func (r *review) openPath(a *App, i, row int) tea.Cmd {
+	paths := r.pathList()
+	if i < 0 || i >= len(paths) {
+		return nil
+	}
+	r.view = viewWorkbench
+	if r.wb.unfolded == nil {
+		r.wb.unfolded = map[string]bool{}
+	}
+	r.wb.unfolded[paths[i].ID] = true
+	r.wb.inDiff = true
+	pre := r.previewPath(a, i, row)
+	r.syncRailToCurrent()
+	a.setFocus("workbench", r.workbenchPanes(a), "diff")
+	return tea.Batch(pre, r.goStep(a, r.pv.at))
 }
 
 // prefetch asks for the diffs of the open path's other files, so a step in
@@ -114,8 +138,7 @@ func (r *review) prefetch(a *App) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// openFiles opens a group of files, starting at one.
-func (r *review) openFiles(a *App, group, file string) tea.Cmd {
+func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
 	tests, unpathed := r.fileGroups()
 	files := map[string][]string{"tests": tests, "unpathed": unpathed}[group]
 	if len(files) == 0 {
@@ -129,10 +152,65 @@ func (r *review) openFiles(a *App, group, file string) tea.Cmd {
 			at = i
 		}
 	}
+	side := a.sideBySide()
+	if len(r.pv.steps) > 0 {
+		side = r.pv.side
+	}
 	names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path"}
-	r.pv = pathView{title: names[group], steps: steps, visual: -1, side: a.sideBySide()}
-	r.view = viewPath
-	return r.goStep(a, at)
+	r.pv = pathView{title: names[group], steps: steps, at: at, visual: -1, side: side}
+	r.pv.firstChange(a, r)
+	return a.loadDiff(steps[at].file)
+}
+
+// openFiles opens a group of files, starting at one.
+func (r *review) openFiles(a *App, group, file string) tea.Cmd {
+	r.view = viewWorkbench
+	if r.wb.unfolded == nil {
+		r.wb.unfolded = map[string]bool{}
+	}
+	r.wb.unfolded[group] = true
+	r.wb.inDiff = true
+	pre := r.previewFiles(a, group, file)
+	if len(r.pv.steps) == 0 {
+		return nil
+	}
+	r.syncRailToFile(group, file)
+	a.setFocus("workbench", r.workbenchPanes(a), "diff")
+	return tea.Batch(pre, r.goStep(a, r.pv.at))
+}
+
+func (r *review) syncRailToCurrent() {
+	pv := &r.pv
+	if pv.pathID == "" || pv.at >= len(pv.steps) {
+		return
+	}
+	pIdx := r.pathIndex()
+	if pIdx < 0 {
+		return
+	}
+	wantRow := pv.steps[pv.at].row
+	items := r.railItems()
+	for idx, it := range items {
+		if it.kind == railStep && it.path == pIdx && it.row == wantRow {
+			r.wb.cursor = idx
+			return
+		}
+	}
+	for idx, it := range items {
+		if it.kind == railPath && it.path == pIdx {
+			r.wb.cursor = idx
+			return
+		}
+	}
+}
+
+func (r *review) syncRailToFile(group, file string) {
+	for idx, it := range r.railItems() {
+		if it.kind == railFile && it.group == group && it.file == file {
+			r.wb.cursor = idx
+			return
+		}
+	}
 }
 
 func (r *review) goStep(a *App, at int) tea.Cmd {
@@ -148,6 +226,7 @@ func (r *review) goStep(a *App, at int) tea.Cmd {
 		}
 		r.state.Positions[pv.pathID] = store.Position{Step: pv.at, Path: pv.steps[pv.at].file}
 	}
+	r.syncRailToCurrent()
 	pv.firstChange(a, r)
 	return tea.Batch(a.loadDiff(pv.steps[pv.at].file), r.markSeen(a), a.save())
 }
@@ -290,7 +369,7 @@ func (pv *pathView) clamp(a *App) {
 
 // markSeen marks the hunks whose last line is on screen.
 func (r *review) markSeen(a *App) tea.Cmd {
-	if r.view != viewPath || !a.seenOnScroll() {
+	if !r.diffFocused(a) || !a.seenOnScroll() {
 		return nil
 	}
 	lines := r.lines(a)
@@ -346,7 +425,7 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 var pathKeys = []string{
 	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u", "{", "}", "]s", "[s", "]c", "[c", "]h", "[h", "]t", "[t",
 	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "-", "/", "n", "N", "V", "esc",
-	"r", "x", "T", "S", "C", "A", "a", "i", "gm", "ctrl+p", "enter", "y", "d", "<", ">", "=",
+	"r", "x", "T", "S", "C", "A", "a", "i", "ctrl+p", "enter", "y", "d", "\\", "<", ">", "=",
 }
 
 func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
@@ -437,6 +516,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 				}
 			}
 		}
+	case "\\":
+		return r.toggleRail(a)
 	case "<":
 		return a.resizeSidebar(-2 * n)
 	case ">":
@@ -450,7 +531,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		pv.firstChange(a, r)
 		pv.clamp(a)
 	case "-":
-		r.view = viewOverview
+		r.focusRail(a)
 	case "V":
 		if pv.visual >= 0 {
 			pv.visual = -1
@@ -496,13 +577,11 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		r.view = viewCommits
 		return a.loadCommits()
 	case "A":
-		return r.openAIView(a)
+		return r.focusFirstFinding(a)
 	case "a":
 		return r.runAI(a)
 	case "i":
 		return r.openAsk(a)
-	case "gm":
-		r.view = viewMap
 	case "ctrl+p":
 		r.openFinder()
 	case "enter":

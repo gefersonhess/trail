@@ -906,7 +906,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		for i, n := range graphChoices {
 			list[i] = fmt.Sprint(n)
 		}
-		return list, index(list, fmt.Sprint(cfg.GraphLimit())), "functions the resume card's graph draws"
+		return list, index(list, fmt.Sprint(cfg.GraphLimit())), "functions the path graph draws"
 	case rowAgent:
 		list := []string{"none", "claude", "pi"}
 		v := string(cfg.AI.Agent)

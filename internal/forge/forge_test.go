@@ -131,6 +131,29 @@ func TestPull(t *testing.T) {
 	assert.Equal(t, "7d02b1f", p.HeadSHA)
 }
 
+func TestPull_FailingChecks(t *testing.T) {
+	t.Parallel()
+	rollup := `"headCommit": {"nodes": [{"commit": {"statusCheckRollup": {` +
+		`"state": "FAILURE", "contexts": {"nodes": [` +
+		`{"name": "lint", "conclusion": "FAILURE", "detailsUrl": "https://ci/lint"},` +
+		`{"name": "test", "conclusion": "SUCCESS", "detailsUrl": "https://ci/test"},` +
+		`{"context": "sec/scan", "state": "ERROR", "targetUrl": "https://ci/scan"}` +
+		`]}}}}]}`
+	answer := strings.Replace(pullsAnswer, `"repository": {"pullRequests": {"nodes": [`, `"repository": {"pullRequest": `, 1)
+	answer = strings.Replace(answer, `"closingIssuesReferences"`, rollup+`, "closingIssuesReferences"`, 1)
+	answer = strings.Replace(answer, "}]}}\n}}", "}}\n}}", 1)
+	fake := &fakeGitHub{body: answer}
+
+	p, _, err := client(t, fake).Pull(context.Background(), "accounts/api", 412)
+
+	require.NoError(t, err)
+	assert.Equal(t, "FAILURE", p.Checks)
+	assert.Equal(t, []forge.Check{
+		{Name: "lint", State: "FAILURE", URL: "https://ci/lint"},
+		{Name: "sec/scan", State: "ERROR", URL: "https://ci/scan"},
+	}, p.FailingChecks)
+}
+
 func TestErrors(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -156,12 +156,7 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 			answer.Asked = r.state.AI.Asked
 		}
 		r.state.AI = &answer
-		r.ai.at = 0
-		r.ai.previewTop = 0
-		if r.view == viewAI {
-			return tea.Batch(a.save(), r.loadFindingDiff(a))
-		}
-		return a.save()
+		return tea.Batch(a.save(), r.syncPreview(a))
 	case askedMsg:
 		if msg.err != nil {
 			a.logErr("ai.ask", msg.err)
@@ -421,20 +416,22 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 	} else {
 		delete(r.state.Findings, last.id)
 	}
-	for i, f := range r.shownFindings() {
-		if f.ID == last.id {
-			r.ai.at = i
-			r.ai.previewTop = 0
+	for i, it := range r.railItems() {
+		if it.kind == railFinding && it.findingID == last.id {
+			r.wb.cursor = i
+			r.wb.previewTop = 0
 			break
 		}
 	}
 	a.notice = "undid triage on " + last.where
-	return tea.Batch(a.save(), r.loadFindingDiff(a))
+	return tea.Batch(a.save(), r.syncPreview(a))
 }
 
 func (r *review) currentAskContext(a *App) askContext {
-	switch r.view {
-	case viewPath:
+	if r.view != viewWorkbench {
+		return askContext{label: "whole change"}
+	}
+	if r.diffFocused(a) {
 		dl := r.lines(a)
 		st := r.pv.current()
 		if len(dl) == 0 || st.file == "" {
@@ -455,7 +452,6 @@ func (r *review) currentAskContext(a *App) askContext {
 		if st.node != nil && st.node.Short != "" {
 			label += " · " + st.node.Short
 		}
-		// Include the exact selection, or ±5 lines around a single cursor line.
 		lo, hi := from, to
 		if lo == hi {
 			lo = max(0, from-5)
@@ -475,8 +471,10 @@ func (r *review) currentAskContext(a *App) askContext {
 			}
 		}
 		return askContext{label: label, extra: strings.TrimSpace(b.String())}
-	case viewAI:
-		f, ok := r.selectedFinding()
+	}
+	cur := r.currentRailItem()
+	if cur.kind == railFinding {
+		f, ok := r.findingByID(cur.findingID)
 		if !ok {
 			return askContext{label: "whole change"}
 		}
@@ -505,7 +503,6 @@ func (r *review) currentAskContext(a *App) askContext {
 			}
 		}
 		return askContext{label: label, extra: strings.TrimSpace(b.String())}
-	case viewOverview, viewThreads, viewSend, viewCommits, viewMap, viewResume, viewUnset:
 	}
 	return askContext{label: "whole change"}
 }
@@ -676,10 +673,10 @@ func (r *review) aiStatus(a *App) string {
 	return ""
 }
 
-// aiCardLines is the resume card's compact AI summary strip.
-func (r *review) aiCardLines(a *App) []string {
+// aiOverviewLines renders the AI summary section inside the overview pane.
+func (r *review) aiOverviewLines(a *App, w int) []string {
 	s := a.styles
-	w := max(a.width-8, 24)
+	w = max(min(w, proseMax), 24)
 	var lines []string
 	ai := r.state.AI
 	if r.aiRun != aiIdle {
@@ -695,13 +692,16 @@ func (r *review) aiCardLines(a *App) []string {
 		if r.aiErr != "" {
 			return append(lines, s.muted.Render("a runs an ai review · i asks a question"))
 		}
+		if a.opts.Config.AI.Agent == config.AgentNone || a.opts.Agent == nil {
+			return nil
+		}
 		if why := r.aiBlocked(a); why != "" {
 			return []string{s.muted.Render(why)}
 		}
 		return []string{s.muted.Render("a runs an ai review · i asks a question")}
 	}
 	if ai.Overview != "" {
-		lines = append(lines, wrapIn(s.title, ai.Overview, w)...)
+		lines = append(lines, wrapIn(s.body, ai.Overview, w)...)
 	}
 	open := r.openFindings()
 	var parts []string
@@ -728,7 +728,23 @@ func (r *review) aiCardLines(a *App) []string {
 	if r.opened != nil && ai.Head != r.opened.Commits.Head {
 		meta += " · older than the head: a runs again"
 	}
-	lines = append(lines, "", s.muted.Render(meta))
+	lines = append(lines, s.muted.Render(meta))
+	for _, f := range open[:min(len(open), 3)] {
+		kind := r.shownKind(f)
+		mark, sevStyle := findingStyle(s, kind)
+		lines = append(lines, sevStyle.Bold(true).Render("  "+mark+" "+string(kind))+s.muted.Render("  "+findingWhere(f)))
+		for _, wl := range wrapIn(s.body, f.Text, max(w-4, 20)) {
+			lines = append(lines, "    "+wl)
+		}
+	}
+	for _, f := range ai.Findings {
+		if r.state.Findings[f.ID] != store.FindingKept {
+			continue
+		}
+		kind := r.shownKind(f)
+		mark, sevStyle := findingStyle(s, kind)
+		lines = append(lines, sevStyle.Render("  "+mark+" "+string(kind))+s.ok.Render(" ✓ kept")+s.muted.Render("  "+findingWhere(f)))
+	}
 	return lines
 }
 

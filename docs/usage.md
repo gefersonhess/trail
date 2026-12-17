@@ -101,7 +101,7 @@ You help a person review a change. Look hard at error handling.
 """                        # leave out for trail's own; the answer's format is always added
 
 [graph]
-limit = 30                 # functions the resume card's graph draws
+limit = 30                 # functions the path graph draws
 
 [review]
 layout = "unified"         # or "side-by-side"
@@ -190,85 +190,76 @@ once the pull request is pushed again they're marked as older.
 
 ## Review
 
-A review opens on its **resume card** when there's something to come back
-to: always for a pull request, and for a local review once it has a note or
-comments. Otherwise it opens on the overview.
+Every review opens as one two-pane workbench ([ADR 0022](adr/0022-review-workbench.md)):
+the **review** rail on the left and a live preview or **diff** box on the
+right. The cursor always starts on **overview** at the top of the rail.
 
-### Resume card
+### The review rail
 
-The card shows:
+The rail has up to three sections, and moving `j` `k` updates the box on the
+right immediately:
 
-- **What this changes**, in three views:
-  - the graph: each path under a header named by its first changed
-    function, as a tree of callers above what they call. `●` a change you've seen, `○` one
-    you haven't, `◇` an unchanged function on the way; names are green when
-    added and red when removed or breaking, and a new call's branch is
-    green. `┄` marks a function an earlier tree already showed. Changed
-    types, constants and variables aren't rows: they're named once under
-    the header (`changed types: …`), and a function that only mentions one
-    isn't on the path;
-  - the public API;
-  - the dependencies.
-- **Why you're here**: the inbox's reason and your note.
-- **Where you stopped**: verdict, hunks seen, and the head you last sent a
-  review at.
-- **Since your review**: the commits pushed after it.
-- **The ai summary**: the overview and finding counts.
+- **overview** (`✗ N` when CI checks are failing): shows progress, failing
+  checks (`o` opens the check or pull request), why you're here and your note
+  (`N`), the pull request's description, the AI's overview and finding counts,
+  commits pushed since your last sent review, and public API or dependency
+  changes when there are any.
+- **needs you** (shown only when something waits on you):
+  - unresolved threads where someone else spoke last, or where you have an
+    unsent reply (`● author · file:line`): the right box shows the diff hunk
+    above the conversation, `r` replies, `x` resolves, and `⏎` opens the line
+    in the diff;
+  - commits since your last review (`Δ N commits since <sha>`): lists those
+    commits and touched functions, and `⏎` narrows the paths to them;
+  - open AI findings (`!`, `?`, `·`): shows the finding above its diff context,
+    `y` turns it into your draft comment, `n` dismisses it, and `u` undoes.
+- **paths**: each path named by its first changed function (`1`–`9` jump to one
+  from anywhere in the rail, `gs` toggles between everything and only what
+  changed since your last review). `za` unfolds a path's call tree: `●` a
+  change you've seen, `○` one you haven't, `◇` an unchanged caller on the way,
+  and `▶` the step open in the diff. Changed types, constants and variables are
+  named once under the path (`changed types: …`). Changed tests and files on no
+  path sit as folded groups at the bottom of `paths`.
 
-| Keys | What they do |
-| --- | --- |
-| `r` | Review what changed since your last review |
-| `R` | Review from the start |
-| `h` `l` | Graph, public API, dependencies |
-| `za` | In the graph, fold or unfold the path |
-| `N` | Write the note: why you're here |
-| `A` | Open the AI review triage workbench |
-| `a` | Run an AI review (overview and findings) in the background |
-| `i` | Open the floating Ask AI palette |
-| `o` `Y` | Open the pull request on GitHub, copy its link |
-| `q` | To the overview |
+Previewing a path or step from the rail never marks hunks as seen; pressing `⏎`
+or `l` focuses the diff so scrolling marks visible hunks seen.
 
 The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).
 Its findings become comments only through `y`, and you edit them first.
 Nothing it does marks code as seen. For a pull request, its host needs
 `ai = true`.
 
-"Since your review" counts from the head you last **sent** a review at, so it
-appears once you've sent one on a pull request. A local review is never sent,
-so it has none.
-
-### Overview
-
 | Keys | What they do |
 | --- | --- |
-| `⏎` `1`-`9` | Open a path, or a step of its tree |
-| `za` | Unfold a path or a group |
-| `r` | Resume where you stopped |
-| `mr` | Mark the path reviewed |
-| `ctrl+p` | Find a changed function |
+| `j` `k` `gg` `G` | Move in the rail; the right box previews the selection |
+| `ctrl+d` `ctrl+u` | Scroll the preview on the right |
+| `⏎` `l` `1`-`9` | Start reviewing from `overview`, enter the selected path/step/file, or jump to path `1`–`9` |
+| `za` | Unfold or fold a path's call tree or a file group |
 | `gs` | Only what changed since your last review, or everything |
-| `gc` `gm` | The resume card, the map of the paths |
-| `A` `a` `i` | Open AI triage, run an AI review in the background, ask the AI a question |
-| `T` `C` `S` | Review threads, commits, send the review |
+| `r` `R` | Reply on a thread in `needs you`, or resume review; `R` reviews all from the start |
+| `x` `u` | Resolve a thread in `needs you`; undo the last resolve or finding triage |
+| `y` `n` | Make an AI finding in `needs you` your draft comment, or dismiss it |
+| `mr` `ctrl+p` | Mark the path reviewed; find a changed function |
+| `N` `o` `Y` | Edit your note; open a failing check or the pull request on GitHub; copy its link |
+| `a` `A` `i` | Run an AI review in the background, jump to open AI findings, ask the AI a question |
+| `\` `<` `>` `=` | Hide or show the rail; narrow, widen or fit the sidebar |
+| `T` `C` `S` | All review threads, commits range picker, send the review |
 
-### Inside a path
+### Inside the diff
 
-Each step is a function on the path, shown in the **diff** box,
-which takes the width the sidebar leaves. The sidebar, shown from 120
-columns, holds the **graph** of the open path, `▶` on the current step,
-and **tests**: the tests calling this step, and the changes no test
-reaches. In the graph, `j` `k` move between functions and `⏎` shows one.
+Each step is a function on the path, shown in the **diff** box beside the
+rail (`\` hides the rail when wide lines or side-by-side diffs need the full
+window). The diff box's top edge names the engine (`· difftastic`, or
+`· line diff` when the server fell back), the step (`step 2/3`), and any tests
+calling this step (`+TestFoo`, or `untested` when no test reaches it).
 
-The diff is difftastic's, drawn the way `difft` draws it, and its box names
-the engine (`· difftastic`, or `· line diff` when the server fell back).
 Opening a path asks for all its files at once, so later steps are ready. A
 step shows its whole file, scrolled to its function: the function in full,
-the rest faded; `o` folds
-the faded code away. Only the tokens difftastic marks are in colour, bold
-green or red, and only lines with some get `+` or `-`; a change that is
-only formatting shows as unchanged. The unified view numbers the old and
-the new line. Side by side (`t`, or `layout = "side-by-side"`) pairs the
-lines as difftastic matched them, with `╱` where a side has no line.
+the rest faded; `o` folds the faded code away. Only the tokens difftastic marks
+are in colour, bold green or red, and only lines with some get `+` or `-`; a
+change that is only formatting shows as unchanged. The unified view numbers the
+old and the new line. Side by side (`t`, or `layout = "side-by-side"`) pairs
+the lines as difftastic matched them, with `╱` where a side has no line.
 
 Your comments, the pull request's threads and the AI's findings sit in
 boxes under the line they're on: yellow `●` for yours, violet `◆` for the
@@ -285,43 +276,27 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
 | `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
-| `<` `>` `=` | Narrow or widen the sidebar two columns at a time, or fit it to the window again; `config.toml` keeps the width |
+| `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
 | `ce` `cd` | Edit or delete your comment |
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
-| `mh` | Mark the hunk seen |
+| `mh` `mr` | Mark the hunk seen, mark the path reviewed |
 | `e` | Open the file in `$EDITOR` at this line |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
-| `A` `a` | Open the AI triage workbench, run an AI review in the background |
-| `-` | Back to the overview |
+| `A` `a` | Jump to open AI findings in the rail, run an AI review in the background |
+| `-` | Return focus to the review rail |
 
 Comments are drafts kept in the store until you send them.
 
-### AI review triage and Ask AI
-
-`A` (from the resume card, overview, or inside a path) opens the **AI review
-triage** workbench: the overview at the top, open findings on the left, and a
-live diff preview centered on the selected finding's line on the right.
-
-| Keys | What they do |
-| --- | --- |
-| `j` `k` `gg` `G` | Move between findings; the diff preview follows |
-| `ctrl+d` `ctrl+u` | Scroll the diff preview |
-| `y` `n` | Make the finding your draft comment, or dismiss it |
-| `u` | Undo the last keep or dismiss |
-| `⏎` | Open the finding in the full path diff |
-| `f` | Filter: open, all, blocking, question, nit |
-| `i` | Open Ask AI anchored to the selected finding |
-| `a` | Run or re-run the AI review |
-| `-` `esc` | Back to where you came from |
+### Ask AI
 
 `i` from any review screen opens the floating **Ask AI** palette without
-leaving your screen. Inside a path it attaches the cursor's line (or `V`
-selection); in AI triage it attaches the selected finding. `tab` toggles
-between that focused context and the whole change, `ctrl+u`/`ctrl+d` scrolls
-past answers, and `esc` closes the palette while an answer finishes in the
-background.
+leaving your screen. Inside the diff it attaches the cursor's line (or `V`
+selection); on an AI finding in `needs you` it attaches that finding and its
+surrounding code. `tab` toggles between that focused context and the whole
+change, `ctrl+u`/`ctrl+d` scrolls past answers, and `esc` closes the palette
+while an answer finishes in the background.
 
 ### Review threads
 
@@ -345,7 +320,7 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |
 | `o` | The pull request on GitHub |
-| `-` | Back to the overview |
+| `-` | Back to the workbench |
 
 ### Send
 
@@ -392,6 +367,7 @@ Below 80 columns one box shows at a time: `⏎` opens a category and `esc` or
 
 Every screen sizes its boxes the same way. A sidebar is about a quarter of
 the window, between 24 and 40 columns. Below 80 columns a screen shows one
-box at a time and `tab` moves between them; from 120 columns every box shows,
-the path view's graph and tests included. Paragraphs wrap at 100 columns
-however wide the window is ([ADR 0021](adr/0021-one-layout-for-every-screen.md)).
+box at a time and `tab` moves between them; from 80 columns the review rail
+and its preview or diff sit side by side (`\` hides the rail on demand).
+Paragraphs wrap at 100 columns however wide the window is
+([ADR 0021](adr/0021-one-layout-for-every-screen.md)).
