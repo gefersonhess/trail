@@ -963,7 +963,7 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 	waitForText(t, tm, "◆ ai · line 14")
 	tm.Send(runes("j"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	waitForText(t, tm, "this line  y make it my comment")
+	waitForAll(t, tm, "this line  y make it my comment", "› step 2/2 › this line")
 	tm.Send(runes("y"))
 	waitForText(t, tm, "ctrl+s save")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})

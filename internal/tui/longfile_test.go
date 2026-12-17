@@ -425,3 +425,46 @@ func TestWorkbench_Widths(t *testing.T) {
 		})
 	}
 }
+
+// esc in the diff peels one layer at a time: the selection, then the diff;
+// - and q leave the diff at once, and never quit.
+func TestPathView_BackLayers(t *testing.T) {
+	t.Parallel()
+	esc := tea.KeyMsg{Type: tea.KeyEsc}
+	tests := []struct {
+		name string
+		keys []tea.KeyMsg
+		want string
+	}{
+		{name: "esc cancels a selection and stays in the diff", keys: []tea.KeyMsg{runes("V"), runes("j"), esc}, want: " diff  "},
+		{name: "a second esc focuses the rail", keys: []tea.KeyMsg{runes("V"), esc, esc}, want: " review  "},
+		{name: "q leaves the selection and the diff at once", keys: []tea.KeyMsg{runes("V"), runes("q")}, want: " review  "},
+		{name: "- leaves the diff", keys: []tea.KeyMsg{runes("-")}, want: " review  "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			lines := strings.Split(ansi.Strip(openLongFile(t, config.Review{}, tt.keys...).View()), "\n")
+
+			assert.True(t, strings.HasPrefix(lines[len(lines)-1], tt.want), lines[len(lines)-1])
+		})
+	}
+}
+
+func TestPathView_EdgeSaysEscRail(t *testing.T) {
+	t.Parallel()
+	view := ansi.Strip(openLongFile(t, config.Review{}).View())
+
+	assert.Contains(t, view, "· esc rail ━")
+	assert.NotContains(t, view, "\\ rail")
+}
+
+func TestPathView_BreadcrumbNamesTheStepAndThisLine(t *testing.T) {
+	t.Parallel()
+	header := func(keys ...tea.KeyMsg) string {
+		return strings.SplitN(ansi.Strip(openLongFile(t, config.Review{}, keys...).View()), "\n", 2)[0]
+	}
+
+	assert.Regexp(t, `› step 1/\d+ *$`, header(runes("1"), runes("j")))
+	assert.Regexp(t, `› step 2/\d+ *$`, header(runes("]"), runes("s")))
+}
