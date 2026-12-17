@@ -38,9 +38,6 @@ type threadList struct {
 	top    int
 }
 
-var threadKeys = []string{"j", "k", "down", "up", "gg", "G", "enter",
-	"r", "x", "u", "f", "o", "ctrl+d", "ctrl+u"}
-
 var threadBoxKeys = [][2]string{{"⏎", "open line"}, {"r", "reply"}, {"x", "resolve"}, {"f", "filter"}, {"esc", "rail"}}
 
 func (r *review) allThreads() []forge.Thread {
@@ -157,8 +154,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	inner := max(w-4, 8)
 	b := box{title: "threads", tone: toneAttention, keys: keys}
 	one := func(msg string) []string {
-		b.rows = slicePreview([]string{s.muted.Render(msg)}, 0, room)
-		return a.render(b, w, state)
+		return a.emptyBox(b.title, b.tone, w, height, state, keys, msg)
 	}
 	if r.target.Pull == nil {
 		return one("Threads come with a pull request: trail '#123'.")

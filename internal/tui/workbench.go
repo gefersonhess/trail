@@ -56,14 +56,6 @@ type workbench struct {
 	from railKind
 }
 
-var railKeys = []string{
-	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u",
-	"enter", "l", "right", "h", "left", "za", "r", "R", "mr", "gs",
-	"N", "e", "o", "Y", "a", "A", "i", "y", "n", "u", "x",
-	"S", "T", "C", "ctrl+p", "\\", "<", ">", "=",
-	"1", "2", "3", "4", "5", "6", "7", "8", "9",
-}
-
 func (r *review) workbenchPanes(a *App) []pane {
 	var panes []pane
 	if !r.wb.railHidden {
@@ -740,11 +732,10 @@ func (r *review) workbenchLines(a *App, height int) []string {
 	s := a.styles
 	r.wb.diffExact = false
 	if r.opened == nil {
-		lines := []string{"", s.title.Render("  " + r.title())}
 		if r.err != nil {
-			return append(lines, "", s.danger.Render("  "+errorText(r.err)))
+			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.danger.Render(errorText(r.err)))
 		}
-		return append(lines, "", s.muted.Render("  opening"))
+		return a.emptyBox(r.title(), toneStructure, a.width, height, boxPlain, nil, "opening")
 	}
 
 	panes := r.workbenchPanes(a)

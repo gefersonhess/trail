@@ -420,12 +420,6 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 	return "", false
 }
 
-var pathKeys = []string{
-	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u", "{", "}", "]s", "[s", "]c", "[c", "]h", "[h", "]t", "[t",
-	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "/", "n", "N", "V",
-	"r", "x", "T", "S", "C", "A", "a", "i", "ctrl+p", "enter", "y", "d", "\\", "<", ">", "=",
-}
-
 func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 	pv := &r.pv
 	lines := r.lines(a)

@@ -27,10 +27,11 @@ key can mean different things in different boxes
 | `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` | The box to the left, below, above, to the right |
 | `alt+1` `alt+2` `alt+3` | Inbox, review, settings |
 | `gt` `gT` | Next and previous screen |
-| `?` | The keys of the screen you're on |
+| `?` | The keys of the screen you're on, over it: the focused box's first, then the screen's other boxes, then these. `j` `k` scroll, `/` filters |
 
 While a text box or a popup has the keys, `esc` closes it and `q` is a
-letter. `alt+N` needs a terminal that sends Option as Meta (on macOS:
+letter; `q` also closes the read-only ones, such as a function's text from
+`K`. Every popup is a box with its keys in its bottom edge. `alt+N` needs a terminal that sends Option as Meta (on macOS:
 iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
 `macos-option-as-alt`); `gt` `gT` work everywhere.
 

@@ -149,12 +149,9 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "o", "s", "za", "a",
-	"1", "2", "3", "4", "5"}
-
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
-	cmd, _, done := a.keys.feed(k, inboxKeys, false)
+	cmd, _, done := a.keys.feed(k, inboxMap.commands(), false)
 	if !done {
 		return nil, true
 	}

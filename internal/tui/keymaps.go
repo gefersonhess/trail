@@ -1,0 +1,135 @@
+package tui
+
+// The panes' keymaps. A pane's handler reads only the keys its keymap
+// names, through commands, so a key the handler answers can't go missing
+// from the keys overlay.
+
+var moveKeys = keymap{
+	{keys: []string{"j", "k", "down", "up"}, label: "j k", long: "move"},
+	{keys: []string{"gg", "G"}, label: "gg G", long: "the first and the last"},
+}
+
+var inboxMap = join(keymap{
+	{keys: []string{"1", "2", "3", "4", "5"}, label: "1-5", long: "pick a section, from any box; the focus stays"},
+	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next section"},
+	{keys: []string{"J", "K"}, label: "J K", long: "previous and next repository, owner or host"},
+	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "in the sidebars, focus the pull requests; in them, open the review"},
+	{keys: []string{"h", "left"}, label: "h", long: "in the pull requests, focus the sections"},
+	{keys: []string{"za"}, label: "za", long: "in the repositories, fold or unfold an owner"},
+	{keys: []string{"a"}, label: "a", long: "in the repositories, show or hide the ones with no open pull requests"},
+	{keys: []string{"s"}, label: "s", long: "measure it: paths, changed functions, changes no test reaches"},
+	{keys: []string{"d"}, label: "d", long: "done: out of the inbox until it changes"},
+	{keys: []string{"m"}, label: "m", long: "mute: no notifications"},
+	{keys: []string{"o"}, label: "o", long: "open it on GitHub"},
+	{keys: []string{"/"}, label: "/", long: "filter by title, repository or author"},
+}, moveKeys)
+
+var settingsMap = join(keymap{
+	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open that category, from either box"},
+	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next category"},
+	{keys: []string{"enter", " ", "l", "right"}, label: "⏎ space l", long: "open the category; on a setting, change it: cycle or toggle"},
+	{keys: []string{"h", "left"}, label: "h", long: "back to the categories"},
+	{keys: []string{"a"}, label: "a", long: "add a repository to the host, or a host"},
+	{keys: []string{"d"}, label: "d", long: "remove the repository or the host; on instructions, back to trail's own"},
+	{keys: []string{"w"}, label: "w", long: "on a repository: all its pull requests, or only where you're involved"},
+	{keys: []string{"D"}, label: "D", long: "on a repository: whether draft pull requests are listed"},
+	{keys: []string{"N"}, label: "N", long: "on a repository: what notifies you"},
+}, moveKeys)
+
+// widthKeys hide the rail and size the sidebar, in every pane of the review.
+var widthKeys = keymap{
+	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail"},
+	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or fit the sidebar"},
+}
+
+// paneMap opens the review group's panes and leaves them for the rail.
+var paneMap = join(keymap{
+	{keys: []string{"T", "C", "S"}, label: "T C S", long: "the threads, commits and send panes"},
+	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
+}, widthKeys)
+
+var railMap = join(keymap{
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the preview"},
+	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "open the selection: the diff, a pane, or start from overview"},
+	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open path 1-9"},
+	{keys: []string{"h", "left"}, label: "h", long: "fold the row's tree, or go up to its parent row"},
+	{keys: []string{"za"}, label: "za", long: "fold or unfold a path's call tree or a file group"},
+	{keys: []string{"gs"}, label: "gs", long: "only what changed since your last review, or everything"},
+	{keys: []string{"r", "R"}, label: "r R", long: "reply on a thread, or resume; R reviews all from the start"},
+	{keys: []string{"x", "u"}, label: "x u", long: "resolve a thread; undo the last resolve or finding triage"},
+	{keys: []string{"y", "n"}, label: "y n", long: "make an AI finding your draft comment, or dismiss it"},
+	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},
+	{keys: []string{"N", "e"}, label: "N e", long: "write why you're here"},
+	{keys: []string{"o", "Y"}, label: "o Y", long: "open a failing check or the pull request on GitHub; copy its link"},
+	{keys: []string{"mr"}, label: "mr", long: "mark the path reviewed"},
+	{keys: []string{"ctrl+p"}, label: "ctrl+p", long: "find a changed function"},
+	{keys: []string{"T", "C", "S"}, label: "T C S", long: "the threads, commits and send panes"},
+}, widthKeys, moveKeys)
+
+var diffMap = join(keymap{
+	{keys: []string{"j", "k", "down", "up"}, label: "j k", long: "move, with a count: 5j"},
+	{keys: []string{"gg", "G"}, label: "gg G", long: "the first and the last line"},
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "half a page"},
+	{keys: []string{"{", "}"}, label: "{ }", long: "previous and next change"},
+	{keys: []string{"]s", "[s"}, label: "]s [s", long: "next and previous step"},
+	{keys: []string{"]c", "[c"}, label: "]c [c", long: "next and previous change, across steps"},
+	{keys: []string{"]h", "[h"}, label: "]h [h", long: "next and previous hunk"},
+	{keys: []string{"]t", "[t"}, label: "]t [t", long: "next and previous thread or comment"},
+	{keys: []string{"]]", "[["}, label: "]] [[", long: "enter the function the line's call goes into (2]] the second); back"},
+	{keys: []string{"K", "gd"}, label: "K gd", long: "the step's whole function; peek a definition"},
+	{keys: []string{"e"}, label: "e", long: "open the file in $EDITOR at this line"},
+	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
+	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},
+	{keys: []string{"cc", "cb", "cq", "cn"}, label: "cc cb cq cn", long: "comment: your default kind, blocking, question, nit"},
+	{keys: []string{"ce", "cd"}, label: "ce cd", long: "edit or delete your comment"},
+	{keys: []string{"enter", "r", "x"}, label: "⏎ r x", long: "open the line's thread, reply, resolve"},
+	{keys: []string{"mh", "mr"}, label: "mh mr", long: "mark the hunk seen, mark the path reviewed"},
+	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},
+	{keys: []string{"y", "d"}, label: "y d", long: "in this line: make a finding your comment; delete your comment"},
+	{keys: []string{"ctrl+p"}, label: "ctrl+p", long: "find a changed function"},
+	{keys: []string{"T", "C", "S"}, label: "T C S", long: "the threads, commits and send panes"},
+}, widthKeys)
+
+// lineMap is what this line answers, besides the diff's keys.
+var lineMap = keymap{
+	{keys: []string{"e"}, label: "e", long: "edit your comment"},
+	{keys: []string{"d"}, label: "d", long: "delete your comment"},
+	{keys: []string{"y", "n"}, label: "y n", long: "make the AI finding your comment, or dismiss it"},
+	{keys: []string{"r", "x"}, label: "r x", long: "reply on the thread, resolve it"},
+}
+
+var threadsMap = join(keymap{
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the conversation"},
+	{keys: []string{"enter"}, label: "⏎", long: "open the thread at its line; an outdated one at its file"},
+	{keys: []string{"r"}, label: "r", long: "reply: ctrl+s keeps it for the review, ctrl+y posts it now"},
+	{keys: []string{"x", "u"}, label: "x u", long: "resolve or reopen the thread; undo that"},
+	{keys: []string{"f"}, label: "f", long: "all, open or resolved threads"},
+	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
+}, moveKeys, paneMap)
+
+var commitsMap = join(keymap{
+	{keys: []string{"enter"}, label: "⏎", long: "review this commit, or the marked run"},
+	{keys: []string{"V"}, label: "V", long: "start or stop marking a run"},
+	{keys: []string{"a"}, label: "a", long: "back to the whole change"},
+}, moveKeys, paneMap)
+
+var sendMap = join(keymap{
+	{keys: []string{"v"}, label: "v", long: "cycle the verdict"},
+	{keys: []string{"b"}, label: "b", long: "write the overall comment"},
+	{keys: []string{" ", "s"}, label: "space", long: "include the comment or leave it out"},
+	{keys: []string{"d"}, label: "d", long: "delete the comment"},
+	{keys: []string{"enter"}, label: "⏎", long: "go to the comment's line"},
+	{keys: []string{"y"}, label: "y", long: "copy the review as markdown"},
+	{keys: []string{"S"}, label: "S", long: "send it to GitHub as one review"},
+	{keys: []string{"T", "C"}, label: "T C", long: "the threads and commits panes"},
+	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
+}, moveKeys, widthKeys)
+
+// join is the keymaps one after another, in a new slice.
+func join(maps ...keymap) keymap {
+	var out keymap
+	for _, m := range maps {
+		out = append(out, m...)
+	}
+	return out
+}

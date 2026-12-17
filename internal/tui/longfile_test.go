@@ -468,3 +468,60 @@ func TestPathView_BreadcrumbNamesTheStepAndThisLine(t *testing.T) {
 	assert.Regexp(t, `› step 1/\d+ *$`, header(runes("1"), runes("j")))
 	assert.Regexp(t, `› step 2/\d+ *$`, header(runes("]"), runes("s")))
 }
+
+// ? draws the keys over the screen, the focused box's first, then the
+// screen's other boxes and the keys that work everywhere.
+func TestPathView_KeysOverlay(t *testing.T) {
+	t.Parallel()
+	view := ansi.Strip(openLongFile(t, config.Review{}, runes("?")).View())
+
+	assert.Contains(t, view, "┏━ keys · diff ━")
+	assert.Regexp(t, `┃ diff +┃`, view, "the focused box's keys come first")
+	assert.Regexp(t, `]s \[s +next and previous step`, view)
+	assert.Regexp(t, `ce cd +edit or delete your comment`, view)
+	assert.Contains(t, strings.Split(view, "\n")[1], "┏━ F", "the screen stays drawn around the overlay")
+	assert.Contains(t, view, "j k scroll · / filter · esc close")
+}
+
+func TestPathView_KeysOverlayFilter(t *testing.T) {
+	t.Parallel()
+	view := ansi.Strip(openLongFile(t, config.Review{}, runes("?"), runes("/"), runes("quit"), tea.KeyMsg{Type: tea.KeyEnter}).View())
+
+	assert.Regexp(t, `┃ everywhere +┃`, view)
+	assert.Contains(t, view, "quit from anywhere")
+	assert.NotContains(t, view, "next and previous step")
+}
+
+// esc closes every popup, and each one is a box with its keys in its bottom
+// edge.
+func TestPathView_Popups(t *testing.T) {
+	t.Parallel()
+	esc := tea.KeyMsg{Type: tea.KeyEsc}
+	tests := []struct {
+		name  string
+		open  []tea.KeyMsg
+		title string
+		keys  string
+		// async popups open after the server answers, too late for an esc
+		// sent at once; TestReview_CommentAndSend closes one with esc.
+		async bool
+	}{
+		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ F · big.go ━", keys: "j k scroll · esc close", async: true},
+		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc close"},
+		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc close"},
+		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc cancel"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			open := ansi.Strip(openLongFile(t, config.Review{}, tt.open...).View())
+			closed := ansi.Strip(openLongFile(t, config.Review{}, append(tt.open, esc)...).View())
+
+			assert.Contains(t, open, tt.title)
+			assert.Contains(t, open, tt.keys+" ━")
+			if !tt.async {
+				assert.NotContains(t, closed, tt.title)
+			}
+		})
+	}
+}

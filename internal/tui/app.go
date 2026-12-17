@@ -90,9 +90,10 @@ type App struct {
 
 	screen        screen
 	width, height int
-	help          bool
-	notice        string
-	keys          keyseq
+	// help is the keys overlay while it is open.
+	help   *help
+	notice string
+	keys   keyseq
 
 	review      *review
 	inbox       inbox
@@ -265,11 +266,8 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
-	if a.help {
-		switch k {
-		case "?", "q", "esc":
-			a.help = false
-		}
+	if a.help != nil {
+		a.helpKey(msg)
 		return nil
 	}
 	held := a.gHeld
@@ -324,7 +322,7 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		}
 	}
 	if k == "?" {
-		a.help = true
+		a.help = &help{}
 	}
 	return nil
 }
