@@ -689,7 +689,8 @@ func (a *App) settingsLines(height int) []string {
 	for len(side) < boxH-2 {
 		side = append(side, "")
 	}
-	sideBox := a.render(box{title: "settings", tone: toneContext, rows: side, keys: settingsPanes[1].keys}, sideW, state("categories"))
+	sideBox := a.render(box{title: "settings", tone: toneContext, rows: side, keys: settingsPanes[1].keys,
+		hint: [][2]string{{"[ ]", "category"}}}, sideW, state("categories"))
 
 	rows := a.settingRows()
 	at := a.rowCursor()

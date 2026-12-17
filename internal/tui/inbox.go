@@ -337,8 +337,10 @@ func (a *App) inboxLines(height int) []string {
 			sections = append(sections, s.body.Render(text))
 		}
 	}
-	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys}, sideW, a.state("inbox", inboxPanes, "inbox"))
-	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys},
+	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys,
+		hint: [][2]string{{"[ ]", "section"}}}, sideW, a.state("inbox", inboxPanes, "inbox"))
+	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys,
+		hint: [][2]string{{"J K", "repository"}}},
 		sideW, a.state("inbox", inboxPanes, "repositories"))...)
 
 	mainW := a.width - sideW - 1

@@ -139,6 +139,46 @@ func TestInbox_BoxesAndRepositories(t *testing.T) {
 	assert.NotContains(t, view, "Store user emails on signup", "accounts/api is filtered out")
 }
 
+// A box that answers a key while another has the focus names that key in
+// its bottom edge, where its own keys go once it has the focus.
+func TestInbox_HintsInUnfocusedBoxes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		keys    []tea.KeyMsg
+		want    []string
+		notWant []string
+	}{
+		{name: "from the pull requests", want: []string{"╰─ [ ] section ─", "╰─ J K repository ─"}},
+		{name: "from the sections", keys: []tea.KeyMsg{{Type: tea.KeyTab}},
+			want: []string{"┗━ j k section", "╰─ J K repository ─"}, notWant: []string{"[ ] section"}},
+		{name: "from the repositories", keys: []tea.KeyMsg{{Type: tea.KeyTab}, {Type: tea.KeyCtrlJ}},
+			want: []string{"╰─ [ ] section ─", "┗━ j k repository"}, notWant: []string{"J K repository"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			db, _ := inboxStore(t)
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db})
+			waitForText(t, tm, "Store user emails on signup")
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			if len(tt.keys) > 0 {
+				waitForText(t, tm, tt.want[1])
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			for _, w := range tt.want {
+				assert.Contains(t, view, w)
+			}
+			for _, w := range tt.notWant {
+				assert.NotContains(t, view, w)
+			}
+		})
+	}
+}
+
 // A pull request's age ends in the same column whatever its repository's
 // name, and the screen never draws past the window.
 func TestInbox_LongRepositoryNames(t *testing.T) {

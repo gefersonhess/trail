@@ -185,7 +185,9 @@ number, the event (what happened, such as `2 replies` or `new`), the title, the
 repository (and host, when there are several), the size once `s` has measured
 it (`3p 5c 1u`: paths, changed functions, untested), the checks (`✓` `✗` `●`)
 and the age of the last update. Moving in the sections or the
-repositories changes what the list shows.
+repositories changes what the list shows. While the pull requests have the
+focus, the sections' bottom edge names `[ ]` and the repositories' names
+`J K`: the keys that move them from there.
 
 | Keys | What they do |
 | --- | --- |
@@ -259,7 +261,7 @@ Nothing it does marks code as seen. For a pull request, its host needs
 | Keys | What they do |
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the rail; the right box previews the selection |
-| `ctrl+d` `ctrl+u` | Scroll the preview on the right |
+| `ctrl+d` `ctrl+u` | Scroll the preview on the right; its bottom edge says so while the rail has the focus |
 | `⏎` `l` `1`-`9` | Start reviewing from `overview`, enter the selected path/step/file, or jump to path `1`–`9` |
 | `za` | Unfold or fold a path's call tree or a file group |
 | `h` | Fold the row's call tree or file group, or go up to the row it is under |
@@ -422,7 +424,7 @@ current one in brackets, and what it does:
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the focused box |
 | `1`–`9` | Open that category, from either box |
-| `[` `]` | Previous and next category, wrapping around |
+| `[` `]` | Previous and next category, wrapping around; the categories' bottom edge names them while a category has the focus |
 | `⏎` `l` | In the categories, open one |
 | `h` `esc` `-` `q` | In a category, back to the categories |
 | `esc` `-` `q` | In the categories, back to the screen you came from; `q` quits when there is none |

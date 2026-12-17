@@ -1256,6 +1256,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		tone:  toneContext,
 		rows:  rows,
 		keys:  keys,
+		hint:  previewHint,
 	}, w, state)
 }
 
@@ -1280,6 +1281,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			tone:  threadTone(t),
 			rows:  rows,
 			keys:  keys,
+			hint:  previewHint,
 		}, w, state)
 	}
 
@@ -1301,7 +1303,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 		}
 	}
 	rows = slicePreview(rows, r.wb.previewTop, room)
-	return a.render(box{title: title, tone: toneAttention, rows: rows, keys: keys}, w, state)
+	return a.render(box{title: title, tone: toneAttention, rows: rows, keys: keys, hint: previewHint}, w, state)
 }
 
 func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, keys [][2]string) []string {
@@ -1338,6 +1340,7 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 		tone:  toneContext,
 		rows:  rows,
 		keys:  keys,
+		hint:  previewHint,
 	}, w, state)
 }
 
@@ -1358,6 +1361,7 @@ func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, sta
 		tone:  toneAI,
 		rows:  rows,
 		keys:  keys,
+		hint:  previewHint,
 	}, w, state)
 }
 
@@ -1370,8 +1374,11 @@ func (r *review) renderHiddenFilesBox(a *App, w, height int, state boxState, key
 		rows = append(rows, s.body.Render("  "+clipLeft(f, inner-2)))
 	}
 	rows = slicePreview(rows, r.wb.previewTop, room)
-	return a.render(box{title: "hidden files", tone: toneNeutral, rows: rows, keys: keys}, w, state)
+	return a.render(box{title: "hidden files", tone: toneNeutral, rows: rows, keys: keys, hint: previewHint}, w, state)
 }
+
+// previewHint is what a preview answers while the rail has the focus.
+var previewHint = [][2]string{{"ctrl+d/u", "scroll"}}
 
 func slicePreview(rows []string, top, room int) []string {
 	if len(rows) == 0 {
