@@ -975,12 +975,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		rows = append(rows, "")
 	}
 
-	tag := ""
+	tag := r.shortScope()
 	if seen, total := r.seenCount(); total > 0 {
-		tag = fmt.Sprintf("%d/%d seen", seen, total)
-	}
-	if r.sinceOnly {
-		tag = "Δ since " + short(r.state.ReviewedHead)
+		tag += fmt.Sprintf(" · %d/%d seen", seen, total)
 	}
 	var keys [][2]string
 	if state == boxFocused {
@@ -1178,10 +1175,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		statusParts = append(statusParts, "reviewed at "+short(h))
 	}
 	rows := []string{
+		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
-	}
-	if r.sinceOnly {
-		rows = append(rows, s.accentBold.Render("only what changed since "+short(r.state.ReviewedHead))+s.muted.Render(" · gs shows everything"))
 	}
 
 	if failing := r.failingChecks(); len(failing) > 0 {
