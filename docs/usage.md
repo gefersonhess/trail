@@ -222,7 +222,8 @@ right immediately:
     above the conversation, `r` replies, `x` resolves, and `⏎` opens the line
     in the diff;
   - commits since your last review (`Δ N commits since <sha>`): lists those
-    commits and touched functions, and `⏎` narrows the paths to them;
+    commits and touched functions, `⏎` narrows the paths to them, and `C`
+    opens the commits pane with them marked;
   - open AI findings (`!`, `?`, `·`): shows the finding above its diff context,
     `y` turns it into your draft comment, `n` dismisses it, and `u` undoes.
 - **review**: `threads` (how many are open), `commits` (how many the branch
@@ -349,7 +350,23 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |
 | `o` | The pull request on GitHub |
-| `esc` `-` `q` | Back to the rail |
+| `esc` `-` `q` `h` | Back to the rail |
+
+### Commits
+
+`C`, or `commits` in the rail, lists the branch's commits in the right box,
+oldest first: the short id, the author and the subject. Reviewing one commit
+or a run of them reopens the review on that range, and the header names it
+(`#412 Fix routing · d4e5f6a`); `a` goes back to the whole change.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move |
+| `⏎` | Review this commit, or the marked run |
+| `V` | Start or stop marking a run; the top edge counts it |
+| `a` | Back to the whole change |
+| `esc` | Stop marking; then back to the rail |
+| `-` `q` `h` | Back to the rail |
 
 ### Send
 

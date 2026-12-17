@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/store"
@@ -64,7 +63,8 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	case list == "threads":
 		commands = append(slices.Clone(threadKeys), paneKeys...)
 	case list == "send":
-		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "S", "y", "T", "C", "\\", "<", ">", "=")
+		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "y")
+		commands = append(commands, paneKeys...)
 	case list == "commits":
 		commands = append(slices.Clone(listKeys), "V", "a")
 		commands = append(commands, paneKeys...)
@@ -101,7 +101,7 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 
 // paneKeys are what every pane of the review group answers besides its own
 // keys: the other panes, and the rail's width.
-var paneKeys = []string{"T", "C", "S", "\\", "<", ">", "="}
+var paneKeys = []string{"T", "C", "S", "h", "left", "\\", "<", ">", "="}
 
 // paneKey answers paneKeys in a pane of the review group; send keeps S for
 // itself.
@@ -112,6 +112,9 @@ func (r *review) paneKey(a *App, cmd string) (tea.Cmd, bool) {
 			return nil, false
 		}
 		return r.openPane(a, paneKinds[cmd]), true
+	case "h", "left":
+		r.focusRail(a)
+		return nil, true
 	case "\\":
 		return r.toggleRail(a), true
 	case "<":
@@ -435,23 +438,25 @@ func (a *App) reopen(base, head, label string) tea.Cmd {
 // renderCommitsPane is the commits pane: the branch's commits, oldest
 // first, to review one or a run of them.
 func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [][2]string) []string {
-	room := max(height-2, 1)
-	return a.render(box{title: "commits", tag: "oldest first", tone: toneStructure, rows: slicePreview(r.commitsLines(a, w-4, room), 0, room), keys: keys}, w, state)
-}
-
-func (r *review) commitsLines(a *App, width, height int) []string {
 	s := a.styles
-	var lines []string
+	room := max(height-2, 1)
+	inner := max(w-4, 8)
+	b := box{title: "commits", tone: toneStructure, keys: keys}
 	if r.commits == nil {
-		return append(lines, s.muted.Render("  reading the commits"))
+		b.rows = slicePreview([]string{s.muted.Render("reading the commits")}, 0, room)
+		return a.render(b, w, state)
 	}
-	header := len(lines)
-	authorW := 0
+	b.tag = fmt.Sprintf("%d · oldest first", len(r.commits))
+	if r.cl.marking {
+		b.tag = fmt.Sprintf("%d · marking %d", len(r.commits), abs(r.cl.at-r.cl.mark)+1)
+	}
+	cells := make([][]string, 0, len(r.commits))
 	for _, c := range r.commits {
-		authorW = max(authorW, lipgloss.Width(c.Author))
+		cells = append(cells, []string{c.Short, c.Author, c.Subject})
 	}
-	authorW = min(authorW, max(width/4, 8))
-	for i, c := range r.commits {
+	widths := columns(cells, inner-2, 2, 2)
+	rows := make([]string, 0, len(r.commits))
+	for i, c := range cells {
 		style := s.body
 		inMark := r.cl.marking && i >= min(r.cl.mark, r.cl.at) && i <= max(r.cl.mark, r.cl.at)
 		switch {
@@ -460,9 +465,13 @@ func (r *review) commitsLines(a *App, width, height int) []string {
 		case inMark:
 			style = s.selected
 		}
-		text := "  " + c.Short + "  " + cell(c.Author, authorW, false) + "  " + c.Subject
-		lines = append(lines, a.fillTo(style.Render(clip(text, width)), style, width))
+		mark := "  "
+		if i == r.cl.at {
+			mark = "▸ "
+		}
+		text := mark + cell(c[0], widths[0], false) + "  " + cell(c[1], widths[1], false) + "  " + clip(c[2], widths[2])
+		rows = append(rows, a.fillTo(style.Render(text), style, inner))
 	}
-	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · esc back"))
-	return scrollTo(lines, header+r.cl.at, height)
+	b.rows = slicePreview(scrollTo(rows, r.cl.at, room), 0, room)
+	return a.render(b, w, state)
 }
