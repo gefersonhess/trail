@@ -428,9 +428,6 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 }
 
 func (r *review) currentAskContext(a *App) askContext {
-	if r.view != viewWorkbench {
-		return askContext{label: "whole change"}
-	}
 	if r.diffFocused(a) {
 		dl := r.lines(a)
 		st := r.pv.current()

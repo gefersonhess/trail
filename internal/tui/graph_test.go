@@ -64,6 +64,8 @@ func typeServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 		switch req.Method {
 		case "initialize":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"protocolVersion":"1.0","server":{"name":"fake","version":"0"},"languages":[]}}`, req.ID))
+		case "review/commits":
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"commits":[{"id":"h","short":"h","author":"ana","subject":"add the backup"}]}}`, req.ID))
 		case "review/open":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"review":"r1","commits":{"base":"b","head":"h","mergeBase":"m"},`+
 				`"files":[{"path":"app/server.go","status":"modified","binary":false,"hunks":[],"language":"go","test":false}],`+
@@ -100,7 +102,9 @@ func TestGraph_TypesAreNotRows(t *testing.T) {
 	})
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 	waitForText(t, tm, "1 path through the change")
-	tm.Send(runes("j"))
+	for range 4 {
+		tm.Send(runes("j"))
+	}
 	tm.Send(runes("z"))
 	tm.Send(runes("a"))
 	waitForText(t, tm, "changed types: Server")

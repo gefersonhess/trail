@@ -208,7 +208,7 @@ right. The cursor always starts on **overview** at the top of the rail.
 
 ### The review rail
 
-The rail has up to three sections, and moving `j` `k` updates the box on the
+The rail has up to four sections, and moving `j` `k` updates the box on the
 right immediately:
 
 - **overview** (`✗ N` when CI checks are failing): shows progress, failing
@@ -225,6 +225,11 @@ right immediately:
     commits and touched functions, and `⏎` narrows the paths to them;
   - open AI findings (`!`, `?`, `·`): shows the finding above its diff context,
     `y` turns it into your draft comment, `n` dismisses it, and `u` undoes.
+- **review**: `threads` (how many are open), `commits` (how many the branch
+  has) and `send` (how many drafts wait). The right box shows each one, and
+  `⏎` or `l` gives it the focus; `T`, `C` and `S` do both from anywhere in the
+  review. `esc`, `-` or `q` there gives the focus back to the rail, its cursor
+  where it was.
 - **paths**: each path named by its first changed function (`1`–`9` jump to one
   from anywhere in the rail, `gs` toggles between everything and only what
   changed since your last review). `za` unfolds a path's call tree: `●` a
@@ -247,6 +252,7 @@ Nothing it does marks code as seen. For a pull request, its host needs
 | `ctrl+d` `ctrl+u` | Scroll the preview on the right |
 | `⏎` `l` `1`-`9` | Start reviewing from `overview`, enter the selected path/step/file, or jump to path `1`–`9` |
 | `za` | Unfold or fold a path's call tree or a file group |
+| `h` | Fold the row's call tree or file group, or go up to the row it is under |
 | `gs` | Only what changed since your last review, or everything |
 | `r` `R` | Reply on a thread in `needs you`, or resume review; `R` reviews all from the start |
 | `x` `u` | Resolve a thread in `needs you`; undo the last resolve or finding triage |
@@ -255,7 +261,8 @@ Nothing it does marks code as seen. For a pull request, its host needs
 | `N` `o` `Y` | Edit your note; open a failing check or the pull request on GitHub; copy its link |
 | `a` `A` `i` | Run an AI review in the background, jump to open AI findings, ask the AI a question |
 | `\` `<` `>` `=` | Hide or show the rail; narrow, widen or fit the sidebar |
-| `T` `C` `S` | All review threads, commits range picker, send the review |
+| `T` `C` `S` | The threads, commits and send panes |
+| `esc` `-` `q` | Back to the inbox, or quit when trail opened on this review |
 
 ### Inside the diff
 
@@ -313,12 +320,14 @@ while an answer finishes in the background.
 
 ### Review threads
 
-`T` lists the pull request's threads, open ones first, then resolved, each
+`T`, or `threads` in the rail, lists the pull request's threads in the right
+box, open ones first, then resolved, each
 with its first author and how many comments it has; an outdated thread says
 `outdated`, and `✎` marks one with your reply not sent
 yet. Beside the list, the thread under the cursor: its line of code, every
 comment with its kind (`question`, `nit`, `blocking`) and your unsent
-replies. On a narrow window the two stack.
+replies. With the rail showing, or on a narrow window, the list sits above
+the conversation; `\` hides the rail and puts them side by side.
 
 The pull request's description, comments and the AI's text render as
 GitHub-flavoured markdown: headings, lists and task lists, code, quotes and
@@ -338,11 +347,11 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |
 | `o` | The pull request on GitHub |
-| `esc` `-` `q` | Back to the workbench |
+| `esc` `-` `q` | Back to the rail |
 
 ### Send
 
-`S` lists your draft comments. `v` picks the verdict, `b` writes the overall
+`S`, or `send` in the rail, lists your draft comments in the right box. `v` picks the verdict, `b` writes the overall
 comment, space includes or leaves out a comment, `y` copies everything as
 markdown, and `S` sends it to GitHub as one review.
 

@@ -147,20 +147,22 @@ func (r *review) showThreads(a *App) tea.Cmd {
 	return a.loadDiff(threads[r.threads.at].Path)
 }
 
-// threadsLines draws the threads screen: the threads grouped open and
+// renderThreadsPane is the threads pane: the threads grouped open and
 // resolved, beside the conversation of the one under the cursor.
-func (r *review) threadsLines(a *App, height int) []string {
+func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [][2]string) []string {
 	s := a.styles
-	lines := []string{"", s.title.Render("  review threads")}
+	room := max(height-2, 1)
+	empty := func(msg string) []string {
+		return a.render(box{title: "threads", tone: toneNeutral, rows: slicePreview([]string{s.muted.Render(msg)}, 0, room), keys: keys}, w, state)
+	}
 	if r.target.Pull == nil {
-		return append(lines, s.muted.Render("  Threads come with a pull request: trail '#123'."))
+		return empty("Threads come with a pull request: trail '#123'.")
 	}
 	if r.pull == nil {
-		msg := "  reading the pull request"
 		if r.pullErr != nil {
-			msg = "  " + errorText(r.pullErr)
+			return empty(errorText(r.pullErr))
 		}
-		return append(lines, s.muted.Render(msg))
+		return empty("reading the pull request")
 	}
 	all := r.allThreads()
 	open := 0
@@ -169,37 +171,41 @@ func (r *review) threadsLines(a *App, height int) []string {
 			open++
 		}
 	}
-	lines[1] += s.muted.Render(fmt.Sprintf("   %d open · %d resolved · showing %s", open, len(all)-open, r.threads.filter))
-	lines = append(lines, "")
+	tag := fmt.Sprintf("%d open · %d resolved · showing %s", open, len(all)-open, r.threads.filter)
 	threads := r.shownThreads()
 	if len(threads) == 0 {
-		msg := "  no review threads yet"
+		msg := "no review threads yet"
 		if len(all) > 0 {
-			msg = "  no " + r.threads.filter.String() + " threads: f shows the others"
+			msg = "no " + r.threads.filter.String() + " threads: f shows the others"
 		}
-		return append(lines, s.muted.Render(msg))
+		return a.render(box{title: "threads", tag: tag, tone: toneNeutral, rows: slicePreview([]string{s.muted.Render(msg)}, 0, room), keys: keys}, w, state)
 	}
 	r.threads.at = min(r.threads.at, len(threads)-1)
-	w := a.width
 	cols := split(w, 2, 2, 3)
 	left, right := cols[0], cols[1]
-	if w < narrowBelow {
+	listRoom, talkRoom := room, room
+	stacked := !r.wb.railHidden || w < narrowBelow
+	if stacked {
 		left, right = w, w
+		listRoom = max((height-4)*2/5, 3)
+		talkRoom = max(height-4-listRoom, 1)
 	}
-	room := max(height-len(lines)-3, 6)
 	list, cursorRow := r.threadRows(a, threads, left-4)
-	list = scrollTo(list, cursorRow, room)
+	list = slicePreview(scrollTo(list, cursorRow, listRoom), 0, listRoom)
 	t := threads[r.threads.at]
 	talk := r.conversation(a, t, right-4)
-	r.threads.top = min(r.threads.top, max(len(talk)-room, 0))
-	talk = talk[r.threads.top:min(r.threads.top+room, len(talk))]
-	listBox := a.render(box{title: "threads", tone: toneNeutral, rows: list}, left, boxPlain)
-	talkBox := a.render(box{title: threadTitle(t), tone: threadTone(t), rows: talk, keys: threadBoxKeys}, right, boxFocused)
-	lines = append(lines, a.besideOrStacked(w, listBox, talkBox)...)
-	return append(lines, "", "  "+keyHints(s, [][2]string{
-		{"j k", "move"}, {"⏎", "open at its line"}, {"r", "reply"}, {"x", "resolve or reopen"}, {"u", "undo"},
-		{"f", "filter"}, {"ctrl+d ctrl+u", "scroll"}, {"o", "GitHub"}, {"esc", "back"},
-	}, " · "))
+	r.threads.top = min(r.threads.top, max(len(talk)-talkRoom, 0))
+	talk = slicePreview(talk, r.threads.top, talkRoom)
+	listState := boxPlain
+	if state == boxDimmed {
+		listState = boxDimmed
+	}
+	listBox := a.render(box{title: "threads", tag: tag, tone: toneNeutral, rows: list}, left, listState)
+	talkBox := a.render(box{title: threadTitle(t), tone: threadTone(t), rows: talk, keys: keys}, right, state)
+	if stacked {
+		return append(listBox, talkBox...)
+	}
+	return a.beside(2, listBox, talkBox)
 }
 
 func threadTitle(t forge.Thread) string {

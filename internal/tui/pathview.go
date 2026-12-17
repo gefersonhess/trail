@@ -113,7 +113,6 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	if i < 0 || i >= len(paths) {
 		return nil
 	}
-	r.view = viewWorkbench
 	if r.wb.unfolded == nil {
 		r.wb.unfolded = map[string]bool{}
 	}
@@ -164,7 +163,6 @@ func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
 
 // openFiles opens a group of files, starting at one.
 func (r *review) openFiles(a *App, group, file string) tea.Cmd {
-	r.view = viewWorkbench
 	if r.wb.unfolded == nil {
 		r.wb.unfolded = map[string]bool{}
 	}
@@ -564,14 +562,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return r.replyOnLine(a, lines)
 	case "x":
 		return r.resolveOnLine(a, lines)
-	case "T":
-		r.view = viewThreads
-		return r.showThreads(a)
-	case "S":
-		r.view = viewSend
-	case "C":
-		r.view = viewCommits
-		return a.loadCommits()
+	case "T", "C", "S":
+		return r.openPane(a, paneKinds[cmd])
 	case "A":
 		return r.focusFirstFinding(a)
 	case "a":

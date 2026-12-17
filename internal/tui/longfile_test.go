@@ -334,7 +334,9 @@ func TestPathView_GraphTree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			lines := strings.Split(openLongFile(t, config.Review{}, tt.keys...).View(), "\n")
-			rows := map[string]string{"C": lines[7], "G": lines[8], "H": lines[9]}
+			top := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(ansi.Strip(l), "paths (1)") })
+			require.NotEqual(t, -1, top)
+			rows := map[string]string{"C": lines[top+3], "G": lines[top+4], "H": lines[top+5]}
 
 			assert.Regexp(t, `├. C`, ansi.Strip(rows["C"]))
 			assert.Regexp(t, `│└. G`, ansi.Strip(rows["G"]))
