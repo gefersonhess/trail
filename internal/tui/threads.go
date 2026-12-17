@@ -13,21 +13,39 @@ import (
 
 type threadFilter int
 
+// The filters in the order f cycles them; the zero value, open, is where a
+// review starts.
 const (
-	threadsAll threadFilter = iota
-	threadsOpen
+	threadsOpen threadFilter = iota
+	threadsOutdated
 	threadsResolved
+	threadsAll
+	threadFilters
 )
 
 func (f threadFilter) String() string {
 	switch f {
-	case threadsOpen:
-		return "open"
+	case threadsOutdated:
+		return "outdated"
 	case threadsResolved:
 		return "resolved"
 	case threadsAll:
+		return "all"
+	case threadsOpen, threadFilters:
 	}
-	return "all"
+	return "open"
+}
+
+// threadGroup is the group a thread is listed under: 0 open, 1 outdated
+// and still open, 2 resolved.
+func threadGroup(t forge.Thread) int {
+	switch {
+	case t.Resolved:
+		return 2
+	case t.Outdated:
+		return 1
+	}
+	return 0
 }
 
 // threadList is the threads screen: the thread under the cursor, the filter,
@@ -38,7 +56,7 @@ type threadList struct {
 	top    int
 }
 
-var threadBoxKeys = [][2]string{{"⏎", "open line"}, {"r", "reply"}, {"x", "resolve"}, {"f", "filter"}, {"esc", "rail"}}
+var threadBoxKeys = [][2]string{{"⏎", "open line"}, {"r", "reply"}, {"x", "resolve"}, {"f", "filter"}, {"} {", "group"}, {"esc", "rail"}}
 
 func (r *review) allThreads() []forge.Thread {
 	if r.pull == nil {
@@ -47,24 +65,24 @@ func (r *review) allThreads() []forge.Thread {
 	return r.pull.Threads
 }
 
-// shownThreads are the threads the filter lets through, open ones first.
+// shownThreads are the threads the filter lets through: open, then
+// outdated, then resolved.
 func (r *review) shownThreads() []forge.Thread {
-	var open, resolved []forge.Thread
+	groups := make([][]forge.Thread, 3)
 	for _, t := range r.allThreads() {
-		if t.Resolved {
-			resolved = append(resolved, t)
-		} else {
-			open = append(open, t)
-		}
+		g := threadGroup(t)
+		groups[g] = append(groups[g], t)
 	}
 	switch r.threads.filter {
 	case threadsOpen:
-		return open
+		return append(groups[0], groups[1]...)
+	case threadsOutdated:
+		return groups[1]
 	case threadsResolved:
-		return resolved
-	case threadsAll:
+		return groups[2]
+	case threadsAll, threadFilters:
 	}
-	return append(open, resolved...)
+	return append(append(groups[0], groups[1]...), groups[2]...)
 }
 
 func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
@@ -83,8 +101,10 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 		r.threads.top += 10
 	case "ctrl+u":
 		r.threads.top = max(r.threads.top-10, 0)
+	case "}", "{":
+		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return threadGroup(threads[i]) }), r.threads.at, cmd == "}")
 	case "f":
-		r.threads.filter = (r.threads.filter + 1) % 3
+		r.threads.filter = (r.threads.filter + 1) % threadFilters
 		r.threads.at, r.threads.top = 0, 0
 	case "o":
 		if r.pull != nil && r.pull.URL != "" {
@@ -166,13 +186,11 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 		return one("reading the pull request")
 	}
 	all := r.allThreads()
-	open := 0
+	var n [3]int
 	for _, t := range all {
-		if !t.Resolved {
-			open++
-		}
+		n[threadGroup(t)]++
 	}
-	b.tag = fmt.Sprintf("%d open · %d resolved · %s", open, len(all)-open, r.threads.filter)
+	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[0], n[1], n[2], r.threads.filter)
 	threads := r.shownThreads()
 	if len(threads) == 0 {
 		msg := "no review threads yet"
@@ -245,39 +263,31 @@ func threadTone(t forge.Thread) tone {
 // cursor is on.
 func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, int) {
 	s := a.styles
+	icons := [3][2]string{{"●", "open"}, {"◌", "outdated"}, {"✓", "resolved"}}
 	var rows []string
 	cursorRow := 0
-	group := ""
+	group := -1
 	for i, t := range threads {
-		g := "open"
-		if t.Resolved {
-			g = "resolved"
-		}
+		g := threadGroup(t)
 		if g != group {
 			n := 0
 			for _, o := range threads[i:] {
-				if o.Resolved == t.Resolved {
+				if threadGroup(o) == g {
 					n++
 				}
 			}
-			if group != "" {
+			if group >= 0 {
 				rows = append(rows, "")
 			}
-			rows = append(rows, s.muted.Render(fmt.Sprintf("%s (%d)", g, n)))
+			rows = append(rows, sectionHeader(s, icons[g][0], icons[g][1], fmt.Sprint(n), w))
 			group = g
 		}
-		mark := "●"
-		if t.Resolved {
-			mark = "✓"
-		}
+		mark := icons[g][0]
 		who := ""
 		if len(t.Comments) > 0 {
 			who = t.Comments[0].Author
 		}
 		extra := fmt.Sprintf("  %s · %d", who, len(t.Comments))
-		if t.Outdated {
-			extra += " · outdated"
-		}
 		if r.unsentReplies(t) > 0 {
 			extra += " · ✎"
 		}
@@ -285,12 +295,12 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 		if t.Line == 0 {
 			where = t.Path
 		}
-		where = clipLeft(where, max(w-2-len([]rune(extra)), 8))
-		style := s.body
+		where = clipLeft(where, max(w-4-len([]rune(extra)), 8))
+		style, lead := s.body, "  "
 		if i == r.threads.at {
-			style, cursorRow = s.cursor, len(rows)
+			style, lead, cursorRow = s.cursor, "▸ ", len(rows)
 		}
-		rows = append(rows, a.fillTo(style.Render(mark+" "+where)+style.Foreground(s.p.Muted).Render(extra), style, w))
+		rows = append(rows, a.fillTo(style.Render(lead+mark+" "+where)+style.Foreground(s.p.Muted).Render(extra), style, w))
 	}
 	return rows, cursorRow
 }
