@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -127,6 +128,21 @@ func waitForText(t testing.TB, tm *teatest.TestModel, text string) {
 	t.Helper()
 	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
 		return bytes.Contains([]byte(ansi.Strip(string(out))), []byte(text))
+	}, teatest.WithDuration(waitFor))
+}
+
+// waitForAll waits until the screen has shown every one of texts, in any
+// order and on any frame.
+func waitForAll(t testing.TB, tm *teatest.TestModel, texts ...string) {
+	t.Helper()
+	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
+		seen := ansi.Strip(string(out))
+		for _, text := range texts {
+			if !strings.Contains(seen, text) {
+				return false
+			}
+		}
+		return true
 	}, teatest.WithDuration(waitFor))
 }
 

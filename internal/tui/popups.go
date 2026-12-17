@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -302,7 +303,7 @@ func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.C
 		c.EndLine = line
 	}
 	r.openCompose(commentTitle(c), c, -1, "")
-	return textarea.Blink
+	return nil
 }
 
 func commentTitle(c store.Comment) string {
@@ -314,6 +315,8 @@ func (r *review) openCompose(title string, c store.Comment, edit int, text strin
 	area.SetValue(text)
 	area.ShowLineNumbers = false
 	area.Placeholder = "write here"
+	// A blinking cursor keeps a timer goroutine past the program's end.
+	area.Cursor.SetMode(cursor.CursorStatic)
 	area.Focus()
 	r.popup = &popup{kind: popupCompose, title: title, area: area, comment: c, edit: edit}
 }
@@ -338,7 +341,7 @@ func (r *review) editComment(a *App, lines []diffLine) tea.Cmd {
 	}
 	c := r.state.Comments[i]
 	r.openCompose(fmt.Sprintf("edit %s · %s:%d", c.Kind, c.Path, c.Line), c, i, c.Body)
-	return textarea.Blink
+	return nil
 }
 
 func (r *review) deleteComment(a *App, lines []diffLine) tea.Cmd {
@@ -396,7 +399,7 @@ func (r *review) reply(t forge.Thread) tea.Cmd {
 	}
 	r.openCompose(replyTitle(t, false), c, -1, "")
 	r.popup.thread = &t
-	return textarea.Blink
+	return nil
 }
 
 func replyTitle(t forge.Thread, flip bool) string {
@@ -466,6 +469,7 @@ func threadPopup(t forge.Thread) *popup {
 func (r *review) openSearch() {
 	in := textinput.New()
 	in.Prompt = "/"
+	in.Cursor.SetMode(cursor.CursorStatic)
 	in.Focus()
 	r.popup = &popup{kind: popupSearch, input: in}
 }
@@ -507,6 +511,7 @@ func (r *review) openNode(a *App, id string) tea.Cmd {
 func (r *review) openChoice(title string, choices []string, pick func(a *App, choice string) tea.Cmd) {
 	in := textinput.New()
 	in.Prompt = "> "
+	in.Cursor.SetMode(cursor.CursorStatic)
 	in.Focus()
 	r.popup = &popup{kind: popupFind, title: title, input: in, choices: choices, pick: pick}
 }
