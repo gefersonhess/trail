@@ -365,7 +365,8 @@ func (pv *pathView) clamp(a *App) {
 	pv.top = max(0, min(pv.top, max(n-h, 0)))
 }
 
-// markSeen marks the hunks whose last line is on screen.
+// markSeen marks the hunks whose last line is on screen; in a step, the
+// last line inside its function, since the rest is dimmed or folded away.
 func (r *review) markSeen(a *App) tea.Cmd {
 	if !r.diffFocused(a) || !a.seenOnScroll() {
 		return nil
@@ -381,19 +382,27 @@ func (r *review) markSeen(a *App) tea.Cmd {
 		shown = r.pv.shown
 	}
 	end := min(r.pv.top+shown, len(lines))
-	visible := lines[r.pv.top:end]
 	var ids []string
 	for _, id := range f.Hunks {
 		h := r.hunks[id]
-		for _, l := range visible {
-			if l.dim {
+		last, lastLit := -1, -1
+		for i, l := range lines {
+			if l.kind == lineFold {
 				continue
 			}
 			if (h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
 				(h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) {
-				ids = append(ids, id)
-				break
+				last = i
 			}
+			if !l.dim && inHunk(l, h) {
+				lastLit = i
+			}
+		}
+		if last >= 0 && lines[last].dim && lastLit >= 0 {
+			last = lastLit
+		}
+		if last >= r.pv.top && last < end && !lines[last].dim {
+			ids = append(ids, id)
 		}
 	}
 	before, wasOpen := r.openPathProgress()
@@ -481,15 +490,19 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 		return "", false
 	}
 	for _, id := range f.Hunks {
-		h := r.hunks[id]
-		switch {
-		case l.kind == lineDel && l.old >= h.Old.Start && l.old < h.Old.Start+max(h.Old.Count, 1):
-			return id, true
-		case l.kind != lineDel && l.new >= h.New.Start && l.new < h.New.Start+max(h.New.Count, 1):
+		if inHunk(l, r.hunks[id]) {
 			return id, true
 		}
 	}
 	return "", false
+}
+
+// inHunk reports whether l is one of h's lines.
+func inHunk(l diffLine, h protocol.Hunk) bool {
+	if l.kind == lineDel {
+		return l.old >= h.Old.Start && l.old < h.Old.Start+max(h.Old.Count, 1)
+	}
+	return l.new >= h.New.Start && l.new < h.New.Start+max(h.New.Count, 1)
 }
 
 func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
