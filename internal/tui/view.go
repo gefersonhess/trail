@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/tui/markdown"
 )
 
 // shortCommit is how many characters of a commit id the app shows, as git
@@ -90,6 +91,9 @@ type styles struct {
 	cursor, selected, activeRow       lipgloss.Style
 	ai, aiMuted                       lipgloss.Style
 
+	md      markdown.Styles
+	mdCache map[mdKey][]string
+
 	bodyAnsi   ansiStyle
 	chipAnsi   ansiStyle
 	lineBody   linePalette
@@ -135,7 +139,44 @@ func newStyles(t Theme) styles {
 		lineSel:    newLinePalette(selected, p),
 		lineAddBg:  newLinePalette(body.Background(p.AddSoft), p),
 		lineDelBg:  newLinePalette(body.Background(p.DelSoft), p),
+
+		md: markdown.Styles{
+			Body:      body,
+			Heading:   body.Bold(true),
+			Muted:     body.Foreground(p.Muted),
+			Faint:     body.Foreground(p.Faint),
+			Code:      body.Background(p.Panel).Foreground(p.Accent),
+			CodeBlock: body.Background(p.Panel),
+			Link:      body.Foreground(p.Info).Underline(true),
+			Rule:      body.Foreground(p.Border),
+		},
+		mdCache: map[mdKey][]string{},
 	}
+}
+
+type mdKey struct {
+	src string
+	w   int
+}
+
+// mdCacheMax bounds the rendered markdown kept between frames; past it the
+// cache starts over.
+const mdCacheMax = 256
+
+// markdown lays out GitHub-flavoured markdown as rows, wrapped as wrapIn
+// wraps plain text. View runs
+// every frame, so the rows are kept until the theme changes.
+func (s styles) markdown(src string, w int) []string {
+	k := mdKey{src, w}
+	if rows, ok := s.mdCache[k]; ok {
+		return rows
+	}
+	rows := markdown.Render(src, max(w-1, 10), s.md)
+	if len(s.mdCache) >= mdCacheMax {
+		clear(s.mdCache)
+	}
+	s.mdCache[k] = rows
+	return rows
 }
 
 func (a *App) View() string {

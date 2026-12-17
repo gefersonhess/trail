@@ -1050,7 +1050,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	}
 	if body != "" {
 		rows = append(rows, "", s.muted.Render("description"))
-		rows = append(rows, wrapIn(s.body, body, proseW)...)
+		rows = append(rows, s.markdown(body, proseW)...)
 	}
 
 	if aiLines := r.aiOverviewLines(a, proseW); len(aiLines) > 0 {

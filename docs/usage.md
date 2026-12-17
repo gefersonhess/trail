@@ -307,6 +307,11 @@ yet. Beside the list, the thread under the cursor: its line of code, every
 comment with its kind (`question`, `nit`, `blocking`) and your unsent
 replies. On a narrow window the two stack.
 
+The pull request's description, comments and the AI's text render as
+GitHub-flavoured markdown: headings, lists and task lists, code, quotes and
+tables. Links are clickable in terminals that support OSC 8 hyperlinks, and
+HTML, such as a template's `<!-- -->` comments, is left out.
+
 In the reply box, `ctrl+s` keeps the reply for the review and `ctrl+y` posts
 it now. `tab` switches to reply and resolve (reopen, on a resolved thread),
 which `ctrl+y` does in one go; with no text it only resolves.
