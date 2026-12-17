@@ -297,3 +297,77 @@ func (r *review) sinceLines(a *App, w int) []string {
 	}
 	return lines
 }
+
+// sinceCount is how many commits came after the head the reviewer last
+// reviewed, or -1 when that head isn't among the review's commits.
+func (r *review) sinceCount() int {
+	head := r.state.ReviewedHead
+	if head == "" || r.commits == nil {
+		return -1
+	}
+	for i, c := range r.commits {
+		if c.ID == head {
+			return len(r.commits) - 1 - i
+		}
+	}
+	return -1
+}
+
+// scope names the commits the review covers, short for the rail's tag.
+func (r *review) scope() string {
+	if r.sinceOnly {
+		return r.sinceScope()
+	}
+	return r.allScope()
+}
+
+func (r *review) sinceScope() string {
+	if n := r.sinceCount(); n >= 0 {
+		return fmt.Sprintf("Δ %d since %s", n, short(r.state.ReviewedHead))
+	}
+	return "Δ since " + short(r.state.ReviewedHead)
+}
+
+func (r *review) allScope() string {
+	if r.commits == nil {
+		return "all commits"
+	}
+	return "all " + count(len(r.commits), "commit")
+}
+
+// scopeLine is the overview's first row: the commits the review covers and
+// what gs switches to.
+func (r *review) scopeLine(a *App) string {
+	s := a.styles
+	label := r.scope()
+	if r.sinceOnly {
+		if n := r.sinceCount(); n >= 0 {
+			label = fmt.Sprintf("Δ %s since %s", count(n, "commit"), short(r.state.ReviewedHead))
+		}
+	}
+	line := s.accentBold.Render("scope  ") + s.body.Render(label)
+	switch {
+	case r.sinceOnly:
+		line += s.muted.Render(" · gs → " + r.allScope())
+	case r.hasSince():
+		other := "since " + short(r.state.ReviewedHead)
+		if n := r.sinceCount(); n >= 0 {
+			other = fmt.Sprintf("%d since %s", n, short(r.state.ReviewedHead))
+		}
+		line += s.muted.Render(" · gs → " + other)
+	}
+	return line
+}
+
+// shortScope is scope in the few cells the rail's top edge has.
+func (r *review) shortScope() string {
+	switch {
+	case r.sinceOnly && r.sinceCount() >= 0:
+		return fmt.Sprintf("Δ %d", r.sinceCount())
+	case r.sinceOnly:
+		return "Δ"
+	case r.commits == nil:
+		return "all"
+	}
+	return fmt.Sprintf("all %d", len(r.commits))
+}

@@ -269,7 +269,7 @@ func TestReview_ResumeCard(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	tm.Send(runes("g"))
 	tm.Send(runes("s"))
-	waitForText(t, tm, "only what changed since "+reviewed[:7])
+	waitForText(t, tm, "scope  Δ 1 commit since "+reviewed[:7])
 	view := quit(t, tm)
 
 	assert.Contains(t, view, "Add a discount")
@@ -1041,7 +1041,7 @@ func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
 	assert.Empty(t, st.Seen, "previewing from the rail never marks hunks seen")
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "1/2 seen")
+	waitForText(t, tm, "· 1/2 seen")
 	assert.Eventually(t, func() bool {
 		st, err := db.ReviewState(context.Background(), key)
 		return err == nil && len(st.Seen) > 0
@@ -1050,4 +1050,58 @@ func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
 	view := ansi.Strip(quit(t, tm))
 
 	assert.NotContains(t, view, "paths (1)", "\\ hides the review rail")
+}
+
+// The overview and the rail always say which commits the review covers, and
+// gs switches between all of them and only those since the last review.
+func TestReview_ScopeIsAlwaysShown(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		reviewed bool
+		keys     []string
+		want     []string
+		absent   []string
+	}{
+		{name: "never reviewed", want: []string{"scope  all 2 commits"}, absent: []string{"gs →"}},
+		{name: "reviewed before, all", reviewed: true, want: []string{"scope  all 2 commits", "gs → 1 since", "review  all 2 · 0/"}},
+		{name: "reviewed before, gs", reviewed: true, keys: []string{"g", "s"}, want: []string{"scope  Δ 1 commit since", "gs → all 2 commits", "review  Δ 1 · 0/"}},
+		{name: "R goes back to all", reviewed: true, keys: []string{"g", "s", "R", "esc"}, want: []string{"review  all 2 · 0/"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := twoCommitRepo(t)
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			if tt.reviewed {
+				out, err := exec.Command("git", "-C", repo, "rev-parse", "feature^").CombinedOutput()
+				require.NoError(t, err, "%s", out)
+				require.NoError(t, db.SaveReviewState(context.Background(), store.LocalKey(repo, "main", "feature"), store.ReviewState{ReviewedHead: strings.TrimSpace(string(out))}))
+			}
+			tm := run(t, tui.Options{
+				Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+				Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+			})
+			waitForText(t, tm, "1 path through the change")
+			for _, k := range tt.keys {
+				if k == "esc" {
+					tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+					continue
+				}
+				tm.Send(runes(k))
+			}
+			if len(tt.keys) > 0 {
+				waitForText(t, tm, tt.want[len(tt.want)-1])
+			}
+			view := ansi.Strip(quit(t, tm))
+			for _, w := range tt.want {
+				assert.Contains(t, view, w)
+			}
+			for _, w := range tt.absent {
+				assert.NotContains(t, view, w)
+			}
+		})
+	}
 }
