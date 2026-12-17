@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -148,7 +149,8 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "o", "s", "za", "a"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "o", "s", "za", "a",
+	"1", "2", "3", "4", "5"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -160,11 +162,14 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	focus, _ := a.focusOf("inbox", inboxPanes)
 	switch {
 	case focus.name == "inbox" && (cmd == "j" || cmd == "down"):
-		cmd = "l"
+		cmd = "]"
 	case focus.name == "inbox" && (cmd == "k" || cmd == "up"):
-		cmd = "h"
-	case focus.name == "inbox" && cmd == "enter":
+		cmd = "["
+	case focus.name != "pull requests" && (cmd == "enter" || cmd == "l" || cmd == "right"):
 		a.setFocus("inbox", inboxPanes, "pull requests")
+		return nil, true
+	case focus.name == "pull requests" && (cmd == "h" || cmd == "left"):
+		a.setFocus("inbox", inboxPanes, "inbox")
 		return nil, true
 	case focus.name == "repositories" && (cmd == "j" || cmd == "down"):
 		cmd = "J"
@@ -193,11 +198,15 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		in.cursor = 0
 	case "G":
 		in.cursor = max(len(pulls)-1, 0)
-	case "l", "right", "]":
+	case "]":
 		in.section = (in.section + 1) % len(store.Sections)
 		in.cursor = 0
-	case "h", "left", "[":
+	case "[":
 		in.section = (in.section + len(store.Sections) - 1) % len(store.Sections)
+		in.cursor = 0
+	case "1", "2", "3", "4", "5":
+		n, _ := strconv.Atoi(cmd)
+		in.section = min(n, len(store.Sections)) - 1
 		in.cursor = 0
 	case "/":
 		in := textinput.New()
@@ -301,7 +310,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 // the focus when the inbox opens.
 var inboxPanes = []pane{
 	{name: "pull requests", row: 0, col: 1, keys: [][2]string{{"⏎", "open"}, {"s", "size"}, {"d", "done"}, {"m", "mute"}, {"o", "github"}, {"/", "filter"}}},
-	{name: "inbox", row: 0, col: 0, keys: [][2]string{{"j k", "section"}}},
+	{name: "inbox", row: 0, col: 0, keys: [][2]string{{"j k", "section"}, {"⏎ l", "list"}}},
 	{name: "repositories", row: 1, col: 0, keys: [][2]string{{"j k", "repository"}, {"za", "fold"}, {"a", "all"}}},
 }
 
@@ -324,7 +333,7 @@ func (a *App) inboxLines(height int) []string {
 	var sections []string
 	for i, sec := range store.Sections {
 		n := fmt.Sprint(counts[sec])
-		text := sideRow(i == in.section, "", sectionNames[sec], n, sideW-4)
+		text := sideRow(i == in.section, itemNumber(i), sectionNames[sec], n, sideW-4)
 		if i == in.section {
 			sections = append(sections, s.activeRow.Render(text))
 		} else {
@@ -397,6 +406,12 @@ func sideRow(on bool, indent, name, count string, w int) string {
 	}
 	nameW := max(w-2-lipgloss.Width(indent)-lipgloss.Width(count)-1, 1)
 	return mark + indent + cell(clipLeft(name, nameW), nameW, false) + " " + count
+}
+
+// itemNumber is the indent of a sidebar's item i, which a digit picks: its
+// number, from 1.
+func itemNumber(i int) string {
+	return strconv.Itoa(i+1) + " "
 }
 
 // repoChoice is one line of the repositories box, and what it limits the

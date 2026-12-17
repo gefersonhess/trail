@@ -7,6 +7,11 @@ shows the keys of the screen you're on.
 
 ## Moving around
 
+> **Changed keys.** `h` `l` in the inbox now move the focus between the
+> sections and the pull requests, instead of switching sections: use `1`–`5`
+> or `[` `]`. `q` goes back a level before it quits, and `alt+1` `alt+2`
+> `alt+3` pick a screen ([ADR 0023](adr/0023-one-navigation-grammar.md)).
+
 The header names the three screens and, after `│`, where you are on the
 current one: `#412 Fix routing › paths › Open → walk`. Each screen is made
 of boxes, and one has the focus: its border is heavy and its keys are written
@@ -165,9 +170,9 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 
 ## Inbox
 
-The inbox has three boxes. **inbox** lists the sections: requested (your
-review is asked for), waiting (your threads have replies), yours, watching
-and done. **repositories** lists your repositories by host, then by owner,
+The inbox has three boxes. **inbox** lists the sections, numbered 1 to 5:
+waiting (your threads have replies), requested (your review is asked for),
+yours, watching and done. **repositories** lists your repositories by host, then by owner,
 each line with its open pull requests, and a host's last poll error under its
 name. Hosts go by name; inside each, the owners and their repositories with
 the most open pull requests come first. A line with none is hidden, unless it
@@ -183,16 +188,19 @@ repositories changes what the list shows.
 
 | Keys | What they do |
 | --- | --- |
-| `j` `k` `gg` `G` | Move in the focused box |
-| `h` `l` `[` `]` | Previous and next section, from any box |
+| `j` `k` `gg` `G` | Move in the focused box; in the sections, the next or previous section |
+| `1`–`5` | Pick a section, from any box; the focus stays where it is |
+| `[` `]` | Previous and next section, from any box, wrapping around |
+| `⏎` `l` | In the sections or the repositories, focus the pull requests |
+| `h` | In the pull requests, focus the sections |
 | `J` `K` | Previous and next repository, owner or host, from any box |
 | `za` | In the repositories, fold or unfold an owner |
 | `a` | In the repositories, show or hide the ones with no open pull requests |
-| `⏎` | Review the pull request in trail watch's clone |
+| `⏎` | In the pull requests, review the one under the cursor in trail watch's clone |
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |
 | `/` | Filter by title, repository or author |
-| `esc` | Clear the filter, then the repository, then focus the pull requests |
+| `esc` `-` `q` | Clear the filter, then the repository, then focus the pull requests; then back to the screen you came from, and `q` quits |
 | `o` | Open it on GitHub |
 | `s` | Measure it: the line then shows its paths, changed functions and changes no test reaches |
 
