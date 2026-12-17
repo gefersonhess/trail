@@ -611,6 +611,9 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	if a.opts.ConfigPath == "" {
 		a.notice = "no config file: the change lasts until you quit"
 		a.opts.Config = cfg
+		if a.review != nil {
+			a.review.graphLimit = cfg.GraphLimit()
+		}
 		return nil
 	}
 	if err := config.Save(a.opts.ConfigPath, cfg); err != nil {
@@ -618,6 +621,9 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 		return nil
 	}
 	a.opts.Config = cfg
+	if a.review != nil {
+		a.review.graphLimit = cfg.GraphLimit()
+	}
 	a.notice = "saved"
 	return nil
 }

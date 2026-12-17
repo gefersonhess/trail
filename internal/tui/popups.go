@@ -494,6 +494,16 @@ func (r *review) openFinder() {
 // openNode opens the first path that reaches a node, at it, or its file.
 func (r *review) openNode(a *App, id string) tea.Cmd {
 	for i, p := range r.pathList() {
+		for _, c := range r.callRows(p) {
+			if c.kind == callRowGroup {
+				continue
+			}
+			if c.row.Node == id || slices.Contains(c.chain, id) {
+				return r.openPath(a, i, c.at)
+			}
+		}
+	}
+	for i, p := range r.pathList() {
 		for j, row := range p.Rows {
 			if row.Node == id {
 				return r.openPath(a, i, j)

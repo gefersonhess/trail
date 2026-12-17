@@ -41,9 +41,14 @@ type railItem struct {
 	storedThr *store.Thread
 	findingID string
 	path      int
-	row       int
-	group     string
-	file      string
+	// row is the p.Rows index for a normal/chain step, or -1 for a group header.
+	row int
+	// targetRow is the target node's p.Rows index for a group header, or -1.
+	targetRow int
+	// stepAt is the index in the path's trimmed visible callRows.
+	stepAt int
+	group  string
+	file   string
 }
 
 type workbench struct {
@@ -209,7 +214,32 @@ func (r *review) focusFirstFinding(a *App) tea.Cmd {
 	return r.openPane(a, railAI)
 }
 
+func (r *review) visiblePathRows() (map[int][]callRow, int) {
+	byPath := map[int][]callRow{}
+	drawn := map[string]bool{}
+	skipped := map[string]bool{}
+	limit := r.limit()
+	for i, p := range r.pathList() {
+		if r.sinceOnly && !r.pathSince(p) {
+			continue
+		}
+		if !r.wb.unfolded[p.ID] {
+			continue
+		}
+		byPath[i] = trimCallRows(r.callRows(p), limit, drawn, skipped)
+	}
+	for id := range drawn {
+		delete(skipped, id)
+	}
+	return byPath, len(skipped)
+}
+
 func (r *review) railItems() []railItem {
+	byPath, _ := r.visiblePathRows()
+	return r.railItemsWith(byPath)
+}
+
+func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 	items := []railItem{{kind: railOverview}}
 	items = append(items, r.needsYouItems()...)
 	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
@@ -220,8 +250,8 @@ func (r *review) railItems() []railItem {
 		}
 		items = append(items, railItem{kind: railPath, path: i})
 		if r.wb.unfolded[p.ID] {
-			for _, c := range r.callRows(p) {
-				items = append(items, railItem{kind: railStep, path: i, row: c.at})
+			for k, c := range byPath[i] {
+				items = append(items, railItem{kind: railStep, path: i, row: c.at, targetRow: c.targetAt, stepAt: k})
 			}
 		}
 	}
@@ -375,7 +405,11 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 	case railPath:
 		return r.previewPath(a, it.path, -1)
 	case railStep:
-		return r.previewPath(a, it.path, it.row)
+		target := it.row
+		if target < 0 {
+			target = it.targetRow
+		}
+		return r.previewPath(a, it.path, target)
 	case railFiles:
 		if it.group == "hidden" {
 			return nil
@@ -587,7 +621,11 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 	case railStep:
 		switch cmd {
 		case "enter", "l", "right":
-			return r.openPath(a, cur.path, cur.row)
+			target := cur.row
+			if target < 0 {
+				target = cur.targetRow
+			}
+			return r.openPath(a, cur.path, target)
 		case "r":
 			return r.resume(a)
 		}
@@ -795,7 +833,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	inner := max(w-4, 8)
 	room := max(height-2, 4)
 
-	items := r.railItems()
+	r.graphLimit = a.opts.Config.GraphLimit()
+	byPath, skippedCount := r.visiblePathRows()
+	items := r.railItemsWith(byPath)
 	r.wb.cursor = max(0, min(r.wb.cursor, max(len(items)-1, 0)))
 
 	var rows []string
@@ -805,9 +845,6 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	groupDrawn := false
 	needsCount := len(r.needsYouItems())
 	breaking := r.breakingNodes()
-	drawnNodes := map[string]bool{}
-	skippedNodes := map[string]bool{}
-	limit := a.opts.Config.GraphLimit()
 
 	for i, it := range items {
 		isCur := i == r.wb.cursor && state != boxDimmed
@@ -891,20 +928,8 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 
 		case railStep:
 			p := r.pathList()[it.path]
-			calls := r.callRows(p)
-			kept := make([]protocol.Row, 0, len(calls))
-			at := -1
-			for _, c := range calls {
-				if len(drawnNodes) >= limit && !drawnNodes[c.row.Node] {
-					skippedNodes[c.row.Node] = true
-					continue
-				}
-				drawnNodes[c.row.Node] = true
-				if c.at == it.row {
-					at = len(kept)
-				}
-				kept = append(kept, c.row)
-			}
+			kept := byPath[it.path]
+			at := it.stepAt
 			if at < 0 || at >= len(kept) {
 				continue
 			}
@@ -914,15 +939,15 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			currentAt := -1
 			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
 				curRow := r.pv.steps[r.pv.at].row
-				for k, c := range calls {
-					if k < len(kept) && c.at == curRow {
+				for k, c := range kept {
+					if c.at >= 0 && c.at == curRow {
 						currentAt = k
 						break
 					}
 				}
 			}
 			onRoute := route(kept, currentAt)
-			line := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", onRoute, at == currentAt, isCur)
+			line := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
 			rows = append(rows, line)
 
 		case railFiles:
@@ -974,11 +999,8 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	if !pathsHeaderDrawn {
 		rows = append(rows, "", r.pathsHeaderLine(a, inner), r.emptyPathsLine(a, inner))
 	}
-	for id := range drawnNodes {
-		delete(skippedNodes, id)
-	}
-	if len(skippedNodes) > 0 {
-		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", len(skippedNodes))))
+	if skippedCount > 0 {
+		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", skippedCount)))
 	}
 
 	rows = scrollTo(rows, cursorRow, room)
