@@ -152,7 +152,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	}
 	if opts.Review != nil {
 		a.screen = screenReview
-		a.review = newReview(*opts.Review)
+		a.review = newReview(*opts.Review, opts.Config.GraphLimit())
 	}
 	return a
 }

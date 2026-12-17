@@ -297,7 +297,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 			return nil
 		})
 	}
-	a.review = newReview(target)
+	a.review = newReview(target, a.opts.Config.GraphLimit())
 	a.switchScreen(screenReview)
 	a.entering = false
 	return tea.Batch(closing, a.openReview())

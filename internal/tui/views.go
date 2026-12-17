@@ -560,7 +560,7 @@ func (a *App) reopen(base, head, label string) tea.Cmd {
 	old := a.review
 	target := old.target
 	target.Base, target.Head, target.Fetch = base, head, ""
-	next := newReview(target)
+	next := newReview(target, a.opts.Config.GraphLimit())
 	next.stateKey = old.stateKey
 	next.pull, next.viewer = old.pull, old.viewer
 	next.reopened = label

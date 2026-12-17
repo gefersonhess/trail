@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
@@ -62,6 +63,8 @@ type review struct {
 	sentURL  string
 	reopened string
 
+	graphLimit int
+
 	wb      workbench
 	pv      pathView
 	popup   *popup
@@ -80,16 +83,23 @@ type review struct {
 	lastSaved uint64
 }
 
-func newReview(target Review) *review {
+func newReview(target Review, graphLimit int) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
 	}
 	return &review{
-		target: target, stateKey: key,
+		target: target, stateKey: key, graphLimit: graphLimit,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
 	}
+}
+
+func (r *review) limit() int {
+	if r.graphLimit > 0 {
+		return r.graphLimit
+	}
+	return config.DefaultGraphLimit
 }
 
 type (
