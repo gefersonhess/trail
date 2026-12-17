@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -37,6 +38,8 @@ type review struct {
 	diffs map[string]*diffDoc
 	// loading holds the files whose diff has been asked for.
 	loading map[string]bool
+	// missing holds the files the server found no head version of.
+	missing map[string]bool
 
 	state store.ReviewState
 
@@ -81,7 +84,7 @@ func newReview(target Review) *review {
 	return &review{
 		target: target, stateKey: key,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
-		diffs: map[string]*diffDoc{}, loading: map[string]bool{},
+		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
 	}
 }
 
@@ -181,6 +184,11 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits())
 	case diffMsg:
 		delete(r.loading, msg.path)
+		var answer protocol.ErrorObject
+		if errors.As(msg.err, &answer) && answer.Code == protocol.FileNotFound {
+			r.missing[msg.path] = true
+			return nil
+		}
 		if msg.err != nil {
 			a.notice = errorText(msg.err)
 			return nil
@@ -458,4 +466,20 @@ func (r *review) label() string {
 		return fmt.Sprintf("#%d %s", p.Number, p.Repo)
 	}
 	return fmt.Sprintf("#%d %s", p.Number, r.title())
+}
+
+// gone says why path has no version at the review's head, or "" when it has.
+func (r *review) gone(path string) string {
+	if f, ok := r.files[path]; ok && f.Status == protocol.FileDeleted {
+		return "deleted in this pull request"
+	}
+	for _, f := range r.files {
+		if f.OldPath == path && f.Status == protocol.FileRenamed {
+			return "moved to " + f.Path
+		}
+	}
+	if r.missing[path] {
+		return "deleted or moved in a later commit"
+	}
+	return ""
 }

@@ -360,7 +360,7 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | --- | --- |
 | `j` `k` `gg` `G` | Move |
 | `ctrl+d` `ctrl+u` | Scroll the conversation |
-| `⏎` | Open the thread at its line; an outdated one opens its file. `esc` in the diff comes back here |
+| `⏎` | Open the thread at its line; an outdated one opens its file, and one whose file was deleted or moved says so and leaves `o` to show it on GitHub. `esc` in the diff comes back here |
 | `r` | Reply |
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |

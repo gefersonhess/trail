@@ -357,7 +357,7 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 	case railThreads:
 		return r.showThreads(a)
 	case railThread:
-		if t, ok := r.threadByID(it.threadID); ok && t.Path != "" && t.Line > 0 {
+		if t, ok := r.threadByID(it.threadID); ok && t.Path != "" && (t.Line > 0 || r.gone(t.Path) == "") {
 			return a.loadDiff(t.Path)
 		}
 		if it.storedThr != nil && it.storedThr.Path != "" && it.storedThr.Line > 0 {
@@ -526,6 +526,10 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		case "enter":
 			path, line := r.threadLocation(cur)
 			if path == "" {
+				return nil
+			}
+			if why := r.gone(path); why != "" {
+				a.notice = path + " was " + why + ": o opens the pull request on GitHub"
 				return nil
 			}
 			if line == 0 {
@@ -1267,12 +1271,19 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 
 	if t, ok := r.threadByID(it.threadID); ok {
 		var rows []string
-		open := "open line"
-		if t.Line == 0 {
-			open = "open file"
+		hint := [][2]string{{"r", "reply"}, {"x", "resolve"}, {"⏎", "open line"}, {"ctrl+d/u", "scroll"}}
+		if why := r.gone(t.Path); why != "" {
+			hint = [][2]string{{"r", "reply"}, {"x", "resolve"}, {"o", "GitHub"}, {"ctrl+d/u", "scroll"}}
 			rows = append(rows,
-				s.warn.Render(clip("⚠ outdated: later commits changed this line", inner)),
-				s.muted.Render(clip("⏎ opens "+t.Path+" at the top · o shows it on GitHub", inner)),
+				s.warn.Bold(true).Render(clip("⚠ outdated: this file was "+why, inner)),
+				s.muted.Render(clip("o opens the pull request on GitHub, where the thread keeps its code", inner)),
+				s.border.Render(strings.Repeat("─", inner)),
+			)
+		} else if t.Line == 0 {
+			hint[2][1] = "open file"
+			rows = append(rows,
+				s.warn.Bold(true).Render(clip("⚠ outdated: later commits changed this line", inner)),
+				s.muted.Render(clip("⏎ opens "+t.Path+" at the top · o opens the pull request", inner)),
 				s.border.Render(strings.Repeat("─", inner)),
 			)
 		}
@@ -1290,7 +1301,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			tone:  threadTone(t),
 			rows:  rows,
 			keys:  keys,
-			hint:  [][2]string{{"r", "reply"}, {"x", "resolve"}, {"⏎", open}, {"ctrl+d/u", "scroll"}},
+			hint:  hint,
 		}, w, state)
 	}
 

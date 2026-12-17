@@ -178,7 +178,8 @@ type (
 	failedMsg  struct{ err error }
 	noteMsg    notification
 	stoppedMsg struct{}
-	// noticeMsg shows a line at the top right.
+	// noticeMsg shows a banner atop the pane the reviewer reads, until the
+	// next key.
 	noticeMsg string
 )
 
@@ -266,6 +267,7 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
+	a.notice = ""
 	if a.help != nil {
 		a.helpKey(msg)
 		return nil
