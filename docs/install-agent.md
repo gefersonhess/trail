@@ -3,6 +3,7 @@
 Steps an AI agent can follow to install trail on a developer's machine,
 macOS or Linux, and confirm that it works. Run every command in order and
 check its result before moving on. Ask the person only where a step says to.
+Steps 1–3 install trail; step 4 configures the repositories it follows.
 
 ## 1. Choose a method
 
@@ -126,21 +127,129 @@ This opens the full-screen app, so hand it to the person instead of running it
 yourself. `q` quits. If something fails, the log is
 `${XDG_STATE_HOME:-~/.local/state}/trail/trail.log`.
 
-## 4. Sign in to GitHub (ask the person)
+## 4. Configure hosts and repositories (ask the person)
 
-The inbox and pull-request reviews need a token for each GitHub host. Never
-create, print or store a token yourself. The default reads the token from the
-GitHub CLI:
+trail reads one file, `${XDG_CONFIG_HOME:-~/.config}/trail/config.toml`. If it
+is missing, trail runs with no hosts: local reviews (`trail main..feature`)
+work, but the inbox stays empty. `trail watch` rereads the file on every poll,
+so edits take effect without a restart.
+
+### Ask the person
+
+Ask these before writing anything:
+
+1. **Which GitHub hosts?** `github.com`, a GitHub Enterprise Server such as
+   `github.acme.internal`, or both.
+2. **Which repositories on each?** As `owner/repo`.
+3. **For each repository, all open pull requests or only theirs?** `watch =
+   "all"` (the default) or `"involved"`: pull requests they authored, were
+   asked to review, or commented on.
+4. **How do they sign in to each host?** `gh` (the default), `keychain` or
+   `env`. See [sign-in](#sign-in).
+5. **May each host's code go to an AI agent?** Default no.
+
+A good guess from the current repository's remote is one place to start:
+`git remote get-url origin` gives the host and `owner/repo`. Confirm it with
+the person before using it.
+
+### Write the file
+
+Create the directory, and back up any existing file before changing it:
 
 ```sh
-gh auth status --hostname github.com   # if this fails, the person runs: gh auth login
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/trail/config.toml"
+mkdir -p "$(dirname "$cfg")"
+[ -f "$cfg" ] && cp "$cfg" "$cfg.bak"
 ```
 
-For other hosts and sign-in methods (`keychain`, `env`), point the person to
-[usage.md, Signing in](usage.md#signing-in). Settings go in
-`${XDG_CONFIG_HOME:-~/.config}/trail/config.toml`; see
-[usage.md, config.toml](usage.md#configtoml). trail rejects unknown keys, so
-copy the names exactly.
+If the file already exists, add to it instead of overwriting it. A host may
+appear only once, so add a new `[[host.repo]]` under the host's existing
+`[[host]]` block.
+
+A minimal file, one host with two repositories:
+
+```toml
+[[host]]
+name = "github.com"
+
+[[host.repo]]
+name = "acme/api"
+
+[[host.repo]]
+name = "acme/web"
+watch = "involved"
+```
+
+A fuller one, with an enterprise host:
+
+```toml
+[[host]]
+name = "github.acme.internal"   # the host alone: no https://, no path
+sign_in = "env"                 # gh (default), keychain or env
+token_env = "ACME_GITHUB_PAT"   # only with sign_in = "env"
+poll = "5m"                     # default 2m; at least 30s
+ai = false                      # true lets this host's code go to the AI agent
+
+[[host.repo]]
+name = "accounts/api"
+watch = "all"                   # or "involved"
+drafts = false                  # default true: list draft pull requests
+notify = ["requests", "replies"] # default all three: requests, replies, pushes
+ignore_titles = ["release(*"]
+ignore_labels = ["no-review"]
+ignore_authors = ["release-bot"]
+
+[inbox]                          # rules for every repository, added to each one's own
+ignore_authors = ["dependabot[bot]"]
+ignore_titles = ["chore(deps):*"]
+```
+
+The rules the file must follow:
+
+- Unknown keys are errors. Copy the key names exactly.
+- `name` is the host alone, such as `github.acme.internal`.
+- Host names are unique, and repository names are unique within a host.
+- `token_env` is allowed only with `sign_in = "env"` and is required there. It
+  holds the variable's **name**, never the token.
+- Titles match as globs, where `*` also spans `/`; escape a literal `[` as
+  `\[` inside a single-quoted string: `'*\[WIP\]*'`. Labels and authors match exactly. All three ignore case.
+
+For the other settings (`theme`, `[ai]`, `[review]`, `[graph]`), see
+[usage.md, config.toml](usage.md#configtoml). Add them only if the person
+asks; the defaults are fine.
+
+The person can also do all of this interactively: run `trail`, press `alt+3`
+for settings, and press `a` to add a host or a repository. That screen writes
+the same file.
+
+### Sign-in
+
+Never create, print, store or put a token in `config.toml`. For each host:
+
+- `gh` (default): the GitHub CLI's token.
+  `gh auth status --hostname <host>` must succeed. If it doesn't, the person
+  runs `gh auth login --hostname <host>`.
+- `keychain`: the person stores the token themselves. On macOS that is
+  `security add-generic-password -s trail -a <host> -w`, and on Linux
+  `secret-tool store --label=trail service trail host <host>`.
+- `env`: the person exports the variable `token_env` names, in their shell's
+  startup file.
+
+A fine-grained token needs these permissions on the repositories: Pull
+requests read and write, Contents read-only, Commit statuses read-only and
+Metadata read-only.
+
+### Check the config
+
+```sh
+trail watch poll
+```
+
+This loads the config, polls every host once and prints when each one was
+polled, with the inbox's counts. Any error names the host or repository and
+the rule it broke; fix it and run the command again. A 401 or 403 means the
+sign-in or the token's permissions are wrong; that is for the person to fix.
+Then `trail` opens the inbox with the pull requests it found.
 
 ## 5. Background polling (optional, ask first)
 
