@@ -598,7 +598,7 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) []string {
 				history = append(history, "  "+wl)
 			}
 			history = append(history, s.ai.Bold(true).Render("ai"))
-			for _, wl := range wrapIn(s.body, q.Answer, max(innerW-2, 20)) {
+			for _, wl := range s.markdown(q.Answer, max(innerW-2, 20)) {
 				history = append(history, "  "+wl)
 			}
 		}
@@ -701,7 +701,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		return []string{s.muted.Render("a runs an ai review · i asks a question")}
 	}
 	if ai.Overview != "" {
-		lines = append(lines, wrapIn(s.body, ai.Overview, w)...)
+		lines = append(lines, s.markdown(ai.Overview, w)...)
 	}
 	open := r.openFindings()
 	var parts []string
@@ -733,7 +733,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		kind := r.shownKind(f)
 		mark, sevStyle := findingStyle(s, kind)
 		lines = append(lines, sevStyle.Bold(true).Render("  "+mark+" "+string(kind))+s.muted.Render("  "+findingWhere(f)))
-		for _, wl := range wrapIn(s.body, f.Text, max(w-4, 20)) {
+		for _, wl := range s.markdown(f.Text, max(w-4, 20)) {
 			lines = append(lines, "    "+wl)
 		}
 	}

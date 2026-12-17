@@ -312,14 +312,14 @@ func (r *review) conversation(a *App, t forge.Thread, w int) []string {
 		if kind != "" {
 			rows = append(rows, kindStyle(s, kind).Render(string(kind)))
 		}
-		rows = append(rows, wrapIn(s.body, body, w)...)
+		rows = append(rows, s.markdown(body, w)...)
 	}
 	for _, c := range r.state.Comments {
 		if c.Sent || threadOf(c.ReplyTo) != t.ID {
 			continue
 		}
 		rows = append(rows, "", s.warn.Render("● you · reply · not sent: S sends it with the review"))
-		rows = append(rows, wrapIn(s.body, c.Body, w)...)
+		rows = append(rows, s.markdown(c.Body, w)...)
 	}
 	return rows
 }
