@@ -276,6 +276,30 @@ func TestReview_ResumeCard(t *testing.T) {
 	assert.NotContains(t, view, "Total", "the path to Total didn't change since the last review")
 }
 
+// C on the commits since the last review opens the commits pane with them
+// marked, ready for ⏎.
+func TestReview_SinceOpensItsCommitsMarked(t *testing.T) {
+	t.Parallel()
+	repo := twoCommitRepo(t)
+	out, err := exec.Command("git", "-C", repo, "rev-parse", "feature^").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	require.NoError(t, db.SaveReviewState(context.Background(), key, store.ReviewState{ReviewedHead: strings.TrimSpace(string(out))}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "Δ 1 commit since")
+
+	tm.Send(runes("j"))
+	tm.Send(runes("C"))
+	waitForText(t, tm, "2 · marking 1")
+	quit(t, tm)
+}
+
 // The agent's findings stay suggestions until y makes one a draft comment of
 // the reviewer's; A opens the triage workbench with a live diff preview, and i
 // opens the floating Ask AI palette.
@@ -645,6 +669,93 @@ func TestReview_ContextStepInAnUnchangedFile(t *testing.T) {
 	assert.Contains(t, view, "step 1/2")
 	assert.NotContains(t, view, "isn't loaded")
 	assert.Contains(t, view, "func Checkout(items []int) int {")
+}
+
+// twoCommitRepo is shopRepo with a second commit on the feature branch.
+func twoCommitRepo(t *testing.T) string {
+	t.Helper()
+	dir := shopRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.md"), []byte("tax\n"), 0o600))
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "notes"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+	return dir
+}
+
+func TestReview_CommitsPane(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: twoCommitRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("C"))
+	waitForText(t, tm, "┏━ commits  2 · oldest first")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "⏎ review it · V range · a all · esc rail")
+	assert.NotContains(t, view, "V then ⏎", "the keys are in the bottom edge, not the body")
+}
+
+func TestReview_CommitsPaneReviewsARange(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: twoCommitRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("C"))
+	waitForText(t, tm, "2 · oldest first")
+
+	tm.Send(runes("V"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "2 · marking 2")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
+		return regexp.MustCompile(` · [0-9a-f]{7}\.\.[0-9a-f]{7} `).Match([]byte(ansi.Strip(string(out))))
+	}, teatest.WithDuration(waitFor))
+	quit(t, tm)
+}
+
+func TestReview_CommitsPaneHGoesToTheRail(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: twoCommitRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("C"))
+	waitForText(t, tm, "┏━ commits")
+
+	tm.Send(runes("h"))
+	waitForText(t, tm, "╭─ commits")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, " review  ⏎ open")
+}
+
+func TestReview_CommitsPaneEscStopsMarkingThenLeaves(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: twoCommitRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("C"))
+	tm.Send(runes("V"))
+	waitForText(t, tm, "2 · marking 1")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "2 · oldest first")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "╭─ commits")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, " review  ⏎ open", "the second esc gives the rail the focus")
 }
 
 // splitShopRepo is shopRepo with Checkout in its own file, which the feature

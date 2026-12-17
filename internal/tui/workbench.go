@@ -488,6 +488,9 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 	case "i":
 		return r.openAsk(a)
 	case "T", "C", "S":
+		if cmd == "C" && cur.kind == railSince {
+			r.markSince()
+		}
 		return r.openPane(a, paneKinds[cmd])
 	case "h", "left":
 		r.railOut(cur)
@@ -626,6 +629,17 @@ func (r *review) openPane(a *App, kind railKind) tea.Cmd {
 	case railOverview, railThread, railSince, railFinding, railPath, railStep, railFiles, railFile, railSend, railUnset:
 	}
 	return nil
+}
+
+// markSince marks the run of commits after the last reviewed head in the
+// commits pane, with the cursor on the newest.
+func (r *review) markSince() {
+	for i, c := range r.commits {
+		if c.ID == r.state.ReviewedHead && i+1 < len(r.commits) {
+			r.cl = commitList{listCursor: listCursor{at: len(r.commits) - 1}, mark: i + 1, marking: true}
+			return
+		}
+	}
 }
 
 // railOut answers h in the rail: an unfolded node folds, and a row inside
