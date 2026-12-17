@@ -138,6 +138,56 @@ func (a *App) categories() []category {
 		category{kind: categoryReview}, category{kind: categoryAI})
 }
 
+// categoryNumber is the digit that opens category i, from 1, or 0 for
+// "+ add a host", which a digit doesn't open.
+func (a *App) categoryNumber(i int) int {
+	n := 0
+	for j, c := range a.categories() {
+		if c.kind != categoryAddHost {
+			n++
+		}
+		if j == i {
+			if c.kind == categoryAddHost {
+				return 0
+			}
+			return n
+		}
+	}
+	return 0
+}
+
+// pickCategory opens the category with digit n, giving its settings the
+// focus.
+func (a *App) pickCategory(n int) {
+	for i := range a.categories() {
+		if a.categoryNumber(i) == n {
+			a.settings.category = i
+			a.setFocus("settings", settingsPanes, "settings")
+			return
+		}
+	}
+}
+
+// stepCategory goes to the next or previous numbered category, wrapping
+// around.
+func (a *App) stepCategory(by int) {
+	last := 0
+	for i := range a.categories() {
+		last = max(last, a.categoryNumber(i))
+	}
+	cur := a.categoryNumber(a.settings.category)
+	if cur == 0 {
+		cur = a.categoryNumber(a.settings.category - 1)
+	}
+	next := (cur-1+by+last)%last + 1
+	for i := range a.categories() {
+		if a.categoryNumber(i) == next {
+			a.settings.category = i
+			return
+		}
+	}
+}
+
 func (a *App) currentCategory() category {
 	cats := a.categories()
 	a.settings.category = min(max(a.settings.category, 0), len(cats)-1)
@@ -189,7 +239,8 @@ var settingsPanes = []pane{
 	{name: "categories", row: 0, col: 0, keys: [][2]string{{"j k", "category"}, {"⏎", "open"}}},
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l"}
+var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l", "left", "right", "[", "]",
+	"1", "2", "3", "4", "5", "6", "7", "8", "9"}
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
@@ -221,6 +272,14 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	if cmd == "" {
 		return nil, false
 	}
+	switch cmd {
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		a.pickCategory(int(cmd[0] - '0'))
+		return nil, true
+	case "[", "]":
+		a.stepCategory(map[string]int{"[": -1, "]": 1}[cmd])
+		return nil, true
+	}
 	focus, _ := a.focusOf("settings", settingsPanes)
 	if focus.name == "categories" {
 		n := len(a.categories())
@@ -233,7 +292,7 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 			st.category = 0
 		case "G":
 			st.category = n - 1
-		case "enter", " ", "l":
+		case "enter", " ", "l", "right":
 			if c := a.currentCategory(); c.kind == categoryAddHost {
 				return a.changeSetting(settingRow{kind: rowAddHost}, "enter"), true
 			}
@@ -265,7 +324,7 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	case "G":
 		a.setRowCursor(len(rows) - 1)
 		return nil, true
-	case "h":
+	case "h", "left":
 		a.setFocus("settings", settingsPanes, "categories")
 		return nil, true
 	}
@@ -616,7 +675,11 @@ func (a *App) settingsLines(height int) []string {
 		if c.kind == categoryHost {
 			count = fmt.Sprint(len(cfg.Hosts[c.host].Repos))
 		}
-		text := sideRow(i == st.category, "", c.name(cfg), count, sideW-4)
+		num := "  "
+		if n := a.categoryNumber(i); n > 0 {
+			num = itemNumber(n - 1)
+		}
+		text := sideRow(i == st.category, num, c.name(cfg), count, sideW-4)
 		switch {
 		case i == st.category && focus.name == "categories":
 			side = append(side, s.cursor.Render(text))

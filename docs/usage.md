@@ -402,14 +402,16 @@ Its top edge counts the comments that go and names the verdict
 
 ## Settings
 
-The **settings** box on the left lists the categories: each host, then
-appearance, review and ai. The box on the right shows the selected
+The **settings** box on the left lists the categories, numbered: each host,
+then appearance, review and ai (`+ add a host` has no number). The box on
+the right shows the selected
 category's settings, with every value in one column. A host shows its sign
 in, how often it's checked and whether its code may go to the AI agent, then
 its repositories in a table, with what each watches, whether it lists draft
 pull requests and what notifies you.
 The host's box says when `trail watch` last polled it and how many API calls
-are left this hour.
+are left this hour. The header names the category, then the repository
+under the cursor: `github.acme.internal › accounts/api`.
 
 The line under the boxes shows the selected setting's choices, with the
 current one in brackets, and what it does:
@@ -418,8 +420,11 @@ current one in brackets, and what it does:
 | Keys | What they do |
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the focused box |
+| `1`–`9` | Open that category, from either box |
+| `[` `]` | Previous and next category, wrapping around |
 | `⏎` `l` | In the categories, open one |
-| `h` | Back to the categories |
+| `h` `esc` `-` `q` | In a category, back to the categories |
+| `esc` `-` `q` | In the categories, back to the screen you came from; `q` quits when there is none |
 | `⏎` `space` | Change the value: cycle or toggle it |
 | `a` | Add a repository to the host, or a host |
 | `d` | Remove the repository, or the host |

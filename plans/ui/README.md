@@ -13,7 +13,7 @@ breadcrumb, the code changes, the tests and its PR.
 | 04 | ✅ [Review: threads](04-review-threads.md) — merged in #143 | 00, 02 |
 | 05 | ✅ [Review: commits](05-review-commits.md) — merged in #144 | 00, 02 |
 | 06 | ✅ [Review: send](06-review-send.md) — merged in #145 | 00, 02 |
-| 07 | [Settings](07-settings.md) | 00 |
+| 07 | ✅ [Settings](07-settings.md) — merged in #148 | 00 |
 | 08 | [Overlays: help, popups, Ask AI, empty states](08-overlays.md) | 00 |
 
 01 and 07 can be built in parallel after 00, and so can 04, 05 and 06
