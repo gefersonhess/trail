@@ -152,6 +152,23 @@ func firstLine(s string) string {
 
 var verdicts = []store.Verdict{store.VerdictComment, store.VerdictApprove, store.VerdictRequestChanges, store.VerdictDraft}
 
+// sendList is the send pane's cursor, the run V marks, and the removal
+// waiting on y.
+type sendList struct {
+	listCursor
+	mark    int
+	marking bool
+	// asking are the comment ids a removal will take once y confirms it.
+	asking []string
+	// removed is what the last removal took, for u.
+	removed []removedComment
+}
+
+type removedComment struct {
+	at      int
+	comment store.Comment
+}
+
 // unsent are the comments not sent yet, as indices into the state's
 // comments: blocking, questions, nits and notes, then replies.
 func (r *review) unsent() []int {
@@ -165,6 +182,21 @@ func (r *review) unsent() []int {
 		return r.sendGroup(r.state.Comments[a]) - r.sendGroup(r.state.Comments[b])
 	})
 	return out
+}
+
+// removeComments deletes the comments with ids and keeps them, with where
+// they were, for u.
+func (r *review) removeComments(ids []string) {
+	r.send.removed = nil
+	for i := 0; i < len(r.state.Comments); {
+		if slices.Contains(ids, r.state.Comments[i].ID) {
+			r.send.removed = append(r.send.removed, removedComment{at: i + len(r.send.removed), comment: r.state.Comments[i]})
+			r.state.Comments = slices.Delete(r.state.Comments, i, i+1)
+			continue
+		}
+		i++
+	}
+	r.send.move(0, len(r.unsent()))
 }
 
 // sendGroup is the send pane's section a comment sits in.
@@ -191,6 +223,15 @@ func (r *review) verdict() store.Verdict {
 
 func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 	unsent := r.unsent()
+	if ids := r.send.asking; ids != nil {
+		r.send.asking = nil
+		if cmd == "y" {
+			r.removeComments(ids)
+			a.notice = "removed " + count(len(ids), "comment") + " · u brings them back"
+			return a.save()
+		}
+		return nil
+	}
 	switch cmd {
 	case "j", "down":
 		r.send.move(1, len(unsent))
@@ -216,12 +257,47 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			c.Unselected = !c.Unselected
 			return a.save()
 		}
+	case "V":
+		r.send.marking = !r.send.marking
+		r.send.mark = r.send.at
 	case "d":
-		if r.send.at < len(unsent) {
-			r.state.Comments = slices.Delete(r.state.Comments, unsent[r.send.at], unsent[r.send.at]+1)
-			r.send.move(0, len(unsent)-1)
-			return a.save()
+		from, to := r.send.at, r.send.at
+		if r.send.marking {
+			from, to = min(r.send.mark, r.send.at), max(r.send.mark, r.send.at)
 		}
+		r.send.marking = false
+		if to >= len(unsent) {
+			return nil
+		}
+		var ids []string
+		for _, idx := range unsent[from : to+1] {
+			ids = append(ids, r.state.Comments[idx].ID)
+		}
+		r.send.asking = ids
+	case "D":
+		var ids []string
+		for _, idx := range unsent {
+			if c := r.state.Comments[idx]; c.Unselected {
+				ids = append(ids, c.ID)
+			}
+		}
+		if len(ids) == 0 {
+			a.notice = "no comment is left out: space leaves one out"
+			return nil
+		}
+		r.send.asking = ids
+	case "u":
+		if len(r.send.removed) == 0 {
+			a.notice = "nothing to bring back"
+			return nil
+		}
+		for _, rc := range r.send.removed {
+			at := min(rc.at, len(r.state.Comments))
+			r.state.Comments = slices.Insert(r.state.Comments, at, rc.comment)
+		}
+		a.notice = "brought back " + count(len(r.send.removed), "comment")
+		r.send.removed = nil
+		return a.save()
 	case "enter":
 		if r.send.at < len(unsent) {
 			c := r.state.Comments[unsent[r.send.at]]
@@ -394,6 +470,9 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 			cursorRow = len(rows)
 		}
 		style := s.body
+		if r.send.marking && i >= min(r.send.mark, r.send.at) && i <= max(r.send.mark, r.send.at) && i != r.send.at {
+			style = s.selected
+		}
 		mark := "  "
 		if i == r.send.at {
 			style, mark = s.cursor, "▸ "
@@ -408,8 +487,32 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	case r.sentURL != "":
 		rows = append(rows, "", s.ok.Render("sent: "+r.sentURL))
 	}
+	if r.send.marking {
+		b.tag += fmt.Sprintf(" · marking %d", abs(r.send.at-r.send.mark)+1)
+	}
+	if ids := r.send.asking; ids != nil {
+		what := count(len(ids), "comment")
+		if r.send.leftOut(r, ids) {
+			what = count(len(ids), "left-out comment")
+		}
+		ask := a.callout("remove "+what+"? y removes, any other key keeps", nil, inner)
+		room = max(room-len(ask), 1)
+		b.rows = append(ask, slicePreview(scrollTo(rows, cursorRow, room), 0, room)...)
+		return a.render(b, w, state)
+	}
 	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
+}
+
+// leftOut reports whether ids are all comments left out with space, which
+// is what D asks about.
+func (l sendList) leftOut(r *review, ids []string) bool {
+	for _, c := range r.state.Comments {
+		if slices.Contains(ids, c.ID) && !c.Unselected {
+			return false
+		}
+	}
+	return len(ids) > 1
 }
 
 // --- commits

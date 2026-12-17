@@ -439,7 +439,10 @@ Its top edge counts the comments that go and names the verdict
 | `v` | Cycle the verdict: comment, approve, request changes, draft |
 | `b` | Write the overall comment |
 | `space` | Include the comment or leave it out |
-| `d` | Delete the comment |
+| `d` | Remove the comment, or the run `V` marked; the pane asks first, and `y` removes |
+| `V` | Start or stop marking a run of comments; `esc` stops |
+| `D` | Remove every comment left out with `space`, after `y` |
+| `u` | Bring back what the last removal took |
 | `⏎` | Go to the comment's line; `esc` in the diff comes back here |
 | `y` | Copy the review as markdown |
 | `S` | Send it to GitHub as one review |

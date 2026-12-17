@@ -172,7 +172,7 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railAI:
 		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
 	case railSend:
-		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"S", "send"}, {"esc", "rail"}}
+		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"d", "remove"}, {"S", "send"}, {"esc", "rail"}}
 	case railOverview, railPath, railStep, railFiles, railFile, railUnset:
 	}
 	return [][2]string{{"ctrl+d/u", "scroll"}, {"⏎", "review"}}
