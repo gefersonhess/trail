@@ -51,6 +51,8 @@ type workbench struct {
 	railHidden bool
 	inDiff     bool
 	diffExact  bool
+	// sections are the rows the right pane's sections start on, for } and {.
+	sections []int
 	// from is the pane of the review group the diff was opened from, which
 	// leaving the diff returns to.
 	from railKind
@@ -415,6 +417,12 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "ctrl+u":
 		r.wb.previewTop = max(r.wb.previewTop-8, 0)
+		return nil
+	case "}":
+		r.wb.previewTop = nextSection(r.wb.sections, r.wb.previewTop)
+		return nil
+	case "{":
+		r.wb.previewTop = prevSection(r.wb.sections, r.wb.previewTop)
 		return nil
 	case "\\":
 		return r.toggleRail(a)
@@ -1122,6 +1130,7 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 }
 
 func (r *review) renderRightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
+	r.wb.sections = nil
 	var keys [][2]string
 	if state == boxFocused {
 		keys = r.rightPaneKeys()
@@ -1174,21 +1183,21 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	if h := r.state.ReviewedHead; h != "" {
 		statusParts = append(statusParts, "reviewed at "+short(h))
 	}
-	rows := []string{
+	head := []string{
 		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
 	}
+	b := sectioned{s: s, w: inner, rows: head}
 
-	if failing := r.failingChecks(); len(failing) > 0 {
-		rows = append(rows, "", s.danger.Bold(true).Render("✗ "+count(len(failing), "failing check")))
-		for _, fc := range failing {
-			line := s.danger.Render("  ✗ ") + s.body.Render(fc.Name)
-			if fc.URL != "" {
-				line += s.muted.Render("  " + clipLeft(fc.URL, max(inner-lipgloss.Width(fc.Name)-8, 12)))
-			}
-			rows = append(rows, line)
+	var checks []string
+	for _, fc := range r.failingChecks() {
+		line := s.danger.Render("  ✗ ") + s.body.Render(fc.Name)
+		if fc.URL != "" {
+			line += s.muted.Render("  " + clipLeft(fc.URL, max(inner-lipgloss.Width(fc.Name)-8, 12)))
 		}
+		checks = append(checks, line)
 	}
+	b.add("✗", "failing checks", strconv.Itoa(len(checks)), checks)
 
 	var why []string
 	if r.stored != nil && r.stored.Reason != "" {
@@ -1206,10 +1215,14 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	for _, att := range r.attention() {
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
-	if len(why) > 0 {
-		rows = append(rows, "", s.muted.Render("why you're here"))
-		rows = append(rows, why...)
-	}
+	b.add("⚑", "why you're here", "", why)
+
+	api := r.projectionLines(a, "api", inner)
+	b.add("⇄", "public api", count(len(r.entries("api")), "change"), api)
+	deps := r.projectionLines(a, "dependencies", inner)
+	b.add("⧉", "dependencies", count(len(r.entries("dependencies")), "change"), deps)
+
+	b.add("◆", "ai", r.aiCounts(), r.aiOverviewLines(a, proseW))
 
 	body := ""
 	switch {
@@ -1219,13 +1232,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		body = strings.TrimSpace(r.stored.Body)
 	}
 	if body != "" {
-		rows = append(rows, "", s.muted.Render("description"))
-		rows = append(rows, s.markdown(body, proseW)...)
-	}
-
-	if aiLines := r.aiOverviewLines(a, proseW); len(aiLines) > 0 {
-		rows = append(rows, "", s.ai.Bold(true).Render(" ◆ ai "))
-		rows = append(rows, aiLines...)
+		b.add("≡", "description", "", s.markdown(body, proseW))
 	}
 
 	if since := r.sinceLines(a, inner); len(since) > 0 {
@@ -1233,29 +1240,20 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		if r.state.ReviewedHead != "" {
 			headLabel = short(r.state.ReviewedHead)
 		}
-		rows = append(rows, "", s.muted.Render("commits since "+headLabel))
-		rows = append(rows, since...)
+		b.add("Δ", "commits since "+headLabel, "", since)
 	}
 
-	apiLines := r.projectionLines(a, "api", inner)
-	depLines := r.projectionLines(a, "dependencies", inner)
-	if len(apiLines) > 0 {
-		rows = append(rows, "", s.muted.Render("public api"))
-		rows = append(rows, apiLines...)
-	}
-	if len(depLines) > 0 {
-		rows = append(rows, "", s.muted.Render("dependencies"))
-		rows = append(rows, depLines...)
-	}
-
-	rows = slicePreview(rows, r.wb.previewTop, room)
+	rows := b.rows
+	r.wb.sections = b.starts
+	r.wb.previewTop = min(max(r.wb.previewTop, 0), max(len(rows)-room, lastOf(b.starts)))
+	rows = slicePreview(append(rows, make([]string, room)...), r.wb.previewTop, room)
 	return a.render(box{
 		title: r.title(),
 		tag:   strings.Join(r.meta(), " · "),
 		tone:  toneContext,
 		rows:  rows,
 		keys:  keys,
-		hint:  previewHint,
+		hint:  sectionsHint,
 	}, w, state)
 }
 
@@ -1388,6 +1386,9 @@ func (r *review) renderHiddenFilesBox(a *App, w, height int, state boxState, key
 
 // previewHint is what a preview answers while the rail has the focus.
 var previewHint = [][2]string{{"ctrl+d/u", "scroll"}}
+
+// sectionsHint is previewHint for a pane whose sections { and } jump between.
+var sectionsHint = [][2]string{{"ctrl+d/u", "scroll"}, {"{ }", "section"}}
 
 func slicePreview(rows []string, top, room int) []string {
 	if len(rows) == 0 {

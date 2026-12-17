@@ -50,6 +50,7 @@ var paneMap = join(keymap{
 
 var railMap = join(keymap{
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the preview"},
+	{keys: []string{"}", "{"}, label: "} {", long: "the overview's next and previous section"},
 	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "open the selection: the diff, a pane, or start from overview"},
 	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open path 1-9"},
 	{keys: []string{"h", "left"}, label: "h", long: "fold the row's tree, or go up to its parent row"},

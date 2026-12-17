@@ -73,6 +73,10 @@ func typeServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","method":"review/paths","params":{"review":"r1","final":true,"nodes":[%s],`+
 				`"paths":[{"id":"p1","entries":["go:app.main"],"changes":["go:app.Server","go:app.Server.setupBackup"],"rows":[%s],`+
 				`"edges":[],"truncated":false,"tests":[],"untested":[]}]}}`, strings.Join(context, ","), rows))
+		case "review/projections":
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"kinds":[`+
+				`{"kind":"api","entries":[{"change":"added","subject":"Server.Backup","detail":"func (s *Server) Backup() error","path":"app/server.go","line":40}]},`+
+				`{"kind":"dependencies","entries":[{"change":"added","subject":"golang.org/x/time","detail":"v0.5.0","path":"go.mod"}]}]}}`, req.ID))
 		default:
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{}}`, req.ID))
 		}
