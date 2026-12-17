@@ -3,6 +3,7 @@ package tui_test
 import (
 	"context"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 
@@ -16,6 +17,13 @@ import (
 
 // runTypeReview opens typeServer's review on the workbench, at 120 by 40.
 func runTypeReview(t *testing.T) *teatest.TestModel {
+	t.Helper()
+	return runTypeReviewUntil(t, "1 path through the change")
+}
+
+// runTypeReviewUntil is runTypeReview, waiting until the screen has shown
+// every one of texts.
+func runTypeReviewUntil(t *testing.T, texts ...string) *teatest.TestModel {
 	t.Helper()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
@@ -34,7 +42,7 @@ func runTypeReview(t *testing.T) *teatest.TestModel {
 		wg.Wait()
 	})
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
-	waitForText(t, tm, "1 path through the change")
+	waitForAll(t, tm, texts...)
 	return tm
 }
 
@@ -105,9 +113,44 @@ func TestWorkbench_PreviewNamesItsScrollKeys(t *testing.T) {
 			view := ansi.Strip(quit(t, tm))
 
 			if tt.want {
-				assert.Contains(t, view, "╰─ ctrl+d/u scroll ─")
+				assert.Contains(t, view, "╰─ ctrl+d/u scroll · { } section ─")
 			} else {
 				assert.NotContains(t, view, "ctrl+d/u scroll")
+			}
+		})
+	}
+}
+
+// The overview sets each section apart under a header of its own, the public
+// API and dependencies first, and } and { jump between them: the section
+// lands on the pane's first row.
+func TestWorkbench_OverviewSections(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys string
+		top  string
+	}{
+		{name: "no jump", keys: "", top: "scope  all 1 commit"},
+		{name: "} goes to the first section", keys: "}", top: "── ⇄ PUBLIC API"},
+		{name: "} twice goes to the second", keys: "}}", top: "── ⧉ DEPENDENCIES"},
+		{name: "} past the last stays", keys: "}}}", top: "── ⧉ DEPENDENCIES"},
+		{name: "{ goes back", keys: "}}{", top: "── ⇄ PUBLIC API"},
+		{name: "{ from the first section goes to the top", keys: "}{", top: "scope  all 1 commit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm := runTypeReviewUntil(t, "1 path through the change", "DEPENDENCIES")
+			for _, k := range tt.keys {
+				tm.Send(runes(string(k)))
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			lines := strings.Split(view, "\n")
+			assert.Contains(t, lines[2], tt.top, "the pane's first row")
+			if tt.keys == "" {
+				assert.Less(t, strings.Index(view, "⇄ PUBLIC API"), strings.Index(view, "⧉ DEPENDENCIES"))
 			}
 		})
 	}

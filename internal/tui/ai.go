@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -727,12 +728,13 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 	}
 	lines = append(lines, s.muted.Render(meta))
 	for _, f := range open[:min(len(open), 3)] {
-		kind := r.shownKind(f)
-		mark, sevStyle := findingStyle(s, kind)
-		lines = append(lines, sevStyle.Bold(true).Render("  "+mark+" "+string(kind))+s.muted.Render("  "+findingWhere(f)))
-		for _, wl := range s.markdown(f.Text, max(w-4, 20)) {
-			lines = append(lines, "    "+wl)
-		}
+		mark, sevStyle := findingStyle(s, r.shownKind(f))
+		where := "  " + findingWhere(f)
+		text := clip(firstLine(f.Text), max(w-lipgloss.Width(where)-4, 12))
+		lines = append(lines, sevStyle.Bold(true).Render("  "+mark+" ")+s.body.Render(text)+s.muted.Render(where))
+	}
+	if len(open) > 3 {
+		lines = append(lines, s.muted.Render(fmt.Sprintf("  +%d more under needs you · A goes to the first", len(open)-3)))
 	}
 	for _, f := range ai.Findings {
 		if r.state.Findings[f.ID] != store.FindingKept {
@@ -743,6 +745,19 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		lines = append(lines, sevStyle.Render("  "+mark+" "+string(kind))+s.ok.Render(" ✓ kept")+s.muted.Render("  "+findingWhere(f)))
 	}
 	return lines
+}
+
+// aiCounts is what the ai section's header says: the open findings and
+// their severities.
+func (r *review) aiCounts() string {
+	if r.state.AI == nil {
+		return ""
+	}
+	open := r.openFindings()
+	if len(open) == 0 {
+		return "no open findings"
+	}
+	return fmt.Sprintf("%d open", len(open)) + severityCounts(open)
 }
 
 func severityCounts(findings []store.Finding) string {
