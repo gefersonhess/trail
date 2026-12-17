@@ -370,9 +370,23 @@ or a run of them reopens the review on that range, and the header names it
 
 ### Send
 
-`S`, or `send` in the rail, lists your draft comments in the right box. `v` picks the verdict, `b` writes the overall
-comment, space includes or leaves out a comment, `y` copies everything as
-markdown, and `S` sends it to GitHub as one review.
+`S`, or `send` in the rail, shows the review to send in the right box: the
+verdict and the overall comment as labelled rows, then your draft comments.
+Its top edge counts the comments that go and names the verdict
+(`send  2 of 3 comments · approve`). Once GitHub has it, the header says
+`sent · approve · 2 comments` and the rail's count drops.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move through the comments |
+| `v` | Cycle the verdict: comment, approve, request changes, draft |
+| `b` | Write the overall comment |
+| `space` | Include the comment or leave it out |
+| `d` | Delete the comment |
+| `⏎` | Go to the comment's line; `esc` in the diff comes back here |
+| `y` | Copy the review as markdown |
+| `S` | Send it to GitHub as one review |
+| `esc` `-` `q` `h` | Back to the rail |
 
 ## Settings
 

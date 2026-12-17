@@ -128,6 +128,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		r.sentURL = msg.url
+		sent := len(r.selected())
 		for i := range r.state.Comments {
 			if !r.state.Comments[i].Unselected {
 				r.state.Comments[i].Sent = true
@@ -136,7 +137,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		if r.opened != nil {
 			r.state.ReviewedHead = r.opened.Commits.Head
 		}
-		a.notice = "review sent"
+		a.notice = fmt.Sprintf("sent · %s · %s", r.verdict(), count(sent, "comment"))
 		return tea.Batch(a.save(), a.loadPull())
 	case postedMsg:
 		if msg.err != nil {
