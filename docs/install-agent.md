@@ -159,5 +159,5 @@ agrees:
 - C: `rm "$(go env GOPATH)/bin/trail" "$(go env GOPATH)/bin/trail-server"`
 
 The config is left in `~/.config/trail`, and the store (`trail.db`) and the log
-in `~/.local/state/trail` (or their `XDG_*` equivalents). Clones of watched
-repositories may be there too. Delete them only if the person asks.
+in `~/.local/state/trail`, and clones of watched repositories in
+`~/.local/share/trail/repos` (or their `XDG_*` equivalents). Delete them only if the person asks.
