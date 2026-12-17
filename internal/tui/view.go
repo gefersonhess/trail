@@ -196,7 +196,7 @@ func (a *App) View() string {
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
 	filled := !a.help && a.screen == screenReview && a.review != nil &&
-		a.review.opened != nil && a.review.view == viewWorkbench && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
+		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	b.WriteString(a.header())
 	for i := range height {
@@ -317,17 +317,6 @@ func (a *App) focusedPane() pane {
 		p, _ := a.focusOf(name, panes)
 		return p
 	}
-	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
-		switch r.view {
-		case viewThreads:
-			return pane{name: "threads", keys: [][2]string{{"r", "reply"}, {"x", "resolve"}, {"u", "undo"}, {"f", "filter"}}}
-		case viewSend:
-			return pane{name: "send", keys: [][2]string{{"v", "verdict"}, {"b", "comment"}, {"S", "send"}}}
-		case viewCommits:
-			return pane{name: "commits", keys: [][2]string{{"⏎", "review"}, {"V", "range"}, {"a", "all"}}}
-		case viewWorkbench, viewUnset:
-		}
-	}
 	return pane{name: a.screen.name()}
 }
 
@@ -348,7 +337,7 @@ func (a *App) screenLines(height int) []string {
 		if a.review == nil {
 			return []string{"", a.styles.muted.Render("  No review open. Start one with trail main..feature")}
 		}
-		return a.review.lines2(a, height)
+		return a.review.workbenchLines(a, height)
 	case screenSettings:
 		return a.settingsLines(height)
 	case screenInbox, screenUnset:
@@ -420,8 +409,7 @@ func (a *App) helpLines() []string {
 	}
 	section("everywhere", globalKeys.help())
 	if a.screen == screenReview && a.review != nil {
-		switch a.review.view {
-		case viewWorkbench:
+		{
 			section("review rail", [][2]string{
 				{"j k  gg G", "move in the rail (right pane previews)"}, {"⏎  l  1-9", "enter the diff, or jump to path 1-9"},
 				{"za", "fold or unfold a path's call tree or file group"}, {"gs", "only what changed since your last review, or everything"},
@@ -431,7 +419,8 @@ func (a *App) helpLines() []string {
 				{"a  A  i", "run an AI review, jump to open findings, ask the AI a question"},
 				{"N  o  Y", "write why-you're-here note, open failing check or PR on GitHub, copy link"},
 				{"mr  ctrl+p", "mark path reviewed, find a changed function"},
-				{"T  C  S", "all review threads, commits range picker, send the review"},
+				{"T  C  S", "the threads, commits and send panes, from anywhere in the review"},
+				{"h", "fold the row's tree, or go up to its parent row"},
 			})
 			section("inside the diff", [][2]string{
 				{"j k  gg G", "move, with a count: 5j"}, {"ctrl+d ctrl+u", "half a page"}, {"{ }", "previous and next change"},
@@ -445,12 +434,14 @@ func (a *App) helpLines() []string {
 				{"cc cb cq cn", "comment: default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
 				{"⏎  r  x", "open thread on line, reply, resolve"}, {"esc", "cancel the selection, leave this line, then the diff"}, {"-  q", "focus the review rail"},
 			})
-		case viewSend:
+		}
+		switch a.review.listPane(a) {
+		case "send":
 			section("send", [][2]string{
 				{"v", "verdict"}, {"b", "overall comment"}, {"space", "include a comment or not"}, {"d", "delete"},
 				{"⏎", "go to the comment"}, {"y", "copy as markdown"}, {"S", "send to GitHub"},
 			})
-		case viewThreads:
+		case "threads":
 			section("review threads", [][2]string{
 				{"j k  gg G", "move"}, {"ctrl+d ctrl+u", "scroll the conversation"},
 				{"⏎", "open the thread at its line; an outdated one at its file"},
@@ -458,7 +449,11 @@ func (a *App) helpLines() []string {
 				{"x  u", "resolve or reopen the thread, undo that"}, {"f", "all, open or resolved threads"},
 				{"o", "open the pull request on GitHub"},
 			})
-		case viewCommits, viewUnset:
+		case "commits":
+			section("commits", [][2]string{
+				{"j k  gg G", "move"}, {"⏎", "review this commit, or the marked run"},
+				{"V", "start or stop marking a run"}, {"a", "back to the whole change"},
+			})
 		}
 	}
 	for _, draw := range sections {

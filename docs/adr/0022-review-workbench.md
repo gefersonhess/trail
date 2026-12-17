@@ -89,7 +89,10 @@ the rail. `C` (commits range picker), `T` (all and resolved threads) and `S`
   copies them onto `store.Pull.Failing` so `overview` can list failing actions
   before the live GitHub read finishes.
 - **Views.** `viewWorkbench` replaces `viewResume`, `viewOverview`, `viewPath`,
-  `viewAI` and `viewMap`. `viewThreads`, `viewCommits` and `viewSend` remain.
+  `viewAI` and `viewMap`. `viewThreads`, `viewCommits` and `viewSend` remained
+  until [ADR 0023](0023-one-navigation-grammar.md) made them panes of the
+  workbench, opened from the rail's `review` group; the workbench is now the
+  review's only view.
 - **Seen hunks.** Previewing a file or step from the rail does not call
   `markSeen`. Hunks are marked seen only while the `diff` (or `this line`) box
   has the focus, preserving [ADR 0020](0020-the-ai-orients-it-never-reviews.md).

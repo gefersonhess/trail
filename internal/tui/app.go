@@ -375,11 +375,7 @@ func (a *App) layout() (string, []pane) {
 		return "settings", settingsPanes
 	}
 	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
-		switch r.view {
-		case viewWorkbench:
-			return "workbench", r.workbenchPanes(a)
-		case viewThreads, viewSend, viewCommits, viewUnset:
-		}
+		return "workbench", r.workbenchPanes(a)
 	}
 	return "", nil
 }

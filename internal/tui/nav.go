@@ -84,15 +84,12 @@ func (a *App) settingsBack() bool {
 	return true
 }
 
-// back leaves the review one level: a list view to the workbench; in the
-// diff, esc first cancels a selection and leaves this line; then the rail.
+// back leaves the review one level: in the diff, esc first cancels a
+// selection and leaves this line; then the right pane gives the rail the
+// focus.
 func (r *review) back(a *App, key string) (tea.Cmd, bool) {
 	if r.opened == nil {
 		return nil, false
-	}
-	if r.view != viewWorkbench {
-		r.view = viewWorkbench
-		return nil, true
 	}
 	panes := r.workbenchPanes(a)
 	focus, _ := a.focusOf("workbench", panes)
@@ -165,15 +162,6 @@ func (r *review) crumbs(a *App) []string {
 	if r.opened == nil {
 		return out
 	}
-	switch r.view {
-	case viewThreads:
-		return append(out, "threads")
-	case viewSend:
-		return append(out, "send")
-	case viewCommits:
-		return append(out, "commits")
-	case viewWorkbench, viewUnset:
-	}
 	if r.diffFocused(a) {
 		pv := &r.pv
 		out = append(out, pv.current().file, fmt.Sprintf("step %d/%d", pv.at+1, len(pv.steps)))
@@ -193,6 +181,9 @@ func (r *review) crumbs(a *App) []string {
 			return append(out, "paths", r.pathName(paths[cur.path]))
 		}
 		return append(out, "paths")
+	case railThreads, railCommits, railSend:
+		name, _ := r.paneRow(cur.kind)
+		return append(out, "review", name)
 	case railFiles, railFile:
 		out = append(out, cur.group)
 		if cur.file != "" {

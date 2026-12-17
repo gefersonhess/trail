@@ -37,6 +37,16 @@ var listKeys = []string{"j", "k", "down", "up", "gg", "G", "enter"}
 // key routes a key to the popup or the current view. It reports false for
 // keys the review leaves to the app.
 func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
+	var handled bool
+	cmd := r.holdRail(func() tea.Cmd {
+		var cmd tea.Cmd
+		cmd, handled = r.keyIn(a, msg)
+		return cmd
+	})
+	return cmd, handled
+}
+
+func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if r.popup != nil {
 		return r.popupKey(a, msg), true
 	}
@@ -46,22 +56,20 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	var commands []string
 	counts := true
-	inDiff := false
-	switch r.view {
-	case viewWorkbench:
-		inDiff = r.diffFocused(a)
-		if inDiff {
-			commands = pathKeys
-		} else {
-			commands, counts = railKeys, false
-		}
-	case viewThreads:
-		commands = threadKeys
-	case viewSend:
-		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "S", "y")
-	case viewCommits:
+	inDiff := r.diffFocused(a)
+	list := r.listPane(a)
+	switch {
+	case inDiff:
+		commands = pathKeys
+	case list == "threads":
+		commands = append(slices.Clone(threadKeys), paneKeys...)
+	case list == "send":
+		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "S", "y", "T", "C", "\\", "<", ">", "=")
+	case list == "commits":
 		commands = append(slices.Clone(listKeys), "V", "a")
-	case viewUnset:
+		commands = append(commands, paneKeys...)
+	default:
+		commands, counts = railKeys, false
 	}
 	cmd, n, done := a.keys.feed(k, commands, counts)
 	if !done {
@@ -70,37 +78,50 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if cmd == "" {
 		return nil, false
 	}
-	switch r.view {
-	case viewWorkbench:
-		if inDiff {
-			if cmd, ok := r.pathFocusKey(a, cmd); ok {
-				return cmd, true
-			}
-			return r.pathKey(a, cmd, n), true
+	switch {
+	case inDiff:
+		if cmd, ok := r.pathFocusKey(a, cmd); ok {
+			return cmd, true
 		}
-		return r.workbenchKey(a, cmd), true
-	case viewThreads:
-		return r.threadsKey(a, cmd), true
-	case viewSend:
-		return r.sendKey(a, cmd), true
-	case viewCommits:
+		return r.pathKey(a, cmd, n), true
+	case list != "":
+		if cmd, ok := r.paneKey(a, cmd); ok {
+			return cmd, true
+		}
+		switch list {
+		case "threads":
+			return r.threadsKey(a, cmd), true
+		case "send":
+			return r.sendKey(a, cmd), true
+		}
 		return r.commitsKey(a, cmd), true
-	case viewUnset:
 	}
-	return nil, false
+	return r.workbenchKey(a, cmd), true
 }
 
-func (r *review) lines2(a *App, height int) []string {
-	switch r.view {
-	case viewThreads:
-		return r.threadsLines(a, height)
-	case viewSend:
-		return r.sendLines(a, height)
-	case viewCommits:
-		return r.commitsLines(a, height)
-	case viewWorkbench, viewUnset:
+// paneKeys are what every pane of the review group answers besides its own
+// keys: the other panes, and the rail's width.
+var paneKeys = []string{"T", "C", "S", "\\", "<", ">", "="}
+
+// paneKey answers paneKeys in a pane of the review group; send keeps S for
+// itself.
+func (r *review) paneKey(a *App, cmd string) (tea.Cmd, bool) {
+	switch cmd {
+	case "T", "C", "S":
+		if cmd == "S" && r.listPane(a) == "send" {
+			return nil, false
+		}
+		return r.openPane(a, paneKinds[cmd]), true
+	case "\\":
+		return r.toggleRail(a), true
+	case "<":
+		return a.resizeSidebar(-2), true
+	case ">":
+		return a.resizeSidebar(2), true
+	case "=":
+		return a.resizeSidebar(0), true
 	}
-	return r.workbenchLines(a, height)
+	return nil, false
 }
 
 // --- threads
@@ -117,7 +138,6 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 		}
 	}
 	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), cursorTo: line}
-	r.view = viewWorkbench
 	r.wb.inDiff = true
 	a.setFocus("workbench", r.workbenchPanes(a), "diff")
 	return r.goStep(a, 0)
@@ -288,9 +308,16 @@ func copyText(a *App, text string) tea.Cmd {
 	})
 }
 
-func (r *review) sendLines(a *App, height int) []string {
+// renderSendPane is the send pane: the verdict, the overall comment and the
+// comments waiting to be sent.
+func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2]string) []string {
+	room := max(height-2, 1)
+	return a.render(box{title: "send the review", tone: toneAttention, rows: slicePreview(r.sendLines(a, w-4, room), 0, room), keys: keys}, w, state)
+}
+
+func (r *review) sendLines(a *App, width, height int) []string {
 	s := a.styles
-	lines := []string{"", s.title.Render("  send the review")}
+	var lines []string
 	verdict := r.verdict()
 	vs := make([]string, 0, len(verdicts))
 	for _, v := range verdicts {
@@ -305,7 +332,7 @@ func (r *review) sendLines(a *App, height int) []string {
 	if body == "" {
 		body = "no overall comment (b to write one)"
 	}
-	lines = append(lines, s.muted.Render("  "+clip(firstLine(body), min(a.width-4, proseMax))), "")
+	lines = append(lines, s.muted.Render("  "+clip(firstLine(body), min(width-2, proseMax))), "")
 	unsent := r.unsent()
 	if len(unsent) == 0 {
 		lines = append(lines, s.muted.Render("  no comments waiting to be sent"))
@@ -326,14 +353,14 @@ func (r *review) sendLines(a *App, height int) []string {
 	}
 	// One space after the box, two between the other columns, as the gaps
 	// columns counts them.
-	widths := columns(cells, a.width-1, 3, 2)
+	widths := columns(cells, width-1, 3, 2)
 	for i, row := range cells {
 		style := s.body
 		if i == r.send.at {
 			style = s.cursor
 		}
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
-		lines = append(lines, a.fill(style.Render("  "+row[0]+" "+cell(row[1], widths[1], false)+"  "+where+"  "+clip(row[3], widths[3])), style))
+		lines = append(lines, a.fillTo(style.Render("  "+row[0]+" "+cell(row[1], widths[1], false)+"  "+where+"  "+clip(row[3], widths[3])), style, width))
 	}
 	lines = append(lines, "")
 	switch {
@@ -405,9 +432,16 @@ func (a *App) reopen(base, head, label string) tea.Cmd {
 	return a.openReview()
 }
 
-func (r *review) commitsLines(a *App, height int) []string {
+// renderCommitsPane is the commits pane: the branch's commits, oldest
+// first, to review one or a run of them.
+func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [][2]string) []string {
+	room := max(height-2, 1)
+	return a.render(box{title: "commits", tag: "oldest first", tone: toneStructure, rows: slicePreview(r.commitsLines(a, w-4, room), 0, room), keys: keys}, w, state)
+}
+
+func (r *review) commitsLines(a *App, width, height int) []string {
 	s := a.styles
-	lines := []string{"", s.title.Render("  commits") + s.muted.Render("  oldest first")}
+	var lines []string
 	if r.commits == nil {
 		return append(lines, s.muted.Render("  reading the commits"))
 	}
@@ -416,7 +450,7 @@ func (r *review) commitsLines(a *App, height int) []string {
 	for _, c := range r.commits {
 		authorW = max(authorW, lipgloss.Width(c.Author))
 	}
-	authorW = min(authorW, max(a.width/4, 8))
+	authorW = min(authorW, max(width/4, 8))
 	for i, c := range r.commits {
 		style := s.body
 		inMark := r.cl.marking && i >= min(r.cl.mark, r.cl.at) && i <= max(r.cl.mark, r.cl.at)
@@ -427,7 +461,7 @@ func (r *review) commitsLines(a *App, height int) []string {
 			style = s.selected
 		}
 		text := "  " + c.Short + "  " + cell(c.Author, authorW, false) + "  " + c.Subject
-		lines = append(lines, a.fill(style.Render(clip(text, a.width)), style))
+		lines = append(lines, a.fillTo(style.Render(clip(text, width)), style, width))
 	}
 	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · esc back"))
 	return scrollTo(lines, header+r.cl.at, height)

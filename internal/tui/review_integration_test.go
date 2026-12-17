@@ -165,6 +165,40 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	assert.False(t, asked, "the host doesn't allow AI, so the agent never ran")
 }
 
+// q on the rail goes back to the inbox the review was opened from; it
+// doesn't quit.
+func TestInbox_QOnTheRailGoesBackToTheInbox(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	bare := filepath.Join(t.TempDir(), "shop.git")
+	out, err := exec.Command("git", "clone", "-q", "--bare", repo, bare).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	out, err = exec.Command("git", "-C", bare, "update-ref", "refs/pull/7/head", "feature").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{
+		{Number: 7, Title: "Tax", BaseRef: "main", HeadSHA: "abc", Section: store.SectionRequested, Badge: "new"},
+	}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		ClonePath: func(host, repo string) string { return bare },
+		Config:    config.Config{Hosts: []config.Host{{Name: "h"}}},
+	})
+	waitForText(t, tm, "review requested")
+	tm.Send(runes("l"))
+	waitForText(t, tm, "Tax")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("q"))
+	waitForText(t, tm, "pull requests  ⏎ open")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "#7")
+}
+
 // A pull request opens at the commits GitHub names, not at a clone's pull
 // request ref that trail watch hasn't fetched again since the branch moved.
 func TestInbox_OpensAPullRequestAtItsCommits(t *testing.T) {
@@ -485,7 +519,9 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
 	waitForText(t, tm, "▸ 1  Total · 1 change")
-	tm.Send(runes("j"))
+	for range 4 {
+		tm.Send(runes("j"))
+	}
 	tm.Send(runes("z"))
 	tm.Send(runes("a"))
 	waitForText(t, tm, "└○ Total")
@@ -722,6 +758,29 @@ func TestReview_KeptFindingShowsCommentKind(t *testing.T) {
 	quit(t, tm)
 }
 
+// The finding preview keeps its keys in the bottom edge, never in its title.
+func TestReview_FindingPreviewTitleHasNoKeys(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	agent := func(context.Context, config.AI, string) (string, error) {
+		return `{"overview": "Total adds tax.", "findings": [{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentClaude}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("a"))
+	waitForText(t, tm, "Should tax round down?")
+	tm.Send(runes("A"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "y draft · n dismiss · i ask ai")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "y draft comment")
+}
+
 // An AI finding shows in a box under its line in the path view; tab focuses
 // it, and y there makes it a draft comment.
 func TestReview_FindingUnderItsLine(t *testing.T) {
@@ -813,7 +872,9 @@ func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 
-	tm.Send(runes("j"))
+	for range 4 {
+		tm.Send(runes("j"))
+	}
 	waitForText(t, tm, "sum + sum/10")
 	st, err := db.ReviewState(context.Background(), key)
 	require.NoError(t, err)

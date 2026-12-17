@@ -16,16 +16,6 @@ import (
 	"github.com/gefersonhess/trail/internal/store"
 )
 
-type view int
-
-const (
-	viewUnset view = iota
-	viewWorkbench
-	viewThreads
-	viewSend
-	viewCommits
-)
-
 // review is one open review: what the server said about it, the reviewer's
 // state in it, and where they are.
 type review struct {
@@ -69,7 +59,6 @@ type review struct {
 	sentURL  string
 	reopened string
 
-	view    view
 	wb      workbench
 	pv      pathView
 	popup   *popup
@@ -90,7 +79,7 @@ func newReview(target Review) *review {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
 	}
 	return &review{
-		target: target, stateKey: key, view: viewWorkbench,
+		target: target, stateKey: key,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{},
 	}
@@ -168,6 +157,10 @@ func (a *App) loadPull() tea.Cmd {
 }
 
 func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
+	return r.holdRail(func() tea.Cmd { return r.updateMsg(a, msg) })
+}
+
+func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case openedMsg:
 		r.opened = &msg.result
@@ -193,7 +186,7 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		r.diffs[msg.path] = newDiffDoc(msg.path, msg.result)
-		if r.view == viewWorkbench && r.pv.current().file == msg.path {
+		if r.pv.current().file == msg.path {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
