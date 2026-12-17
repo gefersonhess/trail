@@ -1,0 +1,74 @@
+#!/bin/sh
+# Prints the Homebrew formula for a release from dist/checksums.txt.
+# usage: scripts/formula v0.3.0 > Formula/trail.rb
+set -eu
+
+version=${1:?usage: scripts/formula <version, such as v0.3.0>}
+v=${version#v}
+base="https://github.com/gefersonhess/trail/releases/download/$version"
+
+sum() {
+	s=$(awk -v f="trail_${v}_$1.tar.gz" '$2 == f { print $1 }' dist/checksums.txt)
+	[ -n "$s" ] || { echo "formula: no checksum for $1" >&2; exit 1; }
+	echo "$s"
+}
+
+cat <<EOF
+class Trail < Formula
+  desc "Code review that follows a change to the entry points it reaches"
+  homepage "https://github.com/gefersonhess/trail"
+  version "$v"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "$base/trail_${v}_darwin_arm64.tar.gz"
+      sha256 "$(sum darwin_arm64)"
+    end
+    on_intel do
+      url "$base/trail_${v}_darwin_amd64.tar.gz"
+      sha256 "$(sum darwin_amd64)"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "$base/trail_${v}_linux_arm64.tar.gz"
+      sha256 "$(sum linux_arm64)"
+    end
+    on_intel do
+      url "$base/trail_${v}_linux_amd64.tar.gz"
+      sha256 "$(sum linux_amd64)"
+    end
+  end
+
+  depends_on "difftastic"
+  depends_on "git"
+  depends_on "gopls"
+  depends_on "rust-analyzer"
+
+  def install
+    bin.install "trail", "trail-server"
+  end
+
+  service do
+    run [opt_bin/"trail", "watch", "run"]
+    keep_alive true
+    log_path var/"log/trail-watch.log"
+    error_log_path var/"log/trail-watch.log"
+  end
+
+  def caveats
+    <<~EOS
+      Reviewing Rust needs the standard library's source:
+        rustup component add rust-src
+      Follow pull requests in the background with:
+        brew services start trail
+    EOS
+  end
+
+  test do
+    assert_equal "trail $version", shell_output("#{bin}/trail --version").strip
+  end
+end
+EOF
