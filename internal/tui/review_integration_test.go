@@ -1311,3 +1311,72 @@ func TestReview_PathDoneOpensTheNext(t *testing.T) {
 	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2 · ✓ all paths reviewed")
 	assert.Contains(t, view, "Return › Refund", "the last path stays open")
 }
+
+// d, D and V then d remove drafts from the send pane once y confirms; any
+// other key keeps them, and u brings back what the last removal took.
+func TestReview_SendPaneRemoves(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys []string
+		ask  string
+		left []string
+		gone []string
+	}{
+		{name: "d asks, y removes the one", keys: []string{"d"}, ask: "remove 1 comment? y", left: []string{"round down?", "rename"}, gone: []string{"overflow"}},
+		{name: "d then n keeps it", keys: []string{"d", "n"}, left: []string{"overflow", "round down?", "rename"}},
+		{name: "d then esc keeps it", keys: []string{"d", "esc"}, left: []string{"overflow", "round down?", "rename"}},
+		{name: "D removes the left-out ones", keys: []string{" ", "j", " ", "D"}, ask: "remove 2 left-out comments? y", left: []string{"rename"}, gone: []string{"overflow", "round down?"}},
+		{name: "V marks a run, d removes it", keys: []string{"V", "j", "d"}, ask: "remove 2 comments? y", left: []string{"rename"}, gone: []string{"overflow", "round down?"}},
+		{name: "u brings them back", keys: []string{"V", "j", "d", "y", "u"}, left: []string{"overflow", "round down?", "rename"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := shopRepo(t)
+			db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, db.Close()) })
+			require.NoError(t, db.SaveReviewState(context.Background(), store.LocalKey(repo, "main", "feature"), store.ReviewState{Comments: []store.Comment{
+				{ID: "a", Kind: store.KindNit, Path: "shop.go", Side: store.SideHead, Line: 9, Body: "rename"},
+				{ID: "b", Kind: store.KindQuestion, Path: "shop.go", Side: store.SideHead, Line: 14, Body: "round down?"},
+				{ID: "c", Kind: store.KindBlocking, Path: "shop.go", Side: store.SideHead, Line: 14, Body: "overflow"},
+			}}))
+			tm := run(t, tui.Options{
+				Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+				Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+			})
+			waitForText(t, tm, "1 path through the change")
+			tm.Send(runes("S"))
+			waitForText(t, tm, "── ! BLOCKING")
+			for _, k := range tt.keys {
+				if k == "esc" {
+					tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+					continue
+				}
+				tm.Send(runes(k))
+			}
+			if tt.ask != "" {
+				waitForText(t, tm, tt.ask)
+				tm.Send(runes("y"))
+				waitForText(t, tm, fmt.Sprintf("of %s", count(len(tt.left), "comment")))
+			}
+			view := ansi.Strip(quit(t, tm))
+			assert.Contains(t, view, "┏━ send", "the pane stays open")
+			assert.NotContains(t, view, "y removes", "the question is gone")
+			for _, w := range tt.left {
+				assert.Contains(t, view, w)
+			}
+			for _, w := range tt.gone {
+				assert.NotContains(t, view, "  "+w)
+			}
+		})
+	}
+}
+
+func count(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return fmt.Sprintf("%d %ss", n, what)
+}

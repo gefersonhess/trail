@@ -72,7 +72,7 @@ type review struct {
 	jumped bool
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
-	send         listCursor
+	send         sendList
 	cl           commitList
 
 	nextSave  uint64

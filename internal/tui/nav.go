@@ -100,6 +100,10 @@ func (r *review) back(a *App, key string) (tea.Cmd, bool) {
 		r.cl.marking = false
 		return nil, true
 	}
+	if focus.name == "send" && (r.send.marking || r.send.asking != nil) {
+		r.send.marking, r.send.asking = false, nil
+		return nil, true
+	}
 	if key == "esc" && r.diffFocused(a) {
 		if r.pv.visual >= 0 {
 			r.pv.visual = -1
