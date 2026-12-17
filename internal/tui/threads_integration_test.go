@@ -180,6 +180,27 @@ func TestThreads_NarrowShowsThePaneAlone(t *testing.T) {
 	assert.NotContains(t, view, "┏━ threads", "one box at a time")
 }
 
+func TestSend_NoticeNamesTheVerdictAndCount(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(runes("cc"))
+	waitForText(t, tm, "comment · shop.go")
+	tm.Type("why")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(runes("S"))
+	waitForText(t, tm, "1 of 1 comment")
+
+	tm.Send(runes("v"))
+	tm.Send(runes("S"))
+	waitForText(t, tm, "sent · approve · 1 comment")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Regexp(t, `send +0 drafts`, view, "the rail's count drops")
+}
+
 func TestThreads_ReplyAndResolve(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

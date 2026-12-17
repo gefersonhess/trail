@@ -106,7 +106,7 @@ func TestReview_CommentAndSend(t *testing.T) {
 	waitForText(t, tm, "● your question · line")
 	tm.Send(runes("-"))
 	tm.Send(runes("S"))
-	waitForText(t, tm, "send the review")
+	waitForText(t, tm, "┏━ send  1 of 1 comment")
 	view := quit(t, tm)
 
 	assert.Contains(t, view, "☑ question")
@@ -669,6 +669,54 @@ func TestReview_ContextStepInAnUnchangedFile(t *testing.T) {
 	assert.Contains(t, view, "step 1/2")
 	assert.NotContains(t, view, "isn't loaded")
 	assert.Contains(t, view, "func Checkout(items []int) int {")
+}
+
+func TestReview_SendPane(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: shopRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("S"))
+	waitForText(t, tm, "┏━ send  0 of 0 comments · comment")
+	tm.Send(runes("v"))
+	waitForText(t, tm, "┏━ send  0 of 0 comments · approve")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "no comments waiting to be sent")
+	assert.Contains(t, view, "v verdict · b comment", "with no drafts the edge still has v and b")
+	assert.NotContains(t, view, "b to write one", "the keys are in the bottom edge, not the body")
+}
+
+func TestReview_SendPaneEnterOpensTheLineAndEscComesBack(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	require.NoError(t, db.SaveReviewState(context.Background(), key, store.ReviewState{Comments: []store.Comment{
+		{ID: "a", Kind: store.KindNit, Path: "shop.go", Side: store.SideHead, Line: 9, Body: "rename"},
+		{ID: "b", Kind: store.KindQuestion, Path: "shop.go", Side: store.SideHead, Line: 14, Body: "round down?"},
+	}}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("S"))
+	waitForText(t, tm, "2 of 2 comments")
+
+	tm.Send(runes("j"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "┏━ send")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "▸ ☑ question", "the same comment is selected")
 }
 
 // twoCommitRepo is shopRepo with a second commit on the feature branch.

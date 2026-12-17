@@ -205,7 +205,9 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 	case "enter":
 		if r.send.at < len(unsent) {
 			c := r.state.Comments[unsent[r.send.at]]
-			return r.openAtLine(a, c.Path, c.Line)
+			cmd := r.openAtLine(a, c.Path, c.Line)
+			r.wb.from = railSend
+			return cmd
 		}
 	case "y":
 		return copyText(a, r.markdown())
@@ -311,16 +313,17 @@ func copyText(a *App, text string) tea.Cmd {
 	})
 }
 
-// renderSendPane is the send pane: the verdict, the overall comment and the
-// comments waiting to be sent.
+// renderSendPane is the send pane: the verdict and the overall comment as
+// labelled rows, then the comments waiting to be sent.
 func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2]string) []string {
-	room := max(height-2, 1)
-	return a.render(box{title: "send the review", tone: toneAttention, rows: slicePreview(r.sendLines(a, w-4, room), 0, room), keys: keys}, w, state)
-}
-
-func (r *review) sendLines(a *App, width, height int) []string {
 	s := a.styles
-	var lines []string
+	room := max(height-2, 1)
+	inner := max(w-4, 8)
+	unsent := r.unsent()
+	b := box{
+		title: "send", tone: toneAttention, keys: keys,
+		tag: fmt.Sprintf("%d of %s · %s", len(r.selected()), count(len(unsent), "comment"), r.verdict()),
+	}
 	verdict := r.verdict()
 	vs := make([]string, 0, len(verdicts))
 	for _, v := range verdicts {
@@ -330,17 +333,17 @@ func (r *review) sendLines(a *App, width, height int) []string {
 			vs = append(vs, s.muted.Render(" "+string(v)+" "))
 		}
 	}
-	lines = append(lines, "  "+strings.Join(vs, ""), "")
-	body := r.state.Body
-	if body == "" {
-		body = "no overall comment (b to write one)"
+	const labelW = 10
+	label := func(name string) string { return s.muted.Render(cell(name, labelW, false)) }
+	body := s.body.Render(clip(firstLine(r.state.Body), max(min(inner-labelW, proseMax), 1)))
+	if r.state.Body == "" {
+		body = s.muted.Render("no overall comment")
 	}
-	lines = append(lines, s.muted.Render("  "+clip(firstLine(body), min(width-2, proseMax))), "")
-	unsent := r.unsent()
+	rows := []string{label("verdict") + strings.Join(vs, ""), label("overall") + body, ""}
+	header := len(rows)
 	if len(unsent) == 0 {
-		lines = append(lines, s.muted.Render("  no comments waiting to be sent"))
+		rows = append(rows, s.muted.Render("no comments waiting to be sent"))
 	}
-	header := len(lines)
 	cells := make([][]string, 0, len(unsent))
 	for _, idx := range unsent {
 		c := r.state.Comments[idx]
@@ -354,30 +357,25 @@ func (r *review) sendLines(a *App, width, height int) []string {
 		}
 		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), firstLine(c.Body)})
 	}
-	// One space after the box, two between the other columns, as the gaps
-	// columns counts them.
-	widths := columns(cells, width-1, 3, 2)
+	widths := columns(cells, inner-2, 3, 2)
 	for i, row := range cells {
 		style := s.body
+		mark := "  "
 		if i == r.send.at {
-			style = s.cursor
+			style, mark = s.cursor, "▸ "
 		}
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
-		lines = append(lines, a.fillTo(style.Render("  "+row[0]+" "+cell(row[1], widths[1], false)+"  "+where+"  "+clip(row[3], widths[3])), style, width))
+		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
+		rows = append(rows, a.fillTo(style.Render(text), style, inner))
 	}
-	lines = append(lines, "")
 	switch {
 	case r.sending:
-		lines = append(lines, s.muted.Render("  sending"))
+		rows = append(rows, "", s.muted.Render("sending"))
 	case r.sentURL != "":
-		lines = append(lines, s.ok.Render("  sent: "+r.sentURL))
+		rows = append(rows, "", s.ok.Render("sent: "+r.sentURL))
 	}
-	keys := "v verdict · b overall comment · space include or not · d delete · ⏎ go to it · y copy as markdown"
-	if r.target.Pull != nil {
-		keys += " · S send to GitHub"
-	}
-	lines = append(lines, s.muted.Render("  "+keys))
-	return scrollTo(lines, header+r.send.at, height)
+	b.rows = slicePreview(scrollTo(rows, header+r.send.at, room), 0, room)
+	return a.render(b, w, state)
 }
 
 // --- commits
