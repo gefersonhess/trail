@@ -148,7 +148,7 @@ func (a *App) sectionPulls() []store.Pull {
 	return out
 }
 
-var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "esc", "o", "s", "za", "a"}
+var inboxKeys = []string{"j", "k", "down", "up", "gg", "G", "h", "l", "left", "right", "[", "]", "J", "K", "enter", "d", "m", "/", "o", "s", "za", "a"}
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
@@ -206,8 +206,6 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		in.Focus()
 		in.Cursor.SetMode(cursor.CursorStatic)
 		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", input: in}
-	case "esc":
-		in.filter = ""
 	case "enter":
 		if in.cursor < len(pulls) {
 			return a.openPull(pulls[in.cursor]), true
@@ -294,7 +292,8 @@ func (a *App) startReview(target Review) tea.Cmd {
 		})
 	}
 	a.review = newReview(target)
-	a.screen = screenReview
+	a.switchScreen(screenReview)
+	a.entering = false
 	return tea.Batch(closing, a.openReview())
 }
 

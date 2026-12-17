@@ -24,7 +24,7 @@ func TestSettings_WritesTheConfig(t *testing.T) {
 	require.NoError(t, config.Save(path, cfg))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "check every")
 	tm.Send(runes("j"))
 	tm.Send(runes("j"))
@@ -71,7 +71,7 @@ func TestSettings_DiffToggles(t *testing.T) {
 	require.NoError(t, config.Save(path, config.Config{}))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "no hosts yet")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
 	waitForText(t, tm, "categories  j k category")
@@ -104,7 +104,7 @@ func TestSettings_AddsAHost(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "trail", "config.toml")
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "no hosts yet")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.Type("github.example.corp")
@@ -130,7 +130,7 @@ func TestSettings_SignInWithAnEnvironmentVariable(t *testing.T) {
 	require.NoError(t, config.Save(path, cfg))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "sign in: [gh]")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
@@ -155,7 +155,7 @@ func TestSettings_AIInstructions(t *testing.T) {
 	require.NoError(t, config.Save(path, config.Config{}))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "no hosts yet")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
 	waitForText(t, tm, "categories  j k category")
@@ -191,7 +191,7 @@ func TestSettings_AIModelAndThinking(t *testing.T) {
 	require.NoError(t, config.Save(path, config.Config{}))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "no hosts yet")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlH})
 	waitForText(t, tm, "categories  j k category")
@@ -224,7 +224,7 @@ func TestSettings_ValuesLineUp(t *testing.T) {
 		{Name: "plz/cmk"},
 	}}}}
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg})
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "plz/cmk")
 	view := ansi.Strip(quit(t, tm))
 
@@ -267,7 +267,7 @@ func TestSettings_Drafts(t *testing.T) {
 	require.NoError(t, config.Save(path, cfg))
 	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path})
 
-	tm.Send(runes("3"))
+	tm.Send(alt("3"))
 	waitForText(t, tm, "check every")
 	tm.Send(runes("G"))
 	tm.Send(runes("k"))

@@ -62,7 +62,15 @@ func TestApp_Keys(t *testing.T) {
 		{name: "gt twice goes to settings", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t")}, want: "+ add a host"},
 		{name: "gt wraps around", keys: []tea.KeyMsg{runes("g"), runes("t"), runes("g"), runes("t"), runes("g"), runes("t")}, want: "pull requests waiting on you"},
 		{name: "gT goes back to settings", keys: []tea.KeyMsg{runes("g"), runes("T")}, want: "+ add a host"},
-		{name: "a number picks a screen", keys: []tea.KeyMsg{runes("2")}, want: "No review open"},
+		{name: "alt and a number picks a screen", keys: []tea.KeyMsg{alt("2")}, want: "No review open"},
+		{name: "alt+3 opens settings", keys: []tea.KeyMsg{alt("3")}, want: "+ add a host"},
+		{name: "a bare number stays on the screen", keys: []tea.KeyMsg{runes("2")}, want: "pull requests waiting on you", notWant: "No review open"},
+		{name: "esc goes back to the screen before", keys: []tea.KeyMsg{alt("3"), {Type: tea.KeyEsc}, {Type: tea.KeyEsc}}, want: "pull requests waiting on you", notWant: "+ add a host"},
+		{name: "q in a category goes to the categories first", keys: []tea.KeyMsg{alt("3"), runes("q")}, want: "categories  j k category"},
+		{name: "q goes back before it quits", keys: []tea.KeyMsg{alt("2"), alt("3"), runes("q"), runes("q")}, want: "No review open"},
+		{name: "back visits each screen once", keys: []tea.KeyMsg{alt("2"), alt("3"), alt("2"), runes("q"), runes("q"), runes("q")}, want: "pull requests waiting on you"},
+		{name: "the header names the screen", keys: []tea.KeyMsg{alt("3")}, want: "settings  │ + add a host"},
+		{name: "the status line names the box and the global keys", keys: []tea.KeyMsg{alt("3")}, want: "tab box  ? keys"},
 		{name: "? shows the keys", keys: []tea.KeyMsg{runes("?")}, want: "next and previous screen"},
 		{
 			name: "q closes the keys before it quits", keys: []tea.KeyMsg{runes("?"), runes("q")},
@@ -82,7 +90,7 @@ func TestApp_Keys(t *testing.T) {
 			for _, k := range tt.keys {
 				tm.Send(k)
 			}
-			view := quit(t, tm)
+			view := ansi.Strip(quit(t, tm))
 
 			assert.Contains(t, view, tt.want)
 			if tt.notWant != "" {
@@ -138,4 +146,25 @@ func themeNamed(t testing.TB, name string) tui.Theme {
 
 func runes(s string) tea.KeyMsg {
 	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func alt(s string) tea.KeyMsg {
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s), Alt: true}
+}
+
+// TestApp_QuitsAtTheTop checks that q leaves the app only once there is no
+// level or screen left to go back to.
+func TestApp_QuitsAtTheTop(t *testing.T) {
+	t.Parallel()
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test"})
+	waitForText(t, tm, "trail main..feature")
+
+	tm.Send(alt("3"))
+	waitForText(t, tm, "+ add a host")
+	tm.Send(runes("q"))
+	tm.Send(runes("q"))
+	tm.Send(runes("q"))
+
+	view := ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitFor)).View())
+	assert.Contains(t, view, "pull requests waiting on you", "the second q goes back to the inbox, the third quits")
 }

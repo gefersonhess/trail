@@ -198,7 +198,7 @@ func (a *App) View() string {
 	filled := !a.help && a.screen == screenReview && a.review != nil &&
 		a.review.opened != nil && a.review.view == viewWorkbench && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
-	b.WriteString(a.tabBar())
+	b.WriteString(a.header())
 	for i := range height {
 		b.WriteString("\n")
 		if i < len(lines) {
@@ -239,17 +239,19 @@ func (a *App) fill(line string, style lipgloss.Style) string {
 	return line + style.Render(strings.Repeat(" ", pad))
 }
 
-func (a *App) tabBar() string {
+// header names the screens, the active one marked, and where the reviewer
+// is inside it, with a notice or the AI's progress at the right.
+func (a *App) header() string {
 	s := a.styles
 	parts := []string{s.brand.Render(" trail ")}
-	for _, sc := range screens {
+	for i, sc := range screens {
 		style := s.tab
 		if sc == a.screen {
 			style = s.activeTab
 		}
 		name := sc.name()
-		if sc == screenReview && a.review != nil {
-			name = a.review.label()
+		if a.width < narrowBelow {
+			name = fmt.Sprintf("%d", i+1)
 		}
 		parts = append(parts, style.Render(" "+name+" "))
 	}
@@ -262,43 +264,28 @@ func (a *App) tabBar() string {
 			badgeStyle = s.muted
 		}
 	}
-	if badge == "" {
-		return a.fill(left, s.bar)
+	right := ""
+	if badge != "" {
+		right = badgeStyle.Render(" " + clip(badge, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
 	}
-	right := badgeStyle.Render(" " + clip(badge, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
+	if crumbs := a.crumbs(); len(crumbs) > 0 {
+		room := a.width - lipgloss.Width(left) - lipgloss.Width(right) - 4
+		if room -= 3; room > 8 {
+			left += s.bar.Render(" │ " + clipLeft(strings.Join(crumbs, " › "), room) + " ")
+		}
+	}
 	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 {
+	if right == "" || gap < 1 {
 		return a.fill(left, s.bar)
 	}
 	return left + s.bar.Render(strings.Repeat(" ", gap)) + right
 }
 
+// statusLine names the focused box and its keys, and how to move the focus
+// and find the rest of the keys.
 func (a *App) statusLine() string {
 	s := a.styles
-	if name, panes := a.layout(); len(panes) > 1 && !a.help {
-		return a.focusLine(name, panes)
-	}
-	context := a.context()
-	if p := a.keys.pending(); p != "" {
-		context += "  " + p
-	}
-	left := s.bar.Render(" " + context)
-	var keys []string
-	for _, k := range a.statusKeys() {
-		keys = append(keys, s.key.Render(k[0])+s.bar.Render(" "+k[1]))
-	}
-	right := strings.Join(keys, s.bar.Render("  ")) + s.bar.Render(" ")
-	gap := a.width - lipgloss.Width(left) - lipgloss.Width(right)
-	if gap < 1 {
-		return a.fill(left, s.bar)
-	}
-	return left + s.bar.Render(strings.Repeat(" ", gap)) + right
-}
-
-// focusLine names the focused box and its keys, and how to move the focus.
-func (a *App) focusLine(layout string, panes []pane) string {
-	s := a.styles
-	p, _ := a.focusOf(layout, panes)
+	p := a.focusedPane()
 	left := s.bar.Foreground(s.p.Accent).Bold(true).Render(" " + p.name)
 	for _, k := range p.keys {
 		left += s.key.Render("  "+k[0]) + s.bar.Render(" "+k[1])
@@ -306,8 +293,11 @@ func (a *App) focusLine(layout string, panes []pane) string {
 	if pending := a.keys.pending(); pending != "" {
 		left += s.bar.Render("  " + pending)
 	}
-	right := s.key.Render("tab") + s.bar.Render(" next box  ") + s.key.Render("ctrl+hjkl") + s.bar.Render(" move  ") +
-		s.key.Render("gt") + s.bar.Render(" screen  ") + s.key.Render("?") + s.bar.Render(" keys ")
+	var right string
+	for _, k := range globalKeys.edge() {
+		right += s.key.Render(k[0]) + s.bar.Render(" "+k[1]+"  ")
+	}
+	right = strings.TrimSuffix(right, s.bar.Render("  ")) + s.bar.Render(" ")
 	if room := a.width - lipgloss.Width(right) - 2; lipgloss.Width(left) > room {
 		left = ansi.Truncate(left, max(room, 0), "…")
 	}
@@ -318,47 +308,27 @@ func (a *App) focusLine(layout string, panes []pane) string {
 	return left + s.bar.Render(strings.Repeat(" ", gap)) + right
 }
 
-func (a *App) statusKeys() [][2]string {
-	if a.screen == screenReview && a.review != nil && a.review.opened != nil {
-		switch a.review.view {
-		case viewWorkbench:
-			return [][2]string{{"]s", "step"}, {"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"\\", "rail"}, {"-", "back"}, {"?", "keys"}}
+// focusedPane is the box with the focus; a screen of one box names itself.
+func (a *App) focusedPane() pane {
+	if a.help {
+		return pane{name: "keys", keys: [][2]string{{"esc", "close"}}}
+	}
+	if name, panes := a.layout(); len(panes) > 0 {
+		p, _ := a.focusOf(name, panes)
+		return p
+	}
+	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
+		switch r.view {
 		case viewThreads:
-			return [][2]string{{"r", "reply"}, {"x", "resolve"}, {"u", "undo"}, {"f", "filter"}, {"-", "back"}, {"?", "keys"}}
-		case viewSend, viewCommits, viewUnset:
-			return [][2]string{{"⏎", "open"}, {"-", "back"}, {"?", "keys"}}
+			return pane{name: "threads", keys: [][2]string{{"r", "reply"}, {"x", "resolve"}, {"u", "undo"}, {"f", "filter"}}}
+		case viewSend:
+			return pane{name: "send", keys: [][2]string{{"v", "verdict"}, {"b", "comment"}, {"S", "send"}}}
+		case viewCommits:
+			return pane{name: "commits", keys: [][2]string{{"⏎", "review"}, {"V", "range"}, {"a", "all"}}}
+		case viewWorkbench, viewUnset:
 		}
 	}
-	if a.screen == screenInbox && a.opts.Store != nil {
-		return [][2]string{{"⏎", "open"}, {"s", "size"}, {"h l", "section"}, {"d", "done"}, {"m", "mute"}, {"/", "filter"}, {"o", "github"}, {"?", "keys"}}
-	}
-	if a.screen == screenSettings {
-		return [][2]string{{"⏎", "change"}, {"a", "add"}, {"d", "remove"}, {"?", "keys"}}
-	}
-	return [][2]string{{"gt", "next screen"}, {"?", "keys"}, {"q", "quit"}}
-}
-
-func (a *App) context() string {
-	switch a.screen {
-	case screenReview:
-		r := a.review
-		if r == nil {
-			return "review"
-		}
-		ctx := r.label()
-		if r.reopened != "" {
-			ctx += " · " + r.reopened
-		}
-		if r.view == viewWorkbench && r.diffFocused(a) {
-			pv := &r.pv
-			ctx = pv.current().file + fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
-		}
-		return ctx
-	case screenSettings:
-		return "settings"
-	case screenInbox, screenUnset:
-	}
-	return "inbox"
+	return pane{name: a.screen.name()}
 }
 
 func (sc screen) name() string {
@@ -445,18 +415,10 @@ func (a *App) helpLines() []string {
 			{"j k  gg G", "move in the focused box"}, {"⏎  l", "in the categories, open one"}, {"h", "back to the categories"},
 			{"⏎  space", "change the value: cycle or toggle it"},
 			{"a", "add a repository to the host, or a host"}, {"d", "remove the repository, or the host"},
-			{"w  N", "on a repository: what to watch, what notifies you"},
+			{"w  D  N", "on a repository: what to watch, whether drafts are listed, what notifies you"},
 		})
 	}
-	section("everywhere", [][2]string{
-		{"gt  gT", "next and previous screen"},
-		{"tab  shift+tab", "next and previous box"},
-		{"ctrl+h j k l", "the box to the left, below, above, to the right"},
-		{"1  2  3", "inbox, review, settings (outside a review)"},
-		{"?", "show or hide these keys"},
-		{"q", "close this, go back, or quit"},
-		{"ctrl+c", "quit"},
-	})
+	section("everywhere", globalKeys.help())
 	if a.screen == screenReview && a.review != nil {
 		switch a.review.view {
 		case viewWorkbench:
@@ -481,7 +443,7 @@ func (a *App) helpLines() []string {
 				{"\\  < >  =", "hide or show the rail; narrow, widen or fit the sidebar"},
 				{"V  / n N", "select lines; search"}, {"mh  mr", "mark hunk seen, mark path reviewed"},
 				{"cc cb cq cn", "comment: default kind, blocking, question, nit"}, {"ce cd", "edit or delete your comment"},
-				{"⏎  r  x", "open thread on line, reply, resolve"}, {"-", "focus the review rail"},
+				{"⏎  r  x", "open thread on line, reply, resolve"}, {"esc", "cancel the selection, leave this line, then the diff"}, {"-  q", "focus the review rail"},
 			})
 		case viewSend:
 			section("send", [][2]string{
@@ -494,7 +456,7 @@ func (a *App) helpLines() []string {
 				{"⏎", "open the thread at its line; an outdated one at its file"},
 				{"r", "reply: ctrl+s keeps it for the review, ctrl+y posts it now, tab resolves it too"},
 				{"x  u", "resolve or reopen the thread, undo that"}, {"f", "all, open or resolved threads"},
-				{"o", "open the pull request on GitHub"}, {"-", "back to the workbench"},
+				{"o", "open the pull request on GitHub"},
 			})
 		case viewCommits, viewUnset:
 		}

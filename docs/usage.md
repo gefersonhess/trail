@@ -7,16 +7,27 @@ shows the keys of the screen you're on.
 
 ## Moving around
 
-Each screen is made of boxes, and one has the focus: its border is heavy and
-its keys are written in its bottom edge. The status line names it and
-repeats its keys. The same key can mean different things in different boxes.
+The header names the three screens and, after `│`, where you are on the
+current one: `#412 Fix routing › paths › Open → walk`. Each screen is made
+of boxes, and one has the focus: its border is heavy and its keys are written
+in its bottom edge. The status line names it and repeats its keys. The same
+key can mean different things in different boxes
+([ADR 0023](adr/0023-one-navigation-grammar.md)).
 
 | Keys | What they do |
 | --- | --- |
+| `esc` `-` `q` | Back one level: the last part of the header goes. At the top of a screen, back to the screen you came from; `q` with nowhere left quits |
+| `ctrl+c` | Quit from anywhere |
 | `tab` `shift+tab` | Next and previous box |
 | `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` | The box to the left, below, above, to the right |
+| `alt+1` `alt+2` `alt+3` | Inbox, review, settings |
 | `gt` `gT` | Next and previous screen |
-| `1` `2` `3` | Inbox, review, settings (outside a review) |
+| `?` | The keys of the screen you're on |
+
+While a text box or a popup has the keys, `esc` closes it and `q` is a
+letter. `alt+N` needs a terminal that sends Option as Meta (on macOS:
+iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
+`macos-option-as-alt`); `gt` `gT` work everywhere.
 
 Colors keep one meaning: blue is the change itself, yellow is what waits on
 you, violet is only ever the AI, and cyan is why and where.
@@ -181,6 +192,7 @@ repositories changes what the list shows.
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |
 | `/` | Filter by title, repository or author |
+| `esc` | Clear the filter, then the repository, then focus the pull requests |
 | `o` | Open it on GitHub |
 | `s` | Measure it: the line then shows its paths, changed functions and changes no test reaches |
 
@@ -285,7 +297,8 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `e` | Open the file in `$EDITOR` at this line |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Jump to open AI findings in the rail, run an AI review in the background |
-| `-` | Return focus to the review rail |
+| `esc` | Cancel the `V` selection, leave **this line**, then return focus to the rail |
+| `-` `q` | Return focus to the review rail |
 
 Comments are drafts kept in the store until you send them.
 
@@ -325,7 +338,7 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |
 | `o` | The pull request on GitHub |
-| `-` | Back to the workbench |
+| `esc` `-` `q` | Back to the workbench |
 
 ### Send
 
@@ -365,8 +378,8 @@ nothing, keeps the default, and `d` goes back to it. trail always adds the
 answer's format, the review's material and the diff after them, so the
 findings still parse. Questions asked with `i` keep their own prompt.
 
-Below 80 columns one box shows at a time: `⏎` opens a category and `esc` or
-`h` comes back.
+Below 80 columns one box shows at a time: `⏎` opens a category and `esc`,
+`-`, `q` or `h` comes back.
 
 ## Layout
 

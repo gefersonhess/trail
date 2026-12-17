@@ -189,7 +189,7 @@ var settingsPanes = []pane{
 	{name: "categories", row: 0, col: 0, keys: [][2]string{{"j k", "category"}, {"⏎", "open"}}},
 }
 
-var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l", "esc"}
+var settingsKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", " ", "w", "N", "D", "a", "d", "h", "l"}
 
 func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	st := &a.settings
@@ -222,7 +222,6 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	focus, _ := a.focusOf("settings", settingsPanes)
-	narrow := a.width < narrowBelow
 	if focus.name == "categories" {
 		n := len(a.categories())
 		switch cmd {
@@ -266,10 +265,8 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 	case "G":
 		a.setRowCursor(len(rows) - 1)
 		return nil, true
-	case "h", "esc":
-		if narrow || cmd == "h" {
-			a.setFocus("settings", settingsPanes, "categories")
-		}
+	case "h":
+		a.setFocus("settings", settingsPanes, "categories")
 		return nil, true
 	}
 	if at >= len(rows) {

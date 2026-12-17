@@ -51,7 +51,7 @@ var railKeys = []string{
 	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u",
 	"enter", "l", "right", "za", "r", "R", "mr", "gs",
 	"N", "e", "o", "Y", "a", "A", "i", "y", "n", "u", "x",
-	"S", "T", "C", "ctrl+p", "\\", "<", ">", "=", "-",
+	"S", "T", "C", "ctrl+p", "\\", "<", ">", "=",
 	"1", "2", "3", "4", "5", "6", "7", "8", "9",
 }
 
@@ -119,7 +119,7 @@ func (r *review) railPaneKeys() [][2]string {
 
 func (r *review) rightPaneKeys() [][2]string {
 	if r.showsDiff() {
-		return [][2]string{{"]c", "change"}, {"]]", "follow call"}, {"cc", "comment"}, {"t", "side by side"}, {"\\", "rail"}, {"-", "back"}}
+		return [][2]string{{"]c", "change"}, {"]]", "follow call"}, {"cc", "comment"}, {"t", "side by side"}, {"\\", "rail"}, {"esc", "rail"}}
 	}
 	cur := r.currentRailItem()
 	switch cur.kind {
@@ -364,9 +364,6 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return a.resizeSidebar(2)
 	case "=":
 		return a.resizeSidebar(0)
-	case "-":
-		r.focusRail(a)
-		return nil
 	case "za":
 		r.toggleFold(cur)
 		return r.syncPreview(a)

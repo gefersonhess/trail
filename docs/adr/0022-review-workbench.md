@@ -8,6 +8,9 @@
 ## Summary
 [summary]: #summary
 
+> Back keys and the threads, commits and send views are superseded by
+> [ADR 0023](0023-one-navigation-grammar.md).
+
 The review screen becomes one persistent two-pane workbench instead of a resume
 card, an overview, an AI triage screen, a path map, and a path view with its
 own two-box sidebar. A single rail on the left holds `overview`, `needs you`
