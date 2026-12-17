@@ -330,7 +330,7 @@ func TestReview_AskTheAI(t *testing.T) {
 	tm.Send(runes("A"))
 	waitForText(t, tm, "return sum + sum/10")
 	tm.Send(runes("n"))
-	waitForText(t, tm, "all findings triaged")
+	waitForText(t, tm, "── ✗ DISMISSED")
 	tm.Send(runes("u"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("y"))
@@ -544,7 +544,7 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
 	waitForText(t, tm, "▸ 1  Total · 1 change")
-	for range 4 {
+	for range 5 {
 		tm.Send(runes("j"))
 	}
 	tm.Send(runes("z"))
@@ -908,13 +908,13 @@ func TestReview_KeptFindingShowsCommentKind(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("A"))
-	waitForText(t, tm, "ai finding · shop.go:14")
+	waitForText(t, tm, "── ◆ OPEN")
 	tm.Send(runes("y"))
 	waitForText(t, tm, "question comment · shop.go:14")
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "nit comment · shop.go:14")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
-	waitForText(t, tm, "· nit ✓ kept")
+	waitForText(t, tm, "nit ✓ kept · shop.go:14")
 	quit(t, tm)
 }
 
@@ -934,11 +934,11 @@ func TestReview_FindingPreviewTitleHasNoKeys(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("A"))
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	waitForText(t, tm, "y draft · n dismiss · i ask ai")
+	waitForText(t, tm, "y draft · n dismiss · ⏎ open line")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.NotContains(t, view, "y draft comment")
+	assert.Contains(t, view, "┏━ ai  1 open (?1)", "the title names the pane, never its keys")
 }
 
 // An AI finding shows in a box under its line in the path view; tab focuses
@@ -1032,7 +1032,7 @@ func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 
-	for range 4 {
+	for range 5 {
 		tm.Send(runes("j"))
 	}
 	waitForText(t, tm, "sum + sum/10")
@@ -1104,4 +1104,43 @@ func TestReview_ScopeIsAlwaysShown(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The rail's ai row counts the open findings and opens the ai pane: the
+// findings grouped open and triaged over the one under the cursor; y and n
+// triage it there, and only a blocking finding also waits under needs you.
+func TestReview_AIPane(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	agent := func(context.Context, config.AI, string) (string, error) {
+		return `{"overview": "Total adds tax.", "findings": [` +
+			`{"severity": "blocking", "path": "shop.go", "line": 14, "text": "Overflows for big sums."},` +
+			`{"severity": "question", "path": "shop.go", "line": 14, "text": "Should tax round down?"}]}`, nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentClaude}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("a"))
+	waitForAll(t, tm, "2 open (!1 ?1) ┃", "needs you (1)")
+
+	tm.Send(runes("A"))
+	waitForAll(t, tm, "┏━ ai", "── ◆ OPEN", "return sum + sum/10")
+	tm.Send(runes("j"))
+	tm.Send(runes("n"))
+	waitForText(t, tm, "── ✗ DISMISSED")
+	tm.Send(runes("{"))
+	waitForText(t, tm, "▸ ! Overflows for big sums.")
+	tm.Send(runes("}"))
+	waitForText(t, tm, "▸ ? Should tax round down?")
+	tm.Send(runes("u"))
+	waitForText(t, tm, "undid triage")
+	tm.Send(runes("h"))
+	waitForText(t, tm, "review  ⏎ open")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "! Overflows for big sums.", "a blocking finding waits under needs you")
+	assert.NotContains(t, view, "? Should tax round down?  shop.go", "a question doesn't")
 }

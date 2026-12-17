@@ -106,7 +106,7 @@ func TestGraph_TypesAreNotRows(t *testing.T) {
 	})
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 	waitForText(t, tm, "1 path through the change")
-	for range 4 {
+	for range 5 {
 		tm.Send(runes("j"))
 	}
 	tm.Send(runes("z"))

@@ -189,7 +189,7 @@ func (r *review) crumbs(a *App) []string {
 			return append(out, "paths", r.pathName(paths[cur.path]))
 		}
 		return append(out, "paths")
-	case railThreads, railCommits, railSend:
+	case railThreads, railCommits, railSend, railAI:
 		name, _ := r.paneRow(cur.kind)
 		return append(out, "review", name)
 	case railFiles, railFile:

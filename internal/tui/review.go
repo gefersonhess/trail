@@ -66,6 +66,7 @@ type review struct {
 	pv      pathView
 	popup   *popup
 	threads threadList
+	aiPane  aiList
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
 	send         listCursor

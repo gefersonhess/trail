@@ -44,7 +44,7 @@ var widthKeys = keymap{
 
 // paneMap opens the review group's panes and leaves them for the rail.
 var paneMap = join(keymap{
-	{keys: []string{"T", "C", "S"}, label: "T C S", long: "the threads, commits and send panes"},
+	{keys: []string{"T", "C", "S", "A"}, label: "T C S A", long: "the threads, commits, send and ai panes"},
 	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
 }, widthKeys)
 
@@ -106,6 +106,14 @@ var threadsMap = join(keymap{
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve or reopen the thread; undo that"},
 	{keys: []string{"f"}, label: "f", long: "all, open or resolved threads"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
+}, moveKeys, paneMap)
+
+var aiMap = join(keymap{
+	{keys: []string{"y", "n", "u"}, label: "y n u", long: "make the finding your draft comment, dismiss it; undo that"},
+	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "open the finding at its line"},
+	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, kept, dismissed"},
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the finding's code"},
+	{keys: []string{"a", "i"}, label: "a i", long: "run the ai review again; ask the ai"},
 }, moveKeys, paneMap)
 
 var commitsMap = join(keymap{

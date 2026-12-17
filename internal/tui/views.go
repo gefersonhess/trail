@@ -64,6 +64,8 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		commands = sendMap.commands()
 	case list == "commits":
 		commands = commitsMap.commands()
+	case list == "ai":
+		commands = aiMap.commands()
 	default:
 		commands, counts = railMap.commands(), false
 	}
@@ -89,6 +91,8 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 			return r.threadsKey(a, cmd), true
 		case "send":
 			return r.sendKey(a, cmd), true
+		case "ai":
+			return r.aiKey(a, cmd), true
 		}
 		return r.commitsKey(a, cmd), true
 	}
@@ -99,7 +103,7 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 // itself.
 func (r *review) paneKey(a *App, cmd string) (tea.Cmd, bool) {
 	switch cmd {
-	case "T", "C", "S":
+	case "T", "C", "S", "A":
 		if cmd == "S" && r.listPane(a) == "send" {
 			return nil, false
 		}
