@@ -24,7 +24,7 @@ func TestApp_Review(t *testing.T) {
 		Version: "test",
 		Review:  &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
-	waitForText(t, tm, "0 paths through the change")
+	waitForAll(t, tm, "0 paths through the change", "commits                  1")
 
 	view := quit(t, tm)
 
