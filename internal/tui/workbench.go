@@ -1267,6 +1267,15 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 
 	if t, ok := r.threadByID(it.threadID); ok {
 		var rows []string
+		open := "open line"
+		if t.Line == 0 {
+			open = "open file"
+			rows = append(rows,
+				s.warn.Render(clip("⚠ outdated: later commits changed this line", inner)),
+				s.muted.Render(clip("⏎ opens "+t.Path+" at the top · o shows it on GitHub", inner)),
+				s.border.Render(strings.Repeat("─", inner)),
+			)
+		}
 		if t.Path != "" && t.Line > 0 {
 			snippetRoom := min(max(room/3, 4), 8)
 			f := store.Finding{Path: t.Path, Line: t.Line}
@@ -1281,7 +1290,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			tone:  threadTone(t),
 			rows:  rows,
 			keys:  keys,
-			hint:  previewHint,
+			hint:  [][2]string{{"r", "reply"}, {"x", "resolve"}, {"⏎", open}, {"ctrl+d/u", "scroll"}},
 		}, w, state)
 	}
 

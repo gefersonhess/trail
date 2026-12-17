@@ -364,3 +364,19 @@ func TestThreads_NeedsYouReplyAndFailingChecks(t *testing.T) {
 	replies, _ := gh.posted()
 	assert.Equal(t, []string{"/repos/o/shop/pulls/7/comments/21/replies makes sense"}, replies)
 }
+
+// An outdated thread in needs you says so in its preview before ⏎, and the
+// preview names r and x while the rail has the focus.
+func TestThreads_NeedsYouPreviewExplainsOutdated(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{})
+
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "later commits changed this line")
+	view := quit(t, tm)
+
+	assert.Contains(t, view, "reply", "r shows on the preview while the rail has the focus")
+	assert.Contains(t, view, "resolve")
+	assert.Contains(t, view, "open file", "⏎ on an outdated thread opens its file")
+}
