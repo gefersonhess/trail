@@ -110,6 +110,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 - [`docs/usage.md`](docs/usage.md): the app for its users: starting it, signing in, `config.toml`, every screen and its keys
+- [`docs/install-agent.md`](docs/install-agent.md): step-by-step local install for an AI agent: Homebrew, a release archive or source, dependencies, verification
 
 A change to the protocol updates `docs/protocol.md` in the same PR.
 
