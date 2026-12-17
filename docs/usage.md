@@ -418,7 +418,10 @@ or a run of them reopens the review on that range, and the header names it
 ### Send
 
 `S`, or `send` in the rail, shows the review to send in the right box: the
-verdict and the overall comment as labelled rows, then your draft comments.
+verdict and the overall comment, each under a ruled header, then your
+draft comments by kind: `── ! BLOCKING`, `── ? QUESTIONS`, `── · NITS`
+(nits and notes) and `── ↩ REPLIES`, each only when it has any. `}` `{`
+jump between the kinds.
 Its top edge counts the comments that go and names the verdict
 (`send  2 of 3 comments · approve`). Once GitHub has it, the header says
 `sent · approve · 2 comments` and the rail's count drops.
@@ -426,6 +429,7 @@ Its top edge counts the comments that go and names the verdict
 | Keys | What they do |
 | --- | --- |
 | `j` `k` `gg` `G` | Move through the comments |
+| `}` `{` | The first comment of the next or previous kind |
 | `v` | Cycle the verdict: comment, approve, request changes, draft |
 | `b` | Write the overall comment |
 | `space` | Include the comment or leave it out |

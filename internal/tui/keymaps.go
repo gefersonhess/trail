@@ -130,6 +130,7 @@ var sendMap = join(keymap{
 	{keys: []string{" ", "s"}, label: "space", long: "include the comment or leave it out"},
 	{keys: []string{"d"}, label: "d", long: "delete the comment"},
 	{keys: []string{"enter"}, label: "⏎", long: "go to the comment's line"},
+	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous kind: blocking, questions, nits, replies"},
 	{keys: []string{"y"}, label: "y", long: "copy the review as markdown"},
 	{keys: []string{"S"}, label: "S", long: "send it to GitHub as one review"},
 	{keys: []string{"T", "C"}, label: "T C", long: "the threads and commits panes"},

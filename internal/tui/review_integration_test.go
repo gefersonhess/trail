@@ -710,7 +710,6 @@ func TestReview_SendPaneEnterOpensTheLineAndEscComesBack(t *testing.T) {
 	tm.Send(runes("S"))
 	waitForText(t, tm, "2 of 2 comments")
 
-	tm.Send(runes("j"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
@@ -1201,4 +1200,42 @@ func TestReview_CommitsPaneGroups(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The send pane sets the verdict, the overall comment and each kind of draft
+// apart, blocking first, and } and { jump between the kinds.
+func TestReview_SendPaneSections(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.SaveReviewState(context.Background(), store.LocalKey(repo, "main", "feature"), store.ReviewState{Comments: []store.Comment{
+		{ID: "a", Kind: store.KindNit, Path: "shop.go", Side: store.SideHead, Line: 9, Body: "rename"},
+		{ID: "b", Kind: store.KindQuestion, Path: "shop.go", Side: store.SideHead, Line: 14, Body: "round down?"},
+		{ID: "c", Kind: store.KindBlocking, Path: "shop.go", Side: store.SideHead, Line: 14, Body: "overflow"},
+	}}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("S"))
+	waitForText(t, tm, "── ! BLOCKING")
+	tm.Send(runes("}"))
+	waitForText(t, tm, "▸ ☑ question")
+	tm.Send(runes("}"))
+	waitForText(t, tm, "▸ ☑ nit")
+	tm.Send(runes("{"))
+	waitForText(t, tm, "▸ ☑ question")
+	view := ansi.Strip(quit(t, tm))
+
+	order := []string{"── ◉ VERDICT", "── ≡ OVERALL", "── ! BLOCKING", "── ? QUESTIONS", "── · NITS"}
+	last := -1
+	for _, w := range order {
+		at := strings.Index(view, w)
+		assert.Greater(t, at, last, w)
+		last = at
+	}
+	assert.NotContains(t, view, "REPLIES", "no section without comments")
 }

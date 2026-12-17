@@ -151,15 +151,35 @@ func firstLine(s string) string {
 
 var verdicts = []store.Verdict{store.VerdictComment, store.VerdictApprove, store.VerdictRequestChanges, store.VerdictDraft}
 
+// unsent are the comments not sent yet, as indices into the state's
+// comments: blocking, questions, nits and notes, then replies.
 func (r *review) unsent() []int {
-	var out []int
+	out := []int{}
 	for i, c := range r.state.Comments {
 		if !c.Sent {
 			out = append(out, i)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b int) int {
+		return r.sendGroup(r.state.Comments[a]) - r.sendGroup(r.state.Comments[b])
+	})
 	return out
 }
+
+// sendGroup is the send pane's section a comment sits in.
+func (r *review) sendGroup(c store.Comment) int {
+	switch {
+	case c.ReplyTo != "":
+		return 3
+	case c.Kind == store.KindBlocking:
+		return 0
+	case c.Kind == store.KindQuestion:
+		return 1
+	}
+	return 2
+}
+
+var sendSections = [4][2]string{{"!", "blocking"}, {"?", "questions"}, {"·", "nits"}, {"↩", "replies"}}
 
 func (r *review) verdict() store.Verdict {
 	if r.state.Verdict == store.VerdictNone {
@@ -179,6 +199,9 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		r.send.at = 0
 	case "G":
 		r.send.at = max(len(unsent)-1, 0)
+	case "}", "{":
+		group := func(i int) int { return r.sendGroup(r.state.Comments[unsent[i]]) }
+		r.send.at = jumpGroup(groupStarts(len(unsent), group), r.send.at, cmd == "}")
 	case "v":
 		i := slices.Index(verdicts, r.verdict())
 		r.state.Verdict = verdicts[(i+1)%len(verdicts)]
@@ -329,16 +352,16 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 			vs = append(vs, s.muted.Render(" "+string(v)+" "))
 		}
 	}
-	const labelW = 10
-	label := func(name string) string { return s.muted.Render(cell(name, labelW, false)) }
-	body := s.body.Render(clip(firstLine(r.state.Body), max(min(inner-labelW, proseMax), 1)))
+	body := s.body.Render(clip(firstLine(r.state.Body), max(min(inner-2, proseMax), 1)))
 	if r.state.Body == "" {
 		body = s.muted.Render("no overall comment")
 	}
-	rows := []string{label("verdict") + strings.Join(vs, ""), label("overall") + body, ""}
-	header := len(rows)
+	rows := []string{
+		sectionHeader(s, "◉", "verdict", "", inner), "  " + strings.Join(vs, ""), "",
+		sectionHeader(s, "≡", "overall", "", inner), "  " + body,
+	}
 	if len(unsent) == 0 {
-		rows = append(rows, s.muted.Render("no comments waiting to be sent"))
+		rows = append(rows, "", s.muted.Render("no comments waiting to be sent"))
 	}
 	cells := make([][]string, 0, len(unsent))
 	for _, idx := range unsent {
@@ -354,7 +377,21 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), firstLine(c.Body)})
 	}
 	widths := columns(cells, inner-2, 3, 2)
+	cursorRow := 0
 	for i, row := range cells {
+		g := r.sendGroup(r.state.Comments[unsent[i]])
+		if i == 0 || g != r.sendGroup(r.state.Comments[unsent[i-1]]) {
+			n := 0
+			for _, idx := range unsent[i:] {
+				if r.sendGroup(r.state.Comments[idx]) == g {
+					n++
+				}
+			}
+			rows = append(rows, "", sectionHeader(s, sendSections[g][0], sendSections[g][1], strconv.Itoa(n), inner))
+		}
+		if i == r.send.at {
+			cursorRow = len(rows)
+		}
 		style := s.body
 		mark := "  "
 		if i == r.send.at {
@@ -370,7 +407,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	case r.sentURL != "":
 		rows = append(rows, "", s.ok.Render("sent: "+r.sentURL))
 	}
-	b.rows = slicePreview(scrollTo(rows, header+r.send.at, room), 0, room)
+	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
 }
 
