@@ -673,7 +673,7 @@ func (r *review) railOut(cur railItem) {
 }
 
 func (r *review) visiblePathIndices() []int {
-	var out []int
+	out := []int{}
 	for i, p := range r.pathList() {
 		if r.sinceOnly && !r.pathSince(p) {
 			continue
