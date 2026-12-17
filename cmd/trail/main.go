@@ -43,6 +43,7 @@ const usage = `usage: trail [base..head | #number | pull request URL]
   trail '#123'          review pull request 123 of this repository's origin
   trail https://github.example.com/owner/repo/pull/123
   trail watch ...       follow pull requests in the background: trail watch help
+  trail --version       print the version
 
 Settings live in $XDG_CONFIG_HOME/trail/config.toml. Environment:
 TRAIL_THEME (solarized-dark, solarized-light, night, terminal) overrides the
@@ -58,6 +59,12 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v") {
+		if _, err := fmt.Fprintf(os.Stdout, "trail %s\n", buildVersion()); err != nil {
+			return exitFailed
+		}
+		return exitOK
+	}
 	if len(args) > 0 && args[0] == "watch" {
 		log, logFile, err := openLog(os.Getenv("TRAIL_LOG"))
 		if err != nil {
@@ -296,7 +303,13 @@ func closeLog(f *os.File) {
 	}
 }
 
+// version is set by a release build: -ldflags "-X main.version=v1.2.3".
+var version string
+
 func buildVersion() string {
+	if version != "" {
+		return version
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"
