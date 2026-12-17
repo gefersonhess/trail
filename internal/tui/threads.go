@@ -38,7 +38,7 @@ type threadList struct {
 	top    int
 }
 
-var threadKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "-", "esc", "q",
+var threadKeys = []string{"j", "k", "down", "up", "gg", "G", "enter",
 	"r", "x", "u", "f", "o", "ctrl+d", "ctrl+u"}
 
 var threadBoxKeys = [][2]string{{"r", "reply"}, {"x", "resolve or reopen"}, {"ctrl+d ctrl+u", "scroll"}}
@@ -198,7 +198,7 @@ func (r *review) threadsLines(a *App, height int) []string {
 	lines = append(lines, a.besideOrStacked(w, listBox, talkBox)...)
 	return append(lines, "", "  "+keyHints(s, [][2]string{
 		{"j k", "move"}, {"⏎", "open at its line"}, {"r", "reply"}, {"x", "resolve or reopen"}, {"u", "undo"},
-		{"f", "filter"}, {"ctrl+d ctrl+u", "scroll"}, {"o", "GitHub"}, {"-", "back"},
+		{"f", "filter"}, {"ctrl+d ctrl+u", "scroll"}, {"o", "GitHub"}, {"esc", "back"},
 	}, " · "))
 }
 

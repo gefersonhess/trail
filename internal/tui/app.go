@@ -105,6 +105,9 @@ type App struct {
 	// next switches screens.
 	gHeld    bool
 	entering bool
+	// history is the screens left for another, the last one most recent,
+	// for back to return to.
+	history []screen
 
 	mu     sync.Mutex
 	closed bool
@@ -281,6 +284,14 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		return a.entered()
 	}
 	if !a.typing() {
+		if sc, ok := altScreens[k]; ok {
+			a.keys.reset()
+			a.switchScreen(sc)
+			return a.entered()
+		}
+		if isBack(k) && a.keys.pending() == "" {
+			return a.back(k)
+		}
 		if name, panes := a.layout(); a.moveFocus(name, panes, k) {
 			a.keys.reset()
 			if a.screen == screenReview && a.review != nil && name == "workbench" {
@@ -312,25 +323,26 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 			return cmd
 		}
 	}
-	switch k {
-	case "q":
-		return tea.Quit
-	case "?":
+	if k == "?" {
 		a.help = true
-	case "1":
-		a.switchScreen(screenInbox)
-	case "2":
-		a.switchScreen(screenReview)
-	case "3":
-		a.switchScreen(screenSettings)
 	}
-	return a.entered()
+	return nil
 }
 
-// switchScreen shows sc, remembering where it came from for entered.
+// altScreens are the keys that pick a screen from anywhere. Bare digits
+// belong to the screen: its sidebar's items, or a count.
+var altScreens = map[string]screen{
+	"alt+1": screenInbox,
+	"alt+2": screenReview,
+	"alt+3": screenSettings,
+}
+
+// switchScreen shows sc, remembering where it came from for back and
+// entered.
 func (a *App) switchScreen(sc screen) {
 	if sc != a.screen {
 		a.entering = true
+		a.remember(a.screen, sc)
 	}
 	a.screen = sc
 }

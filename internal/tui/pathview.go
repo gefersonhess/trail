@@ -424,7 +424,7 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 
 var pathKeys = []string{
 	"j", "k", "down", "up", "gg", "G", "ctrl+d", "ctrl+u", "{", "}", "]s", "[s", "]c", "[c", "]h", "[h", "]t", "[t",
-	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "-", "/", "n", "N", "V", "esc",
+	"]]", "[[", "K", "gd", "e", "cc", "cb", "cq", "cn", "ce", "cd", "mh", "mr", "t", "o", "/", "n", "N", "V",
 	"r", "x", "T", "S", "C", "A", "a", "i", "ctrl+p", "enter", "y", "d", "\\", "<", ">", "=",
 }
 
@@ -530,16 +530,12 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		pv.trim = !pv.trim
 		pv.firstChange(a, r)
 		pv.clamp(a)
-	case "-":
-		r.focusRail(a)
 	case "V":
 		if pv.visual >= 0 {
 			pv.visual = -1
 		} else {
 			pv.visual = pv.cursor
 		}
-	case "esc":
-		pv.visual = -1
 	case "/":
 		r.openSearch()
 	case "n", "N":

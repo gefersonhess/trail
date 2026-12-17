@@ -32,7 +32,7 @@ type commitList struct {
 	marking bool
 }
 
-var listKeys = []string{"j", "k", "down", "up", "gg", "G", "enter", "-", "esc", "q"}
+var listKeys = []string{"j", "k", "down", "up", "gg", "G", "enter"}
 
 // key routes a key to the popup or the current view. It reports false for
 // keys the review leaves to the app.
@@ -68,13 +68,6 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if cmd == "" {
-		return nil, false
-	}
-	if r.view != viewWorkbench && (cmd == "-" || cmd == "esc" || cmd == "q") {
-		r.view = viewWorkbench
-		return nil, true
-	}
-	if r.view == viewWorkbench && !inDiff && cmd == "q" {
 		return nil, false
 	}
 	switch r.view {
@@ -436,6 +429,6 @@ func (r *review) commitsLines(a *App, height int) []string {
 		text := "  " + c.Short + "  " + cell(c.Author, authorW, false) + "  " + c.Subject
 		lines = append(lines, a.fill(style.Render(clip(text, a.width)), style))
 	}
-	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · - back"))
+	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · esc back"))
 	return scrollTo(lines, header+r.cl.at, height)
 }
