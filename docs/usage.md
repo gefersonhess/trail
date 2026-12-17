@@ -321,13 +321,15 @@ while an answer finishes in the background.
 ### Review threads
 
 `T`, or `threads` in the rail, lists the pull request's threads in the right
-box, open ones first, then resolved, each
+box, its top edge counting the open and resolved ones and naming the filter.
+Open threads come first, then resolved, each
 with its first author and how many comments it has; an outdated thread says
 `outdated`, and `✎` marks one with your reply not sent
-yet. Beside the list, the thread under the cursor: its line of code, every
-comment with its kind (`question`, `nit`, `blocking`) and your unsent
+yet. Under a rule naming it, the thread under the cursor: its line of code,
+every comment with its kind (`question`, `nit`, `blocking`) and your unsent
 replies. With the rail showing, or on a narrow window, the list sits above
-the conversation; `\` hides the rail and puts them side by side.
+the conversation in the same box; `\` hides the rail and puts them side by
+side.
 
 The pull request's description, comments and the AI's text render as
 GitHub-flavoured markdown: headings, lists and task lists, code, quotes and
@@ -342,7 +344,7 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | --- | --- |
 | `j` `k` `gg` `G` | Move |
 | `ctrl+d` `ctrl+u` | Scroll the conversation |
-| `⏎` | Open the thread at its line; an outdated one opens its file |
+| `⏎` | Open the thread at its line; an outdated one opens its file. `esc` in the diff comes back here |
 | `r` | Reply |
 | `x` `u` | Resolve or reopen at once, undo that |
 | `f` | All, open or resolved threads |

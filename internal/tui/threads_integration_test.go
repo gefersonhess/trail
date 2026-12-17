@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -141,6 +142,44 @@ func TestThreads_GroupsAndShowsTheConversation(t *testing.T) {
 	assert.Contains(t, view, "outdated")
 }
 
+func TestThreads_OneBoxBesideTheRail(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "┏━ threads  2 open · 1 resolved", "the list and the conversation are one focused box")
+	assert.Contains(t, view, "─ shop.go:14 · open ─", "a rule names the thread above its conversation")
+	assert.Contains(t, view, "#7 Tax › review › threads")
+	assert.Contains(t, view, "⏎ open line · r reply · x resolve · f filter · esc rail")
+}
+
+func TestThreads_EnterOpensTheLineAndEscComesBack(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, " threads  ⏎ open line")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "─ shop.go:14 · open ─", "the same thread is selected")
+}
+
+func TestThreads_NarrowShowsThePaneAlone(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+	tm.Send(tea.WindowSizeMsg{Width: 70, Height: 40})
+	waitForText(t, tm, "┏━ threads")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "┏━ review")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "┏━ threads", "one box at a time")
+}
+
 func TestThreads_ReplyAndResolve(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -218,7 +257,7 @@ func TestThreads_Filter(t *testing.T) {
 	tm, _ := runThreads(t)
 
 	tm.Send(runes("f"))
-	waitForText(t, tm, "showing open")
+	waitForText(t, tm, "2 open · 1 resolved · open")
 	view := quit(t, tm)
 
 	assert.NotContains(t, view, "resolved (1)")
