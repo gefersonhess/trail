@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -1041,14 +1042,12 @@ func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "1/2 seen")
+	assert.Eventually(t, func() bool {
+		st, err := db.ReviewState(context.Background(), key)
+		return err == nil && len(st.Seen) > 0
+	}, waitFor, 20*time.Millisecond, "entering the diff marks visible hunks seen")
 	tm.Send(runes("\\"))
-	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
-		return !strings.Contains(ansi.Strip(string(out)), "paths (1)")
-	}, teatest.WithDuration(waitFor))
 	view := ansi.Strip(quit(t, tm))
 
 	assert.NotContains(t, view, "paths (1)", "\\ hides the review rail")
-	st, err = db.ReviewState(context.Background(), key)
-	require.NoError(t, err)
-	assert.NotEmpty(t, st.Seen, "entering the diff marks visible hunks seen")
 }
