@@ -51,12 +51,13 @@ func nextSection(starts []int, top int) int {
 
 // prevSection is the last start before top, or 0 when none is.
 func prevSection(starts []int, top int) int {
-	for i := len(starts) - 1; i >= 0; i-- {
-		if starts[i] < top {
-			return starts[i]
+	prev := 0
+	for _, at := range starts {
+		if at < top {
+			prev = at
 		}
 	}
-	return 0
+	return prev
 }
 
 func lastOf(starts []int) int {
@@ -64,4 +65,31 @@ func lastOf(starts []int) int {
 		return 0
 	}
 	return starts[len(starts)-1]
+}
+
+// groupStarts are the indices where a list's group changes, for } and { in
+// a list pane.
+func groupStarts(n int, groupOf func(i int) int) []int {
+	starts := []int{}
+	for i := range n {
+		if i == 0 || groupOf(i) != groupOf(i-1) {
+			starts = append(starts, i)
+		}
+	}
+	return starts
+}
+
+// jumpGroup is the first item of the group after at's, or of the one before
+// it; at when there is none.
+func jumpGroup(starts []int, at int, forward bool) int {
+	if forward {
+		return nextSection(starts, at)
+	}
+	cur := 0
+	for _, st := range starts {
+		if st <= at {
+			cur = st
+		}
+	}
+	return prevSection(starts, cur)
 }

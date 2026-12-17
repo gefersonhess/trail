@@ -363,11 +363,13 @@ The **ai** pane lists the AI's overview and its findings grouped under
 ### Review threads
 
 `T`, or `threads` in the rail, lists the pull request's threads in the right
-box, its top edge counting the open and resolved ones and naming the filter.
-Open threads come first, then resolved, each
-with its first author and how many comments it has; an outdated thread says
-`outdated`, and `✎` marks one with your reply not sent
-yet. Under a rule naming it, the thread under the cursor: its line of code,
+box, its top edge counting the open, outdated and resolved ones and naming
+the filter. It starts on the threads still open: `── ● OPEN` for those on
+current code, then `── ◌ OUTDATED` for those whose line later commits
+changed. `f` shows only the outdated, only the resolved (`── ✓ RESOLVED`),
+or all of them, and `}` `{` jump between the groups. Each thread shows its
+first author and how many comments it has; `✎` marks one with your reply
+not sent yet. Under a rule naming it, the thread under the cursor: its line of code,
 every comment with its kind (`question`, `nit`, `blocking`) and your unsent
 replies. With the rail showing, or on a narrow window, the list sits above
 the conversation in the same box; `\` hides the rail and puts them side by
@@ -389,7 +391,8 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `⏎` | Open the thread at its line; an outdated one opens its file, and one whose file was deleted or moved says so and leaves `o` to show it on GitHub. `esc` in the diff comes back here |
 | `r` | Reply |
 | `x` `u` | Resolve or reopen at once, undo that |
-| `f` | All, open or resolved threads |
+| `f` | Open, outdated, resolved or all threads |
+| `}` `{` | The first thread of the next or previous group |
 | `o` | The pull request on GitHub |
 | `esc` `-` `q` `h` | Back to the rail |
 

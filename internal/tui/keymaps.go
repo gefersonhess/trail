@@ -104,7 +104,8 @@ var threadsMap = join(keymap{
 	{keys: []string{"enter"}, label: "⏎", long: "open the thread at its line; an outdated one at its file"},
 	{keys: []string{"r"}, label: "r", long: "reply: ctrl+s keeps it for the review, ctrl+y posts it now"},
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve or reopen the thread; undo that"},
-	{keys: []string{"f"}, label: "f", long: "all, open or resolved threads"},
+	{keys: []string{"f"}, label: "f", long: "open, outdated, resolved or all threads"},
+	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, outdated, resolved"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
 }, moveKeys, paneMap)
 

@@ -105,7 +105,7 @@ func runThreads(t *testing.T) (*teatest.TestModel, *fakeGitHub) {
 	t.Helper()
 	tm, gh := runPull(t, &fakeGitHub{})
 	tm.Send(runes("T"))
-	waitForText(t, tm, "open · 1 resolved")
+	waitForText(t, tm, "1 resolved · open")
 	return tm, gh
 }
 
@@ -126,20 +126,33 @@ func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
 	return tm, gh
 }
 
+// The pane opens on the threads still open, current ones apart from the
+// outdated, each group under a header of its own.
 func TestThreads_GroupsAndShowsTheConversation(t *testing.T) {
 	t.Parallel()
 	tm, _ := runThreads(t)
 
-	view := quit(t, tm)
+	view := ansi.Strip(quit(t, tm))
 
-	open, resolved := strings.Index(view, "open (2)"), strings.Index(view, "resolved (1)")
+	open, outdated := strings.Index(view, "── ● OPEN"), strings.Index(view, "── ◌ OUTDATED")
 	require.NotEqual(t, -1, open, view)
-	require.NotEqual(t, -1, resolved, view)
-	assert.Less(t, open, resolved, "open threads come first")
-	assert.Less(t, strings.Index(view, "shop.go:14"), resolved)
+	require.NotEqual(t, -1, outdated, view)
+	assert.Less(t, open, outdated, "current threads come first")
+	assert.NotContains(t, view, "RESOLVED", "the pane starts on the open threads")
 	assert.Contains(t, view, "does the tax round down?", "the first open thread's conversation shows")
 	assert.Contains(t, view, "yes, on purpose")
-	assert.Contains(t, view, "outdated")
+}
+
+// } and { jump between the groups.
+func TestThreads_JumpsBetweenGroups(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	tm.Send(runes("}"))
+	waitForText(t, tm, "old.go · open · outdated")
+	tm.Send(runes("{"))
+	waitForText(t, tm, "shop.go:14 · open ─")
+	quit(t, tm)
 }
 
 func TestThreads_OneBoxBesideTheRail(t *testing.T) {
@@ -148,10 +161,10 @@ func TestThreads_OneBoxBesideTheRail(t *testing.T) {
 
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Contains(t, view, "┏━ threads  2 open · 1 resolved", "the list and the conversation are one focused box")
+	assert.Contains(t, view, "┏━ threads  1 open · 1 outdated · 1 resolved · open", "the list and the conversation are one focused box")
 	assert.Contains(t, view, "─ shop.go:14 · open ─", "a rule names the thread above its conversation")
 	assert.Contains(t, view, "#7 Tax › review › threads")
-	assert.Contains(t, view, "⏎ open line · r reply · x resolve · f filter · esc rail")
+	assert.Contains(t, view, "⏎ open line · r reply · x resolve · f filter · } { group · esc rail")
 }
 
 func TestThreads_EnterOpensTheLineAndEscComesBack(t *testing.T) {
@@ -248,9 +261,15 @@ func TestThreads_ReplyAndResolve(t *testing.T) {
 	}
 }
 
+// With every thread shown, the cursor follows a resolved thread into its
+// group.
 func TestThreads_CursorFollowsAResolvedThread(t *testing.T) {
 	t.Parallel()
 	tm, _ := runThreads(t)
+	for range 3 {
+		tm.Send(runes("f"))
+	}
+	waitForText(t, tm, "· all ━")
 
 	tm.Send(runes("x"))
 	waitForText(t, tm, "resolved the thread on shop.go:14")
@@ -270,19 +289,44 @@ func TestThreads_UndoResolve(t *testing.T) {
 
 	_, resolves := gh.posted()
 	assert.Equal(t, []string{"resolve T2", "reopen T2"}, resolves)
-	assert.Contains(t, view, "2 open · 1 resolved")
+	assert.Contains(t, view, "1 open · 1 outdated · 1 resolved")
 }
 
+// f goes from the open threads to the outdated ones, the resolved ones and
+// all of them.
 func TestThreads_Filter(t *testing.T) {
 	t.Parallel()
-	tm, _ := runThreads(t)
-
-	tm.Send(runes("f"))
-	waitForText(t, tm, "2 open · 1 resolved · open")
-	view := quit(t, tm)
-
-	assert.NotContains(t, view, "resolved (1)")
-	assert.Contains(t, view, "open (2)")
+	tests := []struct {
+		name    string
+		presses int
+		filter  string
+		shown   []string
+		hidden  []string
+	}{
+		{name: "open", presses: 0, filter: "· open ━", shown: []string{"── ● OPEN", "── ◌ OUTDATED"}, hidden: []string{"RESOLVED"}},
+		{name: "outdated", presses: 1, filter: "· outdated ━", shown: []string{"── ◌ OUTDATED"}, hidden: []string{"── ● OPEN", "RESOLVED"}},
+		{name: "resolved", presses: 2, filter: "· resolved ━", shown: []string{"── ✓ RESOLVED"}, hidden: []string{"── ● OPEN", "OUTDATED"}},
+		{name: "all", presses: 3, filter: "· all ━", shown: []string{"── ● OPEN", "── ◌ OUTDATED", "── ✓ RESOLVED"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm, _ := runThreads(t)
+			for range tt.presses {
+				tm.Send(runes("f"))
+			}
+			if tt.presses > 0 {
+				waitForText(t, tm, tt.filter)
+			}
+			view := ansi.Strip(quit(t, tm))
+			for _, w := range tt.shown {
+				assert.Contains(t, view, w)
+			}
+			for _, w := range tt.hidden {
+				assert.NotContains(t, view, w)
+			}
+		})
+	}
 }
 
 func TestThreads_OpensAnOutdatedThreadAtItsFile(t *testing.T) {

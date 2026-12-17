@@ -119,22 +119,7 @@ func (r *review) groupJump(fs []store.Finding, at int, forward bool) int {
 	if at >= len(fs) {
 		return at
 	}
-	starts := []int{}
-	for i := range fs {
-		if i == 0 || group(i) != group(i-1) {
-			starts = append(starts, i)
-		}
-	}
-	if forward {
-		return nextSection(starts, at)
-	}
-	cur := 0
-	for _, st := range starts {
-		if st <= at {
-			cur = st
-		}
-	}
-	return prevSection(starts, cur)
+	return jumpGroup(groupStarts(len(fs), group), at, forward)
 }
 
 // followFinding keeps the cursor on a finding that moved to another group.
