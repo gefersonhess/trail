@@ -78,3 +78,37 @@ func TestWorkbench_HFoldsThePath(t *testing.T) {
 
 	assert.NotContains(t, view, "changed types: Server")
 }
+
+// ctrl+d and ctrl+u scroll the preview from the rail, so the preview says
+// so; a diff beside the rail doesn't scroll with them, so it doesn't.
+func TestWorkbench_PreviewNamesItsScrollKeys(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		keys    []tea.KeyMsg
+		waitFor string
+		want    bool
+	}{
+		{name: "the overview", want: true},
+		{name: "a diff", keys: []tea.KeyMsg{runes("G")}, waitFor: "step ", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm := runTypeReview(t)
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			if tt.waitFor != "" {
+				waitForText(t, tm, tt.waitFor)
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			if tt.want {
+				assert.Contains(t, view, "╰─ ctrl+d/u scroll ─")
+			} else {
+				assert.NotContains(t, view, "ctrl+d/u scroll")
+			}
+		})
+	}
+}

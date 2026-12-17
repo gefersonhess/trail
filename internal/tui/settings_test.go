@@ -298,6 +298,8 @@ func TestSettings_NumberedCategories(t *testing.T) {
 		{name: "] goes to the next category", keys: []tea.KeyMsg{runes("]")}, want: []string{"▸ 2 appearance"}},
 		{name: "[ wraps to the last", keys: []tea.KeyMsg{runes("[")}, want: []string{"▸ 4 ai"}},
 		{name: "the header names a repository row", keys: []tea.KeyMsg{runes("G"), runes("k")}, want: []string{"│ github.acme.internal › accounts/api"}},
+		{name: "the categories name [ ] while a category has the focus", want: []string{"╰─ [ ] category ─"}},
+		{name: "and their own keys once they have it", keys: []tea.KeyMsg{runes("h")}, want: []string{"┗━ j k category"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

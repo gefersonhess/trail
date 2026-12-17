@@ -50,6 +50,9 @@ type box struct {
 	exact bool
 	// keys are what the box answers when focused, drawn in its bottom edge.
 	keys [][2]string
+	// hint takes the keys' place in the bottom edge while another box has
+	// the focus: the keys that still move this one from there.
+	hint [][2]string
 }
 
 type boxState int
@@ -113,9 +116,13 @@ func (a *App) render(b box, w int, state boxState) []string {
 		}
 	}
 	bottom := edge.Render(e[2])
-	if state == boxFocused && len(b.keys) > 0 {
+	edgeKeys := b.keys
+	if state != boxFocused {
+		edgeKeys = b.hint
+	}
+	if (state == boxFocused || state == boxDimmed) && len(edgeKeys) > 0 {
 		bottom += edge.Render(e[4] + " ")
-		keys := keyHints(s, b.keys, " · ")
+		keys := keyHints(s, edgeKeys, " · ")
 		bottom += ansi.Truncate(keys, w-6, "…") + edge.Render(" ")
 	}
 	bottom += edge.Render(strings.Repeat(e[4], max(w-lipgloss.Width(bottom)-1, 0)) + e[3])
