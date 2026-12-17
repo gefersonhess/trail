@@ -46,23 +46,21 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	}
 	var commands []string
 	counts := true
+	inDiff := false
 	switch r.view {
-	case viewOverview:
-		commands, counts = overviewKeys, false
-	case viewPath:
-		commands = pathKeys
+	case viewWorkbench:
+		inDiff = r.diffFocused(a)
+		if inDiff {
+			commands = pathKeys
+		} else {
+			commands, counts = railKeys, false
+		}
 	case viewThreads:
 		commands = threadKeys
 	case viewSend:
 		commands = append(slices.Clone(listKeys), "v", "b", "s", " ", "d", "S", "y")
 	case viewCommits:
 		commands = append(slices.Clone(listKeys), "V", "a")
-	case viewMap:
-		commands = listKeys
-	case viewResume:
-		commands, counts = resumeKeys, false
-	case viewAI:
-		commands, counts = aiKeys, false
 	case viewUnset:
 	}
 	cmd, n, done := a.keys.feed(k, commands, counts)
@@ -72,45 +70,28 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if cmd == "" {
 		return nil, false
 	}
-	if r.view == viewAI && (cmd == "-" || cmd == "esc" || cmd == "q") {
-		if r.ai.returnView != viewUnset && r.ai.returnView != viewAI {
-			r.view = r.ai.returnView
-		} else {
-			r.view = viewOverview
-		}
+	if r.view != viewWorkbench && (cmd == "-" || cmd == "esc" || cmd == "q") {
+		r.view = viewWorkbench
 		return nil, true
 	}
-	if r.view != viewOverview && (cmd == "-" || cmd == "esc" || cmd == "q") && r.view != viewPath {
-		r.view = viewOverview
-		return nil, true
-	}
-	if r.view == viewResume && cmd == "q" {
-		r.view = viewOverview
-		return nil, true
-	}
-	if r.view == viewOverview && cmd == "q" {
+	if r.view == viewWorkbench && !inDiff && cmd == "q" {
 		return nil, false
 	}
 	switch r.view {
-	case viewOverview:
-		return r.overviewKey(a, cmd), true
-	case viewPath:
-		if cmd, ok := r.pathFocusKey(a, cmd); ok {
-			return cmd, true
+	case viewWorkbench:
+		if inDiff {
+			if cmd, ok := r.pathFocusKey(a, cmd); ok {
+				return cmd, true
+			}
+			return r.pathKey(a, cmd, n), true
 		}
-		return r.pathKey(a, cmd, n), true
+		return r.workbenchKey(a, cmd), true
 	case viewThreads:
 		return r.threadsKey(a, cmd), true
 	case viewSend:
 		return r.sendKey(a, cmd), true
 	case viewCommits:
 		return r.commitsKey(a, cmd), true
-	case viewMap:
-		return r.mapKey(a, cmd), true
-	case viewResume:
-		return r.resumeKey(a, cmd), true
-	case viewAI:
-		return r.aiViewKey(a, cmd), true
 	case viewUnset:
 	}
 	return nil, false
@@ -118,23 +99,15 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 
 func (r *review) lines2(a *App, height int) []string {
 	switch r.view {
-	case viewPath:
-		return r.pathLines(a, height)
 	case viewThreads:
 		return r.threadsLines(a, height)
 	case viewSend:
 		return r.sendLines(a, height)
 	case viewCommits:
 		return r.commitsLines(a, height)
-	case viewMap:
-		return r.mapLines(a, height)
-	case viewResume:
-		return r.resumeLines(a, height)
-	case viewAI:
-		return r.aiViewLines(a, height)
-	case viewOverview, viewUnset:
+	case viewWorkbench, viewUnset:
 	}
-	return r.overviewLines(a, height)
+	return r.workbenchLines(a, height)
 }
 
 // --- threads
@@ -146,11 +119,14 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 		if n.Path == path && line >= n.Lines[0] && line <= n.Lines[1] {
 			cmd := r.openNode(a, n.ID)
 			r.pv.cursorTo = line
+			r.pv.firstChange(a, r)
 			return cmd
 		}
 	}
 	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), cursorTo: line}
-	r.view = viewPath
+	r.view = viewWorkbench
+	r.wb.inDiff = true
+	a.setFocus("workbench", r.workbenchPanes(a), "diff")
 	return r.goStep(a, 0)
 }
 
@@ -462,63 +438,4 @@ func (r *review) commitsLines(a *App, height int) []string {
 	}
 	lines = append(lines, "", s.muted.Render("  ⏎ review this commit · V then ⏎ a run of them · a all of them · - back"))
 	return scrollTo(lines, header+r.cl.at, height)
-}
-
-// --- map
-
-// mapLines lists each path's functions by package, the path under the cursor
-// in colour.
-func (r *review) mapLines(a *App, height int) []string {
-	s := a.styles
-	lines := []string{"", s.title.Render("  map of the paths, by package")}
-	paths := r.pathList()
-	if len(paths) == 0 {
-		return append(lines, s.muted.Render("  no paths yet"))
-	}
-	at := 0
-	for i, p := range paths {
-		style := s.muted
-		if i == r.mp.at {
-			style = s.accentBold
-			at = len(lines)
-		}
-		lines = append(lines, style.Render(fmt.Sprintf("  path %d · %s", i+1, r.pathName(p))))
-		byPkg := map[string][]string{}
-		var order []string
-		for _, row := range p.Rows {
-			n := r.nodes[row.Node]
-			if _, ok := byPkg[n.Package]; !ok {
-				order = append(order, n.Package)
-			}
-			byPkg[n.Package] = append(byPkg[n.Package], n.Short+statusMark(n.Status))
-		}
-		pkgW := 0
-		for _, pkg := range order {
-			pkgW = max(pkgW, lipgloss.Width(pkg))
-		}
-		pkgW = min(pkgW, max(a.width/3, 8))
-		for _, pkg := range order {
-			text := "     " + cell(clipLeft(pkg, pkgW), pkgW, false) + "  " + strings.Join(byPkg[pkg], " › ")
-			if i == r.mp.at {
-				lines = append(lines, s.body.Render(clip(text, a.width)))
-			} else {
-				lines = append(lines, s.muted.Render(clip(text, a.width)))
-			}
-		}
-	}
-	lines = append(lines, "", s.muted.Render("  j k another path · ⏎ open it · - back"))
-	return scrollTo(lines, at, height)
-}
-
-func (r *review) mapKey(a *App, cmd string) tea.Cmd {
-	n := len(r.pathList())
-	switch cmd {
-	case "j", "down":
-		r.mp.move(1, n)
-	case "k", "up":
-		r.mp.move(-1, n)
-	case "enter":
-		return r.openPath(a, r.mp.at, -1)
-	}
-	return nil
 }

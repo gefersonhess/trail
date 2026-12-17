@@ -48,6 +48,7 @@ type Pull struct {
 	// Checks is the head commit's combined state: success, failure,
 	// pending, or empty when it has none.
 	Checks    string   `json:"checks,omitempty"`
+	Failing   []Check  `json:"failing,omitempty"`
 	Approvals int      `json:"approvals,omitempty"`
 	Issues    []string `json:"issues,omitempty"`
 	// Threads are the review threads the reviewer took part in.
@@ -93,6 +94,11 @@ type Thread struct {
 type Commit struct {
 	SHA     string `json:"sha"`
 	Subject string `json:"subject"`
+}
+
+type Check struct {
+	Name string `json:"name"`
+	URL  string `json:"url,omitempty"`
 }
 
 // PutPulls replaces what the store holds for one repository with pulls: new

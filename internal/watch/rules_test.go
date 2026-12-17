@@ -198,7 +198,8 @@ func TestClassify(t *testing.T) {
 func TestClassify_KeepsWhatTheResumeCardShows(t *testing.T) {
 	t.Parallel()
 	p := base()
-	p.Body, p.Checks, p.Issues = "Fixes the signup", "SUCCESS", []int{918}
+	p.Body, p.Checks, p.Issues = "Fixes the signup", "FAILURE", []int{918}
+	p.FailingChecks = []forge.Check{{Name: "lint", State: "FAILURE", URL: "https://ci/lint"}}
 	p.Reviews = []forge.Review{myReview("CHANGES_REQUESTED", "c1", 10), {Author: "jonas", State: "APPROVED", SubmittedAt: at(11)}}
 	p.Threads = []forge.Thread{
 		thread(false, comment(me, "**nit**: rename\nthis", 10), comment("marta", "ok", 11)),
@@ -209,7 +210,8 @@ func TestClassify_KeepsWhatTheResumeCardShows(t *testing.T) {
 
 	require.True(t, ok)
 	assert.Equal(t, "b1", got.BaseSHA, "the review opens at the commits GitHub compares")
-	assert.Equal(t, "success", got.Checks)
+	assert.Equal(t, "failure", got.Checks)
+	assert.Equal(t, []store.Check{{Name: "lint", URL: "https://ci/lint"}}, got.Failing)
 	assert.Equal(t, []string{"#918"}, got.Issues)
 	assert.Equal(t, 1, got.Approvals)
 	assert.Equal(t, []store.Commit{{SHA: "c2", Subject: "Backfill emails"}}, got.Since, "newest first, after my review")

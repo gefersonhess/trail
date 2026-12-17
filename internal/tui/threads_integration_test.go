@@ -103,14 +103,13 @@ func (g *fakeGitHub) serve(t *testing.T) *httptest.Server {
 func runThreads(t *testing.T) (*teatest.TestModel, *fakeGitHub) {
 	t.Helper()
 	tm, gh := runPull(t, &fakeGitHub{})
-	tm.Send(runes("q"))
 	tm.Send(runes("T"))
 	waitForText(t, tm, "open · 1 resolved")
 	return tm, gh
 }
 
-// runPull opens the shop repository as pull request 7 against gh, on its
-// resume card.
+// runPull opens the shop repository as pull request 7 against gh, on the
+// review workbench's overview.
 func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
 	t.Helper()
 	repo := shopRepo(t)
@@ -122,7 +121,7 @@ func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
 		Forge:  func(string) *forge.Client { return client },
 	})
-	waitForText(t, tm, "R from the start")
+	waitForText(t, tm, "unresolved threads")
 	return tm, gh
 }
 
@@ -244,7 +243,6 @@ func TestThreads_PicksAmongThreadsOnALine(t *testing.T) {
 	t.Parallel()
 	tm, gh := runPull(t, &fakeGitHub{extra: `{"id": "T4", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
 		"comments": {"nodes": [{"databaseId": 41, "author": {"login": "dan"}, "body": "and negative sums?", "createdAt": "2030-01-01T13:00:00Z"}]}}`})
-	tm.Send(runes("q"))
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
@@ -258,4 +256,51 @@ func TestThreads_PicksAmongThreadsOnALine(t *testing.T) {
 
 	_, resolves := gh.posted()
 	assert.Equal(t, []string{"resolve T4"}, resolves)
+}
+
+// Overview lists failing CI checks, and moving down into needs you previews
+// the answered thread with its diff hunk so r replies in place.
+func TestThreads_NeedsYouReplyAndFailingChecks(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	gh := &fakeGitHub{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, err := io.ReadAll(req.Body)
+		assert.NoError(t, err)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(req.URL.Path, "/replies") {
+			var in struct {
+				Body string `json:"body"`
+			}
+			assert.NoError(t, json.Unmarshal(body, &in))
+			gh.mu.Lock()
+			gh.replies = append(gh.replies, req.URL.Path+" "+in.Body)
+			gh.mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		withCheck := strings.Replace(threadsPull, `"reviewThreads":`, `"headCommit": {"nodes": [{"commit": {"statusCheckRollup": {`+
+			`"state": "FAILURE", "contexts": {"nodes": [{"name": "golangci-lint", "conclusion": "FAILURE", "detailsUrl": "https://ci/lint"}]}}}}]}, "reviewThreads":`, 1)
+		_, _ = w.Write([]byte(withCheck))
+	}))
+	t.Cleanup(srv.Close)
+	client := forge.New(forge.Endpoints{REST: srv.URL, GraphQL: srv.URL + "/graphql"},
+		func(context.Context) (string, error) { return "token", nil }, srv.Client())
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
+		Forge:  func(string) *forge.Client { return client },
+	})
+
+	waitForText(t, tm, "✗ golangci-lint")
+	tm.Send(runes("j"))
+	waitForText(t, tm, "yes, on purpose")
+	tm.Send(runes("r"))
+	tm.Send(runes("makes sense"))
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlY})
+	waitForText(t, tm, "posted")
+	quit(t, tm)
+
+	replies, _ := gh.posted()
+	assert.Equal(t, []string{"/repos/o/shop/pulls/7/comments/21/replies makes sense"}, replies)
 }

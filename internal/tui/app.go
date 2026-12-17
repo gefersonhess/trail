@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -104,6 +105,10 @@ type App struct {
 	// next switches screens.
 	gHeld    bool
 	entering bool
+
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
 }
 
 var _ tea.Model = (*App)(nil)
@@ -125,6 +130,14 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	}
 	a.do = func(work func(ctx context.Context) tea.Msg) tea.Cmd {
 		return func() tea.Msg {
+			a.mu.Lock()
+			if a.closed {
+				a.mu.Unlock()
+				return stoppedMsg{}
+			}
+			a.wg.Add(1)
+			a.mu.Unlock()
+			defer a.wg.Done()
 			msg, err := guard.Call(func() (tea.Msg, error) { return work(ctx), nil })
 			if err != nil {
 				a.logErr("app.crashed", err)
@@ -140,10 +153,15 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	return a
 }
 
-// Close ends the session with the server and waits for the connection to
-// wind down.
+// Close ends the session with the server and waits for the connection and
+// in-flight commands to wind down.
 func (a *App) Close() error {
-	return a.client.close()
+	err := a.client.close()
+	a.mu.Lock()
+	a.closed = true
+	a.mu.Unlock()
+	a.wg.Wait()
+	return err
 }
 
 // request sends one request to the server.
@@ -265,6 +283,13 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if !a.typing() {
 		if name, panes := a.layout(); a.moveFocus(name, panes, k) {
 			a.keys.reset()
+			if a.screen == screenReview && a.review != nil && name == "workbench" {
+				if f, _ := a.focusOf(name, panes); f.name == "review" {
+					a.review.wb.inDiff = false
+				} else if a.review.diffFocused(a) {
+					return a.review.markSeen(a)
+				}
+			}
 			return nil
 		}
 	}
@@ -339,13 +364,9 @@ func (a *App) layout() (string, []pane) {
 	}
 	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
 		switch r.view {
-		case viewResume:
-			return "card", cardPanes
-		case viewOverview:
-			return "overview", r.overviewPanes()
-		case viewPath:
-			return "path", r.pathPanes(a)
-		case viewAI, viewThreads, viewSend, viewCommits, viewMap, viewUnset:
+		case viewWorkbench:
+			return "workbench", r.workbenchPanes(a)
+		case viewThreads, viewSend, viewCommits, viewUnset:
 		}
 	}
 	return "", nil

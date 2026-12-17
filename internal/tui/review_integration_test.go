@@ -15,6 +15,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -151,13 +152,12 @@ func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	tm.Send(runes("l"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "billing/invoice.go:18")
+	waitForText(t, tm, "1 path through the change")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "h doesn't allow its code to go to the AI")
-	tm.Send(runes("R"))
-	waitForText(t, tm, "1 path through the change")
 	view := quit(t, tm)
 
+	assert.Contains(t, view, "billing/invoice.go:18")
 	assert.Contains(t, view, "#7 Tax", "without GitHub, the review takes the inbox's title")
 	p, err := db.Pull(context.Background(), "h", "o/shop", 7)
 	require.NoError(t, err)
@@ -193,8 +193,6 @@ func TestInbox_OpensAPullRequestAtItsCommits(t *testing.T) {
 	tm.Send(runes("l"))
 	waitForText(t, tm, "Tax")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "R from the start")
-	tm.Send(runes("R"))
 	waitForText(t, tm, "1 path through the change")
 	quit(t, tm)
 }
@@ -230,18 +228,17 @@ func TestReview_ResumeCard(t *testing.T) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
 
-	waitForText(t, tm, "Add a discount")
-	tm.Send(runes("l"))
 	waitForText(t, tm, "func Discount(sum int) int")
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	waitForText(t, tm, "why you're here  e edit the note")
 	tm.Send(runes("e"))
 	waitForText(t, tm, "ctrl+s save")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
-	tm.Send(runes("r"))
+	tm.Send(runes("g"))
+	tm.Send(runes("s"))
 	waitForText(t, tm, "only what changed since "+reviewed[:7])
 	view := quit(t, tm)
 
+	assert.Contains(t, view, "Add a discount")
+	assert.Contains(t, view, "check the tax rounding")
 	assert.NotContains(t, view, "Total", "the path to Total didn't change since the last review")
 }
 
@@ -269,9 +266,6 @@ func TestReview_AskTheAI(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
-	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "1 open finding (?1)")
 	tm.Send(runes("A"))
@@ -322,9 +316,6 @@ func TestReview_AIInstructions(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
-	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Total adds tax.")
 	quit(t, tm)
@@ -366,16 +357,8 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "ai reviewing (pi)…")
 	close(release)
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
-	waitForText(t, tm, "Adds 10% tax in Total.")
-	// Focus the compact ai strip on the card, check model/thinking metadata,
-	// press Enter to open the triage workbench, and Enter again to jump to shop.go.
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "gateway/heavy-1 (high)")
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Send(runes("A"))
 	waitForText(t, tm, "Document integer rounding")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "return sum + sum/10")
@@ -440,12 +423,9 @@ func TestReview_AIErrorStaysInPane(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
-	waitForText(t, tm, "a runs an ai review")
 	tm.Send(runes("a"))
 	waitForText(t, tm, "error: asking the agent: pi: rate limit exceeded")
-	tm.Send(runes("j"))
+	tm.Send(runes("k"))
 	screen := ansi.Strip(quit(t, tm))
 	assert.Contains(t, screen, "error: asking the agent: pi: rate limit exceeded")
 }
@@ -504,6 +484,10 @@ func TestReview_GraphTreeFolds(t *testing.T) {
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
+	waitForText(t, tm, "▸ 1  Total · 1 change")
+	tm.Send(runes("j"))
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
 	waitForText(t, tm, "└○ Total")
 	tm.Send(runes("z"))
 	tm.Send(runes("a"))
@@ -728,13 +712,12 @@ func TestReview_KeptFindingShowsCommentKind(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(runes("A"))
-	waitForText(t, tm, "findings (1)")
+	waitForText(t, tm, "ai finding · shop.go:14")
 	tm.Send(runes("y"))
 	waitForText(t, tm, "question comment · shop.go:14")
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "nit comment · shop.go:14")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
-	tm.Send(runes("f"))
 	waitForText(t, tm, "· nit ✓ kept")
 	quit(t, tm)
 }
@@ -756,11 +739,8 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
 	})
 	waitForText(t, tm, "1 path through the change")
-	tm.Send(runes("g"))
-	tm.Send(runes("c"))
 	tm.Send(runes("a"))
 	waitForText(t, tm, "1 open finding (?1)")
-	tm.Send(runes("R"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "◆ ai · line 14")
 	tm.Send(runes("j"))
@@ -816,4 +796,39 @@ func TestReview_FindingUnderItsLineSideBySide(t *testing.T) {
 	require.Len(t, st.Comments, 1)
 	assert.Equal(t, "Should tax round down?", st.Comments[0].Body)
 	assert.Equal(t, 14, st.Comments[0].Line)
+}
+
+// Moving onto a path in the rail previews its diff without marking hunks seen;
+// Enter focuses the diff and marks the hunk seen, and \ toggles hiding the rail.
+func TestReview_PreviewDoesNotMarkSeenAndBackslashHidesRail(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+
+	tm.Send(runes("j"))
+	waitForText(t, tm, "sum + sum/10")
+	st, err := db.ReviewState(context.Background(), key)
+	require.NoError(t, err)
+	assert.Empty(t, st.Seen, "previewing from the rail never marks hunks seen")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "1/2 seen")
+	tm.Send(runes("\\"))
+	teatest.WaitFor(t, tm.Output(), func(out []byte) bool {
+		return !strings.Contains(ansi.Strip(string(out)), "paths (1)")
+	}, teatest.WithDuration(waitFor))
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "paths (1)", "\\ hides the review rail")
+	st, err = db.ReviewState(context.Background(), key)
+	require.NoError(t, err)
+	assert.NotEmpty(t, st.Seen, "entering the diff marks visible hunks seen")
 }
