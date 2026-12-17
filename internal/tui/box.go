@@ -327,3 +327,17 @@ func (a *App) setFocus(layout string, panes []pane, name string) {
 		}
 	}
 }
+
+// callout is a warning set apart from what is around it: a bar and a soft
+// background w cells wide, a bold title, then body lines.
+func (a *App) callout(title string, body []string, w int) []string {
+	s := a.styles
+	bg := s.body.Background(s.p.WarnSoft)
+	bar := bg.Foreground(s.p.Warn).Render("▌ ")
+	room := max(w-2, 1)
+	out := []string{bar + bg.Foreground(s.p.Warn).Bold(true).Render(cell("⚠ "+title, room, false))}
+	for _, l := range body {
+		out = append(out, bar+bg.Render(cell(l, room, false)))
+	}
+	return out
+}

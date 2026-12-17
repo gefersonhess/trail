@@ -409,9 +409,13 @@ func (a *App) noticeBanner(lines []string) []string {
 	if inner < 8 {
 		return lines
 	}
-	style := s.notice.Bold(true)
 	text := strings.Split(ansi.Wrap(a.notice, inner-4, ""), "\n")
-	text = text[:min(len(text), 2, len(lines)-2)]
+	for i := range text {
+		text[i] = strings.TrimRight(text[i], " ")
+	}
+	text = a.callout(text[0], text[1:min(len(text), 2)], inner)
+	text = append(text, s.bodyAnsi.render(strings.Repeat(" ", inner)))
+	text = text[:min(len(text), len(lines)-2)]
 	pane := func(l string) string { return ansi.Cut(l, x+2, x+w-2) }
 	out := slices.Clone(lines)
 	last := len(lines) - 2
@@ -419,11 +423,7 @@ func (a *App) noticeBanner(lines []string) []string {
 		var inside string
 		switch i := row - 1; {
 		case i < len(text):
-			mark := "  "
-			if i == 0 {
-				mark = "⚠ "
-			}
-			inside = style.Render(cell(" "+mark+strings.TrimRight(text[i], " "), inner, false))
+			inside = text[i]
 		default:
 			inside = pane(lines[row-len(text)])
 		}

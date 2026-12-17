@@ -1274,18 +1274,12 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 		hint := [][2]string{{"r", "reply"}, {"x", "resolve"}, {"⏎", "open line"}, {"ctrl+d/u", "scroll"}}
 		if why := r.gone(t.Path); why != "" {
 			hint = [][2]string{{"r", "reply"}, {"x", "resolve"}, {"o", "GitHub"}, {"ctrl+d/u", "scroll"}}
-			rows = append(rows,
-				s.warn.Bold(true).Render(clip("⚠ outdated: this file was "+why, inner)),
-				s.muted.Render(clip("o opens the pull request on GitHub, where the thread keeps its code", inner)),
-				s.border.Render(strings.Repeat("─", inner)),
-			)
+			rows = append(a.callout("outdated: this file was "+why,
+				[]string{"o opens the pull request on GitHub, where the thread keeps its code"}, inner), "")
 		} else if t.Line == 0 {
 			hint[2][1] = "open file"
-			rows = append(rows,
-				s.warn.Bold(true).Render(clip("⚠ outdated: later commits changed this line", inner)),
-				s.muted.Render(clip("⏎ opens "+t.Path+" at the top · o opens the pull request", inner)),
-				s.border.Render(strings.Repeat("─", inner)),
-			)
+			rows = append(a.callout("outdated: later commits changed this line",
+				[]string{"⏎ opens " + t.Path + " at the top · o opens the pull request"}, inner), "")
 		}
 		if t.Path != "" && t.Line > 0 {
 			snippetRoom := min(max(room/3, 4), 8)
