@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -189,6 +190,9 @@ func (a *App) View() string {
 		r := &review{popup: a.inboxSearch}
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
+	if a.help == nil {
+		lines = a.noticeBanner(lines)
+	}
 	if a.help != nil {
 		lines = a.helpOverlay(lines, height)
 	}
@@ -237,7 +241,7 @@ func (a *App) fill(line string, style lipgloss.Style) string {
 }
 
 // header names the screens, the active one marked, and where the reviewer
-// is inside it, with a notice or the AI's progress at the right.
+// is inside it, with the AI's progress at the right.
 func (a *App) header() string {
 	s := a.styles
 	parts := []string{s.brand.Render(" trail ")}
@@ -253,17 +257,13 @@ func (a *App) header() string {
 		parts = append(parts, style.Render(" "+name+" "))
 	}
 	left := strings.Join(parts, "")
-	badge := a.notice
-	badgeStyle := s.notice
-	if badge == "" && a.screen == screenReview && a.review != nil {
-		if st := a.review.aiStatus(a); st != "" {
-			badge = st
-			badgeStyle = s.muted
-		}
+	badge := ""
+	if a.screen == screenReview && a.review != nil {
+		badge = a.review.aiStatus(a)
 	}
 	right := ""
 	if badge != "" {
-		right = badgeStyle.Render(" " + clip(badge, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
+		right = s.muted.Render(" " + clip(badge, max(a.width-lipgloss.Width(left)-4, 10)) + " ")
 	}
 	if crumbs := a.crumbs(); len(crumbs) > 0 {
 		room := a.width - lipgloss.Width(left) - lipgloss.Width(right) - 4
@@ -376,4 +376,59 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// mainPane is where the pane the reviewer reads starts and how wide it is:
+// the right one beside a sidebar, or the whole window.
+func (a *App) mainPane() (x, w int) {
+	if a.width < narrowBelow {
+		return 0, a.width
+	}
+	switch a.screen {
+	case screenReview:
+		if a.review == nil || a.review.wb.railHidden {
+			return 0, a.width
+		}
+		side := a.reviewSidebar(a.width)
+		return side + 1, max(a.width-side-1, 8)
+	case screenInbox, screenSettings, screenUnset:
+	}
+	side := sidebarWidth(a.width)
+	return side + 1, a.width - side - 1
+}
+
+// noticeBanner puts the notice in the first rows inside the main pane,
+// where the reviewer is looking, and moves the pane's rows down under it.
+func (a *App) noticeBanner(lines []string) []string {
+	if a.notice == "" || len(lines) < 3 {
+		return lines
+	}
+	s := a.styles
+	x, w := a.mainPane()
+	inner := w - 4
+	if inner < 8 {
+		return lines
+	}
+	style := s.notice.Bold(true)
+	text := strings.Split(ansi.Wrap(a.notice, inner-4, ""), "\n")
+	text = text[:min(len(text), 2, len(lines)-2)]
+	pane := func(l string) string { return ansi.Cut(l, x+2, x+w-2) }
+	out := slices.Clone(lines)
+	last := len(lines) - 2
+	for row := 1; row <= last; row++ {
+		var inside string
+		switch i := row - 1; {
+		case i < len(text):
+			mark := "  "
+			if i == 0 {
+				mark = "⚠ "
+			}
+			inside = style.Render(cell(" "+mark+strings.TrimRight(text[i], " "), inner, false))
+		default:
+			inside = pane(lines[row-len(text)])
+		}
+		l := lines[row]
+		out[row] = ansi.Truncate(l, x+2, "") + inside + ansi.TruncateLeft(l, x+w-2, "")
+	}
+	return out
 }

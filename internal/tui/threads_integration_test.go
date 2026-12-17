@@ -373,10 +373,32 @@ func TestThreads_NeedsYouPreviewExplainsOutdated(t *testing.T) {
 
 	tm.Send(runes("j"))
 	tm.Send(runes("j"))
-	waitForText(t, tm, "later commits changed this line")
-	view := quit(t, tm)
+	waitForText(t, tm, "this file was deleted or moved in a later commit")
+	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "reply", "r shows on the preview while the rail has the focus")
 	assert.Contains(t, view, "resolve")
-	assert.Contains(t, view, "open file", "⏎ on an outdated thread opens its file")
+	assert.Contains(t, view, "o GitHub", "a thread whose file is gone offers GitHub, not a file that isn't there")
+}
+
+// A notice shows inside the pane the reviewer reads, and the next key
+// clears it.
+func TestThreads_NoticeShowsInThePane(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{})
+
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "this file was deleted or moved")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "⚠ old.go was deleted or moved in a later commit")
+	view := ansi.Strip(quit(t, tm))
+
+	header, _, _ := strings.Cut(view, "\n")
+	assert.NotContains(t, header, "old.go was", "the notice is not in the header")
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, "⚠ old.go was") {
+			assert.Greater(t, strings.Index(l, "⚠ old.go"), strings.Index(l, "needs you")+1, "the notice is in the right pane, beside the rail")
+		}
+	}
 }
