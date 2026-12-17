@@ -41,7 +41,7 @@ type threadList struct {
 var threadKeys = []string{"j", "k", "down", "up", "gg", "G", "enter",
 	"r", "x", "u", "f", "o", "ctrl+d", "ctrl+u"}
 
-var threadBoxKeys = [][2]string{{"r", "reply"}, {"x", "resolve or reopen"}, {"ctrl+d ctrl+u", "scroll"}}
+var threadBoxKeys = [][2]string{{"⏎", "open line"}, {"r", "reply"}, {"x", "resolve"}, {"f", "filter"}, {"esc", "rail"}}
 
 func (r *review) allThreads() []forge.Thread {
 	if r.pull == nil {
@@ -108,6 +108,7 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	t := threads[r.threads.at]
 	switch cmd {
 	case "enter":
+		defer func() { r.wb.from = railThreads }()
 		if t.Line == 0 {
 			return tea.Sequence(r.openAtLine(a, t.Path, 1), func() tea.Msg {
 				return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
@@ -147,22 +148,26 @@ func (r *review) showThreads(a *App) tea.Cmd {
 	return a.loadDiff(threads[r.threads.at].Path)
 }
 
-// renderThreadsPane is the threads pane: the threads grouped open and
-// resolved, beside the conversation of the one under the cursor.
+// renderThreadsPane is the threads pane: one box with the threads, grouped
+// open and resolved, over the conversation of the one under the cursor; side
+// by side when the rail is hidden and the window is wide.
 func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [][2]string) []string {
 	s := a.styles
 	room := max(height-2, 1)
-	empty := func(msg string) []string {
-		return a.render(box{title: "threads", tone: toneNeutral, rows: slicePreview([]string{s.muted.Render(msg)}, 0, room), keys: keys}, w, state)
+	inner := max(w-4, 8)
+	b := box{title: "threads", tone: toneAttention, keys: keys}
+	one := func(msg string) []string {
+		b.rows = slicePreview([]string{s.muted.Render(msg)}, 0, room)
+		return a.render(b, w, state)
 	}
 	if r.target.Pull == nil {
-		return empty("Threads come with a pull request: trail '#123'.")
+		return one("Threads come with a pull request: trail '#123'.")
 	}
 	if r.pull == nil {
 		if r.pullErr != nil {
-			return empty(errorText(r.pullErr))
+			return one(errorText(r.pullErr))
 		}
-		return empty("reading the pull request")
+		return one("reading the pull request")
 	}
 	all := r.allThreads()
 	open := 0
@@ -171,41 +176,51 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 			open++
 		}
 	}
-	tag := fmt.Sprintf("%d open · %d resolved · showing %s", open, len(all)-open, r.threads.filter)
+	b.tag = fmt.Sprintf("%d open · %d resolved · %s", open, len(all)-open, r.threads.filter)
 	threads := r.shownThreads()
 	if len(threads) == 0 {
 		msg := "no review threads yet"
 		if len(all) > 0 {
 			msg = "no " + r.threads.filter.String() + " threads: f shows the others"
 		}
-		return a.render(box{title: "threads", tag: tag, tone: toneNeutral, rows: slicePreview([]string{s.muted.Render(msg)}, 0, room), keys: keys}, w, state)
+		return one(msg)
 	}
 	r.threads.at = min(r.threads.at, len(threads)-1)
-	cols := split(w, 2, 2, 3)
-	left, right := cols[0], cols[1]
-	listRoom, talkRoom := room, room
-	stacked := !r.wb.railHidden || w < narrowBelow
-	if stacked {
-		left, right = w, w
-		listRoom = max((height-4)*2/5, 3)
-		talkRoom = max(height-4-listRoom, 1)
-	}
-	list, cursorRow := r.threadRows(a, threads, left-4)
-	list = slicePreview(scrollTo(list, cursorRow, listRoom), 0, listRoom)
 	t := threads[r.threads.at]
-	talk := r.conversation(a, t, right-4)
-	r.threads.top = min(r.threads.top, max(len(talk)-talkRoom, 0))
-	talk = slicePreview(talk, r.threads.top, talkRoom)
-	listState := boxPlain
-	if state == boxDimmed {
-		listState = boxDimmed
+	if r.wb.railHidden && w >= narrowBelow {
+		cols := split(inner, 3, 2, 3)
+		list, cursorRow := r.threadRows(a, threads, cols[0])
+		list = slicePreview(scrollTo(list, cursorRow, room), 0, room)
+		talk := r.talk(a, t, cols[1], room-1)
+		talk = append([]string{a.rule(threadTitle(t), cols[1])}, talk...)
+		rule := s.border.Render(" │ ")
+		b.rows = make([]string, room)
+		for i := range room {
+			b.rows[i] = cell(list[i], cols[0], false) + rule + talk[i]
+		}
+		return a.render(b, w, state)
 	}
-	listBox := a.render(box{title: "threads", tag: tag, tone: toneNeutral, rows: list}, left, listState)
-	talkBox := a.render(box{title: threadTitle(t), tone: threadTone(t), rows: talk, keys: keys}, right, state)
-	if stacked {
-		return append(listBox, talkBox...)
-	}
-	return a.beside(2, listBox, talkBox)
+	listRoom := max((room-1)*2/5, 2)
+	talkRoom := max(room-1-listRoom, 1)
+	list, cursorRow := r.threadRows(a, threads, inner)
+	b.rows = slicePreview(scrollTo(list, cursorRow, listRoom), 0, listRoom)
+	b.rows = append(b.rows, a.rule(threadTitle(t), inner))
+	b.rows = append(b.rows, r.talk(a, t, inner, talkRoom)...)
+	return a.render(b, w, state)
+}
+
+// talk is the conversation of t, w wide, scrolled to fit room rows.
+func (r *review) talk(a *App, t forge.Thread, w, room int) []string {
+	talk := r.conversation(a, t, min(w, proseMax))
+	r.threads.top = min(r.threads.top, max(len(talk)-room, 0))
+	return slicePreview(talk, r.threads.top, room)
+}
+
+// rule is a line w wide that names what follows it: ─ name ───.
+func (a *App) rule(name string, w int) string {
+	s := a.styles
+	label := s.title.Render(clip(name, max(w-4, 1)))
+	return s.border.Render("─ ") + label + s.border.Render(" "+strings.Repeat("─", max(w-lipgloss.Width(label)-3, 0)))
 }
 
 func threadTitle(t forge.Thread) string {

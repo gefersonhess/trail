@@ -51,6 +51,9 @@ type workbench struct {
 	railHidden bool
 	inDiff     bool
 	diffExact  bool
+	// from is the pane of the review group the diff was opened from, which
+	// leaving the diff returns to.
+	from railKind
 }
 
 var railKeys = []string{
@@ -195,6 +198,7 @@ func (r *review) toggleRail(a *App) tea.Cmd {
 }
 
 func (r *review) focusRail(a *App) {
+	r.wb.from = railUnset
 	r.wb.railHidden = false
 	r.wb.inDiff = false
 	a.setFocus("workbench", r.workbenchPanes(a), "review")

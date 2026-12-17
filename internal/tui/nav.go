@@ -106,6 +106,10 @@ func (r *review) back(a *App, key string) (tea.Cmd, bool) {
 			return nil, true
 		}
 	}
+	if from := r.wb.from; from != railUnset {
+		r.wb.from = railUnset
+		return r.openPane(a, from), true
+	}
 	r.focusRail(a)
 	return nil, true
 }
