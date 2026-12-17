@@ -446,3 +446,13 @@ func TestThreads_NoticeShowsInThePane(t *testing.T) {
 		}
 	}
 }
+
+// A comment's time shows in the reviewer's own zone, not GitHub's UTC.
+func TestThreads_TimesAreLocal(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "alice · Jan 1 08:00", "11:00 UTC is 08:00 at UTC-3, which TestMain sets")
+}

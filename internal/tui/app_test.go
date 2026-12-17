@@ -31,6 +31,9 @@ func TestMain(m *testing.M) {
 	// Golden screens record the colors, so they are drawn the same on every
 	// machine whatever its terminal.
 	lipgloss.SetColorProfile(termenv.TrueColor)
+	// Times show in the reviewer's zone; three hours behind UTC, every
+	// machine draws them the same and none mistakes UTC for local.
+	time.Local = time.FixedZone("UTC-3", -3*60*60)
 	// teatest waits for SIGINT in a goroutine of its own for the life of the
 	// process; every goroutine the app or the server starts must still end.
 	goleak.VerifyTestMain(m, goleak.IgnoreTopFunction("github.com/charmbracelet/x/exp/teatest.NewTestModel.func2"))
