@@ -117,14 +117,15 @@ box's bottom edge, for the row under the cursor.
   did; adding it then breaks nothing.
 - **Tests.** The tests run at 120 by 40 (ADR 0019), so they check alignment
   there: two rows' columns end in the same place, and no line passes the
-  window. Narrow widths are checked by hand before a pull request, at 70,
-  100 and 160 columns or more.
+  window. `TestApp_EveryScreenAtThreeWidths` (`widths_test.go`) draws every
+  screen and pane at 70, 120 and 200 columns and checks that no line passes
+  the window and that the header and the status line are there.
 
 ## Drawbacks
 [drawbacks]: #drawbacks
 
-- Nothing automatic checks a screen under 80 columns, the layout most likely
-  to break. A test helper that runs the app at another size would close it.
+- The widths test checks that a screen fits, not that it reads well: a
+  column cut to one cell still passes.
 - One box at a time under 80 columns hides context: in the inbox you need
   `tab` to see the sections.
 - `ON` and `OFF` in settings are upper case where the rest of the app writes
