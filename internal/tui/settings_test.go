@@ -282,3 +282,37 @@ func TestSettings_Drafts(t *testing.T) {
 	require.Len(t, got.Hosts[0].Repos, 1)
 	assert.False(t, got.Hosts[0].Repos[0].ListsDrafts())
 }
+
+func TestSettings_NumberedCategories(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Hosts: []config.Host{{Name: "github.acme.internal", Repos: []config.Repo{{Name: "accounts/api"}}}}}
+	tests := []struct {
+		name string
+		keys []tea.KeyMsg
+		want []string
+	}{
+		{name: "the categories are numbered, + add a host isn't", want: []string{"1 github.acme.internal", "  + add a host", "2 appearance", "4 ai"}},
+		{name: "a digit opens a category", keys: []tea.KeyMsg{runes("3")}, want: []string{"diff layout", " settings  "}},
+		{name: "a digit works from the categories too", keys: []tea.KeyMsg{runes("h"), runes("2")}, want: []string{"theme", " settings  "}},
+		{name: "] goes to the next category", keys: []tea.KeyMsg{runes("]")}, want: []string{"▸ 2 appearance"}},
+		{name: "[ wraps to the last", keys: []tea.KeyMsg{runes("[")}, want: []string{"▸ 4 ai"}},
+		{name: "the header names a repository row", keys: []tea.KeyMsg{runes("G"), runes("k")}, want: []string{"│ github.acme.internal › accounts/api"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg})
+			tm.Send(alt("3"))
+			waitForText(t, tm, "check every")
+
+			for _, k := range tt.keys {
+				tm.Send(k)
+			}
+			view := ansi.Strip(quit(t, tm))
+
+			for _, w := range tt.want {
+				assert.Contains(t, view, w)
+			}
+		})
+	}
+}
