@@ -157,7 +157,7 @@ func (r *review) railPaneKeys() [][2]string {
 
 func (r *review) rightPaneKeys() [][2]string {
 	if r.showsDiff() {
-		return [][2]string{{"]c", "change"}, {"]]", "follow call"}, {"cc", "comment"}, {"t", "side by side"}, {"\\", "rail"}, {"esc", "rail"}}
+		return [][2]string{{"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"t", "split"}, {"esc", "rail"}}
 	}
 	cur := r.currentRailItem()
 	switch cur.kind {

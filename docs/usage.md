@@ -305,8 +305,12 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `e` | Open the file in `$EDITOR` at this line |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Jump to open AI findings in the rail, run an AI review in the background |
-| `esc` | Cancel the `V` selection, leave **this line**, then return focus to the rail |
-| `-` `q` | Return focus to the review rail |
+| `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or send pane you came from |
+| `-` `q` | Leave the diff at once, skipping the layers `esc` peels; `q` never quits from here |
+
+`h` isn't a back key in the diff: it stays free for scrolling sideways.
+The header ends in `diff`'s file and `step N/M`, then `this line` while that
+box has the focus.
 
 Comments are drafts kept in the store until you send them.
 

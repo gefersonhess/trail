@@ -70,7 +70,10 @@ popup, and `q` is a letter.
 
 To add a key to a pane, add a `binding` to its `keymap`: the keys that run
 it, how the key is shown, a word for the bottom edge and a sentence for `?`.
-Never write a key hint into a box's title or body.
+Never write a key hint into a box's title or body. One exception: with
+`review.jump_hints` on, the diff's top edge can name where `]s` goes
+(`]s → G`). That names a jump target, not a key to learn, and the reviewer
+turns it on.
 
 ## Reference-level explanation
 [reference-level-explanation]: #reference-level-explanation
@@ -141,8 +144,9 @@ Never write a key hint into a box's title or body.
 ## Unresolved questions
 [unresolved-questions]: #unresolved-questions
 
-- Whether `h` should also go back in the diff, which has no horizontal
-  motion today (`plans/ui/03-review-diff.md`).
+None. `h` doesn't go back in the diff, which was open here: it stays free
+for scrolling sideways, and `esc` `-` `q` leave the diff
+(`plans/ui/03-review-diff.md`).
 
 ## Future possibilities
 [future-possibilities]: #future-possibilities
