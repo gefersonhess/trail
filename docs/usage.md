@@ -255,7 +255,11 @@ right immediately:
   from anywhere in the rail, `gs` toggles between everything and only what
   changed since your last review). `za` unfolds a path's call tree: `●` a
   change you've seen, `○` one you haven't, `◇` an unchanged caller on the way,
-  and `▶` the step open in the diff. Changed types, constants and variables are
+  and `▶` the step open in the diff. Unchanged callers that all reach the same
+  function fold into one group (`4 callers → newKeyBackupObject`): each caller
+  chain starts with a `◇` row and lists the functions it goes through on the
+  lines under it, one per line; the cursor moves over a chain as one step.
+  Changed types, constants and variables are
   named once under the path (`changed types: …`). Changed tests and files on no
   path sit as folded groups at the bottom of `paths`.
 

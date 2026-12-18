@@ -146,7 +146,9 @@ func addedEdges(p protocol.Path) map[[2]string]bool {
 	return added
 }
 
-func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]bool, breaking map[string]bool, indent string, inner int, route map[int]bool, active, cursor bool) string {
+// drawRow draws a row of a path's tree: one line, or for a caller chain one
+// line per function, the rest under the first.
+func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]bool, breaking map[string]bool, indent string, inner int, route map[int]bool, active, cursor bool) []string {
 	s := a.styles
 	c := rows[at]
 	row := c.row
@@ -157,17 +159,20 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	if indent != "" {
 		line = s.body.Render(indent)
 	}
+	gutter := func(d int) string {
+		next := nextSibling(rows, at, d)
+		switch {
+		case next >= 0 && route[next]:
+			return onRoute.Render("│")
+		case next >= 0:
+			return s.muted.Render("│")
+		default:
+			return s.body.Render(" ")
+		}
+	}
 	if row.Depth > 0 {
 		for d := 1; d < row.Depth; d++ {
-			next := nextSibling(rows, at, d)
-			switch {
-			case next >= 0 && route[next]:
-				line += onRoute.Render("│")
-			case next >= 0:
-				line += s.muted.Render("│")
-			default:
-				line += s.body.Render(" ")
-			}
+			line += gutter(d)
 		}
 		branch := "├"
 		if nextSibling(rows, at, row.Depth) < 0 {
@@ -187,6 +192,7 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 		}
 		line += edgeStyle.Render(branch)
 	}
+	avail := max(inner-lipgloss.Width(indent)-row.Depth-2, 6)
 	mark, markStyle := "◇", faded
 	nameStyle := faded
 	label := n.Short
@@ -195,12 +201,11 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	case callRowGroup:
 		label = fmt.Sprintf("%d callers → %s", c.count, n.Short)
 	case callRowChain:
-		parts := make([]string, len(c.chain))
-		for i, id := range c.chain {
-			parts[i] = r.nodes[id].Short
+		label = ""
+		if len(c.chain) > 0 {
+			label = clipLeft(r.nodes[c.chain[0]].Short, avail)
 		}
-		avail := max(inner-lipgloss.Width(indent)-row.Depth-2, 6)
-		label = clipLeft(strings.Join(parts, " › "), avail)
+		nameStyle = s.body
 		if active {
 			mark = "▶"
 		}
@@ -241,7 +246,29 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	if showSince {
 		line += s.accentBold.Render(" ●")
 	}
-	return line
+	lines := []string{line}
+	if c.kind != callRowChain || len(c.chain) < 2 {
+		return lines
+	}
+	prefix := ""
+	if indent != "" {
+		prefix = s.body.Render(indent)
+	}
+	for d := 1; d <= row.Depth; d++ {
+		prefix += gutter(d)
+	}
+	for _, id := range c.chain[1:] {
+		label := "  " + clipLeft(r.nodes[id].Short, avail)
+		switch {
+		case cursor:
+			lines = append(lines, prefix+s.cursor.Render(label))
+		case active:
+			lines = append(lines, prefix+s.activeRow.Render(label))
+		default:
+			lines = append(lines, prefix+faded.Render(label))
+		}
+	}
+	return lines
 }
 
 func isAddedEdge(rows []callRow, at int, added map[[2]string]bool) bool {

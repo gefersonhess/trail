@@ -947,8 +947,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				}
 			}
 			onRoute := route(kept, currentAt)
-			line := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
-			rows = append(rows, line)
+			rows = append(rows, r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)...)
 
 		case railFiles:
 			if !pathsHeaderDrawn {
