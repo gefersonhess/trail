@@ -2,7 +2,7 @@
 
 - Feature Name: `changed_types_are_steps`
 - Start Date: 2026-12-18
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#178](https://github.com/gefersonhess/trail/pull/178)
 - Tracking Issue: none
 
 ## Summary
