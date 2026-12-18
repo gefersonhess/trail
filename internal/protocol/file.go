@@ -64,3 +64,47 @@ type FileResult struct {
 	First int      `json:"first"`
 	Total int      `json:"total"`
 }
+
+const MethodReviewImage = "review/image"
+
+// ImageParams name an image at a side of the review, as FileParams name a
+// file.
+type ImageParams struct {
+	Review ReviewID
+	Side   Side
+	Path   string
+}
+
+func ParseImageParams(raw json.RawMessage) (ImageParams, error) {
+	var wire struct {
+		Review *ReviewID `json:"review"`
+		Side   *Side     `json:"side"`
+		Path   *string   `json:"path"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &wire); err != nil {
+			return ImageParams{}, fmt.Errorf("decoding review/image params: %w", err)
+		}
+	}
+	switch {
+	case wire.Review == nil:
+		return ImageParams{}, fmt.Errorf("%w: review", errMissingField)
+	case wire.Side == nil:
+		return ImageParams{}, fmt.Errorf("%w: side", errMissingField)
+	case wire.Path == nil:
+		return ImageParams{}, fmt.Errorf("%w: path", errMissingField)
+	}
+	if *wire.Side != SideBase && *wire.Side != SideHead {
+		return ImageParams{}, fmt.Errorf("side must be %q or %q, not %q", SideBase, SideHead, *wire.Side)
+	}
+	return ImageParams{Review: *wire.Review, Side: *wire.Side, Path: *wire.Path}, nil
+}
+
+// ImageResult is an image's bytes, base64 in JSON, with the format they
+// were read as (png, jpeg or gif) and its size in pixels.
+type ImageResult struct {
+	Format string `json:"format"`
+	Data   []byte `json:"data"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+}

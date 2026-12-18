@@ -59,8 +59,8 @@ language-server spec, and the server hands that spec to the client.
    the language server for callers up to the entry points and for callees down
    from it, then lays the result out as paths by entry point. Paths stream to the
    client as `review/paths` notifications, with `review/progress` along the way.
-4. While the walk runs, the client asks for `review/fileDiff`, `review/file` and
-   `review/peek` as the reviewer moves around.
+4. While the walk runs, the client asks for `review/fileDiff`, `review/file`,
+   `review/image` and `review/peek` as the reviewer moves around.
 5. `review/close`, `shutdown` or the connection closing releases the review and
    cancels its work.
 

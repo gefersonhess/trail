@@ -39,6 +39,7 @@ const (
 	rowFold
 	rowSeen
 	rowTint
+	rowMarkdown
 	rowHints
 	rowCommentKind
 	rowIgnore
@@ -211,7 +212,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryAppearance:
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
 	case categoryReview:
-		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
+		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
 		return []settingRow{{kind: rowAgent}, {kind: rowAIModel}, {kind: rowAIThinking}, {kind: rowInstructions}}
 	}
@@ -509,6 +510,11 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.Review.LineTint = toggled(a.lineTint())
+	case rowMarkdown:
+		if !activate {
+			return nil
+		}
+		cfg.Review.RenderMarkdown = toggled(a.renderMarkdown())
 	case rowHints:
 		if !activate {
 			return nil
@@ -785,7 +791,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			}
 			put(i, label, "", s.muted, s.muted)
 		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
-			rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
+			rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
 	}
@@ -865,7 +871,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "change"}, {"d", "default"}}
 	case rowInstructions:
 		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
-	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
+	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
 }
@@ -1005,6 +1011,8 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		return onOffChoices(a.seenOnScroll(), "a hunk counts as seen once its last line has been on screen")
 	case rowTint:
 		return onOffChoices(a.lineTint(), "changed lines sit on a red or green background, not only their changed tokens")
+	case rowMarkdown:
+		return onOffChoices(a.renderMarkdown(), "a Markdown file opens rendered, its changed blocks marked; p switches to its source")
 	case rowHints:
 		return onOffChoices(a.jumpHints(), "marks where ]c [c ]s [s ]] [[ land")
 	case rowCommentKind:
@@ -1096,6 +1104,8 @@ func (a *App) settingText(row settingRow) (label, value string) {
 		return "seen on scroll", onOff(a.seenOnScroll())
 	case rowTint:
 		return "tint changed lines", onOff(a.lineTint())
+	case rowMarkdown:
+		return "render Markdown", onOff(a.renderMarkdown())
 	case rowHints:
 		return "jump hints", onOff(a.jumpHints())
 	case rowCommentKind:

@@ -71,6 +71,13 @@ type review struct {
 	// the cursor's, leaving the gutter's ● to mark them; it lasts the
 	// whole review, across paths.
 	foldComments bool
+	// mdSource shows Markdown files as source for the rest of the review,
+	// or rendered when review.render_markdown is off; p switches it.
+	mdSource bool
+	// imagesLoaded counts the Markdown images that have arrived, so
+	// rendered lines are laid out again with them.
+	imagesLoaded int
+	pictures     map[pictureKey]*picture
 	popup        *popup
 	threads      threadList
 	aiPane       aiList
@@ -216,7 +223,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
-		return r.markSeen(a)
+		return tea.Batch(r.markSeen(a), r.loadPictures(a, msg.path))
+	case pictureMsg:
+		return r.gotPicture(a, msg)
 	case pullMsg:
 		if msg.err != nil {
 			r.pullErr = msg.err

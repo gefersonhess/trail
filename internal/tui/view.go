@@ -141,17 +141,27 @@ func newStyles(t Theme) styles {
 		lineAddBg:  newLinePalette(body.Background(p.AddSoft), p),
 		lineDelBg:  newLinePalette(body.Background(p.DelSoft), p),
 
-		md: markdown.Styles{
-			Body:      body,
-			Heading:   body.Bold(true),
-			Muted:     body.Foreground(p.Muted),
-			Faint:     body.Foreground(p.Faint),
-			Code:      body.Background(p.Panel).Foreground(p.Accent),
-			CodeBlock: body.Background(p.Panel),
-			Link:      body.Foreground(p.Info).Underline(true),
-			Rule:      body.Foreground(p.Border),
-		},
+		md:      mdStylesOn(body, p, false),
 		mdCache: map[mdKey][]string{},
+	}
+}
+
+// mdStylesOn are the markdown styles on base's background. A removed
+// block's are faded red, so it reads as the old version.
+func mdStylesOn(base lipgloss.Style, p palette, removed bool) markdown.Styles {
+	text, heading := base, base.Bold(true)
+	if removed {
+		text, heading = base.Foreground(p.DimDel), base.Foreground(p.DimDel).Bold(true)
+	}
+	return markdown.Styles{
+		Body:      text,
+		Heading:   heading,
+		Muted:     base.Foreground(p.Muted),
+		Faint:     base.Foreground(p.Faint),
+		Code:      base.Background(p.Panel).Foreground(p.Accent),
+		CodeBlock: base.Background(p.Panel),
+		Link:      base.Foreground(p.Info).Underline(true),
+		Rule:      base.Foreground(p.Border),
 	}
 }
 

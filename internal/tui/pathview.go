@@ -53,6 +53,10 @@ type pathView struct {
 	built    []diffLine
 	builtFor linesKey
 	side     bool
+	// mdWidth is the width rendered Markdown was last drawn at, and
+	// mdShown whether the step's lines were last built rendered.
+	mdWidth int
+	mdShown bool
 	// visual is the line a V selection started at, or -1.
 	visual int
 	back   []jump
@@ -287,11 +291,22 @@ func (r *review) lines(a *App) []diffLine {
 		return []diffLine{}
 	}
 	key := linesKey{doc: doc, node: st.node, trim: r.pv.trim, fold: a.foldUnchanged()}
+	rendered := r.rendered(a)
+	r.pv.mdShown = rendered
+	if rendered {
+		key.mdWidth = max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10)
+		key.images = r.imagesLoaded
+	}
 	if r.pv.built != nil && r.pv.builtFor == key {
 		return r.pv.built
 	}
 	var out []diffLine
 	switch {
+	case rendered:
+		out = r.renderedLines(a, st.file, doc, key.mdWidth)
+		if key.fold != r.pv.trim {
+			out = fold(out)
+		}
 	case st.node != nil:
 		// A step shows its whole file, its function in full and the rest
 		// dimmed, or folded away with o.
@@ -310,7 +325,12 @@ type linesKey struct {
 	doc        *diffDoc
 	node       *protocol.Node
 	trim, fold bool
+	// mdWidth and images are what rendered Markdown was laid out for.
+	mdWidth, images int
 }
+
+// mdDefaultWidth lays Markdown out before the diff box has been drawn.
+const mdDefaultWidth = 80
 
 func (a *App) foldUnchanged() bool {
 	if f := a.opts.Config.Review.FoldUnchanged; f != nil {
@@ -326,6 +346,13 @@ func (a *App) sideBySide() bool {
 
 func (a *App) seenOnScroll() bool {
 	if f := a.opts.Config.Review.SeenOnScroll; f != nil {
+		return *f
+	}
+	return true
+}
+
+func (a *App) renderMarkdown() bool {
+	if f := a.opts.Config.Review.RenderMarkdown; f != nil {
 		return *f
 	}
 	return true
@@ -432,8 +459,9 @@ func (r *review) markSeen(a *App) tea.Cmd {
 			if l.kind == lineFold {
 				continue
 			}
-			if (h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
-				(h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) {
+			if (l.md == nil && h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
+				(l.md == nil && h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) ||
+				(l.md != nil && inHunk(l, h)) {
 				last = i
 			}
 			if inHunk(l, h) {
@@ -550,6 +578,9 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 
 // inHunk reports whether l is one of h's lines.
 func inHunk(l diffLine, h protocol.Hunk) bool {
+	if l.md != nil {
+		return slices.Contains(l.hunks, h.ID)
+	}
 	if l.kind == lineDel {
 		return l.old >= h.Old.Start && l.old < h.Old.Start+max(h.Old.Count, 1)
 	}
@@ -671,6 +702,12 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return a.resizeSidebar(0)
 	case "t":
 		pv.side = !pv.side
+	case "p":
+		if isMarkdown(pv.current().file) && pv.current().node == nil {
+			r.mdSource = !r.mdSource
+			pv.cursor, pv.top = 0, 0
+			pv.firstChange(a, r)
+		}
 	case "za":
 		r.foldComments = !r.foldComments
 	case "o":
@@ -1066,7 +1103,15 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 			reviewed = "▎"
 		}
 	}
-	prefix := numStyle.render(formatLineNums(l.old, l.new, split)) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
+	nums := formatLineNums(l.old, l.new, split)
+	if l.md != nil {
+		if l.cont {
+			nums, mark = strings.Repeat(" ", len(nums)), " "
+		}
+		prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
+		return withChips(prefix+l.md.on(cursor, selected), chips, lp.base, w, split)
+	}
+	prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
 	return withChips(prefix+highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l)), chips, lp.base, w, split)
 }
 

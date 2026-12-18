@@ -160,6 +160,13 @@ func (r *review) railPaneKeys() [][2]string {
 
 func (r *review) rightPaneKeys() [][2]string {
 	if r.showsDiff() {
+		st := r.pv.current()
+		switch {
+		case st.node == nil && isMarkdown(st.file) && r.pv.mdShown:
+			return [][2]string{{"]c", "change"}, {"cc", "comment"}, {"p", "source"}, {"esc", "rail"}}
+		case st.node == nil && isMarkdown(st.file):
+			return [][2]string{{"]c", "change"}, {"cc", "comment"}, {"p", "rendered"}, {"esc", "rail"}}
+		}
 		return [][2]string{{"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"t", "split"}, {"esc", "rail"}}
 	}
 	cur := r.currentRailItem()
@@ -266,7 +273,7 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 			continue
 		}
 		items = append(items, railItem{kind: railFiles, group: g.name})
-		if r.wb.unfolded[g.name] {
+		if r.groupOpen(g.name) {
 			for _, f := range g.files {
 				items = append(items, railItem{kind: railFile, group: g.name, file: f})
 			}
@@ -703,7 +710,7 @@ func (r *review) railOut(cur railItem) {
 			r.toggleFold(cur)
 		}
 	case railFiles:
-		if r.wb.unfolded[cur.group] {
+		if r.groupOpen(cur.group) {
 			r.toggleFold(cur)
 		}
 	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railAI, railUnset:
@@ -742,7 +749,7 @@ func (r *review) toggleFold(cur railItem) {
 			}
 		}
 	case railFiles, railFile:
-		r.wb.unfolded[cur.group] = !r.wb.unfolded[cur.group]
+		r.wb.unfolded[cur.group] = !r.groupOpen(cur.group)
 		if cur.kind == railFile && !r.wb.unfolded[cur.group] {
 			for i, it := range r.railItems() {
 				if it.kind == railFiles && it.group == cur.group {
@@ -842,6 +849,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	cursorRow := 0
 	needsHeaderDrawn := false
 	pathsHeaderDrawn := false
+	var lastDir []string
 	groupDrawn := false
 	needsCount := len(r.needsYouItems())
 	breaking := r.breakingNodes()
@@ -959,6 +967,10 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				cursorRow = len(rows)
 			}
 			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
+			if len(r.pathList()) == 0 {
+				names["unpathed"] = "files"
+			}
+			lastDir = nil
 			tests, unpathed := r.fileGroups()
 			n := len(r.hidden())
 			switch it.group {
@@ -968,7 +980,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				n = len(unpathed)
 			}
 			fold := "▸"
-			if r.wb.unfolded[it.group] {
+			if r.groupOpen(it.group) {
 				fold = "▾"
 			}
 			style := s.body
@@ -980,14 +992,13 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			rows = append(rows, style.Render(cell(fold+" "+names[it.group], avail, false))+s.muted.Render(info))
 
 		case railFile:
+			var dirRows []string
+			dirRows, lastDir = r.treeDirs(a, it.file, lastDir, inner)
+			rows = append(rows, dirRows...)
 			if i == r.wb.cursor {
 				cursorRow = len(rows)
 			}
-			style := s.body
-			if isCur {
-				style = s.cursor
-			}
-			rows = append(rows, style.Render(cell("   "+clipLeft(it.file, max(inner-3, 4)), inner, false)))
+			rows = append(rows, r.treeFile(a, it, isCur, inner))
 
 		case railUnset:
 		}

@@ -55,6 +55,8 @@ func (r *review) fileGroups() (tests, unpathed []string) {
 			}
 		}
 	}
+	sortTree(tests)
+	sortTree(unpathed)
 	return tests, unpathed
 }
 

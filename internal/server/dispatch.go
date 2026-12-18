@@ -26,6 +26,8 @@ func (s *session) route(method string) handler {
 		return s.commits
 	case protocol.MethodReviewFile:
 		return s.file
+	case protocol.MethodReviewImage:
+		return s.image
 	case protocol.MethodReviewPeek:
 		return s.peek
 	case protocol.MethodReviewProjections:

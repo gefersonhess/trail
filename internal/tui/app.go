@@ -66,6 +66,8 @@ type Options struct {
 	// Agent runs the AI agent on a prompt and returns its answer; nil means
 	// no agent (ADR 0020).
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
+	// Graphics draws a Markdown file's images; nil draws their alt text.
+	Graphics *Graphics
 }
 
 type screen int
