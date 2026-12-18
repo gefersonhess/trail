@@ -133,10 +133,10 @@ func (r *review) markPath(a *App, i int) tea.Cmd {
 	return nil
 }
 
-// pathProgress counts a path's changed functions, each once, and how many
-// of them the reviewer has seen.
+// pathProgress counts a path's changes, each once, and how many of them the
+// reviewer has seen.
 func (r *review) pathProgress(p protocol.Path) (done, all int) {
-	for _, id := range r.changedCalls(p) {
+	for _, id := range slices.Concat(r.changedCalls(p), r.changedTypes(p)) {
 		all++
 		if r.seen(r.nodes[id]) {
 			done++

@@ -920,11 +920,6 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			}
 			avail := max(inner-lipgloss.Width(info), 4)
 			rows = append(rows, style.Render(cell(label, avail, false))+s.muted.Render(info))
-			if r.wb.unfolded[p.ID] {
-				if types := r.changedTypes(p); len(types) > 0 {
-					rows = append(rows, s.muted.Render(clip("  changed types: "+strings.Join(types, ", "), inner)))
-				}
-			}
 
 		case railStep:
 			p := r.pathList()[it.path]
@@ -932,6 +927,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			at := it.stepAt
 			if at < 0 || at >= len(kept) {
 				continue
+			}
+			if r.isChangedType(kept[at]) && (at == 0 || !r.isChangedType(kept[at-1])) {
+				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
 			if i == r.wb.cursor {
 				cursorRow = len(rows)

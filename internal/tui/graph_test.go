@@ -88,8 +88,8 @@ func typeServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 
 // The graph leaves a changed type out of the tree, and with it the methods
 // that only mention it: setupBackup is on the path, setupPostgres and
-// vaultConfig aren't, and Server is named once, as a changed type.
-func TestGraph_TypesAreNotRows(t *testing.T) {
+// vaultConfig aren't, and Server is listed once, after the tree.
+func TestGraph_TypesFollowTheTree(t *testing.T) {
 	t.Parallel()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
@@ -114,19 +114,20 @@ func TestGraph_TypesAreNotRows(t *testing.T) {
 	}
 	tm.Send(runes("z"))
 	tm.Send(runes("a"))
-	waitForText(t, tm, "changed types: Server")
+	waitForText(t, tm, "changed types")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "Server.setupBackup", "the changed method stays")
 	assert.Contains(t, view, "◇ New", "the way in to it stays")
 	assert.NotContains(t, view, "setupPostgres", "a method that only mentions the type isn't on the path")
 	assert.NotContains(t, view, "vaultConfig")
-	assert.NotContains(t, view, "○ Server\n", "the type isn't a row")
-	assert.Equal(t, 1, strings.Count(view, "changed types: Server"))
+	assert.Equal(t, 1, strings.Count(view, "○ Server "), "the type is one row")
+	assert.Less(t, strings.Index(view, "Server.setupBackup"), strings.Index(view, "changed types"), "after the tree")
 }
 
 // Inside the path, the steps are the graph's rows: ]s goes from New to
-// setupBackup, never to setupPostgres, which only mentions the type.
+// setupBackup, never to setupPostgres, which only mentions the type, and
+// the changed type is the last step.
 func TestGraph_StepsSkipTypeUses(t *testing.T) {
 	t.Parallel()
 	toServer, fromApp := io.Pipe()
@@ -148,7 +149,7 @@ func TestGraph_StepsSkipTypeUses(t *testing.T) {
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "step 3/3")
+	waitForText(t, tm, "step 3/4")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "main › New › Server.setupBackup", "the path opens on the change, under its callers")
@@ -574,4 +575,36 @@ func TestPathView_StepSkipsRepeatsAndSeen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A path whose only change is a type, like keyBackuper used by nothing else
+// that changed, has its type as a step: it counts toward the path and ⏎
+// opens its diff, so its hunks can be seen.
+func TestGraph_TypeOnlyPathOpensTheType(t *testing.T) {
+	t.Parallel()
+	typ := fnNode("go:app.keyBackuper", "keyBackuper", protocol.NodeChanged, 10, "h1")
+	typ.Kind = protocol.NodeType
+	tm := startGraphApp(t, graphFixture{
+		changed: []protocol.Node{typ},
+		context: []protocol.Node{fnNode("go:app.main", "main", protocol.NodeContext, 1, "")},
+		hunks:   []protocol.Hunk{fnHunk("h1", 11)},
+		rows: []protocol.Row{
+			{Node: "go:app.main", Depth: 0},
+			{Node: "go:app.keyBackuper", Depth: 1},
+		},
+		changes: []string{"go:app.keyBackuper"},
+		entry:   "go:app.main",
+	}, config.Config{})
+	for range 5 {
+		tm.Send(runes("j"))
+	}
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "○ keyBackuper")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "step 1/1")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "line11() // changed", "the type's hunk is on screen")
+	assert.Contains(t, view, "keyBackuper              1/1", "seeing it completes the path")
 }
