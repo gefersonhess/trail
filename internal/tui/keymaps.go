@@ -83,6 +83,7 @@ var diffMap = join(keymap{
 	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},
 	{keys: []string{"cc", "cb", "cq", "cn"}, label: "cc cb cq cn", long: "comment: your default kind, blocking, question, nit"},
 	{keys: []string{"ce", "cd"}, label: "ce cd", long: "edit or delete your comment"},
+	{keys: []string{"za"}, label: "za", long: "fold comments and threads to the gutter's ●, or unfold them"},
 	{keys: []string{"enter", "r", "x"}, label: "⏎ r x", long: "open the line's thread, reply, resolve"},
 	{keys: []string{"mh", "mr"}, label: "mh mr", long: "mark the hunk seen, mark the path reviewed"},
 	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},

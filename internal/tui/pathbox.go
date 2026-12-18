@@ -187,7 +187,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 			break
 		}
 		line := r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips[i])
-		inline := r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)
+		inline := r.inlineBoxes(a, st.file, dl[i], w, i == pv.cursor, lineFocused)
 		entry := make([]string, 0, 1+len(inline))
 		entry = append(entry, line)
 		entry = append(entry, inline...)
@@ -222,14 +222,16 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 }
 
 // inlineBoxes are the boxes under a line: the reviewer's comments, the
-// pull request's threads and the AI's findings.
-func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused bool) []string {
+// pull request's threads and the AI's findings. Folded comments and threads
+// still show under the cursor's line, so landing on a ● reads it.
+func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lineFocused bool) []string {
 	s := a.styles
 	bw := min(w-8, proseMax)
 	state := boxDimmed
-	if focused {
+	if cursor && lineFocused {
 		state = boxFocused
 	}
+	showComments := cursor || !r.foldComments
 	var out []string
 	prefix := s.bodyAnsi.render("        ")
 	pad := ""
@@ -242,7 +244,11 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 		}
 	}
 	_, line := sideOf(l)
-	for _, i := range r.lineComments(file, l) {
+	var comments []int
+	if showComments {
+		comments = r.lineComments(file, l)
+	}
+	for _, i := range comments {
 		c := r.state.Comments[i]
 		title := fmt.Sprintf("● your %s · line %d · not sent", c.Kind, line)
 		if c.ReplyTo != "" {
@@ -251,7 +257,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 		indent(a.render(box{title: title, tone: toneAttention, rows: wrapIn(s.body, c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
-	if l.kind != lineDel {
+	if l.kind != lineDel && showComments {
 		for _, t := range r.threadsAt(file, l.new) {
 			status := "open"
 			if t.Resolved {
@@ -313,6 +319,9 @@ func (r *review) diffTag(a *App, placed bool) string {
 		} else if slices.Contains(pv.path.Untested, cur.node.ID) {
 			tag += " · untested"
 		}
+	}
+	if r.foldComments {
+		tag += " · comments folded"
 	}
 	if next := r.nextStepTag(a, placed); next != "" {
 		tag += " · " + next

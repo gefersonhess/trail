@@ -671,6 +671,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return a.resizeSidebar(0)
 	case "t":
 		pv.side = !pv.side
+	case "za":
+		r.foldComments = !r.foldComments
 	case "o":
 		pv.trim = !pv.trim
 		pv.firstChange(a, r)
@@ -1210,10 +1212,10 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		}
 		var inline []string
 		if p.left != nil && p.left.kind == lineDel {
-			inline = append(inline, r.inlineBoxes(a, file, *p.left, w, lineFocused && cur)...)
+			inline = append(inline, r.inlineBoxes(a, file, *p.left, w, cur, lineFocused)...)
 		}
 		if p.right != nil {
-			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, lineFocused && cur)...)
+			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, cur, lineFocused)...)
 		}
 		rows := make([]string, 0, 1+len(inline))
 		rows = append(rows, left+sep+right)
