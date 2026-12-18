@@ -65,11 +65,15 @@ type review struct {
 
 	graphLimit int
 
-	wb      workbench
-	pv      pathView
-	popup   *popup
-	threads threadList
-	aiPane  aiList
+	wb workbench
+	pv pathView
+	// foldComments hides the comment and thread boxes under every line but
+	// the cursor's, leaving the gutter's ● to mark them; it lasts the
+	// whole review, across paths.
+	foldComments bool
+	popup        *popup
+	threads      threadList
+	aiPane       aiList
 	// jumped is set when a path just completed opened the next, so the next
 	// path completing as it opens doesn't jump again before a key.
 	jumped bool

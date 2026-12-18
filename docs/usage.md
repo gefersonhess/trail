@@ -313,6 +313,10 @@ boxes under the line they're on: yellow `●` for yours, violet `◆` for the
 AI's. When the cursor's line has one, `tab` focuses **this line**, where
 `e` `d` edit and delete your comment, `r` `x` reply to and resolve a
 thread, and `y` `n` make a finding your draft comment or dismiss it.
+`za` folds the comment and thread boxes away for the rest of the review,
+leaving the `●` in the gutter and `comments folded` on the diff box's top
+edge; the cursor's line still shows its boxes, so `]t` lands on one to read
+it. AI findings stay unfolded. `za` again unfolds them.
 
 | Keys | What they do |
 | --- | --- |
@@ -327,6 +331,7 @@ thread, and `y` `n` make a finding your draft comment or dismiss it.
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
 | `ce` `cd` | Edit or delete your comment |
+| `za` | Fold comments and threads to the gutter's `●`, or unfold them |
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` `mr` | Mark the hunk seen, mark the path reviewed |
 | `e` | Open the file in `$EDITOR` at this line |
