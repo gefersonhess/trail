@@ -62,7 +62,7 @@ func Blocks(src string, w int, st Styles, opt Options) []Block {
 	source := []byte(src)
 	doc := parser.Parse(text.NewReader(source))
 	r := renderer{src: source, st: st, image: opt.Image, starts: lineStarts(source)}
-	var out []Block
+	out := []Block{}
 	prevTo := 0
 	add := func(n ast.Node, rows []string, gap bool) {
 		if len(rows) == 0 {
