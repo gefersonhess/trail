@@ -132,6 +132,12 @@ type Review struct {
 	// LineTint draws a changed line on a red or green background, not only
 	// its changed tokens. Off unless the config says so.
 	LineTint *bool `toml:"line_tint,omitempty"`
+	// RenderMarkdown opens a Markdown file rendered, its changed blocks
+	// marked, rather than as source. On unless the config says otherwise.
+	RenderMarkdown *bool `toml:"render_markdown,omitempty"`
+	// Images draws the pictures a Markdown file shows, in a terminal that
+	// has the kitty graphics protocol. On unless the config says otherwise.
+	Images *bool `toml:"images,omitempty"`
 	// SidebarWidth is the review screen's sidebar in columns; 0 sizes it to
 	// the window.
 	SidebarWidth int `toml:"sidebar_width,omitempty"`

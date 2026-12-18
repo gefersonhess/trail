@@ -20,7 +20,7 @@ func (r *review) cursorLines(a *App) []diffLine {
 		return nil
 	}
 	l := dl[pv.cursor]
-	if !pv.side || (l.kind != lineDel && l.kind != lineAdd) {
+	if !pv.side || l.md != nil || (l.kind != lineDel && l.kind != lineAdd) {
 		return []diffLine{l}
 	}
 	doc := r.diffs[pv.current().file]
@@ -173,7 +173,10 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 		return nil, false
 	}
 	from, to := pv.selection()
-	if pv.side {
+	if r.rendered(a) {
+		pv.mdWidth = w - mdGutter
+	}
+	if pv.side && !r.rendered(a) {
 		rows, drawn := r.sideBySide(a, dl, w, h, from, to, lineFocused, chips)
 		pv.shown = drawn
 		return rows, w >= 16
@@ -230,6 +233,9 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 	state := boxDimmed
 	if cursor && lineFocused {
 		state = boxFocused
+	}
+	if l.more {
+		return nil
 	}
 	showComments := cursor || !r.foldComments
 	var out []string
@@ -302,6 +308,9 @@ func (r *review) diffTag(a *App, placed bool) string {
 		tag = file + " · " + string(doc.engine)
 		if doc.engine == protocol.EngineLine {
 			tag = file + " · line diff"
+		}
+		if r.rendered(a) {
+			tag = file + " · rendered"
 		}
 	}
 	if len(pv.steps) > 0 {

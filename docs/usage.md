@@ -125,6 +125,8 @@ layout = "unified"         # or "side-by-side"
 fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
+render_markdown = true     # open Markdown files rendered; p switches to the source
+images = true              # draw a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
@@ -261,7 +263,11 @@ right immediately:
   lines under it, one per line; the cursor moves over a chain as one step.
   Changed types, constants and variables are listed once after the tree,
   under `changed types`, as steps of their own. Changed tests and files on no
-  path sit as folded groups at the bottom of `paths`.
+  path sit as folded groups at the bottom of `paths`. Their files are listed
+  as a tree, folders before files: `●` when every hunk of the file is seen,
+  `○` otherwise, and the lines it adds and removes. A review with no paths (a
+  change to Markdown only, or a language with no server) opens the group,
+  named `files`, so the tree is what the rail shows.
 
 Previewing a path or step from the rail never marks hunks as seen; pressing `⏎`
 or `l` focuses the diff so scrolling marks visible hunks seen.
@@ -330,6 +336,7 @@ it. AI findings stay unfolded. `za` again unfolds them.
 | `]]` `2]]` `[[` | Enter the function the line's first call into the path goes into, `2]]` its second; on a line without one, go down to the next call; `[[` back |
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
+| `p` | A Markdown file rendered, or as source |
 | `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
 | `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
@@ -349,6 +356,36 @@ The header ends in `diff`'s file and `step N/M`, then `this line` while that
 box has the focus.
 
 Comments are drafts kept in the store until you send them.
+
+### Markdown files
+
+A Markdown file (`.md`, `.markdown`, `.mdx`) opens rendered, and the diff
+box's top edge says `rendered`. Headings, lists, tables, code and quotes are
+laid out as in a pull request's description. A block that changed shows its
+old version in faded red with `-`, right over the new one with `+`; a block
+that was removed shows where it was. Unchanged runs fold as in code, and `o`
+unfolds them. `p` switches to the source diff and back for the rest of the
+review; `render_markdown = false` opens the source first.
+
+Every rendered row stands for a line of the file, so comments, `]h`, `mh` and
+seen marks work as they do on source. A code block's rows are its own lines;
+any other block's rows are its first changed line, or its first line when it
+didn't change, so a comment on a paragraph lands where GitHub can show it.
+
+A `mermaid` code block is drawn as boxes and arrows: flowcharts, sequence
+diagrams and entity relationships. One it can't draw shows its code, with
+the reason under it.
+
+In a terminal that has the kitty graphics protocol (kitty, Ghostty, WezTerm,
+and multiplexers that pass it on), an image the file shows is drawn in
+place, up to 80 columns and 20 rows, read from the same side of the review
+as its block. trail asks the terminal when it starts; `images = false` turns
+images off. An image's address is read as GitHub reads it: from the file's
+folder, or from the repository's root with a leading `/`. PNG, JPEG and GIF
+up to 8 MiB and 4096×4096 pixels are drawn. An image on another server is
+never fetched, since loading it would tell that server who reviews the
+change and when: it shows as `▣ alt · host, not loaded`. Without the
+protocol, an image shows as its alt text.
 
 ### Ask AI
 

@@ -37,9 +37,162 @@ func Render(src string, w int, st Styles) []string {
 	return r.blocks(doc, w)
 }
 
+// Options are what a caller lays out itself.
+type Options struct {
+	// Image lays out an image that stands alone in a paragraph as rows w
+	// cells wide. ok false draws its alt text instead.
+	Image func(dest, alt string, w int) (rows []string, ok bool)
+}
+
+// Block is a top-level block, or one item of a top-level list, as rows. From
+// and To are the 1-based source lines it spans, and Lines the source line
+// each row stands for: a code block's own line, the block's first line
+// otherwise. Gap says a blank row goes before it.
+type Block struct {
+	From, To int
+	Rows     []string
+	Lines    []int
+	Gap      bool
+}
+
+// Blocks lays out markdown as Render does, cut into blocks that each know
+// the source lines they come from.
+func Blocks(src string, w int, st Styles, opt Options) []Block {
+	w = max(w, 1)
+	source := []byte(src)
+	doc := parser.Parse(text.NewReader(source))
+	r := renderer{src: source, st: st, image: opt.Image, starts: lineStarts(source)}
+	var out []Block
+	prevTo := 0
+	add := func(n ast.Node, rows []string, gap bool) {
+		if len(rows) == 0 {
+			return
+		}
+		from, to, ok := r.span(n)
+		if !ok {
+			from = r.nextLine(prevTo + 1)
+			to = from
+		}
+		prevTo = to
+		out = append(out, Block{From: from, To: to, Rows: rows, Lines: r.rowLines(n, from, len(rows)), Gap: gap && len(out) > 0})
+	}
+	for c := doc.FirstChild(); c != nil; c = c.NextSibling() {
+		l, ok := c.(*ast.List)
+		if !ok {
+			add(c, r.block(c, w), true)
+			continue
+		}
+		item := l.FirstChild()
+		for i, rows := range r.listItems(l, w) {
+			add(item, rows, i == 0 || !l.IsTight)
+			item = item.NextSibling()
+		}
+	}
+	return out
+}
+
 type renderer struct {
-	src []byte
-	st  Styles
+	src    []byte
+	st     Styles
+	image  func(dest, alt string, w int) ([]string, bool)
+	starts []int
+}
+
+func lineStarts(src []byte) []int {
+	starts := []int{0}
+	for i, b := range src {
+		if b == '\n' {
+			starts = append(starts, i+1)
+		}
+	}
+	return starts
+}
+
+// lineAt is the 1-based line the byte at off is on.
+func (r *renderer) lineAt(off int) int {
+	lo, hi := 0, len(r.starts)-1
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if r.starts[mid] <= off {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	return lo + 1
+}
+
+// nextLine is the first line from line on that isn't blank.
+func (r *renderer) nextLine(line int) int {
+	for l := line; l <= len(r.starts); l++ {
+		end := len(r.src)
+		if l < len(r.starts) {
+			end = r.starts[l]
+		}
+		if strings.TrimSpace(string(r.src[r.starts[l-1]:end])) != "" {
+			return l
+		}
+	}
+	return line
+}
+
+// span is the first and last source line under n, from the text segments
+// goldmark keeps; a thematic break keeps none.
+func (r *renderer) span(n ast.Node) (int, int, bool) {
+	lo, hi := -1, -1
+	see := func(start, stop int) {
+		if lo < 0 || start < lo {
+			lo = start
+		}
+		if stop > hi {
+			hi = stop
+		}
+	}
+	_ = ast.Walk(n, func(c ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		if t, ok := c.(*ast.Text); ok {
+			see(t.Segment.Start, t.Segment.Stop)
+		}
+		if c.Type() == ast.TypeBlock {
+			lines := c.Lines()
+			for i := range lines.Len() {
+				s := lines.At(i)
+				see(s.Start, s.Stop)
+			}
+		}
+		return ast.WalkContinue, nil
+	})
+	if lo < 0 {
+		return 0, 0, false
+	}
+	from, to := r.lineAt(lo), r.lineAt(max(hi-1, lo))
+	if f, ok := n.(*ast.FencedCodeBlock); ok {
+		if f.Lines().Len() > 0 {
+			from--
+		}
+		to++
+	}
+	return max(from, 1), max(to, from), true
+}
+
+// rowLines gives each of a block's rows its source line.
+func (r *renderer) rowLines(n ast.Node, from, rows int) []int {
+	lines := make([]int, rows)
+	step, first := 0, from
+	switch c := n.(type) {
+	case *ast.CodeBlock:
+		step = 1
+	case *ast.FencedCodeBlock:
+		if !isMermaid(c, r.src) {
+			step, first = 1, from+1
+		}
+	}
+	for i := range lines {
+		lines[i] = first + step*i
+	}
+	return lines
 }
 
 // blocks lays out a container's children with a blank row between them.
@@ -68,8 +221,17 @@ func (r *renderer) block(n ast.Node, w int) []string {
 		return rows
 	case *ast.List:
 		return r.list(n, w)
-	case *ast.FencedCodeBlock, *ast.CodeBlock:
+	case *ast.FencedCodeBlock:
+		if isMermaid(n, r.src) {
+			return r.diagram(n, w)
+		}
 		return r.code(n, w)
+	case *ast.CodeBlock:
+		return r.code(n, w)
+	case *ast.Paragraph:
+		if rows, ok := r.picture(n, w); ok {
+			return rows
+		}
 	case *ast.Blockquote:
 		bar := r.st.Rule.Render("│ ")
 		inner := *r
@@ -206,6 +368,47 @@ func (r *renderer) code(n ast.Node, w int) []string {
 // under the item's text.
 func (r *renderer) list(l *ast.List, w int) []string {
 	var rows []string
+	for _, item := range r.listItems(l, w) {
+		if len(rows) > 0 && !l.IsTight {
+			rows = append(rows, "")
+		}
+		rows = append(rows, item...)
+	}
+	return rows
+}
+
+// picture lays out a paragraph that is only an image through the caller's
+// Image, when it has one.
+func (r *renderer) picture(p *ast.Paragraph, w int) ([]string, bool) {
+	if r.image == nil {
+		return nil, false
+	}
+	var img *ast.Image
+	for c := p.FirstChild(); c != nil; c = c.NextSibling() {
+		switch c := c.(type) {
+		case *ast.Image:
+			if img != nil {
+				return nil, false
+			}
+			img = c
+		case *ast.Text:
+			if strings.TrimSpace(string(c.Value(r.src))) != "" {
+				return nil, false
+			}
+		default:
+			return nil, false
+		}
+	}
+	if img == nil {
+		return nil, false
+	}
+	return r.image(string(img.Destination), plainText(img, r.src), w)
+}
+
+// listItems lays out each item of a list behind its marker, with wrapped
+// lines hanging under the item's text.
+func (r *renderer) listItems(l *ast.List, w int) [][]string {
+	var items [][]string
 	num := l.Start
 	for item := l.FirstChild(); item != nil; item = item.NextSibling() {
 		marker := "• "
@@ -227,10 +430,8 @@ func (r *renderer) list(l *ast.List, w int) []string {
 			}
 			body = append(body, r.block(c, max(w-indent, 1))...)
 		}
-		if len(rows) > 0 && !l.IsTight {
-			rows = append(rows, "")
-		}
 		pad := r.st.Body.Render(strings.Repeat(" ", indent))
+		rows := make([]string, 0, max(len(body), 1))
 		for i, b := range body {
 			switch {
 			case i == 0:
@@ -244,8 +445,9 @@ func (r *renderer) list(l *ast.List, w int) []string {
 		if len(body) == 0 {
 			rows = append(rows, r.st.Muted.Render(marker))
 		}
+		items = append(items, rows)
 	}
-	return rows
+	return items
 }
 
 // taskBox finds the checkbox a task-list item starts with.
