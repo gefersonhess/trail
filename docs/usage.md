@@ -259,8 +259,8 @@ right immediately:
   function fold into one group (`4 callers → newKeyBackupObject`): each caller
   chain starts with a `◇` row and lists the functions it goes through on the
   lines under it, one per line; the cursor moves over a chain as one step.
-  Changed types, constants and variables are
-  named once under the path (`changed types: …`). Changed tests and files on no
+  Changed types, constants and variables are listed once after the tree,
+  under `changed types`, as steps of their own. Changed tests and files on no
   path sit as folded groups at the bottom of `paths`.
 
 Previewing a path or step from the rail never marks hunks as seen; pressing `⏎`

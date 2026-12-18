@@ -40,11 +40,12 @@ type callTreeNode struct {
 	children []*callTreeNode
 }
 
-// callRows are a path's rows without the types, constants and variables:
-// a function stays when it changed, or when a function under it in the tree
-// is on the path. A changed type reaches every method that mentions it, so
-// as rows they buried the change under functions it never touched; the
-// graph names them once instead (changedTypes). Sibling unchanged caller
+// callRows are a path's tree of functions followed by its changed types,
+// constants and variables: a function stays when it changed, or when a
+// function under it in the tree is on the path. A changed type reaches every
+// method that mentions it, so in the tree it buried the change under
+// functions it never touched; it is listed once after the tree instead, as a
+// step of its own so its hunks can be reviewed. Sibling unchanged caller
 // chains that converge on the same target fold into one group above a single
 // copy of that target, and later occurrences of an already-expanded node
 // collapse to a ┆ join row.
@@ -130,7 +131,20 @@ func (r *review) callRows(p protocol.Path) []callRow {
 		}
 	}
 	flatten(roots, 0)
+	for _, id := range r.changedTypes(p) {
+		at := slices.IndexFunc(p.Rows, func(row protocol.Row) bool { return row.Node == id })
+		if at < 0 {
+			at = len(p.Rows) + len(out)
+		}
+		out = append(out, callRow{at: at, targetAt: -1, row: protocol.Row{Node: id}, kind: callRowNode})
+	}
 	return out
+}
+
+// isChangedType reports whether c is one of the changed types listed after
+// a path's tree.
+func (r *review) isChangedType(c callRow) bool {
+	return c.kind == callRowNode && !callable(r.nodes[c.row.Node].Kind)
 }
 
 func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
@@ -276,8 +290,8 @@ func skipSubtree(rows []callRow, start int, drawn, skipped map[string]bool) int 
 	return i
 }
 
-// changedTypes names the types, constants and variables a path's change
-// touched, each once, in the order the path reaches them.
+// changedTypes are the types, constants and variables a path changes, each
+// once, in the order the path reaches them.
 func (r *review) changedTypes(p protocol.Path) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -287,7 +301,7 @@ func (r *review) changedTypes(p protocol.Path) []string {
 			continue
 		}
 		seen[id] = true
-		out = append(out, r.short(id))
+		out = append(out, id)
 	}
 	return out
 }
