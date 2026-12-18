@@ -456,3 +456,23 @@ func TestThreads_TimesAreLocal(t *testing.T) {
 
 	assert.Contains(t, view, "alice · Jan 1 08:00", "11:00 UTC is 08:00 at UTC-3, which TestMain sets")
 }
+
+// A comment written on GitHub's web form ends its lines with "\r\n" and can
+// hold a code block indented with tabs; the thread under its line in the
+// diff draws it inside its box.
+func TestThreads_InlineBoxKeepsCRLFCommentsInside(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{extra: `{"id": "T4", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
+		"comments": {"nodes": [{"databaseId": 41, "author": {"login": "dan"}, "createdAt": "2030-01-01T13:00:00Z",
+		"body": "I looked closer at this.\r\n\r\n` + "```go" + `\r\nfunc f() {\r\n\treturn sum\r\n}\r\n` + "```" + `\r\n"}]}}`})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "I looked closer at this.")
+	view := quit(t, tm)
+
+	assert.NotContains(t, view, "\r", "a carriage return sends the cursor back to the left edge")
+	assert.NotContains(t, view, "\t", "a tab moves the cursor further than its counted width")
+	for i, l := range strings.Split(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(l), 120, "line %d: %q", i, ansi.Strip(l))
+	}
+}
