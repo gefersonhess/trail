@@ -488,9 +488,10 @@ func TestGraph_FoldConvergingCallers(t *testing.T) {
 	rail := railText(ansi.Strip(quit(t, tm)))
 
 	assert.Contains(t, rail, "3 callers → BackupDEK")
-	assert.Contains(t, rail, "genDEK › createDEK")
-	assert.Contains(t, rail, "verDEK › versionDEK")
-	assert.Contains(t, rail, "thumb › thumbLocked")
+	assert.Regexp(t, `◇ genDEK *\n┃[ │]+createDEK *\n`, rail, "a caller chain puts each function on its own line")
+	assert.Regexp(t, `◇ verDEK *\n┃[ │]+versionDEK *\n`, rail)
+	assert.Regexp(t, `◇ thumb *\n┃[ │]+thumbLocked *\n`, rail)
+	assert.NotContains(t, rail, "›", "no chain is joined on one line")
 	assert.Contains(t, rail, "backupHandler")
 	assert.Contains(t, rail, "┆○ resolveKey")
 	assert.Contains(t, rail, "┆○ backupKeyAAD")
