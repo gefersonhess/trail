@@ -386,10 +386,11 @@ func (r *review) onThread(a *App, lines []diffLine, what func(a *App, t forge.Th
 }
 
 func (r *review) replyOnLine(a *App, lines []diffLine) tea.Cmd {
-	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd { return r.reply(t) })
+	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd { return r.reply(t, "") })
 }
 
-func (r *review) reply(t forge.Thread) tea.Cmd {
+// reply opens the comment box on a reply to t, starting with text.
+func (r *review) reply(t forge.Thread, text string) tea.Cmd {
 	if len(t.Comments) == 0 {
 		return nil
 	}
@@ -397,7 +398,7 @@ func (r *review) reply(t forge.Thread) tea.Cmd {
 		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
 		ReplyTo: t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10), Created: time.Now(),
 	}
-	r.openCompose(replyTitle(t, false), c, -1, "")
+	r.openCompose(replyTitle(t, false), c, -1, text)
 	r.popup.thread = &t
 	return nil
 }

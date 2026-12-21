@@ -432,6 +432,14 @@ GitHub-flavoured markdown: headings, lists and task lists, code, quotes and
 tables. Links are clickable in terminals that support OSC 8 hyperlinks, and
 HTML, such as a template's `<!-- -->` comments, is left out.
 
+`l` moves into the conversation, with a `▸` on the line under the cursor;
+`j` `k` move it a line at a time. There `Y` copies the link to the comment
+the cursor is on, and `gY` copies it as a Markdown link,
+`[alice's comment](https://…)`; `⏎` opens the comment on GitHub. `V`
+selects lines: `y` copies them and `r` starts a reply that quotes them.
+Without a selection, `y` copies the comment itself and `r` replies to the
+thread. `esc` drops the selection, then leaves the conversation.
+
 In the reply box, `ctrl+s` keeps the reply for the review and `ctrl+y` posts
 it now. `tab` switches to reply and resolve (reopen, on a resolved thread),
 which `ctrl+y` does in one go; with no text it only resolves.
@@ -446,7 +454,10 @@ which `ctrl+y` does in one go; with no text it only resolves.
 | `f` | Open, outdated, resolved or all threads |
 | `}` `{` | The first thread of the next or previous group |
 | `o` | The pull request on GitHub |
-| `esc` `-` `q` `h` | Back to the rail |
+| `l` | Into the conversation; `j` `k` then move a line in it |
+| `Y` `gY` | Copy the comment's link; as a Markdown link |
+| `V` `y` | In the conversation: select lines; copy them, or the comment |
+| `esc` `-` `q` `h` | Back to the rail; in the conversation, back to the list |
 
 ### Commits
 

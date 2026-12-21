@@ -68,6 +68,8 @@ type Options struct {
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
 	// Graphics draws a Markdown file's images; nil draws their alt text.
 	Graphics *Graphics
+	// Clipboard copies text; nil uses the system's clipboard tool.
+	Clipboard func(ctx context.Context, text string) error
 }
 
 type screen int

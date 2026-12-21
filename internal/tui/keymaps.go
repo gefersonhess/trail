@@ -109,6 +109,10 @@ var threadsMap = join(keymap{
 	{keys: []string{"f"}, label: "f", long: "open, outdated, resolved or all threads"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, outdated, resolved"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
+	{keys: []string{"l", "right"}, label: "l", long: "move into the conversation: j k move a line, esc comes back"},
+	{keys: []string{"V"}, label: "V", long: "in the conversation: select lines; y copies them, r quotes them"},
+	{keys: []string{"y"}, label: "y", long: "in the conversation: copy the selected lines, or the comment"},
+	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the comment's link; as a Markdown link"},
 }, moveKeys, paneMap)
 
 var aiMap = join(keymap{

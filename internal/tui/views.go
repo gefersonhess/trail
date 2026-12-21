@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -84,6 +85,10 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		return r.pathKey(a, cmd, n), true
 	case list != "":
+		if list == "threads" && (cmd == "h" || cmd == "left") && r.threads.talk.on {
+			r.threads.talk = talkCursor{}
+			return nil, true
+		}
 		if cmd, ok := r.paneKey(a, cmd); ok {
 			return cmd, true
 		}
@@ -306,7 +311,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			return cmd
 		}
 	case "y":
-		return copyText(a, r.markdown())
+		return copyText(a, r.markdown(), "the review as markdown")
 	case "S":
 		return r.submit(a)
 	}
@@ -386,27 +391,39 @@ func (r *review) markdown() string {
 }
 
 // copyText puts text on the clipboard with the platform's tool.
-func copyText(a *App, text string) tea.Cmd {
+// copyText copies text to the clipboard; the notice says it copied what.
+func copyText(a *App, text, what string) tea.Cmd {
+	clip := a.opts.Clipboard
+	if clip == nil {
+		clip = systemClipboard
+	}
 	return a.do(func(ctx context.Context) tea.Msg {
-		var tools [][]string
-		if runtime.GOOS == "darwin" {
-			tools = [][]string{{"pbcopy"}}
-		} else {
-			tools = [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
+		if err := clip(ctx, text); err != nil {
+			return noticeMsg(err.Error())
 		}
-		for _, t := range tools {
-			if _, err := exec.LookPath(t[0]); err != nil {
-				continue
-			}
-			cmd := exec.CommandContext(ctx, t[0], t[1:]...) //nolint:gosec // G204: a fixed list of clipboard tools.
-			cmd.Stdin = strings.NewReader(text)
-			if err := cmd.Run(); err != nil {
-				return noticeMsg("copying: " + err.Error())
-			}
-			return noticeMsg("review copied as markdown")
-		}
-		return noticeMsg("no clipboard tool found (pbcopy, wl-copy, xclip or xsel)")
+		return noticeMsg("copied " + what)
 	})
+}
+
+var errNoClipboard = errors.New("no clipboard tool found (pbcopy, wl-copy, xclip or xsel)")
+
+func systemClipboard(ctx context.Context, text string) error {
+	tools := [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
+	if runtime.GOOS == "darwin" {
+		tools = [][]string{{"pbcopy"}}
+	}
+	for _, t := range tools {
+		if _, err := exec.LookPath(t[0]); err != nil {
+			continue
+		}
+		cmd := exec.CommandContext(ctx, t[0], t[1:]...) //nolint:gosec // G204: a fixed list of clipboard tools.
+		cmd.Stdin = strings.NewReader(text)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("copying: %w", err)
+		}
+		return nil
+	}
+	return errNoClipboard
 }
 
 // renderSendPane is the send pane: the verdict and the overall comment as

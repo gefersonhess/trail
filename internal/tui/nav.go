@@ -96,6 +96,9 @@ func (r *review) back(a *App, key string) (tea.Cmd, bool) {
 	if focus.name == "review" {
 		return nil, false
 	}
+	if key == "esc" && focus.name == "threads" && r.leaveTalk() {
+		return nil, true
+	}
 	if key == "esc" && focus.name == "commits" && r.cl.marking {
 		r.cl.marking = false
 		return nil, true
