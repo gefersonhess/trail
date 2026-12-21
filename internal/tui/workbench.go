@@ -178,7 +178,7 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railSince:
 		return [][2]string{{"⏎", "review changes since"}, {"ctrl+d/u", "scroll"}}
 	case railThreads:
-		return threadBoxKeys
+		return r.threadsBoxKeys()
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
 	case railAI:
@@ -517,10 +517,10 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "Y":
 		if r.pull != nil && r.pull.URL != "" {
-			return copyText(a, r.pull.URL)
+			return copyText(a, r.pull.URL, "the pull request's link")
 		}
 		if r.stored != nil && r.stored.URL != "" {
-			return copyText(a, r.stored.URL)
+			return copyText(a, r.stored.URL, "the pull request's link")
 		}
 		return nil
 	case "a":
@@ -567,7 +567,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		switch cmd {
 		case "r":
 			if t, ok := r.threadByID(cur.threadID); ok {
-				return r.reply(t)
+				return r.reply(t, "")
 			}
 		case "x":
 			if t, ok := r.threadByID(cur.threadID); ok {

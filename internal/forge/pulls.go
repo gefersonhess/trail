@@ -72,7 +72,9 @@ type Thread struct {
 
 type Comment struct {
 	// ID is the comment's REST id, which a reply names.
-	ID        int64
+	ID int64
+	// URL is the comment's own page on GitHub, which a link to it copies.
+	URL       string
 	Author    string
 	Body      string
 	CreatedAt time.Time
@@ -98,7 +100,7 @@ const pullFields = `
 	reviews(last: %[3]d) { nodes { author { login } state submittedAt commit { oid } } }
 	reviewThreads(first: %[1]d) { nodes {
 		id isResolved isOutdated path line
-		comments(first: %[2]d) { nodes { databaseId author { login } body createdAt } }
+		comments(first: %[2]d) { nodes { databaseId url author { login } body createdAt } }
 	} }
 	commits(last: %[4]d) { nodes { commit { oid messageHeadline } } }
 	headCommit: commits(last: 1) { nodes { commit { statusCheckRollup {
@@ -179,6 +181,7 @@ type wirePull struct {
 			Comments   struct {
 				Nodes []struct {
 					DatabaseID int64     `json:"databaseId"`
+					URL        string    `json:"url"`
 					Author     *login    `json:"author"`
 					Body       string    `json:"body"`
 					CreatedAt  time.Time `json:"createdAt"`
@@ -322,7 +325,7 @@ func (w wirePull) pull() PullRequest {
 			thread.Line = *t.Line
 		}
 		for _, c := range t.Comments.Nodes {
-			thread.Comments = append(thread.Comments, Comment{ID: c.DatabaseID, Author: c.Author.name(), Body: lf(c.Body), CreatedAt: c.CreatedAt})
+			thread.Comments = append(thread.Comments, Comment{ID: c.DatabaseID, URL: c.URL, Author: c.Author.name(), Body: lf(c.Body), CreatedAt: c.CreatedAt})
 		}
 		p.Threads = append(p.Threads, thread)
 	}
