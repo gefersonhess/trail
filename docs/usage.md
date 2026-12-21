@@ -151,7 +151,23 @@ notify = ["requests", "replies", "pushes"]
 ignore_titles = ["release(*"]     # added to [inbox]'s rules
 ignore_labels = ["no-review"]
 ignore_authors = ["release-bot"]
+discussions = true         # follow the repository's GitHub Discussions too; default false
+ignore_categories = ["Announcements"]   # discussion categories to leave out
 ```
+
+With `discussions = true`, `trail watch` follows the repository's GitHub
+Discussions as well as its pull requests (ADR 0026). They are rows of the
+same inbox, marked `¶` before the title, in the same sections: one where
+someone answered you or mentioned you is in **waiting**, one you started in
+**yours**, and the rest in **watching**, with how many comments are new. Every
+new discussion, and every new comment or reply from someone else, sends a
+notification, whatever `notify` lists; the first poll after turning them on
+only learns what is there. Closed discussions leave the inbox. Each poll
+reads the 50 most recently updated, and reads a discussion's comments only
+when it changed. If the repository has discussions turned off on GitHub, the
+poll says so in the host's errors. `ignore_categories` leaves whole
+categories out, case-insensitively, on top of `[inbox]`'s; the title, label
+and author rules apply to discussions too.
 
 With `drafts = false`, `trail watch` leaves the repository's draft pull
 requests out of every section, sends no notifications for them and doesn't
