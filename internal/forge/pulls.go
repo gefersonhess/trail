@@ -67,6 +67,9 @@ type Thread struct {
 	Line     int
 	Resolved bool
 	Outdated bool
+	// Answer marks a discussion thread whose first comment is the accepted
+	// answer of a Q&A discussion.
+	Answer   bool
 	Comments []Comment
 }
 
@@ -74,10 +77,17 @@ type Comment struct {
 	// ID is the comment's REST id, which a reply names.
 	ID int64
 	// URL is the comment's own page on GitHub, which a link to it copies.
-	URL       string
+	URL string
+	// NodeID is the comment's GraphQL id, which a discussion reply names.
+	NodeID    string
 	Author    string
 	Body      string
 	CreatedAt time.Time
+	// Edited, Minimized and Deleted are what GitHub says of a discussion
+	// comment; a deleted one stays so its replies keep their parent.
+	Edited    bool
+	Minimized bool
+	Deleted   bool
 }
 
 type Commit struct {
