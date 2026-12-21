@@ -473,7 +473,7 @@ func (r *review) discussionRail(a *App, w, height int, state boxState) []string 
 	s := a.styles
 	inner := max(w-4, 8)
 	items := r.discItems()
-	var rows []string
+	rows := make([]string, 0, len(items)+6)
 	cursorRow := 0
 	group := ""
 	for i, it := range items {
