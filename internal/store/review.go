@@ -83,6 +83,9 @@ type ReviewState struct {
 	Findings map[string]FindingState `json:"findings,omitempty"`
 	// AI is the agent's last answer about the review (ADR 0020).
 	AI *AIAnswer `json:"ai,omitempty"`
+	// Read is, for each thread of a discussion, the last comment the
+	// reviewer has read (ADR 0026).
+	Read map[string]string `json:"read,omitempty"`
 }
 
 // AIAnswer is what the agent said about a review at one head.

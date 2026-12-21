@@ -622,6 +622,9 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		r.popup = nil
 		return nil
 	case "tab":
+		if r.target.Discussion != nil {
+			return nil
+		}
 		if p.thread != nil {
 			p.flip = !p.flip
 			p.title = replyTitle(*p.thread, p.flip)
@@ -658,6 +661,12 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		return a.save()
 	case "ctrl+y":
 		text := strings.TrimSpace(p.area.Value())
+		if r.target.Discussion != nil && text != "" {
+			r.popup = nil
+			c := p.comment
+			c.Body = text
+			return r.postDiscussionNow(a, c)
+		}
 		gh := r.forge(a)
 		if p.thread != nil && p.flip && gh != nil {
 			return r.replyAndFlip(a, gh, *p.thread, p.comment, text)

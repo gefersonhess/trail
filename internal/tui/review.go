@@ -89,6 +89,12 @@ type review struct {
 	send         sendList
 	cl           commitList
 
+	// disc is the discussion this review reads, when it is one (ADR 0026).
+	disc       *forge.Discussion
+	discErr    error
+	discLoaded bool
+	dv         discussionView
+
 	nextSave  uint64
 	saveMu    sync.Mutex
 	lastSaved uint64
@@ -98,6 +104,9 @@ func newReview(target Review, graphLimit int) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
+	}
+	if d := target.Discussion; d != nil {
+		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
 	}
 	return &review{
 		target: target, stateKey: key, graphLimit: graphLimit,
@@ -138,6 +147,9 @@ type (
 
 func (a *App) openReview() tea.Cmd {
 	r := a.review
+	if r.target.Discussion != nil {
+		return a.openDiscussion()
+	}
 	open := a.do(func(ctx context.Context) tea.Msg {
 		var state store.ReviewState
 		var stored *store.Pull
@@ -258,6 +270,8 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editorMsg:
 		return r.updatePopups(a, msg)
+	case discussionMsg, discussionSentMsg:
+		return r.updateDiscussion(a, msg)
 	}
 	return nil
 }
@@ -324,6 +338,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 	out.Positions = maps.Clone(s.Positions)
 	out.Comments = slices.Clone(s.Comments)
 	out.Findings = maps.Clone(s.Findings)
+	out.Read = maps.Clone(s.Read)
 	if s.AI != nil {
 		ai := *s.AI
 		ai.Findings = slices.Clone(s.AI.Findings)
