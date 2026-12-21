@@ -20,6 +20,12 @@ func PullKey(host, repo string, number int) Key {
 	return Key("pull:" + host + "/" + repo + "#" + strconv.Itoa(number))
 }
 
+// DiscussionKey names a discussion's review state. Discussions share their
+// numbers with pull requests, so the key says which it is.
+func DiscussionKey(host, repo string, number int) Key {
+	return Key("discussion:" + host + "/" + repo + "#" + strconv.Itoa(number))
+}
+
 func LocalKey(repoPath, base, head string) Key {
 	return Key("local:" + repoPath + ":" + base + ".." + head)
 }

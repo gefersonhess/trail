@@ -25,7 +25,7 @@ type Seen struct {
 // no part in.
 func Classify(host, repo, viewer string, watch config.Watch, p forge.PullRequest, seen Seen) (store.Pull, bool) {
 	out := store.Pull{
-		Host: host, Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author, URL: p.URL, Body: p.Body,
+		Kind: store.KindPull, Host: host, Repo: repo, Number: p.Number, Title: p.Title, Author: p.Author, URL: p.URL, Body: p.Body,
 		BaseRef: p.BaseRef, HeadRef: p.HeadRef, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Draft: p.Draft,
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Checks: strings.ToLower(p.Checks),
 	}

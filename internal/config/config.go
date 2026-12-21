@@ -96,6 +96,9 @@ type Ignore struct {
 	Titles  []string `toml:"ignore_titles,omitempty"`
 	Labels  []string `toml:"ignore_labels,omitempty"`
 	Authors []string `toml:"ignore_authors,omitempty"`
+	// Categories leaves out whole discussion categories, such as
+	// Announcements.
+	Categories []string `toml:"ignore_categories,omitempty"`
 }
 
 type Thinking string
@@ -168,6 +171,9 @@ type Repo struct {
 	// Drafts lists the repository's draft pull requests. On unless the
 	// config says otherwise.
 	Drafts *bool `toml:"drafts,omitempty"`
+	// Discussions follows the repository's GitHub Discussions too. Off
+	// unless the config says so (ADR 0026).
+	Discussions *bool `toml:"discussions,omitempty"`
 	Ignore
 }
 
@@ -372,6 +378,11 @@ func (r Repo) ListsDrafts() bool {
 	return r.Drafts == nil || *r.Drafts
 }
 
+// FollowsDiscussions reports whether r's discussions are followed.
+func (r Repo) FollowsDiscussions() bool {
+	return r.Discussions != nil && *r.Discussions
+}
+
 // Notifies reports whether r's config asks for n. With none listed, every
 // kind notifies.
 func (r Repo) Notifies(n Notify) bool {
@@ -381,9 +392,10 @@ func (r Repo) Notifies(n Notify) bool {
 // For is r's ignore rules: the [inbox] ones and its own.
 func (i Inbox) For(r Repo) Ignore {
 	return Ignore{
-		Titles:  slices.Concat(i.Titles, r.Titles),
-		Labels:  slices.Concat(i.Labels, r.Labels),
-		Authors: slices.Concat(i.Authors, r.Authors),
+		Titles:     slices.Concat(i.Titles, r.Titles),
+		Labels:     slices.Concat(i.Labels, r.Labels),
+		Authors:    slices.Concat(i.Authors, r.Authors),
+		Categories: slices.Concat(i.Categories, r.Categories),
 	}
 }
 
@@ -412,6 +424,11 @@ func (i Ignore) Drops(title, author string, labels []string) bool {
 // spans them: "chore(deps):*" must match "chore(deps): bump golang.org/x/net".
 func titleGlob(s string) string {
 	return strings.ReplaceAll(strings.ToLower(s), "/", "\x00")
+}
+
+// DropsCategory reports whether discussions in this category are ignored.
+func (i Ignore) DropsCategory(category string) bool {
+	return slices.ContainsFunc(i.Categories, func(c string) bool { return strings.EqualFold(c, category) })
 }
 
 func (i Ignore) check() error {
