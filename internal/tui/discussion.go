@@ -1,0 +1,644 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/store"
+)
+
+// DiscussionRef is a GitHub discussion on a host (ADR 0026).
+type DiscussionRef struct {
+	Host   string
+	Repo   string
+	Number int
+}
+
+// discussionView is where the reviewer is in a discussion: the rail's
+// cursor, whether the rail is hidden, how far the body is scrolled, and the
+// threads they had read when it opened, so the rail's groups stay put while
+// reading moves threads from new to read.
+type discussionView struct {
+	cursor     int
+	railHidden bool
+	bodyTop    int
+	readAtOpen map[string]string
+}
+
+type discItemKind int
+
+const (
+	discUnset discItemKind = iota
+	discOverview
+	discThread
+	discSend
+)
+
+type discItem struct {
+	kind   discItemKind
+	thread int
+}
+
+type (
+	discussionMsg struct {
+		d      forge.Discussion
+		viewer string
+		state  store.ReviewState
+		loaded bool
+		err    error
+	}
+	discussionSentMsg struct {
+		sent []string
+		err  error
+	}
+)
+
+// discussionWide is the narrowest window that shows the body and the thread
+// side by side beside the rail; below it the thread takes the body's place.
+const discussionWide = 130
+
+var discussionKeys = [][2]string{{"j k", "thread"}, {"]n", "next new"}, {"l", "read"}, {"r", "reply"}, {"c", "comment"}, {"S", "send"}}
+
+func (a *App) openDiscussion() tea.Cmd {
+	r := a.review
+	ref := *r.target.Discussion
+	var gh *forge.Client
+	if a.opts.Forge != nil {
+		gh = a.opts.Forge(ref.Host)
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		msg := discussionMsg{}
+		if a.opts.Store != nil && !r.discLoaded {
+			state, err := a.opts.Store.ReviewState(ctx, r.stateKey)
+			if err != nil {
+				a.logErr("review.state", err)
+			}
+			msg.state, msg.loaded = state, true
+		}
+		if gh == nil {
+			msg.err = errors.New("no GitHub for " + ref.Host)
+			return msg
+		}
+		msg.d, msg.viewer, msg.err = gh.Discussion(ctx, ref.Repo, ref.Number)
+		return msg
+	})
+}
+
+func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case discussionMsg:
+		if msg.loaded {
+			r.state, r.discLoaded = msg.state, true
+		}
+		if msg.err != nil {
+			r.discErr = msg.err
+			return nil
+		}
+		r.disc, r.viewer, r.discErr = &msg.d, msg.viewer, nil
+		if r.dv.readAtOpen == nil {
+			r.dv.readAtOpen = maps.Clone(r.state.Read)
+			if r.dv.readAtOpen == nil {
+				r.dv.readAtOpen = map[string]string{}
+			}
+			if i := slices.IndexFunc(r.discItems(), func(it discItem) bool { return it.kind == discThread }); i >= 0 {
+				r.dv.cursor = i
+			}
+		}
+		return r.markShownRead(a)
+	case discussionSentMsg:
+		r.sending = false
+		for i, c := range r.state.Comments {
+			if slices.Contains(msg.sent, c.ID) {
+				r.state.Comments[i].Sent = true
+			}
+		}
+		switch {
+		case msg.err != nil:
+			a.notice = errorText(msg.err)
+			if len(msg.sent) > 0 {
+				a.notice = "posted " + count(len(msg.sent), "comment") + ", then " + a.notice
+			}
+		default:
+			a.notice = "posted " + count(len(msg.sent), "comment")
+		}
+		return tea.Batch(a.save(), a.openDiscussion())
+	}
+	return nil
+}
+
+// discItems are the rail's rows: the overview, the threads with comments
+// the reviewer hadn't read when the discussion opened, the rest, and send.
+func (r *review) discItems() []discItem {
+	items := []discItem{{kind: discOverview}}
+	if r.disc == nil {
+		return items
+	}
+	var fresh, read []discItem
+	for i, t := range r.disc.Threads {
+		if r.unreadIn(t, r.dv.readAtOpen) > 0 {
+			fresh = append(fresh, discItem{kind: discThread, thread: i})
+		} else {
+			read = append(read, discItem{kind: discThread, thread: i})
+		}
+	}
+	items = append(items, fresh...)
+	items = append(items, read...)
+	return append(items, discItem{kind: discSend})
+}
+
+// unreadIn counts the comments of t by others after the one read names.
+func (r *review) unreadIn(t forge.Thread, read map[string]string) int {
+	last := read[t.ID]
+	at := slices.IndexFunc(t.Comments, func(c forge.Comment) bool { return c.NodeID == last })
+	n := 0
+	for i, c := range t.Comments {
+		if i > at && c.Author != r.viewer && !c.Deleted {
+			n++
+		}
+	}
+	return n
+}
+
+// shownThread is the thread the right column shows: the one under the
+// cursor, or on the overview the first with new comments, or the first.
+func (r *review) shownThread() (forge.Thread, bool) {
+	if r.disc == nil || len(r.disc.Threads) == 0 {
+		return forge.Thread{}, false
+	}
+	items := r.discItems()
+	r.dv.cursor = max(0, min(r.dv.cursor, len(items)-1))
+	if it := items[r.dv.cursor]; it.kind == discThread {
+		return r.disc.Threads[it.thread], true
+	}
+	for _, it := range items {
+		if it.kind == discThread {
+			return r.disc.Threads[it.thread], true
+		}
+	}
+	return forge.Thread{}, false
+}
+
+// markShownRead marks the shown thread read up to its last comment.
+func (r *review) markShownRead(a *App) tea.Cmd {
+	t, ok := r.shownThread()
+	if !ok || len(t.Comments) == 0 {
+		return nil
+	}
+	last := t.Comments[len(t.Comments)-1].NodeID
+	if r.state.Read[t.ID] == last {
+		return nil
+	}
+	if r.state.Read == nil {
+		r.state.Read = map[string]string{}
+	}
+	r.state.Read[t.ID] = last
+	return a.save()
+}
+
+func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
+	if r.popup != nil {
+		return r.popupKey(a, msg), true
+	}
+	cmd, _, done := a.keys.feed(msg.String(), discussionMap.commands(), false)
+	if !done {
+		return nil, true
+	}
+	if cmd == "" {
+		return nil, false
+	}
+	if r.threads.talk.on {
+		if t, ok := r.shownThread(); ok {
+			if c, ok := r.talkKey(a, t, cmd); ok {
+				return c, true
+			}
+		}
+		if cmd == "h" || cmd == "left" {
+			r.threads.talk = talkCursor{}
+			return nil, true
+		}
+	}
+	items := r.discItems()
+	moved := r.dv.cursor
+	switch cmd {
+	case "j", "down":
+		r.dv.cursor = min(r.dv.cursor+1, len(items)-1)
+	case "k", "up":
+		r.dv.cursor = max(r.dv.cursor-1, 0)
+	case "gg":
+		r.dv.cursor = 0
+	case "G":
+		r.dv.cursor = len(items) - 1
+	case "]n":
+		r.nextNew(items)
+	case "ctrl+d":
+		r.dv.bodyTop += 8
+	case "ctrl+u":
+		r.dv.bodyTop = max(r.dv.bodyTop-8, 0)
+	case "\\":
+		r.dv.railHidden = !r.dv.railHidden
+	case "l", "right", "enter":
+		if items[r.dv.cursor].kind == discSend {
+			return r.sendDiscussion(a), true
+		}
+		if t, ok := r.shownThread(); ok {
+			r.threads.talk = talkCursor{on: true, row: firstComment(r.talkRows(a, t, r.talkWidth()))}
+			r.threads.top = 0
+		}
+	case "r":
+		if t, ok := r.shownThread(); ok && len(t.Comments) > 0 {
+			return r.discussionReply(a, t, t.Comments[0], ""), true
+		}
+	case "c":
+		return r.discussionComment(a, ""), true
+	case "S":
+		return r.sendDiscussion(a), true
+	case "o":
+		if r.disc != nil {
+			return openURL(a, r.disc.URL), true
+		}
+	case "Y", "gY":
+		if r.disc != nil {
+			if cmd == "gY" {
+				return copyText(a, fmt.Sprintf("[%s](%s)", r.disc.Title, r.disc.URL), "the discussion's link as markdown"), true
+			}
+			return copyText(a, r.disc.URL, "the discussion's link"), true
+		}
+	case "R":
+		return a.openDiscussion(), true
+	}
+	if r.dv.cursor != moved {
+		r.threads.top = 0
+		r.threads.talk = talkCursor{}
+		return r.markShownRead(a), true
+	}
+	return nil, true
+}
+
+// nextNew moves to the next thread with comments still unread, after the
+// cursor and around.
+func (r *review) nextNew(items []discItem) {
+	for step := 1; step <= len(items); step++ {
+		i := (r.dv.cursor + step) % len(items)
+		if it := items[i]; it.kind == discThread && r.unreadIn(r.disc.Threads[it.thread], r.state.Read) > 0 {
+			r.dv.cursor = i
+			return
+		}
+	}
+}
+
+// discussionPane names what has the keys, for the status line.
+func (r *review) discussionPane() pane {
+	if r.threads.talk.on {
+		return pane{name: "thread", keys: talkKeys}
+	}
+	return pane{name: "discussion", keys: discussionKeys}
+}
+
+// discussionBack leaves the thread for the rail; at the rail it leaves the
+// key to the app.
+func (r *review) discussionBack() bool {
+	return r.leaveTalk()
+}
+
+func (r *review) locked(a *App) bool {
+	if r.disc != nil && r.disc.Locked {
+		a.notice = "the discussion is locked: GitHub takes no new comments on it"
+		return true
+	}
+	return false
+}
+
+// discussionReply opens the comment box on a reply to c in t. GitHub nests
+// replies one level, so a reply to a reply goes under the thread's first
+// comment and starts by naming whom it answers.
+func (r *review) discussionReply(a *App, t forge.Thread, c forge.Comment, quote string) tea.Cmd {
+	if r.locked(a) || len(t.Comments) == 0 {
+		return nil
+	}
+	text := quote
+	if c.NodeID != t.Comments[0].NodeID {
+		text = "@" + c.Author + " " + quote
+	}
+	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, ReplyTo: t.ID + ":" + c.NodeID, Created: time.Now()}
+	r.openCompose("reply · "+threadName(t), draft, -1, text)
+	return nil
+}
+
+// discussionComment opens the comment box on a new top-level comment.
+func (r *review) discussionComment(a *App, quote string) tea.Cmd {
+	if r.locked(a) || r.disc == nil {
+		return nil
+	}
+	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, Created: time.Now()}
+	r.openCompose(fmt.Sprintf("comment · ¶%d %s", r.disc.Number, r.disc.Title), draft, -1, quote)
+	return nil
+}
+
+// sendDiscussion posts the drafts in order, each marked sent as soon as
+// GitHub takes it, so a failure leaves only what it didn't post.
+func (r *review) sendDiscussion(a *App) tea.Cmd {
+	var drafts []store.Comment
+	for _, c := range r.state.Comments {
+		if !c.Sent {
+			drafts = append(drafts, c)
+		}
+	}
+	switch {
+	case r.disc == nil:
+		return nil
+	case len(drafts) == 0:
+		a.notice = "no drafts to send"
+		return nil
+	case r.locked(a):
+		return nil
+	}
+	gh := r.discussionForge(a)
+	if gh == nil {
+		a.notice = "no GitHub for this discussion"
+		return nil
+	}
+	r.sending = true
+	id := r.disc.ID
+	return a.do(func(ctx context.Context) tea.Msg {
+		var sent []string
+		for _, c := range drafts {
+			if _, err := gh.AddDiscussionComment(ctx, id, parentOf(c), c.Body); err != nil {
+				return discussionSentMsg{sent: sent, err: err}
+			}
+			sent = append(sent, c.ID)
+		}
+		return discussionSentMsg{sent: sent}
+	})
+}
+
+// postDiscussionNow posts one comment at once, from the comment box.
+func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
+	gh := r.discussionForge(a)
+	if gh == nil || r.disc == nil {
+		a.notice = "no GitHub for this discussion"
+		return nil
+	}
+	if r.locked(a) {
+		return nil
+	}
+	r.state.Comments = append(r.state.Comments, c)
+	id := r.disc.ID
+	return a.do(func(ctx context.Context) tea.Msg {
+		if _, err := gh.AddDiscussionComment(ctx, id, parentOf(c), c.Body); err != nil {
+			return discussionSentMsg{err: err}
+		}
+		return discussionSentMsg{sent: []string{c.ID}}
+	})
+}
+
+// parentOf is the top-level comment a draft replies to, or "" for a new
+// top-level comment.
+func parentOf(c store.Comment) string {
+	return threadOf(c.ReplyTo)
+}
+
+func (r *review) discussionForge(a *App) *forge.Client {
+	if r.target.Discussion == nil || a.opts.Forge == nil {
+		return nil
+	}
+	return a.opts.Forge(r.target.Discussion.Host)
+}
+
+func threadName(t forge.Thread) string {
+	if len(t.Comments) == 0 {
+		return "thread"
+	}
+	return clip(firstLine(t.Comments[0].Body), 50)
+}
+
+func (r *review) discussionCrumbs() []string {
+	ref := r.target.Discussion
+	out := []string{fmt.Sprintf("¶%d %s", ref.Number, ref.Repo)}
+	if r.disc != nil {
+		out[0] = fmt.Sprintf("¶%d %s", r.disc.Number, r.disc.Title)
+	}
+	if t, ok := r.shownThread(); ok && r.dv.cursor > 0 {
+		out = append(out, threadName(t))
+	}
+	return out
+}
+
+func (r *review) discussionLines(a *App, height int) []string {
+	if r.disc == nil {
+		msg := "reading the discussion from GitHub…"
+		if r.discErr != nil {
+			msg = errorText(r.discErr)
+		}
+		return a.emptyBox("discussion", toneContext, a.width, height, boxFocused, nil, msg)
+	}
+	threadState, railState := boxPlain, boxFocused
+	if r.threads.talk.on {
+		threadState, railState = boxFocused, boxPlain
+	}
+	t, hasThread := r.shownThread()
+	if r.dv.railHidden {
+		if !hasThread || a.width < discussionWide-30 {
+			return r.discussionBody(a, a.width, height, railState, true)
+		}
+		bodyW := a.width * 2 / 5
+		return a.beside(1, r.discussionBody(a, bodyW, height, railState, true),
+			r.discussionThread(a, t, a.width-bodyW-1, height, threadState))
+	}
+	railW := min(a.reviewSidebar(a.width), 40)
+	rest := a.width - railW - 1
+	rail := r.discussionRail(a, railW, height, railState)
+	onThread := r.discItems()[r.dv.cursor].kind == discThread
+	switch {
+	case !hasThread:
+		return a.beside(1, rail, r.discussionBody(a, rest, height, boxPlain, false))
+	case a.width >= discussionWide:
+		bodyW := rest * 2 / 5
+		return a.beside(1, rail, r.discussionBody(a, bodyW, height, boxPlain, false),
+			r.discussionThread(a, t, rest-bodyW-1, height, threadState))
+	case onThread || r.threads.talk.on:
+		return a.beside(1, rail, r.discussionThread(a, t, rest, height, threadState))
+	}
+	return a.beside(1, rail, r.discussionBody(a, rest, height, boxPlain, false))
+}
+
+func (r *review) discussionRail(a *App, w, height int, state boxState) []string {
+	s := a.styles
+	inner := max(w-4, 8)
+	items := r.discItems()
+	var rows []string
+	cursorRow := 0
+	group := ""
+	for i, it := range items {
+		isCur := i == r.dv.cursor
+		style := s.body
+		if isCur {
+			style = s.cursor
+		}
+		switch it.kind {
+		case discOverview:
+			label := "  overview"
+			if isCur {
+				label = "▸ overview"
+			}
+			rows = append(rows, style.Render(cell(label, inner, false)))
+		case discThread:
+			t := r.disc.Threads[it.thread]
+			name, header := "read", s.muted.Bold(true)
+			if r.unreadIn(t, r.dv.readAtOpen) > 0 {
+				name, header = "new", s.warn.Bold(true)
+			}
+			if name != group {
+				group = name
+				n := 0
+				for _, o := range items {
+					if o.kind == discThread && (r.unreadIn(r.disc.Threads[o.thread], r.dv.readAtOpen) > 0) == (name == "new") {
+						n++
+					}
+				}
+				rows = append(rows, "", header.Render(fmt.Sprintf("%s (%d)", name, n)))
+			}
+			if isCur {
+				cursorRow = len(rows)
+			}
+			rows = append(rows, r.threadRow(a, t, isCur, inner))
+		case discSend:
+			if isCur {
+				cursorRow = len(rows)
+			}
+			rows = append(rows, "", s.accentBold.Render("review"), style.Render(sideRow(isCur, "", "send", count(len(r.unsent()), "draft"), inner)))
+		case discUnset:
+		}
+	}
+	room := max(height-2, 1)
+	rows = scrollTo(rows, cursorRow, room)
+	for len(rows) < room {
+		rows = append(rows, "")
+	}
+	keys := discussionKeys
+	if r.threads.talk.on {
+		keys = nil
+	}
+	return a.render(box{title: "discussion", tag: r.disc.Category, tone: toneContext, rows: rows, keys: keys}, w, state)
+}
+
+// threadRow is a thread in the rail: a mark, its first author and line, and
+// how many of its comments are new.
+func (r *review) threadRow(a *App, t forge.Thread, isCur bool, w int) string {
+	s := a.styles
+	who := ""
+	if len(t.Comments) > 0 {
+		who = t.Comments[0].Author
+	}
+	unread := r.unreadIn(t, r.state.Read)
+	mark, markStyle := "○ ", s.muted
+	switch {
+	case unread > 0:
+		mark, markStyle = "● ", s.warn
+	case t.Answer:
+		mark, markStyle = "✓ ", s.ok
+	}
+	right := ""
+	if unread > 0 {
+		right = fmt.Sprint(unread)
+	}
+	if r.unsentReplies(t) > 0 {
+		right = "✎ " + right
+	}
+	label := clip(who+" · "+threadName(t), max(w-2-len([]rune(right))-1, 4))
+	if isCur {
+		return s.cursor.Render(cell("▸ "+label, w-len([]rune(right)), false) + right)
+	}
+	pad := max(w-2-len([]rune(label))-len([]rune(right)), 1)
+	return markStyle.Render(mark) + s.body.Render(label+strings.Repeat(" ", pad)) + s.warn.Render(right)
+}
+
+// discussionBody is the discussion's own text, and with the rail hidden,
+// its threads under it so j k still pick one.
+func (r *review) discussionBody(a *App, w, height int, state boxState, withThreads bool) []string {
+	s := a.styles
+	d := r.disc
+	inner := max(w-4, 16)
+	room := max(height-2, 1)
+	meta := d.Author + " · " + d.Category + " · opened " + d.CreatedAt.Local().Format("Jan 2")
+	rows := []string{s.muted.Render(clip(meta, inner))}
+	for _, t := range d.Threads {
+		if t.Answer && len(t.Comments) > 0 {
+			rows = append(rows, s.ok.Render("✓ answered by "+t.Comments[0].Author))
+		}
+	}
+	if d.Locked {
+		rows = append(rows, s.warn.Render("locked: GitHub takes no new comments"))
+	}
+	rows = append(rows, "")
+	rows = append(rows, s.markdown(d.Body, min(inner, proseMax))...)
+	for _, c := range r.state.Comments {
+		if c.Sent || c.ReplyTo != "" {
+			continue
+		}
+		rows = append(rows, "", s.warn.Render("● you · comment · not sent: S sends it"))
+		rows = append(rows, s.markdown(c.Body, min(inner, proseMax))...)
+	}
+	if withThreads {
+		rows = append(rows, "", sectionHeader(s, "●", "threads", fmt.Sprint(len(d.Threads)), inner))
+		cursorRow := len(rows)
+		for i, it := range r.discItems() {
+			if it.kind != discThread {
+				continue
+			}
+			if i == r.dv.cursor {
+				cursorRow = len(rows)
+			}
+			rows = append(rows, r.threadRow(a, d.Threads[it.thread], i == r.dv.cursor, inner))
+		}
+		if cursorRow >= room {
+			r.dv.bodyTop = max(r.dv.bodyTop, cursorRow-room+1)
+		}
+	}
+	r.dv.bodyTop = min(r.dv.bodyTop, max(len(rows)-room, 0))
+	rows = slicePreview(rows, r.dv.bodyTop, room)
+	var keys [][2]string
+	if withThreads && !r.threads.talk.on {
+		keys = discussionKeys
+	}
+	return a.render(box{title: d.Title, tone: toneContext, rows: rows, keys: keys}, w, state)
+}
+
+func (r *review) discussionThread(a *App, t forge.Thread, w, height int, state boxState) []string {
+	room := max(height-2, 1)
+	tag := ""
+	switch n := r.unreadIn(t, r.dv.readAtOpen); {
+	case t.Answer:
+		tag = "✓ answer"
+	case n > 0:
+		tag = fmt.Sprintf("%d new", n)
+	}
+	var keys [][2]string
+	if r.threads.talk.on {
+		keys = talkKeys
+	}
+	title := threadName(t)
+	if len(t.Comments) > 0 {
+		title = t.Comments[0].Author + " · " + title
+	}
+	return a.render(box{title: title, tag: tag, tone: threadTone(t), rows: r.talk(a, t, max(w-4, 16), room), keys: keys}, w, state)
+}
+
+// fresh reports whether c was new to the reviewer when the discussion
+// opened, for the conversation's "· new" mark.
+func (r *review) fresh(t forge.Thread, c forge.Comment) bool {
+	if r.target.Discussion == nil || c.Author == r.viewer {
+		return false
+	}
+	last := r.dv.readAtOpen[t.ID]
+	at := slices.IndexFunc(t.Comments, func(o forge.Comment) bool { return o.NodeID == last })
+	i := slices.IndexFunc(t.Comments, func(o forge.Comment) bool { return o.NodeID == c.NodeID })
+	return i > at
+}

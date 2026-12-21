@@ -227,13 +227,22 @@ func (r *review) talkKey(a *App, t forge.Thread, cmd string) (tea.Cmd, bool) {
 		if com, ok := commentAt(t, rows, c.row); ok && com.URL != "" {
 			return openURL(a, com.URL), true
 		}
-	case "r":
+	case "r", "c":
 		quote := ""
 		if c.selecting {
 			quote = quoted(selectedText(rows, *c))
 			c.selecting = false
 		}
-		return r.reply(t, quote), true
+		switch {
+		case r.target.Discussion == nil && cmd == "c":
+			return nil, false
+		case r.target.Discussion == nil:
+			return r.reply(t, quote), true
+		case cmd == "c":
+			return r.discussionComment(a, quote), true
+		}
+		com, _ := commentAt(t, rows, c.row)
+		return r.discussionReply(a, t, com, quote), true
 	default:
 		return nil, false
 	}
@@ -571,7 +580,7 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 		if i > 0 {
 			add(-1, "")
 		}
-		add(i, commentRows(s, c, w)...)
+		add(i, commentRows(s, c, w, r.fresh(t, c))...)
 	}
 	for _, c := range r.state.Comments {
 		if c.Sent || threadOf(c.ReplyTo) != t.ID {
@@ -584,9 +593,23 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 }
 
 // commentRows are one GitHub comment: its author and time, its kind when it
-// has one, and its body rendered as Markdown, w wide.
-func commentRows(s styles, c forge.Comment, w int) []string {
-	rows := []string{s.accentBold.Render(c.Author) + s.muted.Render(" · "+c.CreatedAt.Local().Format("Jan 2 15:04"))}
+// has one, and its body rendered as Markdown, w wide. fresh marks one the
+// reviewer hadn't read.
+func commentRows(s styles, c forge.Comment, w int, fresh bool) []string {
+	head := s.accentBold.Render(c.Author) + s.muted.Render(" · "+c.CreatedAt.Local().Format("Jan 2 15:04"))
+	if c.Edited {
+		head += s.muted.Render(" · edited")
+	}
+	if fresh {
+		head += s.warn.Render(" · new")
+	}
+	switch {
+	case c.Deleted:
+		return []string{s.muted.Render("a deleted comment")}
+	case c.Minimized:
+		return []string{head, s.muted.Render("hidden on GitHub: o opens it there")}
+	}
+	rows := []string{head}
 	kind, body := splitKind(c.Body)
 	if kind != "" {
 		rows = append(rows, kindStyle(s, kind).Render(string(kind)))

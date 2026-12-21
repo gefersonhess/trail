@@ -38,6 +38,9 @@ type Review struct {
 	// Fetch names a remote to fetch Base and Head from first.
 	Fetch string
 	Pull  *PullRef
+	// Discussion opens a discussion instead of a code review; the other
+	// fields are unused then.
+	Discussion *DiscussionRef
 }
 
 // PullRef is a pull request on a host.

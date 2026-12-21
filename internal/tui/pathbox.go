@@ -274,7 +274,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 				if i > 0 {
 					rows = append(rows, "")
 				}
-				rows = append(rows, commentRows(s, c, bw-4)...)
+				rows = append(rows, commentRows(s, c, bw-4, false)...)
 			}
 			indent(a.render(box{title: "thread · " + status, tone: toneNeutral, rows: rows,
 				keys: [][2]string{{"r", "reply"}, {"x", "resolve"}}}, bw, state))

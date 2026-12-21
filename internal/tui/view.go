@@ -320,6 +320,9 @@ func (a *App) focusedPane() pane {
 	if a.help != nil {
 		return pane{name: "keys", keys: helpKeys}
 	}
+	if r := a.review; a.screen == screenReview && r != nil && r.target.Discussion != nil {
+		return r.discussionPane()
+	}
 	if name, panes := a.layout(); len(panes) > 0 {
 		p, _ := a.focusOf(name, panes)
 		return p
@@ -343,6 +346,9 @@ func (a *App) screenLines(height int) []string {
 	case screenReview:
 		if a.review == nil {
 			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "No review open. Start one with trail main..feature")
+		}
+		if a.review.target.Discussion != nil {
+			return a.review.discussionLines(a, height)
 		}
 		return a.review.workbenchLines(a, height)
 	case screenSettings:

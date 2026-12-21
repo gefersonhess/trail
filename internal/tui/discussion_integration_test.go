@@ -1,0 +1,263 @@
+//go:build integration
+
+package tui_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/teatest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/store"
+	"github.com/gefersonhess/trail/internal/tui"
+)
+
+// releasePlan is discussion 418: dan's body and two threads. alice asked
+// in A and bo and carol replied; erin asked in B. "me" wrote nothing yet.
+const releasePlan = `{"data": {"viewer": {"login": "me"}, "repository": {"discussion": {
+	"id": "D1", "number": 418, "title": "Release plan for 4.2", "url": "https://h/o/shop/discussions/418",
+	"body": "We want **4.2** out before the freeze.", "closed": false, "locked": %LOCKED%,
+	"createdAt": "2030-01-01T10:00:00Z", "updatedAt": "2030-01-02T10:00:00Z",
+	"author": {"login": "dan"}, "category": {"name": "Q&A", "isAnswerable": true}, "labels": {"nodes": []},
+	"comments": {"pageInfo": {"hasNextPage": false}, "nodes": [
+		{"id": "A", "databaseId": 1, "url": "https://h/o/shop/discussions/418#A", "body": "Do we cut on Friday?",
+		 "createdAt": "2030-01-01T11:00:00Z", "author": {"login": "alice"}, "isAnswer": false,
+		 "replies": {"pageInfo": {"hasNextPage": false}, "nodes": [
+			{"id": "A1", "databaseId": 2, "url": "https://h/o/shop/discussions/418#A1", "body": "Thursday works.", "createdAt": "2030-01-01T12:00:00Z", "author": {"login": "bo"}},
+			{"id": "A2", "databaseId": 3, "url": "https://h/o/shop/discussions/418#A2", "body": "The migration misses Thursday.", "createdAt": "2030-01-01T13:00:00Z", "author": {"login": "carol"}}]}},
+		{"id": "B", "databaseId": 4, "url": "https://h/o/shop/discussions/418#B", "body": "Who writes the changelog?",
+		 "createdAt": "2030-01-01T14:00:00Z", "author": {"login": "erin"}, "isAnswer": true,
+		 "replies": {"pageInfo": {"hasNextPage": false}, "nodes": []}}
+	]}
+}}}}`
+
+// discussionGitHub answers discussion reads with releasePlan, and records
+// the comments the app posts and what it copies.
+type discussionGitHub struct {
+	locked bool
+	mu     sync.Mutex
+	posted []map[string]any
+	copied []string
+}
+
+func (g *discussionGitHub) serve(t *testing.T) *forge.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		var req struct {
+			Query     string         `json:"query"`
+			Variables map[string]any `json:"variables"`
+		}
+		assert.NoError(t, json.Unmarshal(data, &req))
+		if strings.Contains(req.Query, "addDiscussionComment") {
+			g.mu.Lock()
+			g.posted = append(g.posted, req.Variables)
+			g.mu.Unlock()
+			_, _ = io.WriteString(w, `{"data": {"addDiscussionComment": {"comment": {"url": "https://h/o/shop/discussions/418#new"}}}}`)
+			return
+		}
+		locked := "false"
+		if g.locked {
+			locked = "true"
+		}
+		_, _ = io.WriteString(w, strings.Replace(releasePlan, "%LOCKED%", locked, 1))
+	}))
+	t.Cleanup(srv.Close)
+	return forge.New(forge.Endpoints{REST: srv.URL, GraphQL: srv.URL + "/graphql"},
+		func(context.Context) (string, error) { return "token", nil }, srv.Client())
+}
+
+func (g *discussionGitHub) posts() []map[string]any {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]map[string]any(nil), g.posted...)
+}
+
+func (g *discussionGitHub) copy(_ context.Context, text string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.copied = append(g.copied, text)
+	return nil
+}
+
+// runDiscussion opens discussion 418 against gh, with a store, and waits
+// for its first thread.
+func runDiscussion(t *testing.T, gh *discussionGitHub) (*teatest.TestModel, *store.Store) {
+	t.Helper()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	client := gh.serve(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review:    &tui.Review{Discussion: &tui.DiscussionRef{Host: "h", Repo: "o/shop", Number: 418}},
+		Forge:     func(string) *forge.Client { return client },
+		Clipboard: gh.copy,
+	})
+	waitForText(t, tm, "Do we cut on Friday?")
+	return tm, db
+}
+
+// The rail lists the threads, new first, and the first new one shows
+// beside it with every comment marked new.
+func TestDiscussion_RailAndThread(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "¶418 Release plan for 4.2", "the header names the discussion")
+	assert.Contains(t, view, "new (2)", "nothing was read yet")
+	assert.Contains(t, view, "▸ alice · Do we cut")
+	assert.Contains(t, view, "carol · Jan 1 10:00 · new")
+	assert.Contains(t, view, "The migration misses Thursday.")
+}
+
+// On a wide window the body stays beside the thread, rendered as Markdown;
+// j switches only the thread.
+func TestDiscussion_WideShowsTheBodyBesideTheThread(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(tea.WindowSizeMsg{Width: 160, Height: 40})
+	waitForText(t, tm, "We want 4.2 out before the freeze.")
+	tm.Send(runes("j"))
+	waitForText(t, tm, "Who writes the changelog?")
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "We want 4.2 out before the freeze.", "the body is still there")
+	assert.Contains(t, view, "✓ answered by erin")
+	assert.NotContains(t, view, "The migration misses Thursday.", "the other thread left")
+}
+
+// Reading a thread is kept, so the next open finds it read.
+func TestDiscussion_ReadingIsKept(t *testing.T) {
+	t.Parallel()
+	tm, db := runDiscussion(t, &discussionGitHub{})
+	tm.Send(runes("j"))
+	waitForText(t, tm, "Who writes the changelog?")
+	quit(t, tm)
+
+	require.Eventually(t, func() bool {
+		st, err := db.ReviewState(context.Background(), store.DiscussionKey("h", "o/shop", 418))
+		return err == nil && st.Read["A"] == "A2" && st.Read["B"] == "B"
+	}, waitFor, 50*time.Millisecond)
+}
+
+// A reply to a reply goes under the thread's first comment and names whom
+// it answers; a new comment has no parent. S posts both, in order.
+func TestDiscussion_ReplyCommentAndSend(t *testing.T) {
+	t.Parallel()
+	gh := &discussionGitHub{}
+	tm, db := runDiscussion(t, gh)
+	tm.Send(runes("l"))
+	waitForText(t, tm, "▸ alice · Jan 1")
+	tm.Send(runes("G"))
+	tm.Send(runes("r"))
+	waitForText(t, tm, "reply · Do we cut on Friday?")
+	tm.Type("Then 4.2.1 it is.")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● you · reply · not sent")
+	tm.Send(runes("c"))
+	waitForText(t, tm, "comment · ¶418")
+	tm.Type("Thanks all.")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Send(runes("h"))
+	tm.Send(runes("S"))
+	waitForText(t, tm, "posted 2 comments")
+	quit(t, tm)
+
+	posts := gh.posts()
+	require.Len(t, posts, 2)
+	assert.Equal(t, "A", posts[0]["replyTo"], "GitHub nests replies under the first comment")
+	assert.Equal(t, "@carol Then 4.2.1 it is.", posts[0]["body"])
+	assert.Nil(t, posts[1]["replyTo"])
+	assert.Equal(t, "Thanks all.", posts[1]["body"])
+	assert.Equal(t, "D1", posts[1]["discussion"])
+	st, err := db.ReviewState(context.Background(), store.DiscussionKey("h", "o/shop", 418))
+	require.NoError(t, err)
+	for _, c := range st.Comments {
+		assert.True(t, c.Sent, "%q was posted", c.Body)
+	}
+}
+
+// Y copies the link of the comment under the cursor in a discussion too.
+func TestDiscussion_CopiesACommentsLink(t *testing.T) {
+	t.Parallel()
+	gh := &discussionGitHub{}
+	tm, _ := runDiscussion(t, gh)
+	tm.Send(runes("l"))
+	waitForText(t, tm, "▸ alice · Jan 1")
+	tm.Send(runes("G"))
+	tm.Send(runes("Y"))
+	waitForText(t, tm, "copied carol's link")
+	quit(t, tm)
+
+	gh.mu.Lock()
+	defer gh.mu.Unlock()
+	assert.Equal(t, []string{"https://h/o/shop/discussions/418#A2"}, gh.copied)
+}
+
+// A locked discussion takes no comments, and says so.
+func TestDiscussion_LockedTakesNoComments(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{locked: true})
+	tm.Send(runes("r"))
+	waitForText(t, tm, "the discussion is locked")
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "reply · Do we cut on Friday?")
+}
+
+// ]n goes to the next thread with comments still unread.
+func TestDiscussion_NextNew(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(runes("]"))
+	tm.Send(runes("n"))
+	waitForText(t, tm, "▸ erin · Who writes")
+	quit(t, tm)
+}
+
+// In the inbox a discussion is a row marked ¶; ⏎ opens it.
+func TestInbox_OpensADiscussion(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.PutPulls(context.Background(), "h", "o/shop", []store.Pull{{
+		Kind: store.KindDiscussion, Number: 418, Title: "Release plan for 4.2", Author: "dan", Category: "Q&A",
+		Latest: "A2", Section: store.SectionWatching, Badge: "3 new", UpdatedAt: time.Now().Add(-time.Hour),
+	}}))
+	gh := &discussionGitHub{}
+	client := gh.serve(t)
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Forge: func(string) *forge.Client { return client },
+	})
+	tm.Send(runes("4"))
+	waitForText(t, tm, "¶ Release plan for 4.2")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "Do we cut on Friday?")
+	quit(t, tm)
+
+	require.Eventually(t, func() bool {
+		p, err := db.Pull(context.Background(), "h", "o/shop", 418)
+		return err == nil && p.SeenHead == "A2"
+	}, waitFor, 50*time.Millisecond, "opening it marks its newest comment seen")
+}

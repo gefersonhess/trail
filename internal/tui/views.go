@@ -35,6 +35,9 @@ type commitList struct {
 // key routes a key to the popup or the current view. It reports false for
 // keys the review leaves to the app.
 func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
+	if r.target.Discussion != nil {
+		return r.discussionKey(a, msg)
+	}
 	var handled bool
 	cmd := r.holdRail(func() tea.Cmd {
 		var cmd tea.Cmd

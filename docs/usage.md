@@ -217,7 +217,7 @@ focus, the sections' bottom edge names `[ ]` and the repositories' names
 | `J` `K` | Previous and next repository, owner or host, from any box |
 | `za` | In the repositories, fold or unfold an owner |
 | `a` | In the repositories, show or hide the ones with no open pull requests |
-| `⏎` | In the pull requests, review the one under the cursor in trail watch's clone |
+| `⏎` | In the pull requests, review the one under the cursor in trail watch's clone; a discussion opens to read |
 | `d` | Done: out of the inbox until it changes |
 | `m` | Mute: no notifications |
 | `/` | Filter by title, repository or author |
@@ -228,6 +228,47 @@ focus, the sections' bottom edge names `[ ]` and the repositories' names
 Measuring runs the same analysis as opening the review, language server
 included, so it happens only when you press `s`. The counts stay on the line;
 once the pull request is pushed again they're marked as older.
+
+A repository with `discussions = true` adds its discussions to the same list,
+marked `¶` before the title, with no size or checks. `⏎` opens one on the
+review screen without code, described below, and marks its newest comment
+seen.
+
+## Discussions
+
+A discussion opens on the review screen without code (ADR 0026): no paths,
+files, commits or AI. The rail lists its threads, one per top-level comment
+with its replies, grouped as **new** (comments you hadn't read when you
+opened it) and **read**, with `✓` on a Q&A answer and how many comments are
+still new; **send** below them counts your drafts. Beside the rail, the
+discussion's body stays in view and the thread under the cursor shows next
+to it; on a window narrower than 130 columns, the thread takes the body's
+place while the cursor is on a thread. Showing a thread marks it read, and
+trail keeps what you read for the next time. `\` hides the rail and lists
+the threads under the body.
+
+`l` moves into the thread, with the threads pane's conversation keys: `j`
+`k` move a line, `Y` `gY` copy the comment's link, `V` selects, `y` copies.
+`r` replies to the comment under the cursor; GitHub nests replies one level,
+so a reply to a reply goes under the thread's first comment and starts with
+`@` and the name it answers. `c` starts a new top-level comment. Both quote
+the selection when there is one. Replies and comments are drafts until `S`
+posts them, in the order you wrote them; each is marked sent once GitHub
+takes it, so a failure leaves only the rest. `ctrl+y` in the comment box
+posts one at once. A locked discussion takes no comments and says so.
+
+| Keys | What they do |
+| --- | --- |
+| `j` `k` `gg` `G` | Move in the rail; in a thread, a line |
+| `]n` | The next thread with comments you haven't read |
+| `l` `⏎` | Into the thread; on send, post the drafts |
+| `h` `esc` | From the thread back to the rail |
+| `r` `c` | Reply; a new top-level comment |
+| `S` | Post the drafts |
+| `Y` `gY` | The discussion's link, or in a thread the comment's; as Markdown |
+| `ctrl+d` `ctrl+u` | Scroll the body; in a thread, ten lines |
+| `o` `R` | Open the discussion on GitHub; read it again |
+| `\` | Hide or show the rail |
 
 ## Review
 

@@ -88,6 +88,9 @@ func (a *App) settingsBack() bool {
 // selection and leaves this line; then the right pane gives the rail the
 // focus.
 func (r *review) back(a *App, key string) (tea.Cmd, bool) {
+	if r.target.Discussion != nil {
+		return nil, key == "esc" && r.discussionBack()
+	}
 	if r.opened == nil {
 		return nil, false
 	}
@@ -169,6 +172,9 @@ func (a *App) settingsCrumbs() []string {
 }
 
 func (r *review) crumbs(a *App) []string {
+	if r.target.Discussion != nil {
+		return r.discussionCrumbs()
+	}
 	label := r.label()
 	if r.reopened != "" {
 		label += " · " + r.reopened
