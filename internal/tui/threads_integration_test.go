@@ -457,6 +457,21 @@ func TestThreads_TimesAreLocal(t *testing.T) {
 	assert.Contains(t, view, "alice · Jan 1 08:00", "11:00 UTC is 08:00 at UTC-3, which TestMain sets")
 }
 
+// A thread under its line in the diff renders its comments as Markdown, as
+// the threads pane does, with each author on a line of their own.
+func TestThreads_InlineBoxRendersMarkdown(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "does the tax round down?")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "**question**", "the kind prefix is Markdown, not text")
+	assert.NotContains(t, view, "alice: ", "the author heads the comment rather than prefixing it")
+	assert.Contains(t, view, "alice · Jan 1 08:00")
+}
+
 // A comment written on GitHub's web form ends its lines with "\r\n" and can
 // hold a code block indented with tabs; the thread under its line in the
 // diff draws it inside its box.
