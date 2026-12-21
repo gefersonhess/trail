@@ -2,7 +2,7 @@
 
 - Feature Name: `discussions`
 - Start Date: 2026-12-21
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#180](https://github.com/gefersonhess/trail/pull/180)
 - Tracking Issue: none
 
 ## Summary
