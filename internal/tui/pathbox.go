@@ -260,7 +260,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		if c.ReplyTo != "" {
 			title = fmt.Sprintf("● your reply · line %d · not sent", line)
 		}
-		indent(a.render(box{title: title, tone: toneAttention, rows: wrapIn(s.body, c.Body, bw-4),
+		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
 	if l.kind != lineDel && showComments {
@@ -270,8 +270,11 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 				status = "resolved"
 			}
 			var rows []string
-			for _, c := range t.Comments {
-				rows = append(rows, wrapIn(s.body, c.Author+": "+c.Body, bw-4)...)
+			for i, c := range t.Comments {
+				if i > 0 {
+					rows = append(rows, "")
+				}
+				rows = append(rows, commentRows(s, c, bw-4)...)
 			}
 			indent(a.render(box{title: "thread · " + status, tone: toneNeutral, rows: rows,
 				keys: [][2]string{{"r", "reply"}, {"x", "resolve"}}}, bw, state))

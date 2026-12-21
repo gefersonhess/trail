@@ -334,12 +334,7 @@ func (r *review) conversation(a *App, t forge.Thread, w int) []string {
 		if i > 0 {
 			rows = append(rows, "")
 		}
-		rows = append(rows, s.accentBold.Render(c.Author)+s.muted.Render(" · "+c.CreatedAt.Local().Format("Jan 2 15:04")))
-		kind, body := splitKind(c.Body)
-		if kind != "" {
-			rows = append(rows, kindStyle(s, kind).Render(string(kind)))
-		}
-		rows = append(rows, s.markdown(body, w)...)
+		rows = append(rows, commentRows(s, c, w)...)
 	}
 	for _, c := range r.state.Comments {
 		if c.Sent || threadOf(c.ReplyTo) != t.ID {
@@ -349,6 +344,17 @@ func (r *review) conversation(a *App, t forge.Thread, w int) []string {
 		rows = append(rows, s.markdown(c.Body, w)...)
 	}
 	return rows
+}
+
+// commentRows are one GitHub comment: its author and time, its kind when it
+// has one, and its body rendered as Markdown, w wide.
+func commentRows(s styles, c forge.Comment, w int) []string {
+	rows := []string{s.accentBold.Render(c.Author) + s.muted.Render(" · "+c.CreatedAt.Local().Format("Jan 2 15:04"))}
+	kind, body := splitKind(c.Body)
+	if kind != "" {
+		rows = append(rows, kindStyle(s, kind).Render(string(kind)))
+	}
+	return append(rows, s.markdown(body, w)...)
 }
 
 // splitKind reads the kind a comment's body starts with, as commentBody
