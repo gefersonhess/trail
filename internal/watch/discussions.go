@@ -35,13 +35,14 @@ func ClassifyDiscussion(host, repo, viewer string, watch config.Watch, d forge.D
 	unread := func(c forge.Comment) bool { return c.Author != viewer && c.CreatedAt.After(readUpTo) }
 
 	out.Threads = threads(d.Threads, viewer)
-	var answered []store.Thread
+	answered := make([]store.Thread, 0, len(out.Threads))
 	for _, t := range out.Threads {
 		if t.Answered && t.LastAt.After(readUpTo) {
 			answered = append(answered, t)
 		}
 	}
-	var fresh, mentions []forge.Comment
+	fresh := make([]forge.Comment, 0, len(all))
+	mentions := make([]forge.Comment, 0, len(all))
 	for _, c := range all {
 		if !unread(c) {
 			continue
@@ -109,7 +110,7 @@ func clipText(s string, n int) string {
 // comments are every comment and reply of d that GitHub still shows,
 // oldest first.
 func comments(d forge.Discussion) []forge.Comment {
-	var all []forge.Comment
+	all := make([]forge.Comment, 0, len(d.Threads))
 	for _, t := range d.Threads {
 		for _, c := range t.Comments {
 			if !c.Deleted {
