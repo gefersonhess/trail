@@ -423,8 +423,9 @@ func (r *review) talk(a *App, t forge.Thread, w, room int) []string {
 		r.threads.top = c.row - room + 1
 	}
 	from, to := c.selected()
-	var out []string
-	for _, l := range r.codeLine(a, t, c.w) {
+	code := r.codeLine(a, t, c.w)
+	out := make([]string, 0, len(code)+len(rows))
+	for _, l := range code {
 		out = append(out, "  "+l)
 	}
 	top := len(out)
