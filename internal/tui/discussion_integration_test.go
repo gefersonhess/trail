@@ -281,19 +281,17 @@ func longBody() string {
 	return b.String()
 }
 
-// l on the overview moves into the body, where j scrolls it and esc goes
-// back to the rail.
+// l on the overview moves into the body, where G takes the cursor to its
+// end and esc goes back to the rail.
 func TestDiscussion_LMovesIntoTheBody(t *testing.T) {
 	t.Parallel()
 	tm, _ := runDiscussion(t, &discussionGitHub{body: longBody()})
 	tm.Send(runes("g"))
 	tm.Send(runes("g"))
 	tm.Send(runes("l"))
-	waitForText(t, tm, "j k scroll")
-	for range 5 {
-		tm.Send(runes("j"))
-	}
-	waitForText(t, tm, "Paragraph 04")
+	waitForText(t, tm, "j k line")
+	tm.Send(runes("G"))
+	waitForText(t, tm, "▸ Paragraph 60")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	tm.Send(runes("j"))
 	view := ansi.Strip(quit(t, tm))
@@ -307,10 +305,68 @@ func TestDiscussion_TabCyclesTheBoxes(t *testing.T) {
 	t.Parallel()
 	tm, _ := runDiscussion(t, &discussionGitHub{})
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	waitForText(t, tm, "j k scroll")
+	waitForText(t, tm, "j k line")
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "▸ alice · Jan 1")
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "]n next new")
+	quit(t, tm)
+}
+
+// In the body, V selects lines: y copies them, and c starts a new
+// top-level comment that quotes them, which S posts.
+func TestDiscussion_QuotesTheBodyInANewComment(t *testing.T) {
+	t.Parallel()
+	gh := &discussionGitHub{body: "We want 4.2 out before the freeze.\n\nThe migration can wait."}
+	tm, _ := runDiscussion(t, gh)
+	tm.Send(runes("g"))
+	tm.Send(runes("g"))
+	tm.Send(runes("l"))
+	waitForText(t, tm, "j k line")
+	for range 3 {
+		tm.Send(runes("j"))
+	}
+	waitForText(t, tm, "▸ We want 4.2 out")
+	tm.Send(runes("V"))
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "3 lines selected")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "copied 3 lines")
+	tm.Send(runes("V"))
+	waitForText(t, tm, "1 line selected")
+	tm.Send(runes("c"))
+	waitForText(t, tm, "> The migration can wait.")
+	tm.Type("Should it be its own thread?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● you · comment · not sent")
+	tm.Send(runes("S"))
+	waitForText(t, tm, "posted 1 comment")
+	quit(t, tm)
+
+	gh.mu.Lock()
+	copied := append([]string(nil), gh.copied...)
+	gh.mu.Unlock()
+	assert.Equal(t, []string{"We want 4.2 out before the freeze.\n\nThe migration can wait."}, copied)
+	posts := gh.posts()
+	require.Len(t, posts, 1)
+	assert.Nil(t, posts[0]["replyTo"], "a new thread")
+	assert.Equal(t, "> The migration can wait.\n\nShould it be its own thread?", posts[0]["body"])
+}
+
+// esc drops the body's selection first, then goes back to the rail.
+func TestDiscussion_EscDropsTheBodySelectionFirst(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(runes("g"))
+	tm.Send(runes("g"))
+	tm.Send(runes("l"))
+	waitForText(t, tm, "j k line")
+	tm.Send(runes("V"))
+	waitForText(t, tm, "1 line selected")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "▸ dan · Q&A")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	waitForText(t, tm, "]n next new")
 	quit(t, tm)
 }

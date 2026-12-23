@@ -31,6 +31,9 @@ type discussionView struct {
 	cursor     int
 	railHidden bool
 	bodyTop    int
+	// body is the line cursor in the body while it has the keys, and what
+	// V selects there.
+	body       talkCursor
 	readAtOpen map[string]string
 }
 
@@ -79,7 +82,7 @@ const discussionWide = 130
 
 var (
 	discussionKeys = [][2]string{{"j k", "thread"}, {"]n", "next new"}, {"l", "read"}, {"r", "reply"}, {"c", "comment"}, {"S", "send"}}
-	discBodyKeys   = [][2]string{{"j k", "scroll"}, {"c", "comment"}, {"tab", "thread"}, {"esc", "rail"}}
+	discBodyKeys   = [][2]string{{"j k", "line"}, {"V", "select"}, {"y", "copy"}, {"c", "comment"}, {"tab", "thread"}, {"esc", "rail"}}
 )
 
 func (a *App) openDiscussion() tea.Cmd {
@@ -349,30 +352,68 @@ func (r *review) cycleFocus(a *App, forward bool) {
 	}
 }
 
-// bodyKey scrolls the body while it has the keys; ok is false for keys it
-// leaves to the rail's.
+// bodyKey moves the body's line cursor while the body has the keys, and
+// selects, copies and quotes its lines; ok is false for keys it leaves to
+// the rail's.
 func (r *review) bodyKey(a *App, cmd string) (tea.Cmd, bool) {
+	c := &r.dv.body
+	rows := r.bodyRows(a, r.bodyWidth())
+	last := max(len(rows)-1, 0)
 	switch cmd {
 	case "j", "down":
-		r.dv.bodyTop++
+		c.row = min(c.row+1, last)
 	case "k", "up":
-		r.dv.bodyTop = max(r.dv.bodyTop-1, 0)
+		c.row = max(c.row-1, 0)
 	case "ctrl+d":
-		r.dv.bodyTop += 10
+		c.row = min(c.row+10, last)
 	case "ctrl+u":
-		r.dv.bodyTop = max(r.dv.bodyTop-10, 0)
+		c.row = max(c.row-10, 0)
 	case "gg":
-		r.dv.bodyTop = 0
+		c.row = 0
 	case "G":
-		r.dv.bodyTop = 1 << 20
+		c.row = last
+	case "V":
+		c.selecting, c.anchor = !c.selecting, c.row
+	case "y":
+		if !c.selecting {
+			return copyText(a, r.disc.Body, "the discussion's body"), true
+		}
+		lines := bodySelection(rows, *c)
+		c.selecting = false
+		return copyText(a, strings.Join(lines, "\n"), count(len(lines), "line")), true
+	case "c":
+		quote := ""
+		if c.selecting {
+			quote = quoted(bodySelection(rows, *c))
+			c.selecting = false
+		}
+		return r.discussionComment(a, quote), true
 	case "h", "left":
+		r.dv.body.selecting = false
 		r.dv.focus = discFocusRail
 	case "l", "right":
+		r.dv.body.selecting = false
 		r.enterThread(a)
 	default:
 		return nil, false
 	}
 	return nil, true
+}
+
+func (r *review) bodyWidth() int {
+	if r.dv.body.w > 0 {
+		return r.dv.body.w
+	}
+	return proseMax
+}
+
+// bodySelection is the plain text of the body's selected rows.
+func bodySelection(rows []string, c talkCursor) []string {
+	talk := make([]talkRow, len(rows))
+	for i, row := range rows {
+		talk[i] = talkRow{text: row, comment: -1}
+	}
+	return selectedText(talk, c)
 }
 
 // nextNew moves to the next thread with comments still unread, after the
@@ -403,7 +444,11 @@ func (r *review) discussionPane() pane {
 // key to the app.
 func (r *review) discussionBack() bool {
 	if r.focusOf() == discFocusBody {
-		r.dv.focus = discFocusRail
+		if r.dv.body.selecting {
+			r.dv.body.selecting = false
+		} else {
+			r.dv.focus = discFocusRail
+		}
 		return true
 	}
 	if r.leaveTalk() {
@@ -676,15 +721,13 @@ func (r *review) threadRow(a *App, t forge.Thread, isCur bool, w int) string {
 	return markStyle.Render(mark) + s.body.Render(label+strings.Repeat(" ", pad)) + s.warn.Render(right)
 }
 
-// discussionBody is the discussion's own text, and with the rail hidden,
-// its threads under it so j k still pick one.
-func (r *review) discussionBody(a *App, w, height int, state boxState, withThreads bool) []string {
+// bodyRows are the discussion's own lines, w wide: who opened it, its
+// answer and lock, its body, and the reviewer's top-level drafts.
+func (r *review) bodyRows(a *App, w int) []string {
 	s := a.styles
 	d := r.disc
-	inner := max(w-4, 16)
-	room := max(height-2, 1)
 	meta := d.Author + " · " + d.Category + " · opened " + d.CreatedAt.Local().Format("Jan 2")
-	rows := []string{s.muted.Render(clip(meta, inner))}
+	rows := []string{s.muted.Render(clip(meta, w))}
 	for _, t := range d.Threads {
 		if t.Answer && len(t.Comments) > 0 {
 			rows = append(rows, s.ok.Render("✓ answered by "+t.Comments[0].Author))
@@ -694,13 +737,52 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 		rows = append(rows, s.warn.Render("locked: GitHub takes no new comments"))
 	}
 	rows = append(rows, "")
-	rows = append(rows, s.markdown(d.Body, min(inner, proseMax))...)
+	rows = append(rows, s.markdown(d.Body, min(w, proseMax))...)
 	for _, c := range r.state.Comments {
 		if c.Sent || c.ReplyTo != "" {
 			continue
 		}
 		rows = append(rows, "", s.warn.Render("● you · comment · not sent: S sends it"))
-		rows = append(rows, s.markdown(c.Body, min(inner, proseMax))...)
+		rows = append(rows, s.markdown(c.Body, min(w, proseMax))...)
+	}
+	return rows
+}
+
+// discussionBody is the discussion's own text, and with the rail hidden,
+// its threads under it so j k still pick one. While it has the keys, a
+// gutter marks its cursor's line and the selected ones.
+func (r *review) discussionBody(a *App, w, height int, state boxState, withThreads bool) []string {
+	s := a.styles
+	d := r.disc
+	inner := max(w-4, 16)
+	room := max(height-2, 1)
+	focused := state == boxFocused && r.focusOf() == discFocusBody
+	c := &r.dv.body
+	var rows []string
+	if focused {
+		c.w = inner - 2
+		body := r.bodyRows(a, c.w)
+		c.row = max(0, min(c.row, len(body)-1))
+		switch {
+		case c.row < r.dv.bodyTop:
+			r.dv.bodyTop = c.row
+		case c.row >= r.dv.bodyTop+room:
+			r.dv.bodyTop = c.row - room + 1
+		}
+		from, to := c.selected()
+		rows = make([]string, 0, len(body)+len(d.Threads)+2)
+		for i, row := range body {
+			mark := "  "
+			switch {
+			case c.selecting && i >= from && i <= to:
+				mark = s.warn.Render("▌ ")
+			case i == c.row:
+				mark = s.accentBold.Render("▸ ")
+			}
+			rows = append(rows, mark+row)
+		}
+	} else {
+		rows = r.bodyRows(a, inner)
 	}
 	if withThreads {
 		rows = append(rows, "", sectionHeader(s, "●", "threads", fmt.Sprint(len(d.Threads)), inner))
@@ -714,7 +796,7 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 			}
 			rows = append(rows, r.threadRow(a, d.Threads[it.thread], i == r.dv.cursor, inner))
 		}
-		if cursorRow >= room {
+		if !focused && cursorRow >= room {
 			r.dv.bodyTop = max(r.dv.bodyTop, cursorRow-room+1)
 		}
 	}
@@ -722,12 +804,17 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 	rows = slicePreview(rows, r.dv.bodyTop, room)
 	var keys [][2]string
 	switch {
-	case state == boxFocused && r.focusOf() == discFocusBody:
+	case focused:
 		keys = discBodyKeys
 	case withThreads && !r.threads.talk.on:
 		keys = discussionKeys
 	}
-	return a.render(box{title: d.Title, tone: toneContext, rows: rows, keys: keys}, w, state)
+	tag := ""
+	if focused && c.selecting {
+		from, to := c.selected()
+		tag = count(to-from+1, "line") + " selected · y copies · c quotes"
+	}
+	return a.render(box{title: d.Title, tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
 }
 
 func (r *review) discussionThread(a *App, t forge.Thread, w, height int, state boxState) []string {
