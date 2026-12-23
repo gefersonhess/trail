@@ -27,11 +27,23 @@ type DiscussionRef struct {
 // threads they had read when it opened, so the rail's groups stay put while
 // reading moves threads from new to read.
 type discussionView struct {
+	focus      discFocus
 	cursor     int
 	railHidden bool
 	bodyTop    int
 	readAtOpen map[string]string
 }
+
+// discFocus is the box with the keys. In the thread, the conversation's
+// cursor is on as well.
+type discFocus int
+
+const (
+	discFocusUnset discFocus = iota
+	discFocusRail
+	discFocusBody
+	discFocusThread
+)
 
 type discItemKind int
 
@@ -65,7 +77,10 @@ type (
 // side by side beside the rail; below it the thread takes the body's place.
 const discussionWide = 130
 
-var discussionKeys = [][2]string{{"j k", "thread"}, {"]n", "next new"}, {"l", "read"}, {"r", "reply"}, {"c", "comment"}, {"S", "send"}}
+var (
+	discussionKeys = [][2]string{{"j k", "thread"}, {"]n", "next new"}, {"l", "read"}, {"r", "reply"}, {"c", "comment"}, {"S", "send"}}
+	discBodyKeys   = [][2]string{{"j k", "scroll"}, {"c", "comment"}, {"tab", "thread"}, {"esc", "rail"}}
+)
 
 func (a *App) openDiscussion() tea.Cmd {
 	r := a.review
@@ -214,6 +229,15 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	if cmd == "" {
 		return nil, false
 	}
+	if cmd == "tab" || cmd == "shift+tab" {
+		r.cycleFocus(a, cmd == "tab")
+		return nil, true
+	}
+	if r.focusOf() == discFocusBody {
+		if c, ok := r.bodyKey(a, cmd); ok {
+			return c, true
+		}
+	}
 	if r.threads.talk.on {
 		if t, ok := r.shownThread(); ok {
 			if c, ok := r.talkKey(a, t, cmd); ok {
@@ -222,6 +246,7 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		if cmd == "h" || cmd == "left" {
 			r.threads.talk = talkCursor{}
+			r.dv.focus = discFocusRail
 			return nil, true
 		}
 	}
@@ -245,12 +270,13 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	case "\\":
 		r.dv.railHidden = !r.dv.railHidden
 	case "l", "right", "enter":
-		if items[r.dv.cursor].kind == discSend {
+		switch items[r.dv.cursor].kind {
+		case discSend:
 			return r.sendDiscussion(a), true
-		}
-		if t, ok := r.shownThread(); ok {
-			r.threads.talk = talkCursor{on: true, row: firstComment(r.talkRows(a, t, r.talkWidth()))}
-			r.threads.top = 0
+		case discOverview:
+			r.dv.focus = discFocusBody
+		case discThread, discUnset:
+			r.enterThread(a)
 		}
 	case "r":
 		if t, ok := r.shownThread(); ok && len(t.Comments) > 0 {
@@ -282,6 +308,73 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
+// focusOf is the box with the keys.
+func (r *review) focusOf() discFocus {
+	switch {
+	case r.threads.talk.on:
+		return discFocusThread
+	case r.dv.focus == discFocusBody:
+		return discFocusBody
+	}
+	return discFocusRail
+}
+
+func (r *review) enterThread(a *App) {
+	t, ok := r.shownThread()
+	if !ok {
+		return
+	}
+	r.dv.focus = discFocusThread
+	r.threads.talk = talkCursor{on: true, row: firstComment(r.talkRows(a, t, r.talkWidth()))}
+	r.threads.top = 0
+}
+
+// cycleFocus moves the keys to the next box, rail, body, then the thread
+// when there is one, or back the other way.
+func (r *review) cycleFocus(a *App, forward bool) {
+	order := []discFocus{discFocusRail, discFocusBody}
+	if _, ok := r.shownThread(); ok {
+		order = append(order, discFocusThread)
+	}
+	at := slices.Index(order, r.focusOf())
+	step := 1
+	if !forward {
+		step = len(order) - 1
+	}
+	next := order[(at+step)%len(order)]
+	r.threads.talk = talkCursor{}
+	r.dv.focus = next
+	if next == discFocusThread {
+		r.enterThread(a)
+	}
+}
+
+// bodyKey scrolls the body while it has the keys; ok is false for keys it
+// leaves to the rail's.
+func (r *review) bodyKey(a *App, cmd string) (tea.Cmd, bool) {
+	switch cmd {
+	case "j", "down":
+		r.dv.bodyTop++
+	case "k", "up":
+		r.dv.bodyTop = max(r.dv.bodyTop-1, 0)
+	case "ctrl+d":
+		r.dv.bodyTop += 10
+	case "ctrl+u":
+		r.dv.bodyTop = max(r.dv.bodyTop-10, 0)
+	case "gg":
+		r.dv.bodyTop = 0
+	case "G":
+		r.dv.bodyTop = 1 << 20
+	case "h", "left":
+		r.dv.focus = discFocusRail
+	case "l", "right":
+		r.enterThread(a)
+	default:
+		return nil, false
+	}
+	return nil, true
+}
+
 // nextNew moves to the next thread with comments still unread, after the
 // cursor and around.
 func (r *review) nextNew(items []discItem) {
@@ -296,8 +389,12 @@ func (r *review) nextNew(items []discItem) {
 
 // discussionPane names what has the keys, for the status line.
 func (r *review) discussionPane() pane {
-	if r.threads.talk.on {
+	switch r.focusOf() {
+	case discFocusThread:
 		return pane{name: "thread", keys: talkKeys}
+	case discFocusBody:
+		return pane{name: "body", keys: discBodyKeys}
+	case discFocusRail, discFocusUnset:
 	}
 	return pane{name: "discussion", keys: discussionKeys}
 }
@@ -305,7 +402,17 @@ func (r *review) discussionPane() pane {
 // discussionBack leaves the thread for the rail; at the rail it leaves the
 // key to the app.
 func (r *review) discussionBack() bool {
-	return r.leaveTalk()
+	if r.focusOf() == discFocusBody {
+		r.dv.focus = discFocusRail
+		return true
+	}
+	if r.leaveTalk() {
+		if !r.threads.talk.on {
+			r.dv.focus = discFocusRail
+		}
+		return true
+	}
+	return false
 }
 
 func (r *review) locked(a *App) bool {
@@ -439,17 +546,25 @@ func (r *review) discussionLines(a *App, height int) []string {
 		}
 		return a.emptyBox("discussion", toneContext, a.width, height, boxFocused, nil, msg)
 	}
-	threadState, railState := boxPlain, boxFocused
-	if r.threads.talk.on {
+	threadState, railState, bodyState := boxPlain, boxFocused, boxPlain
+	switch r.focusOf() {
+	case discFocusThread:
 		threadState, railState = boxFocused, boxPlain
+	case discFocusBody:
+		bodyState, railState = boxFocused, boxPlain
+	case discFocusRail, discFocusUnset:
 	}
 	t, hasThread := r.shownThread()
 	if r.dv.railHidden {
+		listState := railState
+		if r.focusOf() == discFocusBody {
+			listState = bodyState
+		}
 		if !hasThread || a.width < discussionWide-30 {
-			return r.discussionBody(a, a.width, height, railState, true)
+			return r.discussionBody(a, a.width, height, listState, true)
 		}
 		bodyW := a.width * 2 / 5
-		return a.beside(1, r.discussionBody(a, bodyW, height, railState, true),
+		return a.beside(1, r.discussionBody(a, bodyW, height, listState, true),
 			r.discussionThread(a, t, a.width-bodyW-1, height, threadState))
 	}
 	railW := min(a.reviewSidebar(a.width), 40)
@@ -458,15 +573,16 @@ func (r *review) discussionLines(a *App, height int) []string {
 	onThread := r.discItems()[r.dv.cursor].kind == discThread
 	switch {
 	case !hasThread:
-		return a.beside(1, rail, r.discussionBody(a, rest, height, boxPlain, false))
+		return a.beside(1, rail, r.discussionBody(a, rest, height, bodyState, false))
 	case a.width >= discussionWide:
 		bodyW := rest * 2 / 5
-		return a.beside(1, rail, r.discussionBody(a, bodyW, height, boxPlain, false),
+		return a.beside(1, rail, r.discussionBody(a, bodyW, height, bodyState, false),
 			r.discussionThread(a, t, rest-bodyW-1, height, threadState))
+	case r.focusOf() == discFocusBody:
 	case onThread || r.threads.talk.on:
 		return a.beside(1, rail, r.discussionThread(a, t, rest, height, threadState))
 	}
-	return a.beside(1, rail, r.discussionBody(a, rest, height, boxPlain, false))
+	return a.beside(1, rail, r.discussionBody(a, rest, height, bodyState, false))
 }
 
 func (r *review) discussionRail(a *App, w, height int, state boxState) []string {
@@ -523,7 +639,7 @@ func (r *review) discussionRail(a *App, w, height int, state boxState) []string 
 		rows = append(rows, "")
 	}
 	keys := discussionKeys
-	if r.threads.talk.on {
+	if r.focusOf() != discFocusRail {
 		keys = nil
 	}
 	return a.render(box{title: "discussion", tag: r.disc.Category, tone: toneContext, rows: rows, keys: keys}, w, state)
@@ -605,7 +721,10 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 	r.dv.bodyTop = min(r.dv.bodyTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.dv.bodyTop, room)
 	var keys [][2]string
-	if withThreads && !r.threads.talk.on {
+	switch {
+	case state == boxFocused && r.focusOf() == discFocusBody:
+		keys = discBodyKeys
+	case withThreads && !r.threads.talk.on:
 		keys = discussionKeys
 	}
 	return a.render(box{title: d.Title, tone: toneContext, rows: rows, keys: keys}, w, state)

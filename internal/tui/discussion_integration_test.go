@@ -5,6 +5,7 @@ package tui_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -48,6 +49,8 @@ const releasePlan = `{"data": {"viewer": {"login": "me"}, "repository": {"discus
 // the comments the app posts and what it copies.
 type discussionGitHub struct {
 	locked bool
+	// body replaces the discussion's body when set.
+	body   string
 	mu     sync.Mutex
 	posted []map[string]any
 	copied []string
@@ -74,7 +77,13 @@ func (g *discussionGitHub) serve(t *testing.T) *forge.Client {
 		if g.locked {
 			locked = "true"
 		}
-		_, _ = io.WriteString(w, strings.Replace(releasePlan, "%LOCKED%", locked, 1))
+		answer := strings.Replace(releasePlan, "%LOCKED%", locked, 1)
+		if g.body != "" {
+			quoted, err := json.Marshal(g.body)
+			assert.NoError(t, err)
+			answer = strings.Replace(answer, `"We want **4.2** out before the freeze."`, string(quoted), 1)
+		}
+		_, _ = io.WriteString(w, answer)
 	}))
 	t.Cleanup(srv.Close)
 	return forge.New(forge.Endpoints{REST: srv.URL, GraphQL: srv.URL + "/graphql"},
@@ -260,4 +269,48 @@ func TestInbox_OpensADiscussion(t *testing.T) {
 		p, err := db.Pull(context.Background(), "h", "o/shop", 418)
 		return err == nil && p.SeenHead == "A2"
 	}, waitFor, 50*time.Millisecond, "opening it marks its newest comment seen")
+}
+
+// longBody is a body taller than the screen, numbered so a test can tell
+// how far it scrolled.
+func longBody() string {
+	var b strings.Builder
+	for i := 1; i <= 60; i++ {
+		fmt.Fprintf(&b, "Paragraph %02d of the plan.\n\n", i)
+	}
+	return b.String()
+}
+
+// l on the overview moves into the body, where j scrolls it and esc goes
+// back to the rail.
+func TestDiscussion_LMovesIntoTheBody(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{body: longBody()})
+	tm.Send(runes("g"))
+	tm.Send(runes("g"))
+	tm.Send(runes("l"))
+	waitForText(t, tm, "j k scroll")
+	for range 5 {
+		tm.Send(runes("j"))
+	}
+	waitForText(t, tm, "Paragraph 04")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.Send(runes("j"))
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "Paragraph 01", "the body stayed scrolled")
+	assert.Contains(t, view, "▸ alice · Do we cut", "back on the rail, j moves the cursor again")
+}
+
+// tab goes from the rail to the body to the thread and back to the rail.
+func TestDiscussion_TabCyclesTheBoxes(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "j k scroll")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "▸ alice · Jan 1")
+	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
+	waitForText(t, tm, "]n next new")
+	quit(t, tm)
 }
