@@ -46,7 +46,7 @@ var widthKeys = keymap{
 // and inside one the threads pane's conversation keys work.
 var discussionMap = join(keymap{
 	{keys: []string{"]n"}, label: "]n", long: "the next thread with comments you haven't read"},
-	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread: j k move a line; on send, post the drafts"},
+	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread, or on the overview the body; on send, post the drafts"},
 	{keys: []string{"h", "left"}, label: "h", long: "from the thread back to the rail"},
 	{keys: []string{"r", "c"}, label: "r c", long: "reply to the thread, or to the comment under the cursor; a new comment"},
 	{keys: []string{"V", "y"}, label: "V y", long: "in a thread: select lines; copy them, or the comment"},
@@ -55,6 +55,7 @@ var discussionMap = join(keymap{
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the body; in a thread, move ten lines"},
 	{keys: []string{"o", "R"}, label: "o R", long: "open the discussion on GitHub; read it again"},
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail; its threads move under the body"},
+	{keys: []string{"tab", "shift+tab"}, label: "tab", long: "the next box: rail, body, thread"},
 }, moveKeys)
 
 // paneMap opens the review group's panes and leaves them for the rail.

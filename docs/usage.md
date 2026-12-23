@@ -247,7 +247,9 @@ place while the cursor is on a thread. Showing a thread marks it read, and
 trail keeps what you read for the next time. `\` hides the rail and lists
 the threads under the body.
 
-`l` moves into the thread, with the threads pane's conversation keys: `j`
+`l` on the overview moves into the body, where `j` `k` and `ctrl+d`
+`ctrl+u` scroll it; `tab` goes from the rail to the body to the thread.
+`l` on a thread moves into it, with the threads pane's conversation keys: `j`
 `k` move a line, `Y` `gY` copy the comment's link, `V` selects, `y` copies.
 `r` replies to the comment under the cursor; GitHub nests replies one level,
 so a reply to a reply goes under the thread's first comment and starts with
@@ -261,8 +263,9 @@ posts one at once. A locked discussion takes no comments and says so.
 | --- | --- |
 | `j` `k` `gg` `G` | Move in the rail; in a thread, a line |
 | `]n` | The next thread with comments you haven't read |
-| `l` `⏎` | Into the thread; on send, post the drafts |
-| `h` `esc` | From the thread back to the rail |
+| `l` `⏎` | Into the thread, or on the overview into the body; on send, post the drafts |
+| `tab` `shift+tab` | The next box: rail, body, thread |
+| `h` `esc` | From the body or the thread back to the rail |
 | `r` `c` | Reply; a new top-level comment |
 | `S` | Post the drafts |
 | `Y` `gY` | The discussion's link, or in a thread the comment's; as Markdown |
