@@ -49,7 +49,7 @@ var discussionMap = join(keymap{
 	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread, or on the overview the body; on send, post the drafts"},
 	{keys: []string{"h", "left"}, label: "h", long: "from the thread back to the rail"},
 	{keys: []string{"r", "c"}, label: "r c", long: "reply to the thread, or to the comment under the cursor; a new comment"},
-	{keys: []string{"V", "y"}, label: "V y", long: "in a thread: select lines; copy them, or the comment"},
+	{keys: []string{"V", "y"}, label: "V y", long: "in the body or a thread: select lines; copy them; c and r quote them"},
 	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the link of the discussion, or of the comment under the cursor; as Markdown"},
 	{keys: []string{"S"}, label: "S", long: "post the drafts, in order"},
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the body; in a thread, move ten lines"},

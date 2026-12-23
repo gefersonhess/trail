@@ -247,8 +247,12 @@ place while the cursor is on a thread. Showing a thread marks it read, and
 trail keeps what you read for the next time. `\` hides the rail and lists
 the threads under the body.
 
-`l` on the overview moves into the body, where `j` `k` and `ctrl+d`
-`ctrl+u` scroll it; `tab` goes from the rail to the body to the thread.
+`l` on the overview moves into the body, with a `▸` on the line under the
+cursor; `j` `k` move it and `ctrl+d` `ctrl+u` ten lines at a time. `V`
+selects lines there: `y` copies them, and `c` starts a new top-level comment
+that quotes them, to open a thread on part of the body. Without a selection,
+`y` copies the whole body. `esc` drops the selection, then goes back to the
+rail; `tab` goes from the rail to the body to the thread.
 `l` on a thread moves into it, with the threads pane's conversation keys: `j`
 `k` move a line, `Y` `gY` copy the comment's link, `V` selects, `y` copies.
 `r` replies to the comment under the cursor; GitHub nests replies one level,
@@ -266,7 +270,8 @@ posts one at once. A locked discussion takes no comments and says so.
 | `l` `⏎` | Into the thread, or on the overview into the body; on send, post the drafts |
 | `tab` `shift+tab` | The next box: rail, body, thread |
 | `h` `esc` | From the body or the thread back to the rail |
-| `r` `c` | Reply; a new top-level comment |
+| `r` `c` | Reply; a new top-level comment, quoting the selection |
+| `V` `y` | In the body or a thread: select lines; copy them |
 | `S` | Post the drafts |
 | `Y` `gY` | The discussion's link, or in a thread the comment's; as Markdown |
 | `ctrl+d` `ctrl+u` | Scroll the body; in a thread, ten lines |
