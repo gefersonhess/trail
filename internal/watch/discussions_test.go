@@ -141,7 +141,9 @@ func TestNotices_Discussions(t *testing.T) {
 
 // discussionsGitHub answers a poll: no pull requests, and the discussions
 // in list, each read in full from full by number. It counts the full reads.
+// With off, the repository has discussions turned off.
 type discussionsGitHub struct {
+	off   bool
 	list  string
 	full  map[int]string
 	mu    sync.Mutex
@@ -162,6 +164,8 @@ func (g *discussionsGitHub) forge(t *testing.T) func(string) *forge.Client {
 		switch {
 		case strings.Contains(req.Query, "pullRequests("):
 			_, _ = io.WriteString(w, `{"data": {`+header+`, "repository": {"pullRequests": {"nodes": []}}}}`)
+		case strings.Contains(req.Query, "discussions(") && g.off:
+			_, _ = io.WriteString(w, `{"data": {`+header+`, "repository": {"hasDiscussionsEnabled": false, "discussions": null}}}`)
 		case strings.Contains(req.Query, "discussions("):
 			_, _ = io.WriteString(w, `{"data": {`+header+`, "repository": {"hasDiscussionsEnabled": true, "discussions": {"nodes": [`+g.list+`]}}}}`)
 		default:
@@ -250,4 +254,23 @@ func TestPoll_DiscussionsOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, pulls)
 	assert.Empty(t, gh.fullReads())
+}
+
+// A repository with discussions turned off on GitHub polls as pull requests
+// only, without an error.
+func TestPoll_DiscussionsTurnedOff(t *testing.T) {
+	t.Parallel()
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	on := true
+	host := config.Host{Name: "h", Repos: []config.Repo{{Name: "o/r", Discussions: &on}}}
+	w := &watch.Watcher{Store: db, Forge: (&discussionsGitHub{off: true}).forge(t)}
+
+	_, err = w.Poll(context.Background(), config.Inbox{}, host)
+
+	require.NoError(t, err)
+	pulls, err := db.Pulls(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, pulls)
 }

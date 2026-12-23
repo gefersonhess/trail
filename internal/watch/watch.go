@@ -152,7 +152,11 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 	var discErr error
 	if repo.FollowsDiscussions() {
 		discussions, left, err := w.discussions(ctx, gh, h, repo, ignore, seen)
-		if err != nil {
+		switch {
+		case errors.Is(err, forge.ErrDiscussionsOff):
+			// Nothing to follow: the repository polls as pull requests only.
+			logging.From(ctx).Debug("watch.discussions_off", "repo", repo.Name)
+		case err != nil:
 			discErr = err
 			for _, p := range before {
 				if p.IsDiscussion() {

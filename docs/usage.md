@@ -165,7 +165,7 @@ notification, whatever `notify` lists; the first poll after turning them on
 only learns what is there. Closed discussions leave the inbox. Each poll
 reads the 50 most recently updated, and reads a discussion's comments only
 when it changed. If the repository has discussions turned off on GitHub, the
-poll says so in the host's errors. `ignore_categories` leaves whole
+inbox shows only its pull requests. `ignore_categories` leaves whole
 categories out, case-insensitively, on top of `[inbox]`'s; the title, label
 and author rules apply to discussions too.
 
