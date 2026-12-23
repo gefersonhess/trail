@@ -62,6 +62,7 @@ review passes its `review` id.
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
+| `review/image` | `review`, `side` (`base` or `head`), `path` | An image's bytes, its format (`png`, `jpeg` or `gif`) and its size in pixels |
 | `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | The functions and methods with that name, best first, each with its id, path, lines and text |
 | `review/projections` | `review` | What the change does to the public API and the dependencies, each kind a list of entries ([ADR 0017](adr/0017-projections.md)) |
 | `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
@@ -284,6 +285,31 @@ A real answer:
 - **Binary files** (a NUL byte in the first 8000, git's test) are error 1008.
   Files over 16 MiB are error 1010.
 
+## review/image
+
+An image at either side of the review, for a client that draws the pictures a
+Markdown file shows. Like `review/file`, it reads any file at that side, not
+only one the review changes, and never a path on the server's disk.
+
+```json
+{"jsonrpc": "2.0", "id": 4, "method": "review/image",
+ "params": {"review": "r1", "side": "head", "path": "docs/shot.png"}}
+```
+
+```json
+{"format": "png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAMAAAAC…", "width": 3, "height": 2}
+```
+
+- **`side`** and **`path`** are read as in `review/file`: a path that isn't
+  clean, or with no file at that side, is error 1009.
+- **`data`** is the file's bytes as they are in the repository, base64 as JSON
+  carries bytes. **`format`** is what the bytes are, read from them, not from
+  the file's name.
+- **Only PNG, JPEG and GIF** of at most 4096×4096 pixels are answered; anything
+  else, or an image whose header claims more pixels, is error 1013. The limit
+  keeps a small file from unpacking into gigabytes in a client. Files over
+  8 MiB are error 1010.
+
 ## review/projections
 
 ```json
@@ -501,10 +527,11 @@ Every error has a message a client can show, and details in `data`.
 | 1006 | Too many reviews | The session already holds the maximum number of open reviews |
 | 1007 | File not in review | `review/fileDiff` names a path the review doesn't hold, such as an ignored file |
 | 1008 | Binary file | `review/fileDiff` or `review/file` names a binary file, which has no lines |
-| 1009 | File not found | `review/file` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
-| 1010 | File too large | `review/file` names a file over 16 MiB, or `review/fileDiff` one over 16 MiB on either side |
+| 1009 | File not found | `review/file` or `review/image` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
+| 1010 | File too large | `review/file` names a file over 16 MiB, `review/image` one over 8 MiB, or `review/fileDiff` one over 16 MiB on either side |
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
 | 1012 | Language server failed | In `review/failed`: the language server didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
+| 1013 | Not an image | `review/image` names a file that isn't a PNG, JPEG or GIF, or one over 4096×4096 pixels |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

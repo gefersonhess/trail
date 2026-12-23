@@ -55,7 +55,7 @@ type (
 var sectionNames = map[store.Section]string{
 	store.SectionWaiting:   "waiting on you",
 	store.SectionRequested: "review requested",
-	store.SectionYours:     "your pull requests",
+	store.SectionYours:     "yours",
 	store.SectionWatching:  "watching",
 	store.SectionDone:      "done",
 }
@@ -253,6 +253,15 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 // openPull opens a pull request's review in trail watch's clone of its
 // repository, and records its head as seen.
 func (a *App) openPull(p store.Pull) tea.Cmd {
+	if p.IsDiscussion() {
+		return tea.Batch(a.startReview(Review{Discussion: &DiscussionRef{Host: p.Host, Repo: p.Repo, Number: p.Number}}),
+			a.do(func(ctx context.Context) tea.Msg {
+				if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.Latest); err != nil {
+					return failedMsg{err: err}
+				}
+				return nil
+			}))
+	}
 	if a.opts.ClonePath == nil {
 		return nil
 	}
@@ -297,7 +306,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 			return nil
 		})
 	}
-	a.review = newReview(target)
+	a.review = newReview(target, a.opts.Config.GraphLimit())
 	a.switchScreen(screenReview)
 	a.entering = false
 	return tea.Batch(closing, a.openReview())
@@ -809,7 +818,11 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	}
 	tail += style.Foreground(tone).Render(check) + gap +
 		style.Foreground(s.p.Muted).Render(cell(ago(p.UpdatedAt), l.ageW, true))
-	line += style.Bold(true).Render(cell(p.Title, r.title, false)) + gap + tail
+	if p.IsDiscussion() {
+		line += style.Foreground(s.p.Accent).Bold(true).Render("¶ ") + style.Bold(true).Render(cell(p.Title, max(r.title-2, 1), false)) + gap + tail
+	} else {
+		line += style.Bold(true).Render(cell(p.Title, r.title, false)) + gap + tail
+	}
 	if pad := w - lipgloss.Width(line); pad > 0 {
 		line += style.Render(spaces(pad))
 	}

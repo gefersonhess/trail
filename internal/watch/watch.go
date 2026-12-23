@@ -147,8 +147,30 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 		after = append(after, pull)
 		moved = moved || old.HeadSHA != p.HeadSHA
 	}
+	pulls := len(after)
+	remaining := read.Budget.Remaining
+	var discErr error
+	if repo.FollowsDiscussions() {
+		discussions, left, err := w.discussions(ctx, gh, h, repo, ignore, seen)
+		switch {
+		case errors.Is(err, forge.ErrDiscussionsOff):
+			// Nothing to follow: the repository polls as pull requests only.
+			logging.From(ctx).Debug("watch.discussions_off", "repo", repo.Name)
+		case err != nil:
+			discErr = err
+			for _, p := range before {
+				if p.IsDiscussion() {
+					discussions = append(discussions, p)
+				}
+			}
+		}
+		after = append(after, discussions...)
+		if left >= 0 {
+			remaining = left
+		}
+	}
 	if err := w.Store.PutPulls(ctx, h.Name, repo.Name, after); err != nil {
-		return -1, fmt.Errorf("saving pull requests: %w", err)
+		return -1, errors.Join(discErr, fmt.Errorf("saving pull requests: %w", err))
 	}
 	if w.Notify != nil {
 		for _, n := range Notices(repo, before, after) {
@@ -157,14 +179,53 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 			}
 		}
 	}
-	if w.Clones != nil && (moved || len(before) == 0) && len(after) > 0 {
+	if w.Clones != nil && (moved || len(before) == 0) && pulls > 0 {
 		token, err := w.Token(h.Name)(ctx)
 		if err != nil {
-			return read.Budget.Remaining, fmt.Errorf("getting the token for the clone: %w", err)
+			return remaining, errors.Join(discErr, fmt.Errorf("getting the token for the clone: %w", err))
 		}
 		if err := w.Clones.Update(ctx, h.Name, repo.Name, token); err != nil {
-			return read.Budget.Remaining, err
+			return remaining, errors.Join(discErr, err)
 		}
 	}
-	return read.Budget.Remaining, nil
+	return remaining, discErr
+}
+
+// discussions reads a repository's discussions into inbox rows (ADR 0026).
+// A discussion is read in full only when it changed since the last poll, or
+// when the reviewer has since read what made it new. Discussions older than
+// the poll's page keep their rows. remaining is the API budget left, or -1.
+func (w *Watcher) discussions(ctx context.Context, gh *forge.Client, h config.Host, repo config.Repo, ignore config.Ignore, seen map[int]store.Pull) (rows []store.Pull, remaining int, err error) {
+	list, err := gh.Discussions(ctx, repo.Name)
+	if err != nil {
+		return nil, -1, err
+	}
+	listed := map[int]bool{}
+	for _, s := range list.Discussions {
+		listed[s.Number] = true
+		if s.Closed || ignore.Drops(s.Title, s.Author, s.Labels) || ignore.DropsCategory(s.Category) {
+			continue
+		}
+		old, had := seen[s.Number]
+		if had && old.IsDiscussion() && old.UpdatedAt.Equal(s.UpdatedAt) && (old.Badge == "" || old.SeenHead != old.Latest) {
+			rows = append(rows, old)
+			continue
+		}
+		d, viewer, err := gh.Discussion(ctx, repo.Name, s.Number)
+		if err != nil {
+			return nil, -1, err
+		}
+		row, ok := ClassifyDiscussion(h.Name, repo.Name, viewer, repo.WatchWhat(), d, Seen{Head: old.SeenHead})
+		if !ok {
+			continue
+		}
+		row.Muted = old.Muted
+		rows = append(rows, row)
+	}
+	for n, old := range seen {
+		if old.IsDiscussion() && !listed[n] {
+			rows = append(rows, old)
+		}
+	}
+	return rows, list.Budget.Remaining, nil
 }

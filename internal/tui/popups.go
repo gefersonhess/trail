@@ -386,10 +386,11 @@ func (r *review) onThread(a *App, lines []diffLine, what func(a *App, t forge.Th
 }
 
 func (r *review) replyOnLine(a *App, lines []diffLine) tea.Cmd {
-	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd { return r.reply(t) })
+	return r.onThread(a, lines, func(_ *App, t forge.Thread) tea.Cmd { return r.reply(t, "") })
 }
 
-func (r *review) reply(t forge.Thread) tea.Cmd {
+// reply opens the comment box on a reply to t, starting with text.
+func (r *review) reply(t forge.Thread, text string) tea.Cmd {
 	if len(t.Comments) == 0 {
 		return nil
 	}
@@ -397,7 +398,7 @@ func (r *review) reply(t forge.Thread) tea.Cmd {
 		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
 		ReplyTo: t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10), Created: time.Now(),
 	}
-	r.openCompose(replyTitle(t, false), c, -1, "")
+	r.openCompose(replyTitle(t, false), c, -1, text)
 	r.popup.thread = &t
 	return nil
 }
@@ -493,6 +494,16 @@ func (r *review) openFinder() {
 
 // openNode opens the first path that reaches a node, at it, or its file.
 func (r *review) openNode(a *App, id string) tea.Cmd {
+	for i, p := range r.pathList() {
+		for _, c := range r.callRows(p) {
+			if c.kind == callRowGroup {
+				continue
+			}
+			if c.row.Node == id || slices.Contains(c.chain, id) {
+				return r.openPath(a, i, c.at)
+			}
+		}
+	}
 	for i, p := range r.pathList() {
 		for j, row := range p.Rows {
 			if row.Node == id {
@@ -611,6 +622,9 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		r.popup = nil
 		return nil
 	case "tab":
+		if r.target.Discussion != nil {
+			return nil
+		}
 		if p.thread != nil {
 			p.flip = !p.flip
 			p.title = replyTitle(*p.thread, p.flip)
@@ -647,6 +661,12 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		return a.save()
 	case "ctrl+y":
 		text := strings.TrimSpace(p.area.Value())
+		if r.target.Discussion != nil && text != "" {
+			r.popup = nil
+			c := p.comment
+			c.Body = text
+			return r.postDiscussionNow(a, c)
+		}
 		gh := r.forge(a)
 		if p.thread != nil && p.flip && gh != nil {
 			return r.replyAndFlip(a, gh, *p.thread, p.comment, text)

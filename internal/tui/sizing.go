@@ -49,6 +49,10 @@ func pullID(p store.Pull) string {
 
 // sizePull starts measuring p.
 func (a *App) sizePull(p store.Pull) tea.Cmd {
+	if p.IsDiscussion() {
+		a.notice = "a discussion has no code to size"
+		return nil
+	}
 	sz := &a.sizes
 	if sz.busy[pullID(p)] || a.opts.ClonePath == nil {
 		return nil

@@ -40,6 +40,9 @@ func (a *App) helpSections() (string, []helpSection) {
 	case screenSettings:
 		add("settings", settingsMap)
 	case screenReview:
+		if r := a.review; r != nil && r.target.Discussion != nil {
+			add("discussion", discussionMap)
+		}
 		if r := a.review; r != nil && r.opened != nil {
 			add("diff", diffMap)
 			add("this line", lineMap)

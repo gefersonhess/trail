@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -236,8 +237,18 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 		}
 	})
 
+	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
+	if g := graphics(ctx, opts.Config); g != nil {
+		opts.Graphics = g
+		progOpts = append(progOpts, tea.WithOutput(g))
+	}
 	app := tui.New(ctx, toApp, fromApp, opts)
-	_, runErr := tea.NewProgram(app, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
+	_, runErr := tea.NewProgram(app, progOpts...).Run()
+	if opts.Graphics != nil {
+		if err := opts.Graphics.Clear(); err != nil {
+			logging.From(ctx).Warn("graphics.clear", "error", err)
+		}
+	}
 	closeErr := app.Close()
 	wg.Wait()
 
@@ -250,6 +261,28 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 		return fmt.Errorf("serving: %w", serveErr)
 	}
 	return nil
+}
+
+// graphicsWait is how long the terminal has to say whether it draws images:
+// a local terminal answers in milliseconds, one over ssh in well under this.
+const graphicsWait = 300 * time.Millisecond
+
+// graphics is the terminal as the app's output when it draws images and
+// review.images allows them, or nil.
+func graphics(ctx context.Context, cfg config.Config) *tui.Graphics {
+	if f := cfg.Review.Images; f != nil && !*f {
+		return nil
+	}
+	ok, err := tui.SupportsGraphics(os.Stdin, os.Stdout, graphicsWait)
+	if err != nil {
+		logging.From(ctx).Warn("graphics.query", "error", err)
+		return nil
+	}
+	logging.From(ctx).Info("graphics.query", "supported", ok)
+	if !ok {
+		return nil
+	}
+	return tui.NewGraphics(os.Stdout)
 }
 
 // githubToken reads TRAIL_GITHUB_TOKEN and removes it from the environment,

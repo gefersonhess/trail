@@ -24,9 +24,24 @@ const (
 // Sections in the order the inbox shows them.
 var Sections = []Section{SectionWaiting, SectionRequested, SectionYours, SectionWatching, SectionDone}
 
+type Kind string
+
+const (
+	KindPull       Kind = "pull"
+	KindDiscussion Kind = "discussion"
+)
+
+// IsDiscussion reports whether p is a discussion rather than a pull request.
+func (p Pull) IsDiscussion() bool {
+	return p.Kind == KindDiscussion
+}
+
 // Pull is one open pull request as trail watch last read it, with where the
 // inbox rules put it and why.
 type Pull struct {
+	// Kind is a pull request or a discussion (ADR 0026); rows written before
+	// discussions have none and are pull requests.
+	Kind   Kind   `json:"kind,omitempty"`
 	Host   string `json:"host"`
 	Repo   string `json:"repo"`
 	Number int    `json:"number"`
@@ -55,6 +70,12 @@ type Pull struct {
 	Threads []Thread `json:"threads,omitempty"`
 	// Commits since the reviewer's last review, newest first.
 	Since []Commit `json:"since,omitempty"`
+
+	// Category, Locked and Latest are a discussion's: its category, whether
+	// it takes comments, and its newest comment, which opening it marks seen.
+	Category string `json:"category,omitempty"`
+	Locked   bool   `json:"locked,omitempty"`
+	Latest   string `json:"latest,omitempty"`
 
 	Section Section `json:"section"`
 	// Badge is the short mark the inbox shows, such as "2 replies".
