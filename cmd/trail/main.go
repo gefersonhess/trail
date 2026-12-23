@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -43,6 +44,7 @@ const usage = `usage: trail [base..head | #number | pull request URL]
   trail '#123'          review pull request 123 of this repository's origin
   trail https://github.example.com/owner/repo/pull/123
   trail watch ...       follow pull requests in the background: trail watch help
+  trail --version       print the version
 
 Settings live in $XDG_CONFIG_HOME/trail/config.toml. Environment:
 TRAIL_THEME (solarized-dark, solarized-light, night, terminal) overrides the
@@ -58,6 +60,12 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "-v") {
+		if _, err := fmt.Fprintf(os.Stdout, "trail %s\n", buildVersion()); err != nil {
+			return exitFailed
+		}
+		return exitOK
+	}
 	if len(args) > 0 && args[0] == "watch" {
 		log, logFile, err := openLog(os.Getenv("TRAIL_LOG"))
 		if err != nil {
@@ -229,8 +237,18 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 		}
 	})
 
+	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
+	if g := graphics(ctx, opts.Config); g != nil {
+		opts.Graphics = g
+		progOpts = append(progOpts, tea.WithOutput(g))
+	}
 	app := tui.New(ctx, toApp, fromApp, opts)
-	_, runErr := tea.NewProgram(app, tea.WithAltScreen(), tea.WithContext(ctx)).Run()
+	_, runErr := tea.NewProgram(app, progOpts...).Run()
+	if opts.Graphics != nil {
+		if err := opts.Graphics.Clear(); err != nil {
+			logging.From(ctx).Warn("graphics.clear", "error", err)
+		}
+	}
 	closeErr := app.Close()
 	wg.Wait()
 
@@ -243,6 +261,28 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 		return fmt.Errorf("serving: %w", serveErr)
 	}
 	return nil
+}
+
+// graphicsWait is how long the terminal has to say whether it draws images:
+// a local terminal answers in milliseconds, one over ssh in well under this.
+const graphicsWait = 300 * time.Millisecond
+
+// graphics is the terminal as the app's output when it draws images and
+// review.images allows them, or nil.
+func graphics(ctx context.Context, cfg config.Config) *tui.Graphics {
+	if f := cfg.Review.Images; f != nil && !*f {
+		return nil
+	}
+	ok, err := tui.SupportsGraphics(os.Stdin, os.Stdout, graphicsWait)
+	if err != nil {
+		logging.From(ctx).Warn("graphics.query", "error", err)
+		return nil
+	}
+	logging.From(ctx).Info("graphics.query", "supported", ok)
+	if !ok {
+		return nil
+	}
+	return tui.NewGraphics(os.Stdout)
 }
 
 // githubToken reads TRAIL_GITHUB_TOKEN and removes it from the environment,
@@ -296,7 +336,13 @@ func closeLog(f *os.File) {
 	}
 }
 
+// version is set by a release build: -ldflags "-X main.version=v1.2.3".
+var version string
+
 func buildVersion() string {
+	if version != "" {
+		return version
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return "unknown"

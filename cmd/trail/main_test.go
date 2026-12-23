@@ -44,6 +44,25 @@ func buildAndRun(m *testing.M) int {
 	return m.Run()
 }
 
+// A release stamps its version with -ldflags; --version prints it.
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stamped := filepath.Join(dir, "trail")
+	build := exec.Command("go", "build", "-ldflags", "-X main.version=v9.8.7", "-o", stamped, ".")
+	out, err := build.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+
+	for _, arg := range []string{"--version", "-v"} {
+		t.Run(arg, func(t *testing.T) {
+			t.Parallel()
+			out, err := exec.Command(stamped, arg).CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			assert.Equal(t, "trail v9.8.7\n", string(out))
+		})
+	}
+}
+
 // The service trail watch install writes starts trail through the user's
 // login shell, so a token_env variable the shell's startup files export, even
 // as $(gh auth token), reaches it although the service manager passes none.

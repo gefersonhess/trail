@@ -30,6 +30,14 @@ type diffLine struct {
 	dim     bool
 	// folded is how many lines a lineFold stands for.
 	folded int
+	// md is a rendered Markdown row, drawn in place of text. Its rows share
+	// a source line: cont marks every row but the first, which alone shows
+	// the line numbers, and more every row but the last, under which the
+	// line's comments go. hunks are the hunks the row's block touches.
+	md    *mdRow
+	cont  bool
+	more  bool
+	hunks []string
 }
 
 // diffDoc is a file's diff as the app draws it.

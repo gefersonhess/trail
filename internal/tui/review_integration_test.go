@@ -122,6 +122,35 @@ func TestReview_CommentAndSend(t *testing.T) {
 	assert.NotEmpty(t, st.Seen, "the change was on screen, so its hunk is seen")
 }
 
+func TestReview_ZaFoldsCommentsToTheGutter(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(runes("c"))
+	tm.Send(runes("q"))
+	waitForText(t, tm, "question comment")
+	tm.Type("does the tax round down")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● your question · line")
+	tm.Send(runes("j"))
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "comments folded")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "does the tax round down", "off the cursor's line, the comment is folded")
+	assert.Regexp(t, regexp.MustCompile(`●▎\s+return sum\s+┃`), view, "the commented line keeps its ●")
+}
+
 // ⏎ in the inbox reviews the pull request in trail watch's bare clone.
 func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	t.Parallel()

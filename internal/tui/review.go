@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
@@ -62,11 +63,24 @@ type review struct {
 	sentURL  string
 	reopened string
 
-	wb      workbench
-	pv      pathView
-	popup   *popup
-	threads threadList
-	aiPane  aiList
+	graphLimit int
+
+	wb workbench
+	pv pathView
+	// foldComments hides the comment and thread boxes under every line but
+	// the cursor's, leaving the gutter's ● to mark them; it lasts the
+	// whole review, across paths.
+	foldComments bool
+	// mdSource shows Markdown files as source for the rest of the review,
+	// or rendered when review.render_markdown is off; p switches it.
+	mdSource bool
+	// imagesLoaded counts the Markdown images that have arrived, so
+	// rendered lines are laid out again with them.
+	imagesLoaded int
+	pictures     map[pictureKey]*picture
+	popup        *popup
+	threads      threadList
+	aiPane       aiList
 	// jumped is set when a path just completed opened the next, so the next
 	// path completing as it opens doesn't jump again before a key.
 	jumped bool
@@ -75,21 +89,37 @@ type review struct {
 	send         sendList
 	cl           commitList
 
+	// disc is the discussion this review reads, when it is one (ADR 0026).
+	disc       *forge.Discussion
+	discErr    error
+	discLoaded bool
+	dv         discussionView
+
 	nextSave  uint64
 	saveMu    sync.Mutex
 	lastSaved uint64
 }
 
-func newReview(target Review) *review {
+func newReview(target Review, graphLimit int) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
 	}
+	if d := target.Discussion; d != nil {
+		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
+	}
 	return &review{
-		target: target, stateKey: key,
+		target: target, stateKey: key, graphLimit: graphLimit,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
 	}
+}
+
+func (r *review) limit() int {
+	if r.graphLimit > 0 {
+		return r.graphLimit
+	}
+	return config.DefaultGraphLimit
 }
 
 type (
@@ -117,6 +147,9 @@ type (
 
 func (a *App) openReview() tea.Cmd {
 	r := a.review
+	if r.target.Discussion != nil {
+		return a.openDiscussion()
+	}
 	open := a.do(func(ctx context.Context) tea.Msg {
 		var state store.ReviewState
 		var stored *store.Pull
@@ -202,7 +235,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
-		return r.markSeen(a)
+		return tea.Batch(r.markSeen(a), r.loadPictures(a, msg.path))
+	case pictureMsg:
+		return r.gotPicture(a, msg)
 	case pullMsg:
 		if msg.err != nil {
 			r.pullErr = msg.err
@@ -235,6 +270,8 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editorMsg:
 		return r.updatePopups(a, msg)
+	case discussionMsg, discussionSentMsg:
+		return r.updateDiscussion(a, msg)
 	}
 	return nil
 }
@@ -301,6 +338,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 	out.Positions = maps.Clone(s.Positions)
 	out.Comments = slices.Clone(s.Comments)
 	out.Findings = maps.Clone(s.Findings)
+	out.Read = maps.Clone(s.Read)
 	if s.AI != nil {
 		ai := *s.AI
 		ai.Findings = slices.Clone(s.AI.Findings)

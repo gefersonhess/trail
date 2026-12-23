@@ -20,8 +20,8 @@ func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 		return nil, false
 	}
 	var keys = map[int][]string{}
-	next, placed := pv.at+1, false
-	if next < len(pv.steps) {
+	next, placed := r.nextStep(pv.at, 1), false
+	if next >= 0 && next < len(pv.steps) {
 		for i, l := range lines {
 			if !l.dim && slicesHasStep(r.calls(l), next) {
 				keys[i] = append(keys[i], "]s "+r.stepName(next))
@@ -59,10 +59,11 @@ func slicesHasStep(cs []call, step int) bool {
 // this one calls it.
 func (r *review) nextStepTag(a *App, placed bool) string {
 	pv := &r.pv
-	if !a.jumpHints() || placed || pv.at+1 >= len(pv.steps) {
+	next := r.nextStep(pv.at, 1)
+	if !a.jumpHints() || placed || next < 0 || next >= len(pv.steps) {
 		return ""
 	}
-	return "]s → " + r.stepName(pv.at+1)
+	return "]s → " + r.stepName(next)
 }
 
 // stepName is what a hint calls a step: its function, and its file when

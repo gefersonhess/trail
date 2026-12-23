@@ -30,6 +30,20 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	replies  []string
 	resolves []string
+	copied   []string
+}
+
+func (g *fakeGitHub) copy(_ context.Context, text string) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.copied = append(g.copied, text)
+	return nil
+}
+
+func (g *fakeGitHub) clipboard() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.copied...)
 }
 
 func (g *fakeGitHub) posted() (replies, resolves []string) {
@@ -49,8 +63,8 @@ const threadsPull = `{"data": {
 			 "comments": {"nodes": [{"databaseId": 11, "author": {"login": "carol"}, "body": "rename Total", "createdAt": "2030-01-01T10:00:00Z"}]}},
 			{"id": "T2", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
 			 "comments": {"nodes": [
-				{"databaseId": 21, "author": {"login": "alice"}, "body": "**question**: does the tax round down?", "createdAt": "2030-01-01T11:00:00Z"},
-				{"databaseId": 22, "author": {"login": "marta"}, "body": "yes, on purpose", "createdAt": "2030-01-01T12:00:00Z"}]}},
+				{"databaseId": 21, "url": "https://h/o/shop/pull/7#discussion_r21", "author": {"login": "alice"}, "body": "**question**: does the tax round down?", "createdAt": "2030-01-01T11:00:00Z"},
+				{"databaseId": 22, "url": "https://h/o/shop/pull/7#discussion_r22", "author": {"login": "marta"}, "body": "yes, on purpose", "createdAt": "2030-01-01T12:00:00Z"}]}},
 			{"id": "T3", "isResolved": false, "isOutdated": true, "path": "old.go", "line": null,
 			 "comments": {"nodes": [{"databaseId": 31, "author": {"login": "bob"}, "body": "gone now", "createdAt": "2030-01-01T09:00:00Z"}]}}
 		]}
@@ -119,8 +133,9 @@ func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
 		func(context.Context) (string, error) { return "token", nil }, srv.Client())
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test",
-		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
-		Forge:  func(string) *forge.Client { return client },
+		Review:    &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
+		Forge:     func(string) *forge.Client { return client },
+		Clipboard: gh.copy,
 	})
 	waitForText(t, tm, "unresolved threads")
 	return tm, gh
@@ -164,7 +179,7 @@ func TestThreads_OneBoxBesideTheRail(t *testing.T) {
 	assert.Contains(t, view, "┏━ threads  1 open · 1 outdated · 1 resolved · open", "the list and the conversation are one focused box")
 	assert.Contains(t, view, "─ shop.go:14 · open ─", "a rule names the thread above its conversation")
 	assert.Contains(t, view, "#7 Tax › review › threads")
-	assert.Contains(t, view, "⏎ open line · r reply · x resolve · f filter · } { group · esc rail")
+	assert.Contains(t, view, "⏎ open line · l read · r reply · x resolve · f filter · } { group · esc rail")
 }
 
 func TestThreads_EnterOpensTheLineAndEscComesBack(t *testing.T) {
@@ -392,8 +407,9 @@ func TestThreads_NeedsYouReplyAndFailingChecks(t *testing.T) {
 		func(context.Context) (string, error) { return "token", nil }, srv.Client())
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test",
-		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
-		Forge:  func(string) *forge.Client { return client },
+		Review:    &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
+		Forge:     func(string) *forge.Client { return client },
+		Clipboard: gh.copy,
 	})
 
 	waitForText(t, tm, "✗ golangci-lint")
@@ -455,4 +471,100 @@ func TestThreads_TimesAreLocal(t *testing.T) {
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "alice · Jan 1 08:00", "11:00 UTC is 08:00 at UTC-3, which TestMain sets")
+}
+
+// A thread under its line in the diff renders its comments as Markdown, as
+// the threads pane does, with each author on a line of their own.
+func TestThreads_InlineBoxRendersMarkdown(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "does the tax round down?")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "**question**", "the kind prefix is Markdown, not text")
+	assert.NotContains(t, view, "alice: ", "the author heads the comment rather than prefixing it")
+	assert.Contains(t, view, "alice · Jan 1 08:00")
+}
+
+// A comment written on GitHub's web form ends its lines with "\r\n" and can
+// hold a code block indented with tabs; the thread under its line in the
+// diff draws it inside its box.
+func TestThreads_InlineBoxKeepsCRLFCommentsInside(t *testing.T) {
+	t.Parallel()
+	tm, _ := runPull(t, &fakeGitHub{extra: `{"id": "T4", "isResolved": false, "isOutdated": false, "path": "shop.go", "line": 14,
+		"comments": {"nodes": [{"databaseId": 41, "author": {"login": "dan"}, "createdAt": "2030-01-01T13:00:00Z",
+		"body": "I looked closer at this.\r\n\r\n` + "```go" + `\r\nfunc f() {\r\n\treturn sum\r\n}\r\n` + "```" + `\r\n"}]}}`})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "I looked closer at this.")
+	view := quit(t, tm)
+
+	assert.NotContains(t, view, "\r", "a carriage return sends the cursor back to the left edge")
+	assert.NotContains(t, view, "\t", "a tab moves the cursor further than its counted width")
+	for i, l := range strings.Split(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(l), 120, "line %d: %q", i, ansi.Strip(l))
+	}
+}
+
+// l moves into the conversation; Y copies the link of the comment under the
+// cursor, and gY the same link as Markdown.
+func TestThreads_CopiesACommentsLink(t *testing.T) {
+	t.Parallel()
+	tm, gh := runThreads(t)
+	tm.Send(runes("l"))
+	waitForText(t, tm, "▸ alice")
+	tm.Send(runes("Y"))
+	waitForText(t, tm, "copied alice's link")
+	tm.Send(runes("G"))
+	tm.Send(runes("g"))
+	tm.Send(runes("Y"))
+	waitForText(t, tm, "copied marta's link")
+	quit(t, tm)
+
+	assert.Equal(t, []string{
+		"https://h/o/shop/pull/7#discussion_r21",
+		"[marta's comment](https://h/o/shop/pull/7#discussion_r22)",
+	}, gh.clipboard())
+}
+
+// V selects lines of the conversation: y copies them, and r starts a reply
+// that quotes them.
+func TestThreads_SelectsLinesToCopyAndQuote(t *testing.T) {
+	t.Parallel()
+	tm, gh := runThreads(t)
+	tm.Send(runes("l"))
+	waitForText(t, tm, "▸ alice")
+	tm.Send(runes("G"))
+	tm.Send(runes("V"))
+	waitForText(t, tm, "1 line selected")
+	tm.Send(runes("y"))
+	waitForText(t, tm, "copied 1 line")
+	tm.Send(runes("V"))
+	waitForText(t, tm, "1 line selected")
+	tm.Send(runes("r"))
+	waitForText(t, tm, "> yes, on purpose")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Equal(t, []string{"yes, on purpose"}, gh.clipboard())
+	assert.Contains(t, view, "reply · shop.go:14")
+}
+
+// esc drops the selection first, then leaves the conversation for the list.
+func TestThreads_EscLeavesTheConversationAStepAtATime(t *testing.T) {
+	t.Parallel()
+	tm, _ := runThreads(t)
+	tm.Send(runes("l"))
+	waitForText(t, tm, "▸ alice")
+	tm.Send(runes("V"))
+	waitForText(t, tm, "1 line selected")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	waitForText(t, tm, "▸ alice")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+	tm.Send(runes("j"))
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "▸ alice", "the cursor left the conversation")
+	assert.Contains(t, view, "▸ ◌ old.go", "j moves in the list again")
 }

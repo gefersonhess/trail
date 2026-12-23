@@ -38,6 +38,9 @@ type Review struct {
 	// Fetch names a remote to fetch Base and Head from first.
 	Fetch string
 	Pull  *PullRef
+	// Discussion opens a discussion instead of a code review; the other
+	// fields are unused then.
+	Discussion *DiscussionRef
 }
 
 // PullRef is a pull request on a host.
@@ -66,6 +69,10 @@ type Options struct {
 	// Agent runs the AI agent on a prompt and returns its answer; nil means
 	// no agent (ADR 0020).
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
+	// Graphics draws a Markdown file's images; nil draws their alt text.
+	Graphics *Graphics
+	// Clipboard copies text; nil uses the system's clipboard tool.
+	Clipboard func(ctx context.Context, text string) error
 }
 
 type screen int
@@ -152,7 +159,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	}
 	if opts.Review != nil {
 		a.screen = screenReview
-		a.review = newReview(*opts.Review)
+		a.review = newReview(*opts.Review, opts.Config.GraphLimit())
 	}
 	return a
 }

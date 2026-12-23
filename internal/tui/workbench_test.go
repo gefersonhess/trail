@@ -61,7 +61,7 @@ func TestWorkbench_PaneKeysFocusThePaneAndEscReturnsToTheRail(t *testing.T) {
 	t.Parallel()
 	tm := runTypeReview(t)
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "step 3/3")
+	waitForText(t, tm, "step 3/4")
 
 	tm.Send(runes("T"))
 	waitForText(t, tm, "› review › threads")
@@ -79,12 +79,12 @@ func TestWorkbench_HFoldsThePath(t *testing.T) {
 		tm.Send(runes("j"))
 	}
 	tm.Send(runes("za"))
-	waitForText(t, tm, "changed types: Server")
+	waitForText(t, tm, "changed types")
 
 	tm.Send(runes("h"))
 	view := ansi.Strip(quit(t, tm))
 
-	assert.NotContains(t, view, "changed types: Server")
+	assert.NotContains(t, view, "changed types")
 }
 
 // ctrl+d and ctrl+u scroll the preview from the rail, so the preview says

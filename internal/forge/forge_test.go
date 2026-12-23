@@ -36,7 +36,7 @@ const pullsAnswer = `{"data": {
 		"reviews": {"nodes": [{"author": {"login": "gefersonhess"}, "state": "CHANGES_REQUESTED", "submittedAt": "2026-12-09T10:00:00Z", "commit": {"oid": "a41c9e2"}}]},
 		"reviewThreads": {"nodes": [{"id": "T1", "isResolved": false, "isOutdated": false, "path": "users/store.go", "line": 31,
 			"comments": {"nodes": [
-				{"databaseId": 11, "author": {"login": "gefersonhess"}, "body": "empty names no longer fail", "createdAt": "2026-12-09T10:00:00Z"},
+				{"databaseId": 11, "url": "https://github.acme.internal/accounts/api/pull/412#discussion_r11", "author": {"login": "gefersonhess"}, "body": "empty names no longer fail", "createdAt": "2026-12-09T10:00:00Z"},
 				{"databaseId": 12, "author": null, "body": "fixed in 7d02b1f", "createdAt": "2026-12-12T08:40:00Z"}]}},
 			{"id": "T2", "isResolved": true, "isOutdated": true, "path": "users/user.go", "line": null, "comments": {"nodes": []}}]},
 		"commits": {"nodes": [{"commit": {"oid": "a41c9e2", "messageHeadline": "Add email", "statusCheckRollup": null}},
@@ -109,6 +109,7 @@ func TestPulls(t *testing.T) {
 	assert.Equal(t, 31, p.Threads[0].Line)
 	assert.Equal(t, "ghost", p.Threads[0].Comments[1].Author, "a deleted account")
 	assert.Equal(t, int64(12), p.Threads[0].Comments[1].ID)
+	assert.Equal(t, "https://github.acme.internal/accounts/api/pull/412#discussion_r11", p.Threads[0].Comments[0].URL)
 	assert.True(t, p.Threads[1].Outdated)
 	assert.Zero(t, p.Threads[1].Line, "an outdated thread has no line")
 	assert.Equal(t, "SUCCESS", p.Checks, "the head commit's checks")
