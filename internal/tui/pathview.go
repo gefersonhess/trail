@@ -28,7 +28,9 @@ type step struct {
 	file  string
 	depth int
 	// row is the step's row in its path, or -1 for a whole file.
-	row int
+	row   int
+	join  bool
+	chain []string
 }
 
 type jump struct {
@@ -51,6 +53,10 @@ type pathView struct {
 	built    []diffLine
 	builtFor linesKey
 	side     bool
+	// mdWidth is the width rendered Markdown was last drawn at, and
+	// mdShown whether the step's lines were last built rendered.
+	mdWidth int
+	mdShown bool
 	// visual is the line a V selection started at, or -1.
 	visual int
 	back   []jump
@@ -69,24 +75,63 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 	}
 	p := paths[i]
 	var steps []step
+	// groupDepths tracks the tree depths of active callRowGroup ancestors so
+	// omitted group headers don't leave their children looking deeper than
+	// preceding siblings in chain() and stepHasUnseen().
+	var groupDepths []int
 	for _, c := range r.callRows(p) {
+		for len(groupDepths) > 0 && groupDepths[len(groupDepths)-1] >= c.row.Depth {
+			groupDepths = groupDepths[:len(groupDepths)-1]
+		}
+		if c.kind == callRowGroup {
+			groupDepths = append(groupDepths, c.row.Depth)
+			continue
+		}
 		n, ok := r.nodes[c.row.Node]
 		if !ok {
 			continue
 		}
-		steps = append(steps, step{node: &n, file: n.Path, depth: c.row.Depth, row: c.at})
+		steps = append(steps, step{
+			node:  &n,
+			file:  n.Path,
+			depth: c.row.Depth - len(groupDepths),
+			row:   c.at,
+			join:  c.row.Join,
+			chain: c.chain,
+		})
 	}
 	at := 0
+	firstChanged := -1
 	for si, st := range steps {
-		if st.node.Status != protocol.NodeContext {
+		if st.join || len(st.chain) > 0 || st.node.Status == protocol.NodeContext {
+			continue
+		}
+		if firstChanged < 0 {
+			firstChanged = si
+		}
+		if !r.seen(*st.node) {
 			at = si
+			firstChanged = -1
 			break
 		}
 	}
+	if firstChanged >= 0 {
+		at = firstChanged
+	}
 	if row >= 0 {
+		matched := false
 		for si, st := range steps {
-			if st.row <= row {
+			if st.row == row {
 				at = si
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			for si, st := range steps {
+				if st.row <= row {
+					at = si
+				}
 			}
 		}
 	} else if pos, ok := r.state.Positions[p.ID]; ok {
@@ -246,11 +291,22 @@ func (r *review) lines(a *App) []diffLine {
 		return []diffLine{}
 	}
 	key := linesKey{doc: doc, node: st.node, trim: r.pv.trim, fold: a.foldUnchanged()}
+	rendered := r.rendered(a)
+	r.pv.mdShown = rendered
+	if rendered {
+		key.mdWidth = max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10)
+		key.images = r.imagesLoaded
+	}
 	if r.pv.built != nil && r.pv.builtFor == key {
 		return r.pv.built
 	}
 	var out []diffLine
 	switch {
+	case rendered:
+		out = r.renderedLines(a, st.file, doc, key.mdWidth)
+		if key.fold != r.pv.trim {
+			out = fold(out)
+		}
 	case st.node != nil:
 		// A step shows its whole file, its function in full and the rest
 		// dimmed, or folded away with o.
@@ -269,7 +325,12 @@ type linesKey struct {
 	doc        *diffDoc
 	node       *protocol.Node
 	trim, fold bool
+	// mdWidth and images are what rendered Markdown was laid out for.
+	mdWidth, images int
 }
+
+// mdDefaultWidth lays Markdown out before the diff box has been drawn.
+const mdDefaultWidth = 80
 
 func (a *App) foldUnchanged() bool {
 	if f := a.opts.Config.Review.FoldUnchanged; f != nil {
@@ -285,6 +346,13 @@ func (a *App) sideBySide() bool {
 
 func (a *App) seenOnScroll() bool {
 	if f := a.opts.Config.Review.SeenOnScroll; f != nil {
+		return *f
+	}
+	return true
+}
+
+func (a *App) renderMarkdown() bool {
+	if f := a.opts.Config.Review.RenderMarkdown; f != nil {
 		return *f
 	}
 	return true
@@ -391,8 +459,9 @@ func (r *review) markSeen(a *App) tea.Cmd {
 			if l.kind == lineFold {
 				continue
 			}
-			if (h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
-				(h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) {
+			if (l.md == nil && h.New.Count > 0 && l.new == h.New.Start+h.New.Count-1 && l.kind != lineDel) ||
+				(l.md == nil && h.New.Count == 0 && l.old == h.Old.Start+h.Old.Count-1 && l.kind == lineDel) ||
+				(l.md != nil && inHunk(l, h)) {
 				last = i
 			}
 			if inHunk(l, h) {
@@ -509,6 +578,9 @@ func (r *review) hunkAt(path string, l diffLine) (string, bool) {
 
 // inHunk reports whether l is one of h's lines.
 func inHunk(l diffLine, h protocol.Hunk) bool {
+	if l.md != nil {
+		return slices.Contains(l.hunks, h.ID)
+	}
 	if l.kind == lineDel {
 		return l.old >= h.Old.Start && l.old < h.Old.Start+max(h.Old.Count, 1)
 	}
@@ -540,20 +612,37 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		if i, ok := nextChange(lines, pv.cursor, 1); ok {
 			return move(i)
 		}
-		if cmd == "]c" && pv.at < len(pv.steps)-1 {
-			return r.goStep(a, pv.at+1)
+		if cmd == "]c" {
+			if next := r.nextChangeStep(pv.at, 1); next >= 0 {
+				return r.goStep(a, next)
+			}
 		}
 	case "{", "[c":
 		if i, ok := nextChange(lines, pv.cursor, -1); ok {
 			return move(i)
 		}
-		if cmd == "[c" && pv.at > 0 {
-			return r.goStep(a, pv.at-1)
+		if cmd == "[c" {
+			if prev := r.nextChangeStep(pv.at, -1); prev >= 0 {
+				return r.goStep(a, prev)
+			}
 		}
-	case "]s":
-		return r.goStep(a, pv.at+n)
-	case "[s":
-		return r.goStep(a, pv.at-n)
+	case "]s", "[s":
+		dir := 1
+		if cmd == "[s" {
+			dir = -1
+		}
+		to := pv.at
+		for range n {
+			next := r.nextStep(to, dir)
+			if next < 0 {
+				break
+			}
+			to = next
+		}
+		if to == pv.at {
+			return nil
+		}
+		return r.goStep(a, to)
 	case "]h", "[h":
 		dir := 1
 		if cmd == "[h" {
@@ -613,6 +702,14 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return a.resizeSidebar(0)
 	case "t":
 		pv.side = !pv.side
+	case "p":
+		if isMarkdown(pv.current().file) && pv.current().node == nil {
+			r.mdSource = !r.mdSource
+			pv.cursor, pv.top = 0, 0
+			pv.firstChange(a, r)
+		}
+	case "za":
+		r.foldComments = !r.foldComments
 	case "o":
 		pv.trim = !pv.trim
 		pv.firstChange(a, r)
@@ -675,7 +772,7 @@ func (pv *pathView) selection() (int, int) {
 }
 
 func nextChange(lines []diffLine, from, dir int) (int, bool) {
-	changed := func(i int) bool { return lines[i].kind == lineAdd || lines[i].kind == lineDel }
+	changed := func(i int) bool { return !lines[i].dim && (lines[i].kind == lineAdd || lines[i].kind == lineDel) }
 	i := from
 	for i >= 0 && i < len(lines) && changed(i) {
 		i += dir
@@ -831,6 +928,94 @@ func (a *App) defaultKind() store.CommentKind {
 
 // --- drawing
 
+func (r *review) stepHasUnseen(i int) bool {
+	steps := r.pv.steps
+	if i < 0 || i >= len(steps) {
+		return false
+	}
+	st := steps[i]
+	if st.node == nil {
+		return true
+	}
+	if st.join || len(st.chain) > 0 {
+		return false
+	}
+	if st.node.Status != protocol.NodeContext {
+		return !r.seen(*st.node)
+	}
+	for j := i + 1; j < len(steps) && steps[j].depth > st.depth; j++ {
+		desc := steps[j]
+		if desc.node != nil && !desc.join && len(desc.chain) == 0 && desc.node.Status != protocol.NodeContext && !r.seen(*desc.node) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *review) hasUnseenSteps() bool {
+	for _, st := range r.pv.steps {
+		if st.node == nil {
+			return true
+		}
+		if !st.join && len(st.chain) == 0 && st.node.Status != protocol.NodeContext && !r.seen(*st.node) {
+			return true
+		}
+	}
+	return false
+}
+
+// nextStep is the step ]s (dir > 0) or [s (dir < 0) lands on from from,
+// or -1 when there is none. Forward skips ┆ joins, folded caller-chain
+// fan-in rows, already-seen ● steps, and ◇ callers whose subtree has no
+// unreviewed ○ changes left (falling back to non-join steps once every
+// change in the path is seen). Backward skips only ┆ joins and fan-in
+// chains so [s can always return to the step just reviewed.
+func (r *review) nextStep(from, dir int) int {
+	steps := r.pv.steps
+	if len(steps) == 0 || dir == 0 {
+		return -1
+	}
+	skipSeen := dir > 0 && r.hasUnseenSteps()
+	for i := from + dir; i >= 0 && i < len(steps); i += dir {
+		st := steps[i]
+		if st.node == nil {
+			return i
+		}
+		if st.join || len(st.chain) > 0 {
+			continue
+		}
+		if skipSeen && !r.stepHasUnseen(i) {
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+// nextChangeStep is the step ]c / [c crosses to when the current step has
+// no more changed lines in dir, or -1 when there is none.
+func (r *review) nextChangeStep(from, dir int) int {
+	steps := r.pv.steps
+	if len(steps) == 0 || dir == 0 {
+		return -1
+	}
+	skipSeen := dir > 0 && r.hasUnseenSteps()
+	for i := from + dir; i >= 0 && i < len(steps); i += dir {
+		st := steps[i]
+		if st.node == nil {
+			return i
+		}
+		if st.join || len(st.chain) > 0 || st.node.Status == protocol.NodeContext {
+			continue
+		}
+		if skipSeen && r.seen(*st.node) {
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
 func (r *review) chain() string {
 	pv := &r.pv
 	if pv.at >= len(pv.steps) || pv.steps[pv.at].node == nil {
@@ -844,7 +1029,13 @@ func (r *review) chain() string {
 			depth = pv.steps[i].depth
 		}
 	}
-	names = append(names, pv.steps[pv.at].node.Short)
+	if ch := pv.steps[pv.at].chain; len(ch) > 0 {
+		for _, id := range ch {
+			names = append(names, r.nodes[id].Short)
+		}
+	} else {
+		names = append(names, pv.steps[pv.at].node.Short)
+	}
 	return strings.Join(names, " › ")
 }
 
@@ -912,7 +1103,15 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 			reviewed = "▎"
 		}
 	}
-	prefix := numStyle.render(formatLineNums(l.old, l.new, split)) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
+	nums := formatLineNums(l.old, l.new, split)
+	if l.md != nil {
+		if l.cont {
+			nums, mark = strings.Repeat(" ", len(nums)), " "
+		}
+		prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
+		return withChips(prefix+l.md.on(cursor, selected), chips, lp.base, w, split)
+	}
+	prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
 	return withChips(prefix+highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l)), chips, lp.base, w, split)
 }
 
@@ -1058,10 +1257,10 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		}
 		var inline []string
 		if p.left != nil && p.left.kind == lineDel {
-			inline = append(inline, r.inlineBoxes(a, file, *p.left, w, lineFocused && cur)...)
+			inline = append(inline, r.inlineBoxes(a, file, *p.left, w, cur, lineFocused)...)
 		}
 		if p.right != nil {
-			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, lineFocused && cur)...)
+			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, cur, lineFocused)...)
 		}
 		rows := make([]string, 0, 1+len(inline))
 		rows = append(rows, left+sep+right)

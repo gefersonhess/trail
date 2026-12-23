@@ -124,4 +124,7 @@ const (
 	// LanguageServerFailed is a review/failed whose language server didn't
 	// start or stopped answering: there are no paths without it.
 	LanguageServerFailed ErrorCode = 1012
+	// NotAnImage is a review/image whose file isn't a PNG, JPEG or GIF, or
+	// is larger than an image a client may draw.
+	NotAnImage ErrorCode = 1013
 )

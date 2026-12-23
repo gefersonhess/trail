@@ -23,8 +23,10 @@ type Notice struct {
 // one per comment.
 func Notices(repo config.Repo, before, after []store.Pull) []Notice {
 	prev := map[int]store.Pull{}
+	hadDiscussions := false
 	for _, p := range before {
 		prev[p.Number] = p
+		hadDiscussions = hadDiscussions || p.IsDiscussion()
 	}
 	var out []Notice
 	for _, p := range after {
@@ -32,6 +34,12 @@ func Notices(repo config.Repo, before, after []store.Pull) []Notice {
 			continue
 		}
 		old, seen := prev[p.Number]
+		if p.IsDiscussion() {
+			if n, ok := discussionNotice(p, old, seen, hadDiscussions); ok {
+				out = append(out, n)
+			}
+			continue
+		}
 		if seen && old.Section == p.Section && old.Badge == p.Badge && old.Reason == p.Reason {
 			continue
 		}
@@ -55,6 +63,23 @@ func Notices(repo config.Repo, before, after []store.Pull) []Notice {
 		}
 	}
 	return out
+}
+
+// discussionNotice is the notice for a discussion: every new discussion and
+// every new comment or reply from someone else, since turning discussions on
+// asks for all of them (ADR 0026). The first poll after turning them on
+// only learns what is there, so it doesn't announce every old discussion.
+func discussionNotice(p, old store.Pull, seen, hadDiscussions bool) (Notice, bool) {
+	title := fmt.Sprintf("%s ¶%d", p.Repo, p.Number)
+	switch {
+	case !hadDiscussions:
+		return Notice{}, false
+	case !seen:
+		return Notice{Title: title + ": new discussion", Body: p.Title + " · " + p.Reason}, true
+	case p.Badge != "" && (old.Badge != p.Badge || old.Reason != p.Reason || old.Section != p.Section):
+		return Notice{Title: title, Body: p.Reason}, true
+	}
+	return Notice{}, false
 }
 
 // Notifier shows a notice on the desktop.
