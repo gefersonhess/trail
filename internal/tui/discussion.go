@@ -132,7 +132,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 			r.state, r.discLoaded = msg.state, true
 		}
 		if msg.stateErr != nil {
-			a.fail(loadSaved, msg.stateErr)
+			r.leaveUnread(a, msg.stateErr)
 		}
 		if msg.err != nil {
 			r.discErr = msg.err

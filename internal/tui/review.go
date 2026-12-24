@@ -52,6 +52,9 @@ type review struct {
 	// why it's there, when GitHub isn't answering.
 	stored      *store.Pull
 	projections *protocol.ProjectionsResult
+	// stateUnread is true when the saved state couldn't be read. Saving would
+	// replace it, so nothing is.
+	stateUnread bool
 	// unsaved is true while saving fails, so only the first one interrupts.
 	unsaved bool
 	// sinceOnly limits the overview to what changed since the last review.
@@ -214,7 +217,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		r.opened = &msg.result
 		r.state = msg.state
 		if msg.stateErr != nil {
-			a.fail(loadSaved, msg.stateErr)
+			r.leaveUnread(a, msg.stateErr)
 		}
 		r.stored = msg.stored
 		r.index(msg.result.Nodes)
@@ -334,11 +337,17 @@ func (r *review) note(a *App, n notification) {
 	}
 }
 
+// leaveUnread opens the review without its saved state, which it keeps as is.
+func (r *review) leaveUnread(a *App, err error) {
+	r.stateUnread = true
+	a.fail("load your saved drafts and progress, so nothing in this review will be saved", err)
+}
+
 // save writes the review state to the store, skipping snapshots superseded by
 // a newer save.
 func (a *App) save() tea.Cmd {
 	r := a.review
-	if a.opts.Store == nil || r == nil {
+	if a.opts.Store == nil || r == nil || r.stateUnread {
 		return nil
 	}
 	r.nextSave++
