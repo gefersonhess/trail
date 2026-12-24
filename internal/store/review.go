@@ -75,6 +75,8 @@ type ReviewState struct {
 	Body string `json:"body,omitempty"`
 	// Note is the reviewer's own note on why they are reviewing this.
 	Note string `json:"note,omitempty"`
+	// Notes are the reviewer's own notes on lines (ADR 0027).
+	Notes []Note `json:"notes,omitempty"`
 	// ReviewedHead is the head commit the reviewer last sent a review at.
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// LastHead is the head commit the reviewer last had open.
@@ -141,6 +143,20 @@ type Comment struct {
 	Unselected bool      `json:"unselected,omitempty"`
 	Sent       bool      `json:"sent,omitempty"`
 	Created    time.Time `json:"created"`
+}
+
+// Note is one the reviewer wrote on a line for themselves. It is not a kind
+// of Comment, so nothing that sends comments can send it (ADR 0027). Anchor
+// is the text of its last line.
+type Note struct {
+	ID      string    `json:"id"`
+	Path    string    `json:"path"`
+	Side    Side      `json:"side"`
+	Line    int       `json:"line"`
+	EndLine int       `json:"endLine,omitempty"`
+	Anchor  string    `json:"anchor,omitempty"`
+	Body    string    `json:"body"`
+	Created time.Time `json:"created"`
 }
 
 // ReviewState returns the state saved under key, or an empty one.

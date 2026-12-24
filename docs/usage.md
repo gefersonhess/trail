@@ -298,7 +298,7 @@ right immediately:
 - **overview** (`✗ N` when CI checks are failing): the scope and progress,
   then one section each, under a ruled header, for whatever there is: failing
   checks (`o` opens the check or pull request), why you're here and your note
-  (`N`), public API changes, dependency changes, the AI's overview with its
+  (`N`), your notes on lines, public API changes, dependency changes, the AI's overview with its
   first open findings, the pull request's description, and commits pushed
   since your last sent review. `}` and `{` jump to the next and previous
   section.
@@ -393,11 +393,19 @@ leaving the `●` in the gutter and `comments folded` on the diff box's top
 edge; the cursor's line still shows its boxes, so `]t` lands on one to read
 it. AI findings stay unfolded. `za` again unfolds them.
 
+`gn` writes a note on the line, or on the lines `V` selects. Only you see
+notes: they stay in the store, `S` never sends them and the AI isn't given
+them. A note sits in a box under its line with `✎` in the gutter, and the
+overview lists them all. `gn` on its line edits it, and saving it empty
+deletes it. After new commits a note finds its line again by the line's text;
+when that text is gone, the note stays near where it was and says
+`its line changed`.
+
 | Keys | What they do |
 | --- | --- |
 | `]s` `[s` | Next and previous step |
 | `]c` `[c` | Next and previous change, across steps |
-| `]h` `]t` | Next hunk, next thread or comment |
+| `]h` `]t` | Next hunk, next thread, comment or note |
 | `]]` `2]]` `[[` | Enter the function the line's first call into the path goes into, `2]]` its second; on a line without one, go down to the next call; `[[` back |
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
@@ -406,8 +414,9 @@ it. AI findings stay unfolded. `za` again unfolds them.
 | `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
+| `gn` | Write a note only you see, or edit the line's; saving it empty deletes it |
 | `ce` `cd` | Edit or delete your comment |
-| `za` | Fold comments and threads to the gutter's `●`, or unfold them |
+| `za` | Fold comments, threads and notes to the gutter's `●` or `✎`, or unfold them |
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` `mr` | Mark the hunk seen, mark the path reviewed |
 | `e` | Open the file in `$EDITOR` at this line |

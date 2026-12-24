@@ -657,7 +657,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			dir = -1
 		}
 		for i := pv.cursor + dir; i >= 0 && i < len(lines); i += dir {
-			if r.marked(pv.current().file, lines[i]) {
+			if file := pv.current().file; r.marked(file, lines[i]) || len(r.notesOn(file, lines[i])) > 0 {
 				return move(i)
 			}
 		}
@@ -740,6 +740,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 	case "cc", "cb", "cq", "cn":
 		kind := map[string]store.CommentKind{"cc": a.defaultKind(), "cb": store.KindBlocking, "cq": store.KindQuestion, "cn": store.KindNit}[cmd]
 		return r.compose(a, lines, kind)
+	case "gn":
+		return r.writeNote(a, lines)
 	case "ce":
 		return r.editComment(a, lines)
 	case "cd":
@@ -1094,8 +1096,11 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		}
 		spanStyle, spanUnder, markStyle = faded, faded, faded
 	}
-	if r.marked(file, l) {
+	switch {
+	case r.marked(file, l):
 		mark, markStyle = "●", lp.warn
+	case len(r.notesOn(file, l)) > 0:
+		mark, markStyle = "✎", lp.warn
 	}
 	reviewed := " "
 	if l.kind != lineSame {

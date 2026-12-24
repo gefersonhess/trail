@@ -263,6 +263,14 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
+	if showComments {
+		for _, n := range r.notesOn(file, l) {
+			if line == n.last() {
+				indent(a.render(box{title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
+					rows: s.markdown(n.Body, bw-4), keys: [][2]string{{"gn", "edit"}}}, bw, state))
+			}
+		}
+	}
 	if l.kind != lineDel && showComments {
 		for _, t := range r.threadsAt(file, l.new) {
 			status := "open"
