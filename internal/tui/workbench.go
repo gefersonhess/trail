@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -1079,21 +1080,17 @@ func (r *review) emptyPathsLine(a *App, inner int) string {
 
 func (r *review) pathHasFinding(p protocol.Path) bool {
 	open := r.openFindings()
-	if len(open) == 0 {
-		return false
-	}
-	for _, row := range p.Rows {
-		n := r.nodes[row.Node]
-		if n.Status == protocol.NodeContext {
-			continue
-		}
-		for _, f := range open {
-			if f.Path == n.Path && f.Line >= n.Lines[0] && f.Line <= n.Lines[1] {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.Rows, func(row protocol.Row) bool {
+		return hasFinding(r.nodes[row.Node], open)
+	})
+}
+
+// hasFinding reports whether one of findings is on n, a function the change
+// touches.
+func hasFinding(n protocol.Node, findings []store.Finding) bool {
+	return n.Status != protocol.NodeContext && slices.ContainsFunc(findings, func(f store.Finding) bool {
+		return f.Path == n.Path && f.Line >= n.Lines[0] && f.Line <= n.Lines[1]
+	})
 }
 
 func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) string {

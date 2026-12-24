@@ -197,6 +197,10 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	nameStyle := faded
 	label := n.Short
 	showSince := false
+	finding := c.kind == callRowNode && hasFinding(n, r.openFindings())
+	if finding {
+		label = clip(label, avail-4)
+	}
 	switch c.kind {
 	case callRowGroup:
 		label = fmt.Sprintf("%d callers → %s", c.count, n.Short)
@@ -245,6 +249,9 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	}
 	if showSince {
 		line += s.accentBold.Render(" ●")
+	}
+	if finding {
+		line += s.body.Foreground(s.p.AIAccent).Render(" ◆")
 	}
 	lines := []string{line}
 	if c.kind != callRowChain || len(c.chain) < 2 {
