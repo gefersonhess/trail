@@ -66,6 +66,8 @@ type pathView struct {
 	// shown is how many of the step's lines the diff box drew last, fewer
 	// than its height when boxes sit under some of them.
 	shown int
+	// drawnW is how wide it drew them.
+	drawnW int
 }
 
 func (r *review) previewPath(a *App, i, row int) tea.Cmd {
@@ -1267,8 +1269,16 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		if p.right != nil {
 			inline = append(inline, r.inlineBoxes(a, file, *p.right, w, cur, lineFocused)...)
 		}
+		halves := []string{left, right}
+		for i, at := range []int{p.leftAt, p.rightAt} {
+			if at < 0 {
+				at = p.at
+			}
+			a.mark(target{pane: "diff", row: at}, halves[i:i+1])
+		}
+		a.mark(target{pane: "diff", row: p.at, inline: true}, inline)
 		rows := make([]string, 0, 1+len(inline))
-		rows = append(rows, left+sep+right)
+		rows = append(rows, halves[0]+sep+halves[1])
 		rows = append(rows, inline...)
 		return entry{start: p.at, lines: rows}
 	}

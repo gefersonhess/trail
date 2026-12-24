@@ -177,6 +177,8 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			a.notice = "editor: " + errorText(msg.err)
 		}
+		// Bubble Tea turns the mouse off for the editor and leaves it off.
+		return tea.EnableMouseCellMotion
 	}
 	return nil
 }
@@ -804,6 +806,7 @@ func (r *review) popupView(a *App, width, height int) string {
 				line = s.cursor.Render("▸ " + clip(c, w-6))
 			}
 			rows = append(rows, line)
+			a.mark(target{pane: onFinder, row: i}, rows[len(rows)-1:])
 		}
 		body = append([][2]string{{"⏎", "open"}}, p.text.keys("close")...)
 	case popupAsk:

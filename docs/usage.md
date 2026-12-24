@@ -35,6 +35,25 @@ While a text box has the keys, it answers Vim's (see [Typing](#typing)).
 iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
 `macos-option-as-alt`); `gt` `gT` work everywhere.
 
+### Mouse
+
+The mouse works everywhere, next to the keys. It acts on the box under the
+pointer.
+
+| Mouse | What it does |
+| --- | --- |
+| Click | Focus the box and select the row; on a diff line, put the cursor there; on a comment under a line, focus it. In the header, open that screen |
+| Double click | Open the row, as `⏎` does; in settings, change the value |
+| Click a `▸` or a `☑` | Fold or unfold the path, the file group or the owner; include or leave out the comment |
+| Drag | Select lines in the diff, a conversation or a discussion's body, as `V` does |
+| Wheel | Scroll the text, three lines at a time, or move through the list |
+
+A click never closes a popup or a text box, so it can't lose what you typed.
+
+While trail runs, the terminal leaves the mouse to it. To select text with
+the terminal instead, hold `shift` as you drag (`option` in iTerm2 and
+Terminal).
+
 ### Typing
 
 Every text box has Vim's modes: comments, replies and notes, the AI's

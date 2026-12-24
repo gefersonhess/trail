@@ -338,12 +338,16 @@ func (a *App) inboxLines(height int) []string {
 		} else {
 			sections = append(sections, s.body.Render(text))
 		}
+		a.mark(target{pane: "inbox", row: i}, sections[i:])
 	}
 	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys,
 		hint: [][2]string{{"[ ]", "section"}}}, sideW, a.state("inbox", inboxPanes, "inbox"))
-	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys,
+	a.mark(target{pane: "inbox", row: -1}, side)
+	repos := a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys,
 		hint: [][2]string{{"J K", "repository"}}},
-		sideW, a.state("inbox", inboxPanes, "repositories"))...)
+		sideW, a.state("inbox", inboxPanes, "repositories"))
+	a.mark(target{pane: "repositories", row: -1}, repos)
+	side = append(side, repos...)
 
 	mainW := a.width - sideW - 1
 	if a.width < narrowBelow {
@@ -381,13 +385,15 @@ func (a *App) inboxLines(height int) []string {
 	}
 	for i, p := range pulls {
 		rows = append(rows, a.pullLine(p, i == in.cursor, layout, mainW-4))
+		a.mark(target{pane: "pull requests", row: i}, rows[len(rows)-1:])
 	}
-	rows = append(header, scrollTo(rows, in.cursor, height-2-len(header))...)
+	rows = append(header, a.scrollList("pull requests", rows, in.cursor, height-2-len(header))...)
 	for len(rows) < height-2 {
 		rows = append(rows, "")
 	}
 	main := a.render(box{title: sectionNames[sec], tag: tag, tone: toneStructure, rows: rows, keys: inboxPanes[0].keys},
 		mainW, a.state("inbox", inboxPanes, "pull requests"))
+	a.mark(target{pane: "pull requests", row: -1}, main)
 	if a.width < narrowBelow {
 		switch focus, _ := a.focusOf("inbox", inboxPanes); focus.name {
 		case "inbox", "repositories":
@@ -586,7 +592,8 @@ func (a *App) repoRows(w int) []string {
 		errs[p.Host] = p.Error
 	}
 	var rows []string
-	for _, c := range a.repoChoices() {
+	for i, c := range a.repoChoices() {
+		from := len(rows)
 		on := c == a.inbox.repo
 		n := fmt.Sprint(open[c])
 		style := s.body
@@ -624,6 +631,7 @@ func (a *App) repoRows(w int) []string {
 			}
 			rows = append(rows, style.Render(sideRow(on, "    ", name, n, w)))
 		}
+		a.mark(target{pane: "repositories", row: i}, rows[from:])
 	}
 	return rows
 }

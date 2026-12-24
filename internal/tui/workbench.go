@@ -847,7 +847,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	items := r.railItemsWith(byPath)
 	r.wb.cursor = max(0, min(r.wb.cursor, max(len(items)-1, 0)))
 
-	var rows []string
+	rows := []string{}
 	cursorRow := 0
 	needsHeaderDrawn := false
 	pathsHeaderDrawn := false
@@ -858,11 +858,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 
 	for i, it := range items {
 		isCur := i == r.wb.cursor && state != boxDimmed
+		first := len(rows)
 		switch it.kind {
 		case railOverview:
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
 			badge := ""
 			if fc := r.failingChecks(); len(fc) > 0 {
 				badge = s.danger.Bold(true).Render(fmt.Sprintf(" ✗%d", len(fc)))
@@ -885,9 +883,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				needsHeaderDrawn = true
 				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
 
 		case railThreads, railCommits, railSend, railAI:
@@ -895,9 +891,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				groupDrawn = true
 				rows = append(rows, "", s.accentBold.Render("review"))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			name, info := r.paneRow(it.kind)
 			style := s.body
 			if isCur {
@@ -910,9 +904,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				pathsHeaderDrawn = true
 				rows = append(rows, "", r.pathsHeaderLine(a, inner))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			p := r.pathList()[it.path]
 			done, all := r.pathProgress(p)
 			fold := "▸"
@@ -941,9 +933,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if r.isChangedType(kept[at]) && (at == 0 || !r.isChangedType(kept[at-1])) {
 				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			currentAt := -1
 			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
 				curRow := r.pv.steps[r.pv.at].row
@@ -965,9 +955,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 					rows = append(rows, r.emptyPathsLine(a, inner))
 				}
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
 			if len(r.pathList()) == 0 {
 				names["unpathed"] = "files"
@@ -997,13 +985,15 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			var dirRows []string
 			dirRows, lastDir = r.treeDirs(a, it.file, lastDir, inner)
 			rows = append(rows, dirRows...)
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			rows = append(rows, r.treeFile(a, it, isCur, inner))
 
 		case railUnset:
 		}
+		if i == r.wb.cursor {
+			cursorRow = first
+		}
+		a.mark(target{pane: "review", row: i}, rows[first:])
 	}
 
 	if !pathsHeaderDrawn {
@@ -1013,7 +1003,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", skippedCount)))
 	}
 
-	rows = scrollTo(rows, cursorRow, room)
+	rows = a.scrollList("review", rows, cursorRow, room)
 	for len(rows) < room {
 		rows = append(rows, "")
 	}
@@ -1026,7 +1016,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	if state == boxFocused {
 		keys = r.railPaneKeys()
 	}
-	return a.render(box{title: "review", tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	out := a.render(box{title: "review", tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	a.mark(target{pane: "review", row: -1}, out)
+	return out
 }
 
 // paneRow is a review group row's name and what it counts.
@@ -1173,6 +1165,12 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 }
 
 func (r *review) renderRightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
+	out := r.rightBox(a, w, height, state, lineFocused)
+	a.mark(target{pane: r.rightName(), row: -1}, out)
+	return out
+}
+
+func (r *review) rightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
 	r.wb.sections = nil
 	var keys [][2]string
 	if state == boxFocused {
@@ -1328,6 +1326,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 		}
 		talk := r.conversation(a, t, min(inner, proseMax))
 		rows = append(rows, talk...)
+		r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 		rows = slicePreview(rows, r.wb.previewTop, room)
 		return a.render(box{
 			title: threadTitle(t),
@@ -1355,6 +1354,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			rows = append(rows, "", s.muted.Render("reading full conversation from GitHub…"))
 		}
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{title: title, tone: toneAttention, rows: rows, keys: keys, hint: previewHint}, w, state)
 }
@@ -1387,6 +1387,7 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 	if len(rows) == 0 {
 		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.state.ReviewedHead)))
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{
 		title: "since " + short(r.state.ReviewedHead),
@@ -1404,7 +1405,7 @@ func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, sta
 	if !ok {
 		return a.render(box{title: "ai finding", tone: toneAI, rows: make([]string, room), keys: keys}, w, state)
 	}
-	rows := r.findingPreview(a, f, inner, room, r.wb.previewTop)
+	rows := r.findingPreview(a, f, inner, room, &r.wb.previewTop)
 	for len(rows) < room {
 		rows = append(rows, "")
 	}
@@ -1426,6 +1427,7 @@ func (r *review) renderHiddenFilesBox(a *App, w, height int, state boxState, key
 	for _, f := range r.hidden() {
 		rows = append(rows, s.body.Render("  "+clipLeft(f, inner-2)))
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{title: "hidden files", tone: toneNeutral, rows: rows, keys: keys, hint: previewHint}, w, state)
 }

@@ -221,12 +221,3 @@ func (r *review) bar(a *App, done, total int) string {
 	}
 	return a.styles.ok.Render(strings.Repeat("█", filled)) + a.styles.faint.Render(strings.Repeat("░", progressWidth-filled))
 }
-
-// scrollTo keeps line at in view within height lines.
-func scrollTo(lines []string, at, height int) []string {
-	if len(lines) <= height || height <= 0 {
-		return lines
-	}
-	top := max(0, min(at-height/2, len(lines)-height))
-	return lines[top : top+height]
-}

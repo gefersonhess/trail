@@ -393,7 +393,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	if r.wb.railHidden && w >= narrowBelow {
 		cols := split(inner, 3, 2, 3)
 		list, cursorRow := r.threadRows(a, threads, cols[0])
-		list = slicePreview(scrollTo(list, cursorRow, room), 0, room)
+		list = slicePreview(a.scrollList("threads", list, cursorRow, room), 0, room)
 		talk := r.talk(a, t, cols[1], room-1)
 		talk = append([]string{a.rule(threadTitle(t), cols[1])}, talk...)
 		rule := s.border.Render(" │ ")
@@ -406,7 +406,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	listRoom := max((room-1)*2/5, 2)
 	talkRoom := max(room-1-listRoom, 1)
 	list, cursorRow := r.threadRows(a, threads, inner)
-	b.rows = slicePreview(scrollTo(list, cursorRow, listRoom), 0, listRoom)
+	b.rows = slicePreview(a.scrollList("threads", list, cursorRow, listRoom), 0, listRoom)
 	b.rows = append(b.rows, a.rule(threadTitle(t), inner))
 	b.rows = append(b.rows, r.talk(a, t, inner, talkRoom)...)
 	return a.render(b, w, state)
@@ -415,9 +415,19 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 // talk is the conversation of t, w wide, scrolled to fit room rows. Inside
 // it, a gutter marks the cursor's line and the selected ones.
 func (r *review) talk(a *App, t forge.Thread, w, room int) []string {
+	out := r.talkLines(a, t, w, room)
+	a.mark(target{pane: onTalk, row: -1}, out)
+	return out
+}
+
+func (r *review) talkLines(a *App, t forge.Thread, w, room int) []string {
 	c := &r.threads.talk
 	if !c.on {
 		talk := r.conversation(a, t, min(w, proseMax))
+		code := len(r.codeLine(a, t, min(w, proseMax)))
+		for i := code; i < len(talk); i++ {
+			a.mark(target{pane: onTalk, row: i - code}, talk[i:i+1])
+		}
 		r.threads.top = min(r.threads.top, max(len(talk)-room, 0))
 		return slicePreview(talk, r.threads.top, room)
 	}
@@ -447,6 +457,7 @@ func (r *review) talk(a *App, t forge.Thread, w, room int) []string {
 			mark = s.accentBold.Render("▸ ")
 		}
 		out = append(out, mark+row.text)
+		a.mark(target{pane: onTalk, row: i}, out[len(out)-1:])
 	}
 	if r.threads.top == 0 && c.row+top < room {
 		return slicePreview(out, 0, room)
@@ -525,6 +536,7 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 			style, lead, cursorRow = s.cursor, "▸ ", len(rows)
 		}
 		rows = append(rows, a.fillTo(style.Render(lead+mark+" "+where)+style.Foreground(s.p.Muted).Render(extra), style, w))
+		a.mark(target{pane: "threads", row: i}, rows[len(rows)-1:])
 	}
 	return rows, cursorRow
 }

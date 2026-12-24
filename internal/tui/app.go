@@ -108,7 +108,8 @@ type App struct {
 	settings    settings
 	sizes       sizer
 	// focus is the focused box of each layout, by the layout's name.
-	focus map[string]int
+	focus   map[string]int
+	pointer pointer
 	// gHeld is true right after a g that started no command, so a t or T
 	// next switches screens.
 	gHeld    bool
@@ -224,6 +225,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case tea.KeyMsg:
 		return a, a.key(msg)
+	case tea.MouseMsg:
+		return a, a.mouse(msg)
 	case readyMsg:
 		if a.review != nil {
 			return a, a.openReview()
@@ -275,6 +278,7 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		return tea.Quit
 	}
 	a.notice = ""
+	a.pointer.held = ""
 	if a.help != nil {
 		a.helpKey(msg)
 		return nil

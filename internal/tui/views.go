@@ -514,6 +514,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
 		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
+		a.mark(target{pane: "send", row: i}, rows[len(rows)-1:])
 	}
 	switch {
 	case r.sending:
@@ -531,10 +532,10 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		}
 		ask := a.callout("remove "+what+"? y removes, any other key keeps", nil, inner)
 		room = max(room-len(ask), 1)
-		b.rows = append(ask, slicePreview(scrollTo(rows, cursorRow, room), 0, room)...)
+		b.rows = append(ask, slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)...)
 		return a.render(b, w, state)
 	}
-	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
+	b.rows = slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
 }
 
@@ -659,8 +660,9 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 		}
 		text := mark + cell(c[0], widths[0], false) + "  " + cell(c[1], widths[1], false) + "  " + clip(c[2], widths[2])
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
+		a.mark(target{pane: "commits", row: i}, rows[len(rows)-1:])
 	}
-	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
+	b.rows = slicePreview(a.scrollList("commits", rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
 }
 
