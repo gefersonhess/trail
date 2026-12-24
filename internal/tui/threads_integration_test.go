@@ -31,6 +31,8 @@ type fakeGitHub struct {
 	replies  []string
 	resolves []string
 	copied   []string
+	// reviews are the bodies of the reviews submitted.
+	reviews []string
 }
 
 func (g *fakeGitHub) copy(_ context.Context, text string) error {
@@ -85,6 +87,11 @@ func (g *fakeGitHub) serve(t *testing.T) *httptest.Server {
 			assert.NoError(t, json.Unmarshal(body, &in))
 			g.mu.Lock()
 			g.replies = append(g.replies, req.URL.Path+" "+in.Body)
+			g.mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(req.URL.Path, "/reviews"):
+			g.mu.Lock()
+			g.reviews = append(g.reviews, string(body))
 			g.mu.Unlock()
 			_, _ = w.Write([]byte(`{}`))
 		case strings.Contains(string(body), "resolveReviewThread"), strings.Contains(string(body), "unresolveReviewThread"):

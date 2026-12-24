@@ -431,7 +431,10 @@ when that text is gone, the note stays near where it was and says
 The header ends in `diff`'s file and `step N/M`, then `this line` while that
 box has the focus.
 
-Comments are drafts kept in the store until you send them.
+Comments are drafts kept in the store until you send them. After new commits a
+draft moves with the text of its line. When that text is gone, the draft says
+`its line changed`, and sending puts it in the overall comment with its file
+and line, since GitHub would show it on whatever is there now.
 
 ### Markdown files
 

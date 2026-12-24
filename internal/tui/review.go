@@ -87,7 +87,10 @@ type review struct {
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
 	send         sendList
-	cl           commitList
+	// adrift are the drafts whose line's text is no longer in their file,
+	// by id.
+	adrift map[string]bool
+	cl     commitList
 
 	// disc is the discussion this review reads, when it is one (ADR 0026).
 	disc       *forge.Discussion
@@ -112,6 +115,7 @@ func newReview(target Review, graphLimit int) *review {
 		target: target, stateKey: key, graphLimit: graphLimit,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
+		adrift: map[string]bool{},
 	}
 }
 
@@ -218,12 +222,13 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.early = nil
 		r.state.LastHead = msg.result.Commits.Head
-		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits())
+		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
 		delete(r.loading, msg.path)
 		var answer protocol.ErrorObject
 		if errors.As(msg.err, &answer) && answer.Code == protocol.FileNotFound {
 			r.missing[msg.path] = true
+			r.placeComments(msg.path, nil)
 			return nil
 		}
 		if msg.err != nil {
@@ -235,7 +240,11 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
-		return tea.Batch(r.markSeen(a), r.loadPictures(a, msg.path))
+		var saved tea.Cmd
+		if r.placeComments(msg.path, r.diffs[msg.path]) {
+			saved = a.save()
+		}
+		return tea.Batch(saved, r.markSeen(a), r.loadPictures(a, msg.path))
 	case pictureMsg:
 		return r.gotPicture(a, msg)
 	case pullMsg:
