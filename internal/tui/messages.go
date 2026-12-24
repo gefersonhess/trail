@@ -125,9 +125,6 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-// loadSaved is what fails when a review opens without its saved state.
-const loadSaved = "load your saved drafts and progress"
-
 func noGitHub(host string) string { return "no GitHub for " + host }
 
 func noClone(repo string) string {

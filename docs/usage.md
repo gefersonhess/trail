@@ -57,6 +57,10 @@ a red `✗`, and so does an image that can't be drawn. A host whose polls keep
 failing says so once, and stays marked in the inbox until a poll works. The
 same goes for a review that can't be saved. Errors also go to `trail.log`.
 
+When a review's saved drafts and progress can't be read, it opens without them
+and nothing you do in it is saved, so what is stored stays as it was. Sending
+to GitHub still works. Open the review again to retry.
+
 ### Mouse
 
 The mouse works everywhere, next to the keys. It acts on the box under the
