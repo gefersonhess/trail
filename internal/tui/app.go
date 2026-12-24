@@ -373,6 +373,23 @@ func (a *App) typing() bool {
 		a.screen == screenReview && r != nil && r.popup != nil
 }
 
+// textBox is the box being typed in on screen, or nil.
+func (a *App) textBox() *textBox {
+	switch {
+	case a.help != nil:
+		return a.help.filter
+	case a.screen == screenInbox && a.inboxSearch != nil:
+		return a.inboxSearch.text
+	case a.screen == screenSettings && a.settings.area != nil:
+		return a.settings.area
+	case a.screen == screenSettings:
+		return a.settings.input
+	case a.screen == screenReview && a.review != nil && a.review.popup != nil:
+		return a.review.popup.text
+	}
+	return nil
+}
+
 // layout names the boxes of what's on screen, for moving the focus.
 func (a *App) layout() (string, []pane) {
 	if a.screen == screenInbox && a.opts.Store != nil {

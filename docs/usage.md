@@ -29,11 +29,36 @@ key can mean different things in different boxes
 | `gt` `gT` | Next and previous screen |
 | `?` | The keys of the screen you're on, over it: the focused box's first, then the screen's other boxes, then these. `j` `k` scroll, `/` filters |
 
-While a text box or a popup has the keys, `esc` closes it and `q` is a
-letter; `q` also closes the read-only ones, such as a function's text from
+While a text box has the keys, it answers Vim's (see [Typing](#typing)).
+`esc` and `q` close the read-only popups, such as a function's text from
 `K`. Every popup is a box with its keys in its bottom edge. `alt+N` needs a terminal that sends Option as Meta (on macOS:
 iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
 `macos-option-as-alt`); `gt` `gT` work everywhere.
+
+### Typing
+
+Every text box has Vim's modes: comments, replies and notes, the AI's
+instructions, questions to the AI, searches, filters and the values in
+settings. The status line names the mode.
+
+A box opens in insert mode, so you can type at once; one opened on text of
+several lines that you wrote before opens in normal mode, at its end.
+
+| Keys | What they do |
+| --- | --- |
+| `esc` | From insert or visual to normal mode. In normal mode, close the box, unless it has several lines and unsaved changes |
+| `q` | In normal mode, close the box; with unsaved changes, a second `q` drops them |
+| `i` `a` `I` `A` `o` `O` | Type: before or after the cursor, at the line's start or end, on a new line below or above |
+| `h` `j` `k` `l` `w` `b` `e` `0` `^` `$` `gg` `G` | Move, with a count: `3w` |
+| `d` `c` `y` | Delete, change or copy with a move, such as `dw` or `c$`; `dd` `cc` `yy` take the line, `3dd` three |
+| `x` `D` `C` | Delete the character; delete, or change, to the line's end |
+| `p` `P` | Paste what was last deleted or copied, after or before |
+| `v` `V` | Select characters or lines, then `y` `d` or `c` |
+| `u` `ctrl+r` | Undo, redo |
+
+In a box of one line, `⏎` accepts from either mode, and in normal mode `j`
+`k` move through what it lists. What `y` copies stays in the box. Text pasted
+from the terminal always goes in as text.
 
 Colors keep one meaning: blue is the change itself, yellow is what waits on
 you, violet is only ever the AI, and cyan is why and where.
@@ -469,8 +494,8 @@ protocol, an image shows as its alt text.
 leaving your screen. Inside the diff it attaches the cursor's line (or `V`
 selection); on an AI finding in `needs you` it attaches that finding and its
 surrounding code. `tab` toggles between that focused context and the whole
-change, `ctrl+u`/`ctrl+d` scrolls past answers, and `esc` closes the palette
-while an answer finishes in the background.
+change, `ctrl+u`/`ctrl+d` scrolls past answers, and closing the palette
+(`esc` twice while typing) lets an answer finish in the background.
 
 ### AI
 
@@ -613,7 +638,7 @@ current one in brackets, and what it does:
 
 In ai, **instructions** are how the review prompt opens: what you ask of
 the agent. `⏎` edits them in a text box under the boxes, starting from
-trail's own; `ctrl+s` saves and `esc` cancels. Saving trail's own text, or
+trail's own; `ctrl+s` saves and `q` in normal mode cancels. Saving trail's own text, or
 nothing, keeps the default, and `d` goes back to it. trail always adds the
 answer's format, the review's material and the diff after them, so the
 findings still parse. Questions asked with `i` keep their own prompt.

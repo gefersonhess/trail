@@ -258,6 +258,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		return a.save()
 	case "b":
 		r.openCompose("the review's overall comment", store.Comment{}, -1, r.state.Body)
+		r.popup.text.Edit()
 		r.popup.into = &r.state.Body
 	case "s", " ":
 		if r.send.at < len(unsent) {

@@ -60,5 +60,18 @@ var globalKeys = keymap{
 	{keys: []string{"ctrl+c"}, label: "ctrl+c", long: "quit from anywhere"},
 }
 
+// typingKeys are what the text boxes answer. The boxes read their keys
+// themselves; this only lists them in the keys overlay.
+var typingKeys = keymap{
+	{label: "esc", long: "from typing to normal mode; there, close a box with nothing to lose"},
+	{label: "q", long: "in normal mode, close the box; twice to drop text you haven't saved"},
+	{label: "i a I A o O", long: "type: here, after, at the line's start or end, on a new line"},
+	{label: "h j k l w b e 0 ^ $ gg G", long: "move, with a count: 3w"},
+	{label: "d c y", long: "delete, change or copy with a move: dw, c$, yG; dd cc yy take the line"},
+	{label: "x D C p P", long: "delete a character, to the line's end; change to it; paste"},
+	{label: "v V", long: "select characters or lines; then y d c"},
+	{label: "u ctrl+r", long: "undo, redo"},
+}
+
 // backKeys go back one level on every screen.
 var backKeys = []string{"esc", "-", "q"}

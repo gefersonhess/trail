@@ -171,7 +171,7 @@ func TestSettings_AIInstructions(t *testing.T) {
 	waitForText(t, tm, "instructions  default")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "ctrl+s save")
-	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	tm.Type("Go")
 	tm.Type("Look hard at rounding.")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
 	waitForText(t, tm, "instructions  custom")

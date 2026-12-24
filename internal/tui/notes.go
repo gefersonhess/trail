@@ -143,6 +143,7 @@ func (r *review) writeNote(a *App, lines []diffLine) tea.Cmd {
 func (r *review) openNote(n placedNote) {
 	r.openCompose(fmt.Sprintf("note · %s · %s · only you see it", n.Path, n.where()), store.Comment{}, -1, n.Body)
 	r.popup.note = &n.Note
+	r.popup.text.Edit()
 }
 
 // saveNote keeps n with body as its text. An empty body deletes it.
