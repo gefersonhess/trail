@@ -27,10 +27,14 @@ type DiscussionRef struct {
 // threads they had read when it opened, so the rail's groups stay put while
 // reading moves threads from new to read.
 type discussionView struct {
-	focus      discFocus
-	cursor     int
-	railHidden bool
-	bodyTop    int
+	focus        discFocus
+	cursor       int
+	railHidden   bool
+	threadHidden bool
+	// split is the body's share, in percent, of the columns the body and
+	// the thread share; 0 is defaultSplit.
+	split   int
+	bodyTop int
 	// body is the line cursor in the body while it has the keys, and what
 	// V selects there.
 	body       talkCursor
@@ -79,6 +83,15 @@ type (
 // discussionWide is the narrowest window that shows the body and the thread
 // side by side beside the rail; below it the thread takes the body's place.
 const discussionWide = 130
+
+// The body's share of the body and thread columns: < and > move it by
+// splitStep, between splitMin and splitMax.
+const (
+	defaultSplit = 40
+	splitMin     = 20
+	splitMax     = 80
+	splitStep    = 5
+)
 
 var (
 	discussionKeys = [][2]string{{"j k", "thread"}, {"]n", "next new"}, {"l", "read"}, {"r", "reply"}, {"c", "comment"}, {"S", "send"}}
@@ -272,6 +285,18 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		r.dv.bodyTop = max(r.dv.bodyTop-8, 0)
 	case "\\":
 		r.dv.railHidden = !r.dv.railHidden
+	case "|":
+		r.dv.threadHidden = !r.dv.threadHidden
+		if r.dv.threadHidden && r.focusOf() == discFocusThread {
+			r.threads.talk = talkCursor{}
+			r.dv.focus = discFocusRail
+		}
+	case "<":
+		r.dv.split = max(r.bodyShare()-splitStep, splitMin)
+	case ">":
+		r.dv.split = min(r.bodyShare()+splitStep, splitMax)
+	case "=":
+		r.dv.split = 0
 	case "l", "right", "enter":
 		switch items[r.dv.cursor].kind {
 		case discSend:
@@ -327,6 +352,7 @@ func (r *review) enterThread(a *App) {
 	if !ok {
 		return
 	}
+	r.dv.threadHidden = false
 	r.dv.focus = discFocusThread
 	r.threads.talk = talkCursor{on: true, row: firstComment(r.talkRows(a, t, r.talkWidth()))}
 	r.threads.top = 0
@@ -336,7 +362,7 @@ func (r *review) enterThread(a *App) {
 // when there is one, or back the other way.
 func (r *review) cycleFocus(a *App, forward bool) {
 	order := []discFocus{discFocusRail, discFocusBody}
-	if _, ok := r.shownThread(); ok {
+	if _, ok := r.shownThread(); ok && !r.dv.threadHidden {
 		order = append(order, discFocusThread)
 	}
 	at := slices.Index(order, r.focusOf())
@@ -398,6 +424,22 @@ func (r *review) bodyKey(a *App, cmd string) (tea.Cmd, bool) {
 		return nil, false
 	}
 	return nil, true
+}
+
+// bodyShare is the body's share, in percent, of the columns it shares
+// with the thread.
+func (r *review) bodyShare() int {
+	if r.dv.split > 0 {
+		return r.dv.split
+	}
+	return defaultSplit
+}
+
+// splitBody is the body's width when it and the thread share w columns,
+// one apart, keeping each at least a box's width.
+func (r *review) splitBody(w int) int {
+	const least = 20
+	return max(min(w*r.bodyShare()/100, w-1-least), least)
 }
 
 func (r *review) bodyWidth() int {
@@ -600,6 +642,7 @@ func (r *review) discussionLines(a *App, height int) []string {
 	case discFocusRail, discFocusUnset:
 	}
 	t, hasThread := r.shownThread()
+	hasThread = hasThread && !r.dv.threadHidden
 	if r.dv.railHidden {
 		listState := railState
 		if r.focusOf() == discFocusBody {
@@ -608,7 +651,7 @@ func (r *review) discussionLines(a *App, height int) []string {
 		if !hasThread || a.width < discussionWide-30 {
 			return r.discussionBody(a, a.width, height, listState, true)
 		}
-		bodyW := a.width * 2 / 5
+		bodyW := r.splitBody(a.width)
 		return a.beside(1, r.discussionBody(a, bodyW, height, listState, true),
 			r.discussionThread(a, t, a.width-bodyW-1, height, threadState))
 	}
@@ -620,7 +663,7 @@ func (r *review) discussionLines(a *App, height int) []string {
 	case !hasThread:
 		return a.beside(1, rail, r.discussionBody(a, rest, height, bodyState, false))
 	case a.width >= discussionWide:
-		bodyW := rest * 2 / 5
+		bodyW := r.splitBody(rest)
 		return a.beside(1, rail, r.discussionBody(a, bodyW, height, bodyState, false),
 			r.discussionThread(a, t, rest-bodyW-1, height, threadState))
 	case r.focusOf() == discFocusBody:
