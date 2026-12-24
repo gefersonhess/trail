@@ -170,7 +170,7 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 		defer func() { r.wb.from = railThreads }()
 		if t.Line == 0 {
 			return tea.Sequence(r.openAtLine(a, t.Path, 1), func() tea.Msg {
-				return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
+				return warningMsg("the thread is outdated: its line is gone, so the file opens at the top")
 			})
 		}
 		return r.openAtLine(a, t.Path, t.Line)
@@ -316,7 +316,7 @@ func quoted(lines []string) string {
 
 func copyLink(a *App, c forge.Comment, asMarkdown bool) tea.Cmd {
 	if c.URL == "" {
-		a.notice = "GitHub gave this comment no link"
+		a.warn("GitHub gave this comment no link")
 		return nil
 	}
 	if asMarkdown {
@@ -656,7 +656,7 @@ func kindStyle(s styles, k store.CommentKind) lipgloss.Style {
 // undoResolve flips back the thread x last resolved or reopened.
 func (r *review) undoResolve(a *App) tea.Cmd {
 	if r.lastResolved == nil || r.pull == nil {
-		a.notice = "nothing to undo"
+		a.warn("nothing to undo")
 		return nil
 	}
 	last := *r.lastResolved

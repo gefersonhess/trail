@@ -104,7 +104,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		if len(msg.defs) == 0 {
-			a.notice = "no definition of " + msg.name + " found"
+			a.warn("no definition of " + msg.name + " found")
 			return nil
 		}
 		d := msg.defs[0]
@@ -135,14 +135,14 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		if r.opened != nil {
 			r.state.ReviewedHead = r.opened.Commits.Head
 		}
-		a.notice = fmt.Sprintf("sent · %s · %s", r.verdict(), count(sent, "comment"))
+		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(sent, "comment")))
 		return tea.Batch(a.save(), a.loadPull())
 	case postedMsg:
 		if msg.err != nil {
 			a.fail("post the comment", msg.err)
 			return nil
 		}
-		a.notice = "posted"
+		a.done("posted")
 		return tea.Batch(a.save(), a.loadPull())
 	case resolvedMsg:
 		if msg.err != nil {
@@ -164,14 +164,14 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		if msg.replied {
 			did = "replied and " + did
 		}
-		a.notice = did + " the thread on " + msg.where
+		a.done(did + " the thread on " + msg.where)
 		if msg.replied {
 			return tea.Batch(a.save(), a.loadPull())
 		}
 		if !msg.undo {
 			last := msg
 			r.lastResolved = &last
-			a.notice += " · u undo"
+			a.notice.text += " · u undo"
 		}
 	case editorMsg:
 		if msg.err != nil {
@@ -248,7 +248,7 @@ func (r *review) peekOnLine(a *App, lines []diffLine) tea.Cmd {
 	}
 	switch len(calls) {
 	case 0:
-		a.notice = "no call on this line"
+		a.warn("no call on this line")
 		return nil
 	case 1:
 		return peek(a, calls[0])
@@ -329,7 +329,7 @@ func (r *review) commentOnCursor(a *App, lines []diffLine) (int, bool) {
 	side, line := sideOf(lines[r.pv.cursor])
 	at := r.commentsAt(r.pv.current().file, side, line)
 	if len(at) == 0 {
-		a.notice = "no comment of yours on this line"
+		a.warn("no comment of yours on this line")
 		return 0, false
 	}
 	return at[len(at)-1], true
@@ -364,7 +364,7 @@ func (r *review) onThread(a *App, lines []diffLine, what func(a *App, t forge.Th
 	threads := r.threadsAt(r.pv.current().file, lines[r.pv.cursor].new)
 	switch len(threads) {
 	case 0:
-		a.notice = "no review thread on this line"
+		a.warn("no review thread on this line")
 		return nil
 	case 1:
 		return what(a, threads[0])
@@ -624,7 +624,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		case "tab":
 			return nil
 		case "ctrl+y":
-			a.notice = "a note is never posted: ctrl+s saves it"
+			a.warn("a note is never posted: ctrl+s saves it")
 			return nil
 		case "ctrl+s":
 			r.popup = nil
@@ -651,7 +651,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+s":
 		text := strings.TrimSpace(p.text.Value())
 		if p.flip {
-			a.notice = "resolving goes to GitHub at once: ctrl+y posts the reply with it, tab keeps only the reply"
+			a.warn("resolving goes to GitHub at once: ctrl+y posts the reply with it, tab keeps only the reply")
 			return nil
 		}
 		r.popup = nil
@@ -683,7 +683,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			return r.replyAndFlip(a, gh, *p.thread, p.comment, text)
 		}
 		if gh == nil || text == "" || p.into != nil || r.opened == nil {
-			a.notice = "posting at once needs a pull request"
+			a.warn("posting at once needs a pull request")
 			return nil
 		}
 		r.popup = nil

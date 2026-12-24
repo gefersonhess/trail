@@ -235,7 +235,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		r.send.asking = nil
 		if cmd == "y" {
 			r.removeComments(ids)
-			a.notice = "removed " + count(len(ids), "comment") + " · u brings them back"
+			a.done("removed " + count(len(ids), "comment") + " · u brings them back")
 			return a.save()
 		}
 		return nil
@@ -291,20 +291,20 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			}
 		}
 		if len(ids) == 0 {
-			a.notice = "no comment is left out: space leaves one out"
+			a.warn("no comment is left out: space leaves one out")
 			return nil
 		}
 		r.send.asking = ids
 	case "u":
 		if len(r.send.removed) == 0 {
-			a.notice = "nothing to bring back"
+			a.warn("nothing to bring back")
 			return nil
 		}
 		for _, rc := range r.send.removed {
 			at := min(rc.at, len(r.state.Comments))
 			r.state.Comments = slices.Insert(r.state.Comments, at, rc.comment)
 		}
-		a.notice = "brought back " + count(len(r.send.removed), "comment")
+		a.done("brought back " + count(len(r.send.removed), "comment"))
 		r.send.removed = nil
 		return a.save()
 	case "enter":
@@ -337,14 +337,14 @@ func (r *review) selected() []store.Comment {
 func (r *review) submit(a *App) tea.Cmd {
 	gh := r.forge(a)
 	if gh == nil || r.opened == nil {
-		a.notice = "sending needs a pull request; y copies the review as markdown"
+		a.warn("sending needs a pull request; y copies the review as markdown")
 		return nil
 	}
 	if r.sending {
 		return nil
 	}
 	if r.placing(r.selected()) {
-		a.notice = "still finding your comments' lines: try again in a moment"
+		a.warn("still finding your comments' lines: try again in a moment")
 		return nil
 	}
 	r.sending = true

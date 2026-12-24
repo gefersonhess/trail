@@ -165,7 +165,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 			}
 			a.fail(what, msg.err)
 		default:
-			a.notice = "posted " + count(len(msg.sent), "comment")
+			a.done("posted " + count(len(msg.sent), "comment"))
 		}
 		return tea.Batch(a.save(), a.openDiscussion())
 	}
@@ -511,7 +511,7 @@ func (r *review) discussionBack() bool {
 
 func (r *review) locked(a *App) bool {
 	if r.disc != nil && r.disc.Locked {
-		a.notice = "the discussion is locked: GitHub takes no new comments on it"
+		a.warn("the discussion is locked: GitHub takes no new comments on it")
 		return true
 	}
 	return false
@@ -556,7 +556,7 @@ func (r *review) sendDiscussion(a *App) tea.Cmd {
 	case r.disc == nil:
 		return nil
 	case len(drafts) == 0:
-		a.notice = "no drafts to send"
+		a.warn("no drafts to send")
 		return nil
 	case r.locked(a):
 		return nil

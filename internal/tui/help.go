@@ -133,10 +133,13 @@ func (a *App) helpOverlay(lines []string, height int) []string {
 // place draws box, w cells wide, centred over lines, which stay drawn around
 // it.
 func place(lines, box []string, w, height, width int) []string {
+	return placeAt(lines, box, w, height, width, max((height-len(box))/2, 0), max((width-w)/2, 0))
+}
+
+// placeAt is place with the box's top left cell given.
+func placeAt(lines, box []string, w, height, width, top, left int) []string {
 	out := make([]string, height)
 	copy(out, lines)
-	top := max((height-len(box))/2, 0)
-	left := max((width-w)/2, 0)
 	for i, row := range box {
 		at := top + i
 		if at >= height {

@@ -496,7 +496,8 @@ func TestReview_AskAIFromPathWithContext(t *testing.T) {
 	assert.Equal(t, "shop.go:14 · Total", st.AI.Asked[0].Context)
 }
 
-// An AI error stays visible in the ai pane after the error box is closed.
+// An AI error stays visible in the ai pane after it is hidden from the
+// corner.
 func TestReview_AIErrorStaysInPane(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -1448,7 +1449,8 @@ func TestReview_PathDoneOpensTheNext(t *testing.T) {
 	waitForAll(t, tm, "✓ path 1 reviewed", "all paths reviewed")
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2 · ✓ all paths reviewed")
+	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2")
+	assert.Contains(t, view, "all paths reviewed · S to send")
 	assert.Contains(t, view, "Return › Refund", "the last path stays open")
 }
 

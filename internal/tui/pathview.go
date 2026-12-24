@@ -492,7 +492,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	if after, _ := r.openPathProgress(); wasOpen && before < after && r.pathDone() && len(r.visiblePathIndices()) > 1 {
 		if r.jumped {
 			if r.allPathsDone() {
-				a.notice += " · ✓ all paths reviewed · S to send"
+				a.notice.text += "\nall paths reviewed · S to send"
 			}
 			return a.save()
 		}
@@ -555,11 +555,11 @@ func (r *review) nextPath(a *App) tea.Cmd {
 	for step := 1; step < len(shown); step++ {
 		i := shown[(at+step)%len(shown)]
 		if done, all := r.pathProgress(paths[i]); done < all {
-			a.notice = fmt.Sprintf("✓ path %d reviewed: %s · → path %d", shown[at]+1, name, i+1)
+			a.done(fmt.Sprintf("path %d reviewed: %s · → path %d", shown[at]+1, name, i+1))
 			return r.openPath(a, i, -1)
 		}
 	}
-	a.notice = "✓ all paths reviewed · S to send"
+	a.done("all paths reviewed · S to send")
 	return nil
 }
 
@@ -731,7 +731,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		if i, ok := searchFrom(lines, pv.cursor, dir, pv.search); ok {
 			return move(i)
 		}
-		a.notice = "not found: " + pv.search
+		a.warn("not found: " + pv.search)
 	case "K":
 		return r.showFunction(a)
 	case "gd":
@@ -845,11 +845,11 @@ func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 				return r.markSeen(a)
 			}
 		}
-		a.notice = "no call into the path below"
+		a.warn("no call into the path below")
 		return nil
 	}
 	if n > len(here) {
-		a.notice = fmt.Sprintf("this line makes %s into the path", count(len(here), "call"))
+		a.warn(fmt.Sprintf("this line makes %s into the path", count(len(here), "call")))
 		return nil
 	}
 	pv.back = append(pv.back, jump{step: pv.at, cursor: pv.cursor})

@@ -108,7 +108,7 @@ func (r *review) ask(a *App, ctx askContext, question string) tea.Cmd {
 		return nil
 	}
 	if r.aiRun != aiIdle {
-		a.notice = "wait for the current AI run to finish"
+		a.warn("wait for the current AI run to finish")
 		return nil
 	}
 	r.aiRun = aiAsking
@@ -402,7 +402,7 @@ func (r *review) markFinding(f store.Finding, st store.FindingState) {
 // undoFinding reverses the last keep or dismiss action on an AI finding.
 func (r *review) undoFinding(a *App) tea.Cmd {
 	if len(r.ai.undo) == 0 {
-		a.notice = "nothing to undo"
+		a.warn("nothing to undo")
 		return nil
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
@@ -422,7 +422,7 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 			break
 		}
 	}
-	a.notice = "undid triage on " + last.where
+	a.done("undid triage on " + last.where)
 	return tea.Batch(a.save(), r.syncPreview(a))
 }
 
@@ -550,7 +550,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 		if r.aiRun != aiIdle {
-			a.notice = "wait for the current AI run to finish"
+			a.warn("wait for the current AI run to finish")
 			return nil
 		}
 		ctx := askContext{label: "whole change"}

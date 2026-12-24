@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -201,16 +200,14 @@ func (a *App) View() string {
 		r := &review{popup: a.inboxSearch}
 		lines = overlay(lines, r.popupView(a, a.width, height), height)
 	}
-	if a.help == nil {
-		lines = a.noticeBanner(lines)
-	}
 	if a.help != nil {
 		lines = a.helpOverlay(lines, height)
 	}
-	if len(a.failures) > 0 {
-		lines = a.failureOverlay(lines, height)
+	if a.messages != nil {
+		lines = a.scan(a.messagesOverlay(lines, height))
 	}
-	filled := a.help == nil && len(a.failures) == 0 && a.screen == screenReview && a.review != nil &&
+	lines = a.corner(lines, height)
+	filled := a.help == nil && a.messages == nil && a.screen == screenReview && a.review != nil &&
 		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	header, _ := a.pointer.unmark(a.header())
@@ -328,6 +325,9 @@ func (a *App) statusLine() string {
 
 // focusedPane is the box with the focus; a screen of one box names itself.
 func (a *App) focusedPane() pane {
+	if a.messages != nil {
+		return pane{name: "messages", keys: messagesMap.edge()}
+	}
 	if a.help != nil {
 		return pane{name: "keys", keys: helpKeys}
 	}
@@ -403,61 +403,4 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
-}
-
-// mainPane is where the pane the reviewer reads starts and how wide it is:
-// the right one beside a sidebar, or the whole window.
-func (a *App) mainPane() (x, w int) {
-	if a.width < narrowBelow {
-		return 0, a.width
-	}
-	switch a.screen {
-	case screenReview:
-		if a.review == nil || a.review.wb.railHidden {
-			return 0, a.width
-		}
-		side := a.reviewSidebar(a.width)
-		return side + 1, max(a.width-side-1, 8)
-	case screenInbox, screenSettings, screenUnset:
-	}
-	side := sidebarWidth(a.width)
-	return side + 1, a.width - side - 1
-}
-
-// noticeBanner puts the notice in the first rows inside the main pane,
-// where the reviewer is looking, and moves the pane's rows down under it.
-func (a *App) noticeBanner(lines []string) []string {
-	a.pointer.banner = 0
-	if a.notice == "" || len(lines) < 3 {
-		return lines
-	}
-	s := a.styles
-	x, w := a.mainPane()
-	inner := w - 4
-	if inner < 8 {
-		return lines
-	}
-	text := strings.Split(ansi.Wrap(a.notice, inner-4, ""), "\n")
-	for i := range text {
-		text[i] = strings.TrimRight(text[i], " ")
-	}
-	text = a.callout(text[0], text[1:min(len(text), 2)], inner)
-	text = append(text, s.bodyAnsi.render(strings.Repeat(" ", inner)))
-	text = text[:min(len(text), len(lines)-2)]
-	a.pointer.banner = len(text)
-	pane := func(l string) string { return ansi.Cut(l, x+2, x+w-2) }
-	out := slices.Clone(lines)
-	last := len(lines) - 2
-	for row := 1; row <= last; row++ {
-		var inside string
-		switch i := row - 1; {
-		case i < len(text):
-			inside = text[i]
-		default:
-			inside = pane(lines[row-len(text)])
-		}
-		l := lines[row]
-		out[row] = ansi.Truncate(l, x+2, "") + inside + ansi.TruncateLeft(l, x+w-2, "")
-	}
-	return out
 }

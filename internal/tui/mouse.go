@@ -22,6 +22,7 @@ const (
 const (
 	onScreenTab  = "screen tab"
 	onFinder     = "finder"
+	onMessages   = "messages"
 	onTalk       = "conversation"
 	onFinding    = "finding"
 	onDiscussion = "discussion"
@@ -49,8 +50,8 @@ type pointer struct {
 	// each row of the last frame has them.
 	marks []target
 	hits  [][]hit
-	// banner is how many rows the notice moved the main pane down.
-	banner int
+	// corner is where the errors in the corner are.
+	corner region
 	// tops are the first row each list showed, and held the list that keeps
 	// it: one that was clicked, so its rows don't move under the pointer.
 	tops map[string]int
@@ -61,6 +62,13 @@ type pointer struct {
 	// clicks counts quick clicks on pressed: the second opens it, and any
 	// after that are ignored.
 	clicks int
+}
+
+// region is a rectangle of the screen's cells.
+type region struct{ x, y, w, h int }
+
+func (r region) has(x, y int) bool {
+	return x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h
 }
 
 // Rows carry their target through layout as an escape sequence no terminal
@@ -122,13 +130,6 @@ func (p *pointer) unmark(line string) (string, []hit) {
 // is.
 func (a *App) under(x, y int) (target, int, bool) {
 	row := y - 1
-	if n := a.pointer.banner; n > 0 {
-		if left, w := a.mainPane(); x >= left && x < left+w && row > 0 {
-			if row -= n; row < 1 {
-				return target{}, 0, false
-			}
-		}
-	}
 	var hits []hit
 	if y == 0 {
 		_, hits = a.pointer.unmark(a.header())
@@ -161,9 +162,10 @@ func (a *App) scrollList(name string, lines []string, at, height int) []string {
 }
 
 func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {
-	if len(a.failures) > 0 {
+	if a.messages == nil && a.pointer.corner.has(msg.X, msg.Y) {
 		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-			a.failures = nil
+			a.settle()
+			a.openMessages()
 		}
 		return nil
 	}
@@ -205,7 +207,7 @@ func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {
 
 // settle drops what a key would: the notice and a half-typed command.
 func (a *App) settle() {
-	a.notice = ""
+	a.notice = message{}
 	a.keys.reset()
 	a.gHeld = false
 	a.pointer.held = ""
@@ -223,6 +225,12 @@ func (a *App) focusPane(name string) {
 // click selects what is under the pointer, and a double click opens it as ⏎
 // does.
 func (a *App) click(t target, off int, double bool) tea.Cmd {
+	if a.messages != nil {
+		if t.pane == onMessages {
+			a.messages.cursor, a.messages.free = t.row, true
+		}
+		return nil
+	}
 	if a.help != nil || a.typing() && t.pane != onFinder {
 		return nil
 	}
@@ -391,7 +399,7 @@ func (r *review) clickList(a *App, t target, off int) (tea.Cmd, bool) {
 func (a *App) drag(t target) tea.Cmd {
 	from := a.pointer.pressed
 	r := a.review
-	if t.pane != from.pane || t.row < 0 || from.row < 0 || r == nil || a.help != nil || a.typing() {
+	if t.pane != from.pane || t.row < 0 || from.row < 0 || r == nil || a.messages != nil || a.help != nil || a.typing() {
 		return nil
 	}
 	var c *talkCursor
@@ -422,6 +430,9 @@ func (a *App) wheel(t target, by int) tea.Cmd {
 	lines := by * wheelLines
 	r := a.review
 	switch {
+	case a.messages != nil:
+		a.messages.top, a.messages.free = max(a.messages.top+lines, 0), true
+		return nil
 	case a.help != nil:
 		a.help.top = max(a.help.top+lines, 0)
 		return nil

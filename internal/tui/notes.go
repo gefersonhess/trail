@@ -110,7 +110,7 @@ func (r *review) writeNote(a *App, lines []diffLine) tea.Cmd {
 	r.pv.visual = -1
 	last := lines[min(to, len(lines)-1)]
 	if last.kind == lineFold {
-		a.notice = "a note needs a line: o unfolds these"
+		a.warn("a note needs a line: o unfolds these")
 		return nil
 	}
 	if on := r.notesOn(file, last); len(on) > 0 && !selecting {
@@ -157,7 +157,7 @@ func (r *review) saveNote(a *App, n store.Note, body string) tea.Cmd {
 		r.state.Notes = append(r.state.Notes, n)
 	case body == "":
 		r.state.Notes = slices.Delete(r.state.Notes, i, i+1)
-		a.notice = "note deleted"
+		a.done("note deleted")
 	default:
 		r.state.Notes[i].Body = body
 	}

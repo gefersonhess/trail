@@ -581,12 +581,12 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				return nil
 			}
 			if why := r.gone(path); why != "" {
-				a.notice = path + " was " + why + ": o opens the pull request on GitHub"
+				a.warn(path + " was " + why + ": o opens the pull request on GitHub")
 				return nil
 			}
 			if line == 0 {
 				return tea.Sequence(r.openAtLine(a, path, 1), func() tea.Msg {
-					return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
+					return warningMsg("the thread is outdated: its line is gone, so the file opens at the top")
 				})
 			}
 			return r.openAtLine(a, path, line)

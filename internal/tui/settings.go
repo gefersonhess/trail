@@ -596,7 +596,7 @@ func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 // reads it on its next poll.
 func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	if a.opts.ConfigPath == "" {
-		a.notice = "no config file: the change lasts until you quit"
+		a.warn("no config file: the change lasts until you quit")
 		a.opts.Config = cfg
 		if a.review != nil {
 			a.review.graphLimit = cfg.GraphLimit()
@@ -611,7 +611,7 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	if a.review != nil {
 		a.review.graphLimit = cfg.GraphLimit()
 	}
-	a.notice = "saved"
+	a.done("saved")
 	return nil
 }
 

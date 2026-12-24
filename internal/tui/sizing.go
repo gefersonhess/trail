@@ -50,7 +50,7 @@ func pullID(p store.Pull) string {
 // sizePull starts measuring p.
 func (a *App) sizePull(p store.Pull) tea.Cmd {
 	if p.IsDiscussion() {
-		a.notice = "a discussion has no code to size"
+		a.warn("a discussion has no code to size")
 		return nil
 	}
 	sz := &a.sizes

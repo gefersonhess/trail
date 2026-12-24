@@ -18,7 +18,7 @@ import (
 
 // A review GitHub refuses says so until the reviewer has read it, and keeps
 // the comments as drafts.
-func TestErrors_SendingFails(t *testing.T) {
+func TestMessages_SendingFails(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo, db := shopRepo(t), notesStore(t)
@@ -37,9 +37,10 @@ func TestErrors_SendingFails(t *testing.T) {
 		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature", Pull: &tui.PullRef{Host: "h", Repo: "o/shop", Number: 7}},
 		Forge:  func(string) *forge.Client { return client },
 	})
-	waitForAll(t, tm, "couldn't read the pull request from GitHub", "1 path through the change")
-
+	waitForText(t, tm, "couldn't read the pull request from GitHub")
 	tm.Send(esc)
+	waitForText(t, tm, "1 path through the change")
+
 	tm.Send(runes("S"))
 	waitForText(t, tm, "shop.go:14")
 	tm.Send(runes("S"))

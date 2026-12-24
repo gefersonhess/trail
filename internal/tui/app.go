@@ -97,10 +97,14 @@ type App struct {
 	screen        screen
 	width, height int
 	// help is the keys overlay while it is open.
-	help   *help
-	notice string
-	// failures are what the error box shows, until it is closed.
-	failures []failure
+	help *help
+	// notice is the last thing said, until the next key, and errors are the
+	// ones the corner shows until the reviewer hides them. log keeps the
+	// errors and warnings, for the messages box.
+	notice   message
+	errors   []message
+	log      []message
+	messages *messages
 	keys     keyseq
 
 	review      *review
@@ -183,16 +187,17 @@ func (a *App) request(ctx context.Context, method string, params, out any) error
 
 type (
 	readyMsg struct{}
-	// failedMsg opens the error box; what is as in fail.
+	// failedMsg shows an error; what is as in fail.
 	failedMsg struct {
 		what string
 		err  error
 	}
 	noteMsg    notification
 	stoppedMsg struct{}
-	// noticeMsg shows a banner atop the pane the reviewer reads, until the
-	// next key.
-	noticeMsg string
+	// noticeMsg says what was done, and warningMsg that a key had nothing to
+	// do.
+	noticeMsg  string
+	warningMsg string
 )
 
 func (a *App) Init() tea.Cmd {
@@ -243,7 +248,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case noticeMsg:
-		a.notice = string(msg)
+		a.done(string(msg))
+		return a, nil
+	case warningMsg:
+		a.warn(string(msg))
 		return a, nil
 	case noteMsg:
 		cmd, sizing := a.sizeNote(notification(msg))
@@ -281,19 +289,26 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
-	if len(a.failures) > 0 {
-		if cmd, handled := a.failureKey(msg); handled {
-			return cmd
-		}
-	}
-	a.notice = ""
+	a.notice = message{}
 	a.pointer.held = ""
+	if a.messages != nil {
+		return a.messagesKey(msg)
+	}
+	if k == "esc" && len(a.errors) > 0 && a.textBox() == nil {
+		a.errors = nil
+		return nil
+	}
 	if a.help != nil {
 		a.helpKey(msg)
 		return nil
 	}
 	held := a.gHeld
 	a.gHeld = k == "g" && a.keys.pending() == ""
+	if held && k == "m" && !a.typing() {
+		a.keys.reset()
+		a.openMessages()
+		return nil
+	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
 		if k == "t" {
@@ -389,6 +404,8 @@ func (a *App) typing() bool {
 // textBox is the box being typed in on screen, or nil.
 func (a *App) textBox() *textBox {
 	switch {
+	case a.messages != nil:
+		return nil
 	case a.help != nil:
 		return a.help.filter
 	case a.screen == screenInbox && a.inboxSearch != nil:

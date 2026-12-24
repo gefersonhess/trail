@@ -48,9 +48,9 @@ func (t *textBox) key(a *App, msg tea.KeyMsg) textDid {
 	if k == "q" {
 		t.warned = &text
 	}
-	a.notice = "not saved: ctrl+s saves, q again drops it"
+	a.warn("not saved: ctrl+s saves, q again drops it")
 	if k == "esc" {
-		a.notice = "not saved: ctrl+s saves, q drops it"
+		a.warn("not saved: ctrl+s saves, q drops it")
 	}
 	return textUsed
 }
