@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 
 	"github.com/gefersonhess/trail/internal/core"
 	"github.com/gefersonhess/trail/internal/logging"
@@ -21,11 +23,40 @@ type lspFinder struct {
 	lang      language
 	head      *os.Root
 	functions map[string][]core.Function
+	opened    []string
 }
 
 var _ core.CallFinder = (*lspFinder)(nil)
 
+// Callers asks again with the file open when the server's build leaves it
+// out: a file for another system is in a build gopls loads only then.
 func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, error) {
+	calls, err := f.callers(ctx, n)
+	if errors.Is(err, lsp.ErrNotInBuild) && !slices.Contains(f.opened, n.Path) {
+		if err := f.client.Open(ctx, n.Path, f.lang.ID()); err != nil {
+			return nil, fmt.Errorf("loading another build: %w", err)
+		}
+		f.opened = append(f.opened, n.Path)
+		calls, err = f.callers(ctx, n)
+	}
+	// rust-analyzer finds nothing at an item whose cfg is off.
+	if errors.Is(err, lsp.ErrNotInBuild) || n.Condition != "" && errors.Is(err, lsp.ErrNoFunction) {
+		return nil, fmt.Errorf("%w: %w", core.ErrNotInBuild, err)
+	}
+	return calls, err
+}
+
+// close closes the files Callers opened, so the server reads them from disk
+// again for the next review.
+func (f *lspFinder) close(ctx context.Context) error {
+	var errs []error
+	for _, file := range f.opened {
+		errs = append(errs, f.client.CloseFile(ctx, file))
+	}
+	return errors.Join(errs...)
+}
+
+func (f *lspFinder) callers(ctx context.Context, n core.Node) ([]core.Call, error) {
 	at := lsp.Position{Line: n.NameAt.Line, Column: n.NameAt.Column}
 	if !n.Kind.Callable() {
 		return f.users(ctx, n, at)
@@ -111,15 +142,16 @@ func (f *lspFinder) functionAt(file string, line core.Line) (core.Function, bool
 
 func contextNode(fn core.Function, path string) core.Node {
 	return core.Node{
-		ID:      fn.ID,
-		Short:   fn.Short,
-		Package: fn.Package,
-		Kind:    fn.Kind,
-		Path:    path,
-		Test:    fn.Test,
-		Start:   fn.Start,
-		End:     fn.End,
-		NameAt:  fn.NameAt,
-		Status:  core.NodeContext,
+		ID:        fn.ID,
+		Short:     fn.Short,
+		Package:   fn.Package,
+		Kind:      fn.Kind,
+		Path:      path,
+		Test:      fn.Test,
+		Start:     fn.Start,
+		End:       fn.End,
+		NameAt:    fn.NameAt,
+		Condition: fn.Condition,
+		Status:    core.NodeContext,
 	}
 }

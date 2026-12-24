@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -107,4 +108,33 @@ func TestReviewPaths_Rust(t *testing.T) {
 		"rust:src/lib.create>rust:src/store.User use[4]",
 	}, edges)
 	assert.Equal(t, []string{"rust:src/lib.tests.creates>rust:src/lib.create[11]"}, tests)
+}
+
+// One file can define a function once for each cfg. rust-analyzer knows the
+// one that is on.
+func TestReviewPaths_RustFunctionDefinedTwice(t *testing.T) {
+	t.Parallel()
+	const lib = `#[cfg(not(windows))]
+fn set(x: i32) -> i32 { x }
+
+#[cfg(windows)]
+fn set(x: i32) -> i32 { x }
+
+pub fn using() -> i32 { set(1) }
+`
+	r := newRepo(t)
+	r.write(map[string]string{"Cargo.toml": crateToml, "src/lib.rs": lib})
+	r.commit("base")
+	r.git("checkout", "-q", "-b", "feature")
+	r.write(map[string]string{"src/lib.rs": strings.ReplaceAll(lib, "{ x }", "{ x + 1 }")})
+	r.commit("feature")
+	c := startClient(t)
+	openShop(t, c, r)
+
+	batch := lastPaths(t, c.until("review/paths"))
+
+	require.Len(t, batch.Paths, 1)
+	assert.Equal(t, []string{"rust:src/lib.using"}, batch.Paths[0].Entries)
+	assert.Equal(t, []string{"rust:src/lib.set@cfg(not(windows))"}, batch.Paths[0].Changes)
+	assert.Equal(t, []string{"rust:src/lib.set@cfg(windows)"}, batch.NotInBuild)
 }

@@ -264,11 +264,11 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 		}
 	}
 
-	tests, unpathed := r.fileGroups()
+	files := r.fileGroups()
 	groups := []struct {
 		name  string
 		files []string
-	}{{"tests", tests}, {"unpathed", unpathed}, {"hidden", r.hidden()}}
+	}{{"tests", files["tests"]}, {"unpathed", files["unpathed"]}, {"unbuilt", files["unbuilt"]}, {"hidden", r.hidden()}}
 	for _, g := range groups {
 		if len(g.files) == 0 {
 			continue
@@ -422,8 +422,7 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 		if it.group == "hidden" {
 			return nil
 		}
-		tests, unpathed := r.fileGroups()
-		files := map[string][]string{"tests": tests, "unpathed": unpathed}[it.group]
+		files := r.fileGroups()[it.group]
 		if len(files) == 0 {
 			return nil
 		}
@@ -957,18 +956,14 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				}
 			}
 			first = len(rows)
-			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
+			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "unbuilt": "not in this build", "hidden": "hidden files"}
 			if len(r.pathList()) == 0 {
 				names["unpathed"] = "files"
 			}
 			lastDir = nil
-			tests, unpathed := r.fileGroups()
-			n := len(r.hidden())
-			switch it.group {
-			case "tests":
-				n = len(tests)
-			case "unpathed":
-				n = len(unpathed)
+			n := len(r.fileGroups()[it.group])
+			if it.group == "hidden" {
+				n = len(r.hidden())
 			}
 			fold := "▸"
 			if r.groupOpen(it.group) {

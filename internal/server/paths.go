@@ -75,6 +75,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		logging.From(ctx).Info("walk.cached", "language", lang.ID())
 		impact.Paths = append(impact.Paths, cached.Paths...)
 		impact.Context = append(impact.Context, cached.Context...)
+		impact.NotInBuild = append(impact.NotInBuild, cached.NotInBuild...)
 	}
 	if len(toWalk) == 0 {
 		return impact, nil
@@ -88,6 +89,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		s.walkCache.put(newWalkKey(rv, lang.ID()), found)
 		impact.Paths = append(impact.Paths, found.Paths...)
 		impact.Context = append(impact.Context, found.Context...)
+		impact.NotInBuild = append(impact.NotInBuild, found.NotInBuild...)
 	}
 	return impact, nil
 }
@@ -111,7 +113,11 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 	opts := core.WalkOptions{
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
-	impact, err = core.Walk(ctx, nodes, &lspFinder{client: l.client, lang: lang, head: l.head}, opts)
+	finder := &lspFinder{client: l.client, lang: lang, head: l.head}
+	impact, err = core.Walk(ctx, nodes, finder, opts)
+	if closeErr := finder.close(context.WithoutCancel(ctx)); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		return core.Impact{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
 	}
@@ -157,10 +163,11 @@ func addedLines(rv *review, impact core.Impact) map[core.NodeID]map[int]bool {
 
 func toPaths(id protocol.ReviewID, impact core.Impact, added map[core.NodeID]map[int]bool) protocol.Paths {
 	batch := protocol.Paths{
-		Review: id,
-		Final:  true,
-		Nodes:  toNodes(impact.Context),
-		Paths:  make([]protocol.Path, 0, len(impact.Paths)),
+		Review:     id,
+		Final:      true,
+		Nodes:      toNodes(impact.Context),
+		Paths:      make([]protocol.Path, 0, len(impact.Paths)),
+		NotInBuild: ids(impact.NotInBuild),
 	}
 	for i, p := range impact.Paths {
 		path := protocol.Path{

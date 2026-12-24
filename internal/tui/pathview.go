@@ -185,8 +185,7 @@ func (r *review) prefetch(a *App) tea.Cmd {
 }
 
 func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
-	tests, unpathed := r.fileGroups()
-	files := map[string][]string{"tests": tests, "unpathed": unpathed}[group]
+	files := r.fileGroups()[group]
 	if len(files) == 0 {
 		return nil
 	}
@@ -202,7 +201,7 @@ func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
 	if len(r.pv.steps) > 0 {
 		side = r.pv.side
 	}
-	names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path"}
+	names := map[string]string{"tests": "changed tests", "unpathed": "hunks in no path", "unbuilt": "not in this build"}
 	r.pv = pathView{title: names[group], steps: steps, at: at, visual: -1, side: side}
 	r.pv.firstChange(a, r)
 	return a.loadDiff(steps[at].file)

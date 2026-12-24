@@ -156,7 +156,12 @@ also mean it started.
 - **Node ids** are the language, the function's directory and its name:
   `go:internal/api.CreateUser`, or `go:api.Service.Create` for a method. At the
   repository root the package name stands in for the directory. Repeated
-  `init` functions are `init@file.go#1`, `#2` and so on.
+  `init` functions are `init@file.go#1`, `#2` and so on. A function only some
+  builds have says which it is, since its name can be declared once for each:
+  `go:dup.set@set_windows.go` in a Go file with a `//go:build` line or a system
+  in its name, `rust:src/lib.set@cfg(windows)` under a Rust `#[cfg(...)]`.
+- **`condition`** on a node is what a build needs to have it (`windows`,
+  `!legacy`), and is left out for a node every build has.
 - **`languages`** narrows the review to those language ids; an unknown id is
   invalid params.
 - **`ignore`** patterns drop files from `files`, `hunks` and `nodes` and list
@@ -421,6 +426,12 @@ What the server sends today:
 - **`review/paths`**: all paths come in one `final` batch for now; streaming
   them as they finish comes later. Path ids are `p1`, `p2` and so on, per
   review. A review with no changed functions gets an empty `final` batch.
+  `notInBuild` lists the changed nodes that are in no path because the build
+  the language server reads leaves them out, such as a file behind
+  `//go:build legacy`. A file for another system isn't one of them with gopls,
+  which loads that system's build too. Rust types, constants and statics under
+  a `cfg` that is off aren't listed either: rust-analyzer answers that nothing
+  uses them.
 - **`review/failed`**: `{"review", "error"}`, where `error` is an error object:
   `code` 1012 when the language server didn't start or stopped answering
   (paths need it; there is no guess by name, per
@@ -467,7 +478,8 @@ What the server sends today:
       ],
       "untested": ["go:store.DB.Save"]
     }
-  ]
+  ],
+  "notInBuild": []
 }
 ```
 

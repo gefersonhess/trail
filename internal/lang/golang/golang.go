@@ -34,14 +34,16 @@ func (Language) IsTest(file string) bool {
 }
 
 func (Language) Server() core.ServerSpec {
-	return core.ServerSpec{Command: "gopls"}
+	return core.ServerSpec{Command: "gopls", NotInBuild: "no package metadata for file"}
 }
 
 // Functions lists the functions, methods, and top-level types, constants and
 // variables declared in src, the contents of file, one for each name: low and
 // high in const low, high = 1, 2 are two. A declaration's id is qualified by
 // its file's directory, which is unique within a repository where package
-// names are not; at the repository root the package name stands in. Syntax
+// names are not; at the repository root the package name stands in. One in a
+// file with a build condition has the file's name in its id too, since another
+// file can declare the same name for other builds. Syntax
 // errors don't stop it: tree-sitter recovers, and every declaration it can
 // still find is listed.
 func (Language) Functions(file string, src []byte) ([]core.Function, error) {
@@ -76,6 +78,7 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 	var functions []core.Function
 	test := Language{}.IsTest(file)
 	inits := 0
+	needs := condition(file, src)
 	for i := range root.NamedChildCount() {
 		decl := root.NamedChild(i)
 		if decl == nil {
@@ -86,6 +89,9 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				continue
 			}
 			name := d.short
+			if needs != "" {
+				name += "@" + path.Base(file)
+			}
 			if d.short == "init" && d.kind == core.KindFunction {
 				inits++
 				name = fmt.Sprintf("init@%s#%d", path.Base(file), inits)
@@ -97,14 +103,15 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				return nil, errParse
 			}
 			functions = append(functions, core.Function{
-				ID:      core.NodeID(id + ":" + qualifier + "." + name),
-				Short:   d.short,
-				Package: pkg,
-				Kind:    d.kind,
-				Start:   start,
-				End:     end,
-				NameAt:  nameAt,
-				Test:    test,
+				ID:        core.NodeID(id + ":" + qualifier + "." + name),
+				Short:     d.short,
+				Package:   pkg,
+				Kind:      d.kind,
+				Start:     start,
+				End:       end,
+				NameAt:    nameAt,
+				Condition: needs,
+				Test:      test,
 			})
 		}
 	}
