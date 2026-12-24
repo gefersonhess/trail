@@ -7,9 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -96,11 +93,11 @@ type settings struct {
 	polls  map[string]store.Poll
 	// input is open while a host, a repository or the ignore patterns are
 	// typed; done takes what was typed.
-	input *textinput.Model
+	input *textBox
 	label string
 	done  func(a *App, text string) tea.Cmd
 	// area is open while the AI's instructions are written.
-	area *textarea.Model
+	area *textBox
 }
 
 type pollsMsg struct {
@@ -246,20 +243,17 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return a.instructionsKey(msg), true
 	}
 	if st.input != nil {
-		switch msg.String() {
-		case "esc":
-			st.input = nil
-		case "enter":
+		if msg.String() == "enter" {
 			text := strings.TrimSpace(st.input.Value())
 			done := st.done
 			st.input = nil
 			if text != "" || st.label == "ignore" {
 				return done(a, text), true
 			}
-		default:
-			in, cmd := st.input.Update(msg)
-			st.input = &in
-			return cmd, true
+			return nil, true
+		}
+		if st.input.key(a, msg) == textClosed {
+			st.input = nil
 		}
 		return nil, true
 	}
@@ -562,12 +556,7 @@ func (a *App) askRepo(host int) tea.Cmd {
 }
 
 func (a *App) ask(label, value string, done func(a *App, text string) tea.Cmd) tea.Cmd {
-	in := textinput.New()
-	in.Prompt = ""
-	in.SetValue(value)
-	in.Focus()
-	in.Cursor.SetMode(cursor.CursorStatic)
-	a.settings.input, a.settings.label, a.settings.done = &in, label, done
+	a.settings.input, a.settings.label, a.settings.done = newTextLine(value), label, done
 	return nil
 }
 
@@ -578,13 +567,8 @@ func (a *App) writeInstructions() tea.Cmd {
 	if text == "" {
 		text = defaultInstructions
 	}
-	area := textarea.New()
-	area.ShowLineNumbers = false
-	area.CharLimit = 0
-	area.SetValue(text)
-	area.Focus()
-	area.Cursor.SetMode(cursor.CursorStatic)
-	a.settings.area = &area
+	a.settings.area = newText(text)
+	a.settings.area.Edit()
 	return nil
 }
 
@@ -592,11 +576,7 @@ func (a *App) writeInstructions() tea.Cmd {
 // unless it is trail's own or empty, which both mean the default.
 func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 	st := &a.settings
-	switch msg.String() {
-	case "esc":
-		st.area = nil
-		return nil
-	case "ctrl+s":
+	if msg.String() == "ctrl+s" {
 		text := strings.TrimSpace(st.area.Value())
 		st.area = nil
 		if text == defaultInstructions {
@@ -606,9 +586,10 @@ func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 		cfg.AI.Instructions = text
 		return a.saveConfig(cfg)
 	}
-	area, cmd := st.area.Update(msg)
-	st.area = &area
-	return cmd
+	if st.area.key(a, msg) == textClosed {
+		st.area = nil
+	}
+	return nil
 }
 
 // saveConfig keeps cfg when it is valid and writes it, where trail watch
@@ -883,15 +864,16 @@ func (a *App) settingsFooter(w int) []string {
 	s := a.styles
 	st := &a.settings
 	if st.area != nil {
-		st.area.SetWidth(max(w-4, 10))
-		st.area.SetHeight(8)
-		return append(strings.Split(st.area.View(), "\n"),
-			s.muted.Render("  ctrl+s save · esc cancel · empty keeps trail's own"))
+		out := st.area.rows(s, max(w-4, 10), 8)
+		for i := range out {
+			out[i] = s.body.Render("  ") + out[i]
+		}
+		return append(out, s.muted.Render("  ctrl+s save · "+st.area.hint("cancel")+" · empty keeps trail's own"))
 	}
 	if st.input != nil {
 		return []string{
-			s.accentBold.Render("  "+st.label+"  ") + st.input.View(),
-			s.muted.Render("  ⏎ save · esc cancel"),
+			s.accentBold.Render("  "+st.label+"  ") + st.input.line(s, max(w-lipgloss.Width(st.label)-6, 10)),
+			s.muted.Render("  ⏎ save · " + st.input.hint("cancel")),
 		}
 	}
 	where := a.opts.ConfigPath

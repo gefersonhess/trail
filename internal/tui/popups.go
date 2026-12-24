@@ -11,9 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
@@ -43,8 +40,8 @@ type popup struct {
 	lines []string
 	top   int
 
-	area  textarea.Model
-	input textinput.Model
+	// text is what is typed, in every kind but popupText.
+	text *textBox
 	// choices are what popupFind filters, and pick is what ⏎ does with one.
 	choices []string
 	pick    func(a *App, choice string) tea.Cmd
@@ -318,14 +315,9 @@ func commentTitle(c store.Comment) string {
 }
 
 func (r *review) openCompose(title string, c store.Comment, edit int, text string) {
-	area := textarea.New()
-	area.SetValue(text)
-	area.ShowLineNumbers = false
+	area := newText(text)
 	area.Placeholder = "write here"
-	// A blinking cursor keeps a timer goroutine past the program's end.
-	area.Cursor.SetMode(cursor.CursorStatic)
-	area.Focus()
-	r.popup = &popup{kind: popupCompose, title: title, area: area, comment: c, edit: edit}
+	r.popup = &popup{kind: popupCompose, title: title, text: area, comment: c, edit: edit}
 }
 
 func (r *review) commentOnCursor(a *App, lines []diffLine) (int, bool) {
@@ -348,6 +340,7 @@ func (r *review) editComment(a *App, lines []diffLine) tea.Cmd {
 	}
 	c := r.state.Comments[i]
 	r.openCompose(fmt.Sprintf("edit %s · %s:%d", c.Kind, c.Path, c.Line), c, i, c.Body)
+	r.popup.text.Edit()
 	return nil
 }
 
@@ -475,11 +468,7 @@ func threadPopup(t forge.Thread) *popup {
 }
 
 func (r *review) openSearch() {
-	in := textinput.New()
-	in.Prompt = "/"
-	in.Cursor.SetMode(cursor.CursorStatic)
-	in.Focus()
-	r.popup = &popup{kind: popupSearch, input: in}
+	r.popup = &popup{kind: popupSearch, text: newTextLine("")}
 }
 
 // openFinder finds a changed function by name and opens it.
@@ -527,15 +516,11 @@ func (r *review) openNode(a *App, id string) tea.Cmd {
 }
 
 func (r *review) openChoice(title string, choices []string, pick func(a *App, choice string) tea.Cmd) {
-	in := textinput.New()
-	in.Prompt = "> "
-	in.Cursor.SetMode(cursor.CursorStatic)
-	in.Focus()
-	r.popup = &popup{kind: popupFind, title: title, input: in, choices: choices, pick: pick}
+	r.popup = &popup{kind: popupFind, title: title, text: newTextLine(""), choices: choices, pick: pick}
 }
 
 func (p *popup) filtered() []string {
-	q := strings.ToLower(p.input.Value())
+	q := strings.ToLower(p.text.Value())
 	var out []string
 	for _, c := range p.choices {
 		if fuzzy(strings.ToLower(c), q) {
@@ -578,28 +563,23 @@ func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	case popupSearch:
-		switch msg.String() {
-		case "esc":
-			r.popup = nil
-			return nil
-		case "enter":
-			r.pv.search = p.input.Value()
+		if msg.String() == "enter" {
+			r.pv.search = p.text.Value()
 			r.popup = nil
 			return r.pathKey(a, "n", 1)
 		}
-		var cmd tea.Cmd
-		p.input, cmd = p.input.Update(msg)
-		return cmd
-	case popupFind:
-		switch msg.String() {
-		case "esc":
+		if p.text.key(a, msg) == textClosed {
 			r.popup = nil
-			return nil
+		}
+		return nil
+	case popupFind:
+		move := func(by int) { p.cursor = max(0, min(p.cursor+by, len(p.filtered())-1)) }
+		switch msg.String() {
 		case "up", "ctrl+k":
-			p.cursor = max(p.cursor-1, 0)
+			move(-1)
 			return nil
 		case "down", "ctrl+j":
-			p.cursor = min(p.cursor+1, max(len(p.filtered())-1, 0))
+			move(1)
 			return nil
 		case "enter":
 			choices := p.filtered()
@@ -609,10 +589,23 @@ func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			}
 			return nil
 		}
-		var cmd tea.Cmd
-		p.input, cmd = p.input.Update(msg)
-		p.cursor = 0
-		return cmd
+		was := p.text.Value()
+		switch p.text.key(a, msg) {
+		case textClosed:
+			r.popup = nil
+		case textLeft:
+			switch msg.String() {
+			case "j":
+				move(1)
+			case "k":
+				move(-1)
+			}
+		case textUsed:
+			if p.text.Value() != was {
+				p.cursor = 0
+			}
+		}
+		return nil
 	case popupCompose:
 		return r.composeKey(a, msg)
 	case popupAsk:
@@ -633,13 +626,10 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			return nil
 		case "ctrl+s":
 			r.popup = nil
-			return r.saveNote(a, *p.note, strings.TrimSpace(p.area.Value()))
+			return r.saveNote(a, *p.note, strings.TrimSpace(p.text.Value()))
 		}
 	}
 	switch msg.String() {
-	case "esc":
-		r.popup = nil
-		return nil
 	case "tab":
 		if r.target.Discussion != nil {
 			return nil
@@ -657,7 +647,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		p.title = commentTitle(p.comment)
 		return nil
 	case "ctrl+s":
-		text := strings.TrimSpace(p.area.Value())
+		text := strings.TrimSpace(p.text.Value())
 		if p.flip {
 			a.notice = "resolving goes to GitHub at once: ctrl+y posts the reply with it, tab keeps only the reply"
 			return nil
@@ -679,7 +669,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		}
 		return a.save()
 	case "ctrl+y":
-		text := strings.TrimSpace(p.area.Value())
+		text := strings.TrimSpace(p.text.Value())
 		if r.target.Discussion != nil && text != "" {
 			r.popup = nil
 			c := p.comment
@@ -711,9 +701,10 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			return postedMsg{err: gh.PostComment(ctx, ref.Repo, ref.Number, head, newComment(c))}
 		})
 	}
-	var cmd tea.Cmd
-	p.area, cmd = p.area.Update(msg)
-	return cmd
+	if p.text.key(a, msg) == textClosed {
+		r.popup = nil
+	}
+	return nil
 }
 
 // replyAndFlip posts a reply, if there is text, then resolves or reopens its
@@ -781,9 +772,7 @@ func (r *review) popupView(a *App, width, height int) string {
 		}
 		body = [][2]string{{"j k", "scroll"}, {"esc", "close"}}
 	case popupCompose:
-		p.area.SetWidth(w - 4)
-		p.area.SetHeight(min(8, height-8))
-		rows = strings.Split(p.area.View(), "\n")
+		rows = p.text.rows(s, w-4, min(8, height-8))
 		switch {
 		case p.thread != nil && p.thread.Resolved:
 			body = append(body, [2]string{"tab", "reply / reopen"})
@@ -797,15 +786,15 @@ func (r *review) popupView(a *App, width, height int) string {
 		} else {
 			body = append(body, [2]string{"ctrl+s", "save"})
 		}
-		body = append(body, [2]string{"esc", "cancel"})
+		body = append(body, p.text.keys("cancel")...)
 	case popupSearch:
 		if title == "" {
 			title = "search"
 		}
-		rows = []string{p.input.View()}
-		body = [][2]string{{"⏎", "find"}, {"esc", "close"}}
+		rows = []string{s.body.Render("/") + p.text.line(s, w-5)}
+		body = append([][2]string{{"⏎", "find"}}, p.text.keys("close")...)
 	case popupFind:
-		rows = append(rows, p.input.View(), "")
+		rows = append(rows, s.body.Render("> ")+p.text.line(s, w-6), "")
 		for i, c := range p.filtered() {
 			if i >= height-10 {
 				break
@@ -816,7 +805,7 @@ func (r *review) popupView(a *App, width, height int) string {
 			}
 			rows = append(rows, line)
 		}
-		body = [][2]string{{"⏎", "open"}, {"esc", "close"}}
+		body = append([][2]string{{"⏎", "open"}}, p.text.keys("close")...)
 	case popupAsk:
 		tone = toneAI
 		rows, body = r.askPopupBody(a, p, w, height)

@@ -502,7 +502,7 @@ func TestPathView_KeysOverlayFilter(t *testing.T) {
 	assert.NotContains(t, view, "next and previous step")
 }
 
-// esc closes every popup, and each one is a box with its keys in its bottom
+// esc closes every popup, from normal mode when it has a text box, and each one is a box with its keys in its bottom
 // edge.
 func TestPathView_Popups(t *testing.T) {
 	t.Parallel()
@@ -518,9 +518,9 @@ func TestPathView_Popups(t *testing.T) {
 		async bool
 	}{
 		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ F · big.go ━", keys: "j k scroll · esc close", async: true},
-		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc close"},
-		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc close"},
-		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc cancel"},
+		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc normal"},
+		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc normal"},
+		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc normal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -530,7 +530,7 @@ func TestPathView_Popups(t *testing.T) {
 				until = tt.keys
 			}
 			open := ansi.Strip(openLongFileUntil(t, tui.Options{}, until, tt.open...).View())
-			closed := ansi.Strip(openLongFile(t, config.Review{}, append(tt.open, esc)...).View())
+			closed := ansi.Strip(openLongFile(t, config.Review{}, append(tt.open, esc, esc)...).View())
 
 			assert.Contains(t, open, tt.title)
 			assert.Contains(t, open, tt.keys+" ━")

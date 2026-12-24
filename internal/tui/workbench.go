@@ -493,11 +493,13 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 	case "N":
 		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
 		r.popup.into = &r.state.Note
+		r.popup.text.Edit()
 		return nil
 	case "e":
 		if cur.kind == railOverview {
 			r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
 			r.popup.into = &r.state.Note
+			r.popup.text.Edit()
 		}
 		return nil
 	case "o":

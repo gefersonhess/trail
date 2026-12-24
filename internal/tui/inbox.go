@@ -11,8 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -206,12 +204,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		in.section = min(n, len(store.Sections)) - 1
 		in.cursor = 0
 	case "/":
-		in := textinput.New()
-		in.Prompt = "/"
-		in.SetValue(a.inbox.filter)
-		in.Focus()
-		in.Cursor.SetMode(cursor.CursorStatic)
-		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", input: in}
+		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", text: newTextLine(a.inbox.filter)}
 	case "enter":
 		if in.cursor < len(pulls) {
 			return a.openPull(pulls[in.cursor]), true
@@ -831,19 +824,16 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 
 func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 	p := a.inboxSearch
-	switch msg.String() {
-	case "esc":
-		a.inboxSearch = nil
-		return nil
-	case "enter":
-		a.inbox.filter = p.input.Value()
+	if msg.String() == "enter" {
+		a.inbox.filter = p.text.Value()
 		a.inbox.cursor = 0
 		a.inboxSearch = nil
 		return nil
 	}
-	var cmd tea.Cmd
-	p.input, cmd = p.input.Update(msg)
-	return cmd
+	if p.text.key(a, msg) == textClosed {
+		a.inboxSearch = nil
+	}
+	return nil
 }
 
 // joinColumns lays a sidebar and a main column side by side.

@@ -293,6 +293,9 @@ func (a *App) header() string {
 func (a *App) statusLine() string {
 	s := a.styles
 	p := a.focusedPane()
+	if t := a.textBox(); t != nil {
+		p = pane{name: strings.TrimSpace(t.Mode().String() + "  " + t.Pending()), keys: t.modeKeys()}
+	}
 	left := s.bar.Foreground(s.p.Accent).Bold(true).Render(" " + p.name)
 	for _, k := range p.keys {
 		left += s.key.Render("  "+k[0]) + s.bar.Render(" "+k[1])
