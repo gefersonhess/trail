@@ -185,7 +185,11 @@ func (r *renderer) rowLines(n ast.Node, from, rows int) []int {
 	case *ast.CodeBlock:
 		step = 1
 	case *ast.FencedCodeBlock:
-		if !isMermaid(c, r.src) {
+		switch {
+		case isMermaid(c, r.src):
+		case isSuggestion(c, r.src):
+			step = 1
+		default:
 			step, first = 1, from+1
 		}
 	}
@@ -224,6 +228,9 @@ func (r *renderer) block(n ast.Node, w int) []string {
 	case *ast.FencedCodeBlock:
 		if isMermaid(n, r.src) {
 			return r.diagram(n, w)
+		}
+		if isSuggestion(n, r.src) {
+			return append([]string{r.st.Muted.Render("suggestion")}, r.code(n, w)...)
 		}
 		return r.code(n, w)
 	case *ast.CodeBlock:
@@ -345,6 +352,12 @@ func (r *renderer) tableEntries(rows []ast.Node, w int) []string {
 		}
 	}
 	return out
+}
+
+// isSuggestion reports whether f is code that GitHub offers in place of the
+// lines a comment is on.
+func isSuggestion(f *ast.FencedCodeBlock, src []byte) bool {
+	return string(f.Language(src)) == "suggestion"
 }
 
 // code draws a code block's lines as they are, clipped rather than wrapped,

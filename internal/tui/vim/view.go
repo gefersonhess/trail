@@ -94,19 +94,27 @@ func (e *Editor) wrap(row, w int) []segment {
 			}
 		}
 		used += width(line[i])
-		if line[i] == ' ' {
+		if line[i] == ' ' || line[i] == '\t' {
 			space = i + 1
 		}
 	}
 	return append(out, segment{row, from, len(line)})
 }
 
+// tab is how a tab shows, wherever it is in its line.
+const tab = "    "
+
 func width(r rune) int {
+	if r == '\t' {
+		return len(tab)
+	}
 	if r < unicode.MaxASCII {
 		return 1
 	}
 	return lipgloss.Width(string(r))
 }
+
+func shown(text []rune) string { return strings.ReplaceAll(string(text), "\t", tab) }
 
 func (e *Editor) cursorStyle(s Styles) lipgloss.Style {
 	if e.mode == Insert {
@@ -129,7 +137,7 @@ func (e *Editor) draw(g segment, s Styles) string {
 	var b strings.Builder
 	for i := g.from; i < g.to; {
 		if e.at == (pos{g.row, i}) {
-			b.WriteString(e.cursorStyle(s).Render(string(line[i])))
+			b.WriteString(e.cursorStyle(s).Render(shown(line[i : i+1])))
 			i++
 			continue
 		}
@@ -141,7 +149,7 @@ func (e *Editor) draw(g segment, s Styles) string {
 		if selected(i) {
 			style = s.Selected
 		}
-		b.WriteString(style.Render(string(line[i:j])))
+		b.WriteString(style.Render(shown(line[i:j])))
 		i = j
 	}
 	if e.at == (pos{g.row, len(line)}) && g.to == len(line) {

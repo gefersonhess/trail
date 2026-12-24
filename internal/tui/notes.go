@@ -122,13 +122,7 @@ func (r *review) writeNote(a *App, lines []diffLine) tea.Cmd {
 	if doc == nil {
 		return nil
 	}
-	side, end := sideOf(last)
-	start := end
-	for _, l := range lines[from:min(to, len(lines)-1)] {
-		if s, line := sideOf(l); s == side && line != 0 {
-			start = min(start, line)
-		}
-	}
+	side, start, end := covered(lines[from : min(to, len(lines)-1)+1])
 	n := store.Note{
 		ID: newCommentID(), Path: file, Side: side, Line: start,
 		Anchor: strings.TrimSpace(at(doc.side(side), end)), Created: time.Now(),

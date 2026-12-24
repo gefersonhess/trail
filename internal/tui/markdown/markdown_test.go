@@ -103,6 +103,12 @@ func TestRender_Layout(t *testing.T) {
 			want: "äää\näää\nä\n日\n本\n語",
 		},
 		{
+			name: "a suggestion says it is one",
+			src:  "why not\n\n```suggestion\n\tx := 1\n```",
+			w:    14,
+			want: "why not\n\nsuggestion\n      x := 1  ",
+		},
+		{
 			name: "empty input has no rows",
 			src:  "  \n\n",
 			w:    10,

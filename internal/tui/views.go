@@ -152,7 +152,11 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 }
 
 func firstLine(s string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	first, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	if hasSuggestion(first) {
+		code, _, _ := strings.Cut(rest, "\n")
+		return "suggestion: " + strings.TrimSpace(code)
+	}
 	return first
 }
 
@@ -362,7 +366,7 @@ func (r *review) submit(a *App) tea.Cmd {
 		}
 		if r.adrift[c.ID] {
 			// GitHub would put it on whatever is on that line now.
-			review.Body = strings.TrimSpace(review.Body + fmt.Sprintf("\n\n`%s:%d` %s", c.Path, max(c.Line, c.EndLine), commentBody(c)))
+			review.Body = strings.TrimSpace(review.Body + "\n\n" + after(fmt.Sprintf("`%s:%d`", c.Path, max(c.Line, c.EndLine)), commentBody(c)))
 			continue
 		}
 		review.Comments = append(review.Comments, newComment(c))
@@ -398,7 +402,7 @@ func (r *review) markdown() string {
 		if c.EndLine > c.Line {
 			line += "-" + strconv.Itoa(c.EndLine)
 		}
-		fmt.Fprintf(&b, "- `%s:%s` %s\n", c.Path, line, commentBody(c))
+		b.WriteString(after(fmt.Sprintf("- `%s:%s`", c.Path, line), commentBody(c)) + "\n")
 	}
 	return b.String()
 }
