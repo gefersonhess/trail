@@ -496,8 +496,7 @@ func TestReview_AskAIFromPathWithContext(t *testing.T) {
 	assert.Equal(t, "shop.go:14 · Total", st.AI.Asked[0].Context)
 }
 
-// An AI error stays visible in the ai pane after subsequent keypresses clear
-// the one-line top-bar notice.
+// An AI error stays visible in the ai pane after the error box is closed.
 func TestReview_AIErrorStaysInPane(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -512,10 +511,11 @@ func TestReview_AIErrorStaysInPane(t *testing.T) {
 	waitForText(t, tm, "1 path through the change")
 
 	tm.Send(runes("a"))
-	waitForText(t, tm, "error: asking the agent: pi: rate limit exceeded")
-	tm.Send(runes("k"))
+	waitForText(t, tm, "couldn't finish the AI review")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	screen := ansi.Strip(quit(t, tm))
-	assert.Contains(t, screen, "error: asking the agent: pi: rate limit exceeded")
+	assert.NotContains(t, screen, "couldn't finish the AI review")
+	assert.Contains(t, screen, "✗ asking the agent: pi: rate limit exceeded")
 }
 
 // s measures a pull request only when asked, and the inbox line keeps the

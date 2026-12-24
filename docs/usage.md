@@ -35,6 +35,22 @@ While a text box has the keys, it answers Vim's (see [Typing](#typing)).
 iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
 `macos-option-as-alt`); `gt` `gT` work everywhere.
 
+### Errors
+
+When something fails, a red `error` box opens over whatever screen you're on:
+what couldn't be done, and why. It stays until you close it with `esc`, `⏎`,
+`q` or a click, and `y` copies it. Several errors at once share the box. If one
+arrives while you're typing, the text keeps your keys and only `esc` closes the
+box. A pane that has nothing to show because of an error keeps the reason too,
+after a red `✗`, and so does an image that can't be drawn.
+
+A host whose polls keep failing opens the box once, and stays marked in the
+inbox until a poll works. The same goes for a review that can't be saved. What
+fails also goes to `trail.log`.
+
+A notice at the top of a pane is never an error: it says what was done
+(`posted`), or that a key has nothing to do there (`no call on this line`).
+
 ### Mouse
 
 The mouse works everywhere, next to the keys. It acts on the box under the

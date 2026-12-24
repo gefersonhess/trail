@@ -433,7 +433,7 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		}
 		all, err := loadThemes()
 		if err != nil {
-			a.notice = errorText(err)
+			a.fail("load the themes", err)
 			return nil
 		}
 		name := next(sortedKeys(all), a.opts.Theme.name)
@@ -547,7 +547,7 @@ func (a *App) askRepo(host int) tea.Cmd {
 			return nil
 		}
 		if strings.Count(name, "/") != 1 {
-			a.notice = "a repository is owner/name"
+			a.refuse("add "+name, "a repository is owner/name")
 			return nil
 		}
 		cfg.Hosts[host].Repos = append(slices.Clone(cfg.Hosts[host].Repos), config.Repo{Name: name})
@@ -604,7 +604,7 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 		return nil
 	}
 	if err := config.Save(a.opts.ConfigPath, cfg); err != nil {
-		a.notice = errorText(err)
+		a.fail("save the settings", err)
 		return nil
 	}
 	a.opts.Config = cfg

@@ -52,7 +52,8 @@ type review struct {
 	// why it's there, when GitHub isn't answering.
 	stored      *store.Pull
 	projections *protocol.ProjectionsResult
-	projErr     error
+	// unsaved is true while saving fails, so only the first one interrupts.
+	unsaved bool
 	// sinceOnly limits the overview to what changed since the last review.
 	sinceOnly bool
 	// aiRun tracks a background AI run; aiErr keeps the last error visible.
@@ -128,9 +129,11 @@ func (r *review) limit() int {
 
 type (
 	openedMsg struct {
-		result protocol.OpenResult
-		state  store.ReviewState
-		stored *store.Pull
+		// stateErr is why the saved review state is missing.
+		stateErr error
+		result   protocol.OpenResult
+		state    store.ReviewState
+		stored   *store.Pull
 	}
 	diffMsg struct {
 		path   string
@@ -157,11 +160,12 @@ func (a *App) openReview() tea.Cmd {
 	open := a.do(func(ctx context.Context) tea.Msg {
 		var state store.ReviewState
 		var stored *store.Pull
+		var stateErr error
 		if a.opts.Store != nil {
 			var err error
 			state, err = a.opts.Store.ReviewState(ctx, r.stateKey)
 			if err != nil {
-				a.logErr("review.state", err)
+				stateErr = err
 			}
 			if p := r.target.Pull; p != nil {
 				pull, err := a.opts.Store.Pull(ctx, p.Host, p.Repo, p.Number)
@@ -176,9 +180,9 @@ func (a *App) openReview() tea.Cmd {
 			Ignore: a.opts.Config.Review.Ignore, Previous: state.ReviewedHead,
 		}, &result)
 		if err != nil {
-			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
+			return failedMsg{what: "open the review", err: err}
 		}
-		return openedMsg{result: result, state: state, stored: stored}
+		return openedMsg{result: result, state: state, stateErr: stateErr, stored: stored}
 	})
 	return tea.Batch(open, a.loadPull())
 }
@@ -209,6 +213,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		r.opened = &msg.result
 		r.state = msg.state
+		if msg.stateErr != nil {
+			a.fail(loadSaved, msg.stateErr)
+		}
 		r.stored = msg.stored
 		r.index(msg.result.Nodes)
 		for _, h := range msg.result.Hunks {
@@ -232,7 +239,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("load a diff", msg.err)
 			return nil
 		}
 		r.diffs[msg.path] = newDiffDoc(msg.path, msg.result)
@@ -250,7 +257,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	case pullMsg:
 		if msg.err != nil {
 			r.pullErr = msg.err
-			a.notice = "GitHub: " + errorText(msg.err)
+			a.fail("read the pull request from GitHub", msg.err)
 			return nil
 		}
 		r.pull = &msg.pull
@@ -260,19 +267,22 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return r.updateAI(a, msg)
 	case projectionsMsg:
 		if msg.err != nil {
-			r.projErr = msg.err
+			a.fail("load the projections", msg.err)
 			return nil
 		}
 		r.projections = &msg.result
 		return nil
 	case savedMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			if !r.unsaved {
+				a.fail("save your review", msg.err)
+			}
 		}
+		r.unsaved = msg.err != nil
 		return nil
 	case commitsMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("load the commits", msg.err)
 			return nil
 		}
 		r.commits = msg.commits
@@ -300,19 +310,26 @@ func (r *review) note(a *App, n notification) {
 	switch n.method {
 	case protocol.NotifyProgress:
 		var p protocol.Progress
-		if err := decode(n, &p); err == nil && p.Review == id {
+		if err := decode(n, &p); err != nil {
+			a.fail("read the server's answer", err)
+		} else if p.Review == id {
 			r.progress = &p
 		}
 	case protocol.NotifyPaths:
 		var p protocol.Paths
-		if err := decode(n, &p); err == nil && p.Review == id {
+		if err := decode(n, &p); err != nil {
+			a.fail("read the server's answer", err)
+		} else if p.Review == id {
 			r.paths = &p
 			r.index(p.Nodes)
 		}
 	case protocol.NotifyFailed:
 		var f protocol.Failed
-		if err := decode(n, &f); err == nil && f.Review == id {
+		if err := decode(n, &f); err != nil {
+			a.fail("read the server's answer", err)
+		} else if f.Review == id {
 			r.failed = &f
+			a.fail("find the paths", f.Error)
 		}
 	}
 }

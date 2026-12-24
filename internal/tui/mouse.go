@@ -161,6 +161,12 @@ func (a *App) scrollList(name string, lines []string, at, height int) []string {
 }
 
 func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {
+	if len(a.failures) > 0 {
+		if msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
+			a.failures = nil
+		}
+		return nil
+	}
 	t, off, ok := a.under(msg.X, msg.Y)
 	switch msg.Action {
 	case tea.MouseActionMotion:

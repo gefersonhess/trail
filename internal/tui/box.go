@@ -21,6 +21,8 @@ const (
 	toneAI
 	// toneContext is why and where: the reason, the note, the last review.
 	toneContext
+	// toneDanger is what went wrong: the error box, and nothing else.
+	toneDanger
 )
 
 func (s styles) toneColor(t tone) lipgloss.Color {
@@ -33,6 +35,8 @@ func (s styles) toneColor(t tone) lipgloss.Color {
 		return s.p.AIAccent
 	case toneContext:
 		return s.p.Accent
+	case toneDanger:
+		return s.p.Danger
 	case toneNeutral:
 	}
 	return s.p.Muted

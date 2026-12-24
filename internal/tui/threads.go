@@ -366,7 +366,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	}
 	if r.pull == nil {
 		if r.pullErr != nil {
-			return one(errorText(r.pullErr))
+			return a.messageBox(b, w, height, state, s.failed(errorText(r.pullErr)))
 		}
 		return one("reading the pull request")
 	}

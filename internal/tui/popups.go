@@ -100,7 +100,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case peekMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("look up "+msg.name, msg.err)
 			return nil
 		}
 		if len(msg.defs) == 0 {
@@ -115,14 +115,14 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		r.popup = &popup{kind: popupText, title: d.Short + " · " + d.Path, lines: lines}
 	case fileTextMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("read "+msg.title, msg.err)
 			return nil
 		}
 		r.popup = &popup{kind: popupText, title: msg.title, lines: numbered(msg.lines, msg.first)}
 	case sentMsg:
 		r.sending = false
 		if msg.err != nil {
-			a.notice = "not sent: " + errorText(msg.err)
+			a.fail("send the review", msg.err)
 			return nil
 		}
 		r.sentURL = msg.url
@@ -139,14 +139,14 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		return tea.Batch(a.save(), a.loadPull())
 	case postedMsg:
 		if msg.err != nil {
-			a.notice = "not posted: " + errorText(msg.err)
+			a.fail("post the comment", msg.err)
 			return nil
 		}
 		a.notice = "posted"
 		return tea.Batch(a.save(), a.loadPull())
 	case resolvedMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("change the thread on "+msg.where, msg.err)
 			return nil
 		}
 		if r.pull != nil {
@@ -175,7 +175,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		}
 	case editorMsg:
 		if msg.err != nil {
-			a.notice = "editor: " + errorText(msg.err)
+			a.fail("run your editor", msg.err)
 		}
 		// Bubble Tea turns the mouse off for the editor and leaves it off.
 		return tea.EnableMouseCellMotion
@@ -272,7 +272,7 @@ func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
 		editor = os.Getenv("EDITOR")
 	}
 	if editor == "" {
-		a.notice = "set $VISUAL or $EDITOR to open files"
+		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
 	}
 	line := 1
@@ -426,7 +426,7 @@ func (r *review) resolve(a *App, t forge.Thread) tea.Cmd {
 func (r *review) setResolved(a *App, id, where string, resolved, undo bool) tea.Cmd {
 	gh := r.forge(a)
 	if gh == nil {
-		a.notice = "no GitHub for this review"
+		a.refuse("change the thread", "the review has no GitHub to send it to")
 		return nil
 	}
 	return a.do(func(ctx context.Context) tea.Msg {

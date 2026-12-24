@@ -795,7 +795,7 @@ func (r *review) workbenchLines(a *App, height int) []string {
 	r.wb.diffExact = false
 	if r.opened == nil {
 		if r.err != nil {
-			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.danger.Render(errorText(r.err)))
+			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.failed(errorText(r.err)))
 		}
 		return a.emptyBox(r.title(), toneStructure, a.width, height, boxPlain, nil, "opening")
 	}
@@ -1068,7 +1068,7 @@ func (r *review) pathsHeaderLine(a *App, inner int) string {
 func (r *review) emptyPathsLine(a *App, inner int) string {
 	s := a.styles
 	if r.failed != nil {
-		return s.danger.Render(clip("  no paths: "+r.failed.Error.Message, inner))
+		return s.body.Render("  ") + s.failed(clip("no paths: "+r.failed.Error.Message, inner-4))
 	}
 	return s.muted.Render(clip("  "+a.pathsLine(), inner))
 }
@@ -1341,7 +1341,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			rows = append(rows, "", s.muted.Render("started with: ")+s.body.Render(st.First))
 		}
 		if r.pullErr != nil {
-			rows = append(rows, "", s.danger.Render("GitHub: "+errorText(r.pullErr)))
+			rows = append(rows, "", s.failed("GitHub: "+errorText(r.pullErr)))
 		} else {
 			rows = append(rows, "", s.muted.Render("reading full conversation from GitHub…"))
 		}

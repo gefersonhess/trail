@@ -412,7 +412,7 @@ func copyText(a *App, text, what string) tea.Cmd {
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		if err := clip(ctx, text); err != nil {
-			return noticeMsg(err.Error())
+			return failedMsg{what: "copy " + what, err: err}
 		}
 		return noticeMsg("copied " + what)
 	})

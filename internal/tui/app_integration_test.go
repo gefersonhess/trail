@@ -51,6 +51,7 @@ func TestApp_ReviewErrors(t *testing.T) {
 			view := quit(t, tm)
 
 			assert.Contains(t, view, tt.want)
+			assert.Contains(t, view, "couldn't open the review")
 			assert.NotContains(t, view, "opening")
 		})
 	}

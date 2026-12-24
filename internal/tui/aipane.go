@@ -146,7 +146,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 		case r.aiRun != aiIdle:
 			msg = r.aiStatus(a)
 		case r.aiErr != "":
-			msg = "error: " + r.aiErr
+			return a.messageBox(b, w, height, state, a.styles.failed(r.aiErr))
 		case r.aiBlocked(a) != "":
 			msg = r.aiBlocked(a)
 		}

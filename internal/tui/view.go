@@ -207,7 +207,10 @@ func (a *App) View() string {
 	if a.help != nil {
 		lines = a.helpOverlay(lines, height)
 	}
-	filled := a.help == nil && a.screen == screenReview && a.review != nil &&
+	if len(a.failures) > 0 {
+		lines = a.failureOverlay(lines, height)
+	}
+	filled := a.help == nil && len(a.failures) == 0 && a.screen == screenReview && a.review != nil &&
 		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	header, _ := a.pointer.unmark(a.header())

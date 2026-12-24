@@ -59,7 +59,7 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 	}
 	dir := a.opts.ClonePath(p.Host, p.Repo)
 	if _, err := os.Stat(dir); err != nil {
-		a.notice = "no clone of " + p.Repo + " yet: trail watch makes it on its next poll"
+		a.refuse(fmt.Sprintf("measure #%d", p.Number), noClone(p.Repo))
 		return nil
 	}
 	if sz.busy == nil {
@@ -76,7 +76,7 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 		var result protocol.OpenResult
 		err := a.request(ctx, protocol.MethodReviewOpen, params, &result)
 		if err != nil {
-			err = fmt.Errorf("measuring the pull request: %w", err)
+			err = fmt.Errorf("opening it: %w", err)
 		}
 		return sizeOpenedMsg{pull: p, result: result, err: err}
 	})
@@ -89,7 +89,7 @@ func (a *App) updateSizes(msg tea.Msg) (tea.Cmd, bool) {
 		sz.opening--
 		if msg.err != nil {
 			delete(sz.busy, pullID(msg.pull))
-			a.notice = errorText(msg.err)
+			a.fail(fmt.Sprintf("measure #%d", msg.pull.Number), msg.err)
 			return nil, true
 		}
 		changes := 0
@@ -118,7 +118,7 @@ func (a *App) updateSizes(msg tea.Msg) (tea.Cmd, bool) {
 	case sizedMsg:
 		delete(sz.busy, pullID(msg.pull))
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail(fmt.Sprintf("measure #%d", msg.pull.Number), msg.err)
 			return nil, true
 		}
 		return a.loadInbox(), true
@@ -143,18 +143,23 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 	switch n.method {
 	case protocol.NotifyPaths:
 		var paths protocol.Paths
-		if err := decode(n, &paths); err != nil || !paths.Final {
+		if err := decode(n, &paths); err != nil {
+			a.fail(fmt.Sprintf("measure #%d", p.Number), err)
+			return nil, true
+		}
+		if !paths.Final {
 			return nil, true
 		}
 		size = measure(paths, w.changes, p.HeadSHA)
 	case protocol.NotifyFailed:
 		var f protocol.Failed
 		if err := decode(n, &f); err != nil {
+			a.fail(fmt.Sprintf("measure #%d", p.Number), err)
 			return nil, true
 		}
 		delete(sz.walking, id)
 		delete(sz.busy, pullID(p))
-		a.notice = fmt.Sprintf("couldn't measure #%d: %s", p.Number, f.Error.Message)
+		a.fail(fmt.Sprintf("measure #%d", p.Number), f.Error)
 		return a.closeReview(id), true
 	default:
 		return nil, true
