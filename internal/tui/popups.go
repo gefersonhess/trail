@@ -61,6 +61,8 @@ type popup struct {
 	// into is where the text goes when it isn't a comment: the review's
 	// body or its note.
 	into *string
+	// note is the note the text becomes, when it isn't a comment.
+	note *store.Note
 	// thread is the thread a reply answers, and flip whether tab set it to
 	// be resolved or reopened with the reply.
 	thread *forge.Thread
@@ -617,6 +619,18 @@ func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 
 func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	p := r.popup
+	if p.note != nil {
+		switch msg.String() {
+		case "tab":
+			return nil
+		case "ctrl+y":
+			a.notice = "a note is never posted: ctrl+s saves it"
+			return nil
+		case "ctrl+s":
+			r.popup = nil
+			return r.saveNote(a, *p.note, strings.TrimSpace(p.area.Value()))
+		}
+	}
 	switch msg.String() {
 	case "esc":
 		r.popup = nil
@@ -770,10 +784,10 @@ func (r *review) popupView(a *App, width, height int) string {
 			body = append(body, [2]string{"tab", "reply / reopen"})
 		case p.thread != nil:
 			body = append(body, [2]string{"tab", "reply / resolve"})
-		case p.into == nil && p.comment.ReplyTo == "":
+		case p.into == nil && p.note == nil && p.comment.ReplyTo == "":
 			body = append(body, [2]string{"tab", "kind"})
 		}
-		if r.target.Pull != nil && p.into == nil {
+		if r.target.Pull != nil && p.into == nil && p.note == nil {
 			body = append(body, [2]string{"ctrl+s", "keep for the review"}, [2]string{"ctrl+y", "post now"})
 		} else {
 			body = append(body, [2]string{"ctrl+s", "save"})

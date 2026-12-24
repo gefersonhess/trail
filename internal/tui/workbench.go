@@ -1259,6 +1259,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
 	b.add("⚑", "why you're here", "", why)
+	b.add("✎", "notes", strconv.Itoa(len(r.state.Notes)), r.noteLines(a, proseW))
 
 	api := r.projectionLines(a, "api", inner)
 	b.add("⇄", "public api", count(len(r.entries("api")), "change"), api)
