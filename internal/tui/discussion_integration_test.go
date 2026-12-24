@@ -300,6 +300,63 @@ func TestDiscussion_LMovesIntoTheBody(t *testing.T) {
 	assert.Contains(t, view, "▸ alice · Do we cut", "back on the rail, j moves the cursor again")
 }
 
+// | hides the thread beside the body and shows it again.
+func TestDiscussion_PipeHidesTheThread(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(tea.WindowSizeMsg{Width: 160, Height: 40})
+	waitForText(t, tm, "We want 4.2 out before the freeze.")
+	tm.Send(runes("|"))
+
+	view := ansi.Strip(quit(t, tm))
+
+	assert.Contains(t, view, "We want 4.2 out before the freeze.", "the body stays")
+	assert.NotContains(t, view, "The migration misses Thursday.", "the thread is hidden")
+}
+
+// < and > move the line between the body and the thread, and = puts it
+// back.
+func TestDiscussion_ResizesTheBodyBesideTheThread(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys string
+		// want is the body's box top, cut where the thread's box starts.
+		want int
+	}{
+		{name: "default", keys: "", want: 47},
+		{name: "wider", keys: ">>", want: 59},
+		{name: "narrower", keys: "<<", want: 35},
+		{name: "reset", keys: ">>=", want: 47},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm, _ := runDiscussion(t, &discussionGitHub{})
+			tm.Send(tea.WindowSizeMsg{Width: 160, Height: 40})
+			waitForText(t, tm, "We want 4.2 out before the freeze.")
+			for _, k := range tt.keys {
+				tm.Send(runes(string(k)))
+			}
+
+			view := ansi.Strip(quit(t, tm))
+
+			assert.Equal(t, tt.want, bodyBoxWidth(view))
+		})
+	}
+}
+
+// bodyBoxWidth is the width of the box titled with the discussion's name.
+func bodyBoxWidth(view string) int {
+	for _, line := range strings.Split(view, "\n") {
+		if _, after, ok := strings.Cut(line, "╭─ Release plan for 4.2 "); ok {
+			end, _, _ := strings.Cut(after, "╮")
+			return len([]rune("╭─ Release plan for 4.2 "+end)) + 1
+		}
+	}
+	return 0
+}
+
 // tab goes from the rail to the body to the thread and back to the rail.
 func TestDiscussion_TabCyclesTheBoxes(t *testing.T) {
 	t.Parallel()

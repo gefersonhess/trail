@@ -277,6 +277,8 @@ posts one at once. A locked discussion takes no comments and says so.
 | `ctrl+d` `ctrl+u` | Scroll the body; in a thread, ten lines |
 | `o` `R` | Open the discussion on GitHub; read it again |
 | `\` | Hide or show the rail |
+| `\|` | Hide or show the thread beside the body; `l` on a thread brings it back |
+| `<` `>` `=` | Narrow or widen the body beside the thread five percent at a time, or put it back at two fifths |
 
 ## Review
 

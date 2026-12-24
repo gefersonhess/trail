@@ -55,6 +55,8 @@ var discussionMap = join(keymap{
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the body; in a thread, move ten lines"},
 	{keys: []string{"o", "R"}, label: "o R", long: "open the discussion on GitHub; read it again"},
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail; its threads move under the body"},
+	{keys: []string{"|"}, label: "|", long: "hide or show the thread beside the body; l brings it back"},
+	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or reset the body beside the thread"},
 	{keys: []string{"tab", "shift+tab"}, label: "tab", long: "the next box: rail, body, thread"},
 }, moveKeys)
 
