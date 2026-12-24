@@ -177,3 +177,37 @@ func TestChangedNodes_KeepWhereEachNodeWasInTheBase(t *testing.T) {
 		"Gone":    {9, 11, 9, 11},
 	}, ranges, "a changed node has both ranges, an added one only the head's, a deleted one the base's twice")
 }
+
+// A condition is part of a function's id, but gaining, losing or changing one
+// doesn't make it another function.
+func TestChangedNodes_FollowAChangedCondition(t *testing.T) {
+	t.Parallel()
+	under := func(condition string) core.Function {
+		f := core.Function{ID: "set", Short: "set", Start: 3, End: 5, Condition: condition}
+		if condition != "" {
+			f.ID = core.NodeID("set@" + condition)
+		}
+		return f
+	}
+	tests := []struct {
+		name string
+		base []core.Function
+		head []core.Function
+		want []nodeShape
+	}{
+		{name: "gained", base: []core.Function{under("")}, head: []core.Function{under("linux")}, want: []nodeShape{{ID: "set@linux", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
+		{name: "lost", base: []core.Function{under("linux")}, head: []core.Function{under("")}, want: []nodeShape{{ID: "set", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
+		{name: "same condition in a renamed file", base: []core.Function{{ID: "set@old_linux.go", Short: "set", Start: 3, End: 5, Condition: "linux"}}, head: []core.Function{{ID: "set@new_linux.go", Short: "set", Start: 3, End: 5, Condition: "linux"}}, want: []nodeShape{{ID: "set@new_linux.go", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
+		{name: "two in one file are two changes", base: []core.Function{under("unix"), under("windows")}, head: []core.Function{under("unix"), under("windows")}, want: []nodeShape{
+			{ID: "set@unix", Path: "a.go", Start: 3, Status: core.NodeChanged},
+			{ID: "set@windows", Path: "a.go", Start: 3, Status: core.NodeChanged},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			file := core.File{Path: "a.go", OldPath: "a.go", Status: core.FileModified, Hunks: []core.Hunk{hunk(4, 1, 4, 1)}}
+			assert.Equal(t, tt.want, nodeShapes(core.ChangedNodes(file, tt.base, tt.head)))
+		})
+	}
+}

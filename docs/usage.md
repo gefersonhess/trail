@@ -375,7 +375,11 @@ right immediately:
   lines under it, one per line; the cursor moves over a chain as one step.
   Changed types, constants and variables are listed once after the tree,
   under `changed types`, as steps of their own. Changed tests and files on no
-  path sit as folded groups at the bottom of `paths`. Their files are listed
+  path sit as folded groups at the bottom of `paths`. A function only some
+  builds have shows what it needs after its name, such as `set (windows)`. When
+  the build trail reads leaves a changed file out (`//go:build legacy`), nothing
+  can be said about who calls it, and it goes under `not in this build`. The
+  files of each group are listed
   as a tree, folders before files: `●` when every hunk of the file is seen,
   `○` otherwise, and the lines it adds and removes. A review with no paths (a
   change to Markdown only, or a language with no server) opens the group,

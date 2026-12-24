@@ -33,31 +33,44 @@ func (r *review) pathed() map[string]bool {
 	return in
 }
 
-// fileGroups splits the review's files: changed tests, and files with hunks
-// no path reaches.
-func (r *review) fileGroups() (tests, unpathed []string) {
+// fileGroups splits the review's files by the rail's groups: changed tests,
+// files with hunks no path reaches, and files with hunks no path can reach
+// because the build leaves them out.
+func (r *review) fileGroups() map[string][]string {
+	groups := map[string][]string{}
 	if r.opened == nil {
-		return nil, nil
+		return groups
 	}
-	in := r.pathed()
+	in, unbuilt := r.pathed(), map[string]bool{}
+	if r.paths != nil {
+		for _, id := range r.paths.NotInBuild {
+			for _, h := range r.nodes[id].Hunks {
+				unbuilt[h] = true
+			}
+		}
+	}
 	for _, f := range r.opened.Files {
 		if r.sinceOnly && !newSince(f.Since) {
 			continue
 		}
 		if f.Test {
-			tests = append(tests, f.Path)
+			groups["tests"] = append(groups["tests"], f.Path)
 			continue
 		}
-		for _, h := range f.Hunks {
-			if !in[h] {
-				unpathed = append(unpathed, f.Path)
-				break
-			}
+		out := func(h string) bool { return !in[h] }
+		if !slices.ContainsFunc(f.Hunks, out) {
+			continue
 		}
+		group := "unpathed"
+		if slices.ContainsFunc(f.Hunks, func(h string) bool { return out(h) && unbuilt[h] }) {
+			group = "unbuilt"
+		}
+		groups[group] = append(groups[group], f.Path)
 	}
-	sortTree(tests)
-	sortTree(unpathed)
-	return tests, unpathed
+	for _, files := range groups {
+		sortTree(files)
+	}
+	return groups
 }
 
 // pathSince reports whether a path reaches something that changed since the
@@ -79,7 +92,7 @@ func (r *review) hidden() []string {
 }
 
 // resume opens the path last reviewed where it was left, the first path, or
-// the first unpathed or test file when no path exists.
+// the first file on no path when no path exists.
 func (r *review) resume(a *App) tea.Cmd {
 	paths := r.pathList()
 	best := -1
@@ -104,12 +117,11 @@ func (r *review) resume(a *App) tea.Cmd {
 	if best >= 0 {
 		return r.openPath(a, best, -1)
 	}
-	tests, unpathed := r.fileGroups()
-	if len(unpathed) > 0 {
-		return r.openFiles(a, "unpathed", unpathed[0])
-	}
-	if len(tests) > 0 {
-		return r.openFiles(a, "tests", tests[0])
+	groups := r.fileGroups()
+	for _, name := range []string{"unpathed", "unbuilt", "tests"} {
+		if files := groups[name]; len(files) > 0 {
+			return r.openFiles(a, name, files[0])
+		}
 	}
 	return nil
 }

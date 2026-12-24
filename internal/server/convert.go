@@ -72,15 +72,16 @@ func toNodes(nodes []core.Node) []protocol.Node {
 			continue
 		}
 		converted = append(converted, protocol.Node{
-			ID:      string(n.ID),
-			Short:   n.Short,
-			Package: n.Package,
-			Kind:    nodeKind(n.Kind),
-			Status:  status,
-			Path:    n.Path,
-			Lines:   [2]int{int(n.Start), int(n.End)},
-			Hunks:   hunkIDs(n.Hunks),
-			Test:    n.Test,
+			ID:        string(n.ID),
+			Short:     n.Short,
+			Package:   n.Package,
+			Condition: n.Condition,
+			Kind:      nodeKind(n.Kind),
+			Status:    status,
+			Path:      n.Path,
+			Lines:     [2]int{int(n.Start), int(n.End)},
+			Hunks:     hunkIDs(n.Hunks),
+			Test:      n.Test,
 		})
 		if n.BaseStart != 0 {
 			converted[len(converted)-1].BaseLines = &[2]int{int(n.BaseStart), int(n.BaseEnd)}

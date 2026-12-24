@@ -29,7 +29,10 @@ way its body calls them.
    and they still count as reaching what they call. A function calling
    itself is ignored. A call from a test file
    (`opts.IsTest`) doesn't make a caller: it's kept as a test call, and the
-   walk never asks for a test's own callers.
+   walk never asks for a test's own callers. When the finder answers
+   `ErrNotInBuild` for a change, no path has it and `Impact.NotInBuild` lists
+   it. The finder first opens the file in gopls, which then loads the build of
+   the system the file is for, so only a file no such build has is left.
 2. **Entry points.** A walked function nothing calls is an entry point. They're
    ordered by file and line. A change that no entry point reaches is inside a
    cycle of calls, and it becomes an entry point itself.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -54,7 +55,8 @@ func (Language) Server() core.ServerSpec {
 // qualified by its file's module path, src/auth/hash for src/auth/hash.rs and
 // src/auth for src/auth/mod.rs, since a Rust module is a file. Methods are
 // Type.method; one in a trait impl has the trait in its id, so Display's and
-// Debug's fmt for one type stay apart. A function is a test if it has a test
+// Debug's fmt for one type stay apart, and an item under a #[cfg(...)] has that
+// in its id, since a file can declare it once for each. A function is a test if it has a test
 // attribute (#[test], #[tokio::test], #[rstest], #[test_case]), sits in a
 // #[cfg(test)] module or one named tests, or is in a test file.
 func (l Language) Functions(file string, src []byte) ([]core.Function, error) {
@@ -94,10 +96,13 @@ type scope struct {
 	owner   string
 	idOwner string
 	test    bool
+	// cfgs are the conditions on everything in it, each as cfg(...).
+	cfgs []string
 }
 
 func (r *reader) items(list *sitter.Node, in scope) error {
 	testAttribute := false
+	var cfgs []string
 	for i := range list.NamedChildCount() {
 		item := list.NamedChild(i)
 		if item == nil {
@@ -105,14 +110,20 @@ func (r *reader) items(list *sitter.Node, in scope) error {
 		}
 		switch item.Kind() {
 		case "attribute_item":
-			testAttribute = testAttribute || isTestAttribute(r.text(item.NamedChild(0)))
+			attribute := strings.Join(strings.Fields(r.text(item.NamedChild(0))), " ")
+			testAttribute = testAttribute || isTestAttribute(attribute)
+			if isCondition(attribute) {
+				cfgs = append(cfgs, attribute)
+			}
 			continue
 		case "line_comment", "block_comment":
 			continue
 		}
 		test := in.test || testAttribute
-		testAttribute = false
-		if err := r.item(item, in, test); err != nil {
+		at := in
+		at.cfgs = slices.Concat(in.cfgs, cfgs)
+		testAttribute, cfgs = false, nil
+		if err := r.item(item, at, test); err != nil {
 			return err
 		}
 	}
@@ -142,7 +153,7 @@ func (r *reader) item(item *sitter.Node, in scope, test bool) error {
 			return nil
 		}
 		trait := r.text(name)
-		return r.body(item, scope{modules: in.modules, owner: trait, idOwner: trait, test: test})
+		return r.body(item, scope{modules: in.modules, owner: trait, idOwner: trait, test: test, cfgs: in.cfgs})
 	case "impl_item":
 		typ := baseType(item.ChildByFieldName("type"))
 		if typ == nil {
@@ -153,13 +164,13 @@ func (r *reader) item(item *sitter.Node, in scope, test bool) error {
 		if trait := item.ChildByFieldName("trait"); trait != nil {
 			idOwner = owner + "<" + strings.Join(strings.Fields(r.text(trait)), "") + ">"
 		}
-		return r.body(item, scope{modules: in.modules, owner: owner, idOwner: idOwner, test: test})
+		return r.body(item, scope{modules: in.modules, owner: owner, idOwner: idOwner, test: test, cfgs: in.cfgs})
 	case "mod_item":
 		if name == nil {
 			return nil
 		}
 		module := r.text(name)
-		inner := scope{modules: append(in.modules[:len(in.modules):len(in.modules)], module), test: test || module == "tests"}
+		inner := scope{modules: append(in.modules[:len(in.modules):len(in.modules)], module), test: test || module == "tests", cfgs: in.cfgs}
 		return r.body(item, inner)
 	}
 	return nil
@@ -185,6 +196,11 @@ func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test boo
 	if prefix != "" {
 		short, idShort = prefix+"."+short, prefix+"."+idShort
 	}
+	needs := make([]string, len(in.cfgs))
+	for i, cfg := range in.cfgs {
+		idShort += "@" + cfg
+		needs[i] = strings.TrimSuffix(strings.TrimPrefix(cfg, "cfg("), ")")
+	}
 	start, startOK := line(item.StartPosition().Row)
 	end, endOK := line(item.EndPosition().Row)
 	nameAt, nameOK := position(name.StartPosition())
@@ -192,14 +208,15 @@ func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test boo
 		return errParse
 	}
 	r.out = append(r.out, core.Function{
-		ID:      core.NodeID(id + ":" + r.qualifier + "." + idShort),
-		Short:   short,
-		Package: r.pkg,
-		Kind:    kind,
-		Start:   start,
-		End:     end,
-		NameAt:  nameAt,
-		Test:    test,
+		ID:        core.NodeID(id + ":" + r.qualifier + "." + idShort),
+		Short:     short,
+		Package:   r.pkg,
+		Kind:      kind,
+		Start:     start,
+		End:       end,
+		NameAt:    nameAt,
+		Condition: strings.Join(needs, " && "),
+		Test:      test,
 	})
 	return nil
 }
@@ -227,17 +244,29 @@ func baseType(n *sitter.Node) *sitter.Node {
 	return nil
 }
 
+func words(arguments string) []string {
+	return strings.FieldsFunc(arguments, func(r rune) bool {
+		return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+// isCondition reports whether an attribute is a cfg about more than being
+// under test, which every build is or isn't.
+func isCondition(attribute string) bool {
+	arguments, ok := strings.CutPrefix(attribute, "cfg(")
+	return ok && slices.ContainsFunc(words(arguments), func(w string) bool {
+		return !slices.Contains([]string{"test", "not", "all", "any"}, w)
+	})
+}
+
 // isTestAttribute is true for test, tokio::test, rstest, test_case(..) and
 // cfg(test), given an attribute's text inside #[...]; cfg(not(test)) is not.
 func isTestAttribute(attribute string) bool {
 	name, arguments, _ := strings.Cut(attribute, "(")
 	name = strings.TrimSpace(name)
 	if name == "cfg" {
-		words := strings.FieldsFunc(arguments, func(r rune) bool {
-			return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
-		})
 		hasTest, hasNot := false, false
-		for _, w := range words {
+		for _, w := range words(arguments) {
 			hasTest = hasTest || w == "test"
 			hasNot = hasNot || w == "not"
 		}

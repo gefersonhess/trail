@@ -196,6 +196,9 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	mark, markStyle := "◇", faded
 	nameStyle := faded
 	label := n.Short
+	if n.Condition != "" {
+		label += " (" + n.Condition + ")"
+	}
 	showSince := false
 	finding := c.kind == callRowNode && hasFinding(n, r.openFindings())
 	if finding {
