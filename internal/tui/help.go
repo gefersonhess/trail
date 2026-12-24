@@ -3,8 +3,6 @@ package tui
 import (
 	"strings"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -14,7 +12,7 @@ import (
 // typed or kept.
 type help struct {
 	top    int
-	filter *textinput.Model
+	filter *textBox
 	text   string
 }
 
@@ -69,7 +67,7 @@ func (a *App) helpSections() (string, []helpSection) {
 			break
 		}
 	}
-	return focused, append(all, helpSection{"everywhere", globalKeys})
+	return focused, append(all, helpSection{"everywhere", globalKeys}, helpSection{"typing", typingKeys})
 }
 
 // helpRows are the overlay's rows, w cells wide, with the filter applied.
@@ -121,12 +119,12 @@ func (a *App) helpOverlay(lines []string, height int) []string {
 	room := max(min(height-4, 30), 3)
 	rows := a.helpRows(w - 4)
 	if a.help.filter != nil {
-		rows = append([]string{a.help.filter.View()}, rows...)
+		rows = append([]string{"/" + a.help.filter.line(a.styles, w-5)}, rows...)
 	}
 	a.help.top = min(a.help.top, max(len(rows)-room, 0))
 	keys := helpKeys
 	if a.help.filter != nil {
-		keys = [][2]string{{"⏎", "keep"}, {"esc", "clear"}}
+		keys = append([][2]string{{"⏎", "keep"}}, a.help.filter.keys("clear")...)
 	}
 	b := a.render(box{title: title, tone: toneContext, rows: slicePreview(rows, a.help.top, room), keys: keys}, w, boxFocused)
 	return place(lines, b, w, height, a.width)
@@ -155,15 +153,16 @@ func place(lines, box []string, w, height, width int) []string {
 func (a *App) helpKey(msg tea.KeyMsg) {
 	h := a.help
 	if h.filter != nil {
-		switch msg.String() {
-		case "esc":
-			h.filter, h.text = nil, ""
-		case "enter":
+		if msg.String() == "enter" {
 			h.text, h.filter = h.filter.Value(), nil
-		default:
-			in, _ := h.filter.Update(msg)
-			h.filter = &in
+			return
+		}
+		switch h.filter.key(a, msg) {
+		case textClosed:
+			h.filter, h.text = nil, ""
+		case textUsed:
 			h.top = 0
+		case textLeft:
 		}
 		return
 	}
@@ -179,11 +178,6 @@ func (a *App) helpKey(msg tea.KeyMsg) {
 	case "ctrl+u":
 		h.top = max(h.top-10, 0)
 	case "/":
-		in := textinput.New()
-		in.Prompt = "/"
-		in.SetValue(h.text)
-		in.Cursor.SetMode(cursor.CursorStatic)
-		in.Focus()
-		h.filter = &in
+		h.filter = newTextLine(h.text)
 	}
 }

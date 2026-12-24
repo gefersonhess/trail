@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -374,6 +372,7 @@ func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
 	}
 	r.openCompose(commentTitle(c), c, -1, f.Text)
+	r.popup.text.Edit()
 	return a.save()
 }
 
@@ -512,15 +511,10 @@ func (r *review) openAsk(a *App) tea.Cmd {
 		return nil
 	}
 	ctx := r.currentAskContext(a)
-	in := textinput.New()
-	in.Prompt = "> "
-	in.Placeholder = "ask about this change"
-	in.Focus()
-	in.Cursor.SetMode(cursor.CursorStatic)
 	r.popup = &popup{
 		kind:      popupAsk,
 		title:     "ask ai",
-		input:     in,
+		text:      newAskLine(),
 		askCtx:    ctx,
 		askScoped: ctx.extra != "",
 		follow:    true,
@@ -531,9 +525,6 @@ func (r *review) openAsk(a *App) tea.Cmd {
 func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	p := r.popup
 	switch msg.String() {
-	case "esc":
-		r.popup = nil
-		return nil
 	case "tab":
 		if p.askCtx.extra != "" {
 			p.askScoped = !p.askScoped
@@ -556,7 +547,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		p.top += 8
 		return nil
 	case "enter":
-		q := strings.TrimSpace(p.input.Value())
+		q := strings.TrimSpace(p.text.Value())
 		if q == "" {
 			return nil
 		}
@@ -568,14 +559,31 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		if p.askScoped {
 			ctx = p.askCtx
 		}
-		p.input.SetValue("")
+		p.text = newAskLine()
 		p.follow = true
 		return r.ask(a, ctx, q)
-	default:
-		var cmd tea.Cmd
-		p.input, cmd = p.input.Update(msg)
-		return cmd
 	}
+	switch p.text.key(a, msg) {
+	case textClosed:
+		r.popup = nil
+	case textLeft:
+		switch msg.String() {
+		case "j":
+			p.follow = false
+			p.top++
+		case "k":
+			p.follow = false
+			p.top = max(p.top-1, 0)
+		}
+	case textUsed:
+	}
+	return nil
+}
+
+func newAskLine() *textBox {
+	t := newTextLine("")
+	t.Placeholder = "ask about this change"
+	return t
 }
 
 func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]string) {
@@ -647,11 +655,11 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 	}
 	ctxLine := s.muted.Render("ctx  ") + s.accentBold.Render(clip(ctxLabel, max(innerW-6, 16)))
 
-	p.input.Width = max(innerW-4, 16)
 	body := []string{ctxLine, s.border.Render(strings.Repeat("─", innerW))}
 	body = append(body, history...)
-	body = append(body, s.border.Render(strings.Repeat("─", innerW)), p.input.View(), "")
-	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}, {"esc", "close"}}
+	body = append(body, s.border.Render(strings.Repeat("─", innerW)), s.body.Render("> ")+p.text.line(s, innerW-2), "")
+	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}}
+	keys = append(keys, p.text.keys("close")...)
 	if p.askCtx.extra != "" {
 		keys = slices.Insert(keys, 1, [2]string{"tab", "context"})
 	}
