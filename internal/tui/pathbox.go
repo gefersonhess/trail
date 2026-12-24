@@ -260,6 +260,9 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		if c.ReplyTo != "" {
 			title = fmt.Sprintf("● your reply · line %d · not sent", line)
 		}
+		if r.adrift[c.ID] {
+			title += " · its line changed"
+		}
 		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}

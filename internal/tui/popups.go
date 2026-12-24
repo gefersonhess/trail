@@ -294,8 +294,13 @@ func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.C
 	first, last := lines[from], lines[min(to, len(lines)-1)]
 	side, line := sideOf(last)
 	_, start := sideOf(first)
+	anchor := last.text
+	if doc := r.diffs[r.pv.current().file]; doc != nil {
+		// A rendered Markdown row has no text of its own.
+		anchor = at(doc.side(side), line)
+	}
 	c := store.Comment{
-		ID: newCommentID(), Path: r.pv.current().file, Side: side, Line: start, Anchor: strings.TrimSpace(last.text),
+		ID: newCommentID(), Path: r.pv.current().file, Side: side, Line: start, Anchor: strings.TrimSpace(anchor),
 		Kind: kind, Created: time.Now(),
 	}
 	if line != start {

@@ -343,6 +343,10 @@ func (r *review) submit(a *App) tea.Cmd {
 	if r.sending {
 		return nil
 	}
+	if r.placing(r.selected()) {
+		a.notice = "still finding your comments' lines: try again in a moment"
+		return nil
+	}
 	r.sending = true
 	ref, head := *r.target.Pull, r.opened.Commits.Head
 	event := map[store.Verdict]forge.Event{
@@ -354,6 +358,11 @@ func (r *review) submit(a *App) tea.Cmd {
 	for _, c := range r.selected() {
 		if c.ReplyTo != "" {
 			replies = append(replies, c)
+			continue
+		}
+		if r.adrift[c.ID] {
+			// GitHub would put it on whatever is on that line now.
+			review.Body = strings.TrimSpace(review.Body + fmt.Sprintf("\n\n`%s:%d` %s", c.Path, max(c.Line, c.EndLine), commentBody(c)))
 			continue
 		}
 		review.Comments = append(review.Comments, newComment(c))
@@ -472,7 +481,11 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		if c.ReplyTo != "" {
 			what = "reply"
 		}
-		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), firstLine(c.Body)})
+		text := firstLine(c.Body)
+		if r.adrift[c.ID] {
+			text = "its line changed · " + text
+		}
+		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), text})
 	}
 	widths := columns(cells, inner-2, 3, 2)
 	cursorRow := 0
