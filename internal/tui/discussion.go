@@ -681,6 +681,7 @@ func (r *review) discussionRail(a *App, w, height int, state boxState) []string 
 	cursorRow := 0
 	group := ""
 	for i, it := range items {
+		first := len(rows)
 		isCur := i == r.dv.cursor
 		style := s.body
 		if isCur {
@@ -712,17 +713,20 @@ func (r *review) discussionRail(a *App, w, height int, state boxState) []string 
 			if isCur {
 				cursorRow = len(rows)
 			}
+			first = len(rows)
 			rows = append(rows, r.threadRow(a, t, isCur, inner))
 		case discSend:
 			if isCur {
 				cursorRow = len(rows)
 			}
 			rows = append(rows, "", s.accentBold.Render("review"), style.Render(sideRow(isCur, "", "send", count(len(r.unsent()), "draft"), inner)))
+			first = len(rows) - 1
 		case discUnset:
 		}
+		a.mark(target{pane: onDiscussion, row: i}, rows[first:])
 	}
 	room := max(height-2, 1)
-	rows = scrollTo(rows, cursorRow, room)
+	rows = a.scrollList(onDiscussion, rows, cursorRow, room)
 	for len(rows) < room {
 		rows = append(rows, "")
 	}
@@ -730,7 +734,9 @@ func (r *review) discussionRail(a *App, w, height int, state boxState) []string 
 	if r.focusOf() != discFocusRail {
 		keys = nil
 	}
-	return a.render(box{title: "discussion", tag: r.disc.Category, tone: toneContext, rows: rows, keys: keys}, w, state)
+	out := a.render(box{title: "discussion", tag: r.disc.Category, tone: toneContext, rows: rows, keys: keys}, w, state)
+	a.mark(target{pane: onDiscussion, row: -1}, out)
+	return out
 }
 
 // threadRow is a thread in the rail: a mark, its first author and line, and
@@ -823,9 +829,13 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 				mark = s.accentBold.Render("▸ ")
 			}
 			rows = append(rows, mark+row)
+			a.mark(target{pane: onBody, row: i}, rows[i:])
 		}
 	} else {
 		rows = r.bodyRows(a, inner)
+		for i := range rows {
+			a.mark(target{pane: onBody, row: i}, rows[i:i+1])
+		}
 	}
 	if withThreads {
 		rows = append(rows, "", sectionHeader(s, "●", "threads", fmt.Sprint(len(d.Threads)), inner))
@@ -838,6 +848,7 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 				cursorRow = len(rows)
 			}
 			rows = append(rows, r.threadRow(a, d.Threads[it.thread], i == r.dv.cursor, inner))
+			a.mark(target{pane: onDiscussion, row: i}, rows[len(rows)-1:])
 		}
 		if !focused && cursorRow >= room {
 			r.dv.bodyTop = max(r.dv.bodyTop, cursorRow-room+1)
@@ -857,7 +868,9 @@ func (r *review) discussionBody(a *App, w, height int, state boxState, withThrea
 		from, to := c.selected()
 		tag = count(to-from+1, "line") + " selected · y copies · c quotes"
 	}
-	return a.render(box{title: d.Title, tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	out := a.render(box{title: d.Title, tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	a.mark(target{pane: onBody, row: -1}, out)
+	return out
 }
 
 func (r *review) discussionThread(a *App, t forge.Thread, w, height int, state boxState) []string {
@@ -877,7 +890,9 @@ func (r *review) discussionThread(a *App, t forge.Thread, w, height int, state b
 	if len(t.Comments) > 0 {
 		title = t.Comments[0].Author + " · " + title
 	}
-	return a.render(box{title: title, tag: tag, tone: threadTone(t), rows: r.talk(a, t, max(w-4, 16), room), keys: keys}, w, state)
+	out := a.render(box{title: title, tag: tag, tone: threadTone(t), rows: r.talk(a, t, max(w-4, 16), room), keys: keys}, w, state)
+	a.mark(target{pane: onTalk, row: -1}, out)
+	return out
 }
 
 // fresh reports whether c was new to the reviewer when the discussion

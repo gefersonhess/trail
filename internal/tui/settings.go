@@ -678,17 +678,19 @@ func (a *App) settingsLines(height int) []string {
 		default:
 			side = append(side, s.body.Render(text))
 		}
+		a.mark(target{pane: "categories", row: i}, side[len(side)-1:])
 	}
 	for len(side) < boxH-2 {
 		side = append(side, "")
 	}
 	sideBox := a.render(box{title: "settings", tone: toneContext, rows: side, keys: settingsPanes[1].keys,
 		hint: [][2]string{{"[ ]", "category"}}}, sideW, state("categories"))
+	a.mark(target{pane: "categories", row: -1}, sideBox)
 
 	rows := a.settingRows()
 	at := a.rowCursor()
 	lines, cursorLine := a.settingsTable(rows, at, focus.name == "settings", mainW-4)
-	lines = scrollTo(lines, cursorLine, boxH-2)
+	lines = a.scrollList("settings", lines, cursorLine, boxH-2)
 	for len(lines) < boxH-2 {
 		lines = append(lines, "")
 	}
@@ -697,6 +699,7 @@ func (a *App) settingsLines(height int) []string {
 		tag += " · " + a.hostStatus(cfg.Hosts[cat.host].Name)
 	}
 	mainBox := a.render(box{title: cat.name(cfg), tag: tag, tone: toneStructure, rows: lines, keys: a.settingsBoxKeys(rows, at)}, mainW, state("settings"))
+	a.mark(target{pane: "settings", row: -1}, mainBox)
 
 	var out []string
 	switch {
@@ -755,6 +758,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			valueStyle = style
 		}
 		lines = append(lines, a.fillTo(style.Render(mark+text)+valueStyle.Render(value), style, w))
+		a.mark(target{pane: "settings", row: i}, lines[len(lines)-1:])
 	}
 	heading := false
 	for i, row := range rows {

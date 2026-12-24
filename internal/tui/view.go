@@ -192,9 +192,10 @@ func (s styles) markdown(src string, w int) []string {
 
 func (a *App) View() string {
 	height := max(a.height-2, 0)
-	lines := a.screenLines(height)
+	a.pointer.marks = a.pointer.marks[:0]
+	lines := a.scan(a.screenLines(height))
 	if a.screen == screenReview && a.review != nil && a.review.popup != nil {
-		lines = overlay(lines, a.review.popupView(a, a.width, height), height)
+		lines = a.scan(overlay(lines, a.review.popupView(a, a.width, height), height))
 	}
 	if a.screen == screenInbox && a.inboxSearch != nil {
 		r := &review{popup: a.inboxSearch}
@@ -209,7 +210,8 @@ func (a *App) View() string {
 	filled := a.help == nil && a.screen == screenReview && a.review != nil &&
 		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
-	b.WriteString(a.header())
+	header, _ := a.pointer.unmark(a.header())
+	b.WriteString(header)
 	for i := range height {
 		b.WriteString("\n")
 		if i < len(lines) {
@@ -265,8 +267,11 @@ func (a *App) header() string {
 			name = fmt.Sprintf("%d", i+1)
 		}
 		parts = append(parts, style.Render(" "+name+" "))
+		a.mark(target{pane: onScreenTab, row: i}, parts[len(parts)-1:])
 	}
-	left := strings.Join(parts, "")
+	end := []string{""}
+	a.mark(target{row: -1}, end)
+	left := strings.Join(append(parts, end...), "")
 	badge := ""
 	if a.screen == screenReview && a.review != nil {
 		badge = a.review.aiStatus(a)
@@ -419,6 +424,7 @@ func (a *App) mainPane() (x, w int) {
 // noticeBanner puts the notice in the first rows inside the main pane,
 // where the reviewer is looking, and moves the pane's rows down under it.
 func (a *App) noticeBanner(lines []string) []string {
+	a.pointer.banner = 0
 	if a.notice == "" || len(lines) < 3 {
 		return lines
 	}
@@ -435,6 +441,7 @@ func (a *App) noticeBanner(lines []string) []string {
 	text = a.callout(text[0], text[1:min(len(text), 2)], inner)
 	text = append(text, s.bodyAnsi.render(strings.Repeat(" ", inner)))
 	text = text[:min(len(text), len(lines)-2)]
+	a.pointer.banner = len(text)
 	pane := func(l string) string { return ansi.Cut(l, x+2, x+w-2) }
 	out := slices.Clone(lines)
 	last := len(lines) - 2

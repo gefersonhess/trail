@@ -237,7 +237,7 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 		}
 	})
 
-	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}
+	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
 	if g := graphics(ctx, opts.Config); g != nil {
 		opts.Graphics = g
 		progOpts = append(progOpts, tea.WithOutput(g))

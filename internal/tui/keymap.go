@@ -58,6 +58,7 @@ var globalKeys = keymap{
 	{keys: backKeys, label: "esc  -  q", long: "back one level; at the top of a screen, q quits"},
 	{keys: []string{"?"}, label: "?", short: "keys", long: "show or hide these keys"},
 	{keys: []string{"ctrl+c"}, label: "ctrl+c", long: "quit from anywhere"},
+	{label: "mouse", long: "click selects, double click opens, drag selects lines, the wheel scrolls"},
 }
 
 // typingKeys are what the text boxes answer. The boxes read their keys

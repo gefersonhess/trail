@@ -173,6 +173,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 		return nil, false
 	}
 	from, to := pv.selection()
+	pv.drawnW = w
 	if r.rendered(a) {
 		pv.mdWidth = w - mdGutter
 	}
@@ -193,6 +194,8 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 		inline := r.inlineBoxes(a, st.file, dl[i], w, i == pv.cursor, lineFocused)
 		entry := make([]string, 0, 1+len(inline))
 		entry = append(entry, line)
+		a.mark(target{pane: "diff", row: i}, entry)
+		a.mark(target{pane: "diff", row: i, inline: true}, inline)
 		entry = append(entry, inline...)
 		entries = append(entries, entry)
 		total += len(entry)
