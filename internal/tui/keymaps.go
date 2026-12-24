@@ -36,6 +36,15 @@ var settingsMap = join(keymap{
 	{keys: []string{"N"}, label: "N", long: "on a repository: what notifies you"},
 }, moveKeys)
 
+// messagesMap is the messages box's keys (ADR 0029).
+var messagesMap = keymap{
+	{keys: []string{"j", "k", "down", "up"}, label: "j k", short: "pick", long: "move"},
+	{keys: []string{"gg", "G"}, label: "gg G", long: "the newest and the oldest"},
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll a long message"},
+	{keys: []string{"y"}, label: "y", short: "copy", long: "copy the message"},
+	{keys: []string{"esc", "q", "-", "gm"}, label: "esc", short: "close", long: "close the box"},
+}
+
 // widthKeys hide the rail and size the sidebar, in every pane of the review.
 var widthKeys = keymap{
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail"},

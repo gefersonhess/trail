@@ -67,7 +67,7 @@ func (r *review) aiBlocked(a *App) string {
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("run the AI", why)
 		return nil
 	}
 	if r.aiRun != aiIdle {
@@ -104,11 +104,11 @@ type askContext struct {
 
 func (r *review) ask(a *App, ctx askContext, question string) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("ask the AI", why)
 		return nil
 	}
 	if r.aiRun != aiIdle {
-		a.notice = "wait for the current AI run to finish"
+		a.warn("wait for the current AI run to finish")
 		return nil
 	}
 	r.aiRun = aiAsking
@@ -145,9 +145,8 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case aiMsg:
 		if msg.err != nil {
-			a.logErr("ai.review", msg.err)
 			r.aiErr = errorText(msg.err)
-			a.notice = r.aiErr
+			a.fail("finish the AI review", msg.err)
 			return nil
 		}
 		r.aiErr = ""
@@ -159,9 +158,8 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 		return tea.Batch(a.save(), r.syncPreview(a))
 	case askedMsg:
 		if msg.err != nil {
-			a.logErr("ai.ask", msg.err)
 			r.aiErr = errorText(msg.err)
-			a.notice = r.aiErr
+			a.fail("get the AI's answer", msg.err)
 			return nil
 		}
 		r.aiErr = ""
@@ -404,7 +402,7 @@ func (r *review) markFinding(f store.Finding, st store.FindingState) {
 // undoFinding reverses the last keep or dismiss action on an AI finding.
 func (r *review) undoFinding(a *App) tea.Cmd {
 	if len(r.ai.undo) == 0 {
-		a.notice = "nothing to undo"
+		a.warn("nothing to undo")
 		return nil
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
@@ -424,7 +422,7 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 			break
 		}
 	}
-	a.notice = "undid triage on " + last.where
+	a.done("undid triage on " + last.where)
 	return tea.Batch(a.save(), r.syncPreview(a))
 }
 
@@ -507,7 +505,7 @@ func (r *review) currentAskContext(a *App) askContext {
 
 func (r *review) openAsk(a *App) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("ask the AI", why)
 		return nil
 	}
 	ctx := r.currentAskContext(a)
@@ -552,7 +550,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			return nil
 		}
 		if r.aiRun != aiIdle {
-			a.notice = "wait for the current AI run to finish"
+			a.warn("wait for the current AI run to finish")
 			return nil
 		}
 		ctx := askContext{label: "whole change"}
@@ -628,7 +626,7 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 		if len(history) > 0 {
 			history = append(history, "")
 		}
-		history = append(history, wrapIn(s.danger, "error: "+r.aiErr, innerW)...)
+		history = append(history, wrapIn(s.danger, "✗ "+r.aiErr, innerW)...)
 	}
 	if len(history) == 0 {
 		history = []string{
@@ -689,7 +687,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		lines = append(lines, s.muted.Render(r.aiStatus(a)))
 	}
 	if r.aiErr != "" {
-		lines = append(lines, wrapIn(s.danger, "error: "+r.aiErr, w)...)
+		lines = append(lines, wrapIn(s.danger, "✗ "+r.aiErr, w)...)
 	}
 	if ai == nil {
 		if r.aiRun != aiIdle {

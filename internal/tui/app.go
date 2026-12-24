@@ -7,7 +7,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -98,9 +97,15 @@ type App struct {
 	screen        screen
 	width, height int
 	// help is the keys overlay while it is open.
-	help   *help
-	notice string
-	keys   keyseq
+	help *help
+	// notice is the last thing said, until the next key, and errors are the
+	// ones the corner shows until the reviewer hides them. log keeps the
+	// errors and warnings, for the messages box.
+	notice   message
+	errors   []message
+	log      []message
+	messages *messages
+	keys     keyseq
 
 	review      *review
 	inbox       inbox
@@ -152,8 +157,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			defer a.wg.Done()
 			msg, err := guard.Call(func() (tea.Msg, error) { return work(ctx), nil })
 			if err != nil {
-				a.logErr("app.crashed", err)
-				return failedMsg{err: err}
+				return failedMsg{what: "finish that: trail crashed", err: err}
 			}
 			return msg
 		}
@@ -182,13 +186,18 @@ func (a *App) request(ctx context.Context, method string, params, out any) error
 }
 
 type (
-	readyMsg   struct{}
-	failedMsg  struct{ err error }
+	readyMsg struct{}
+	// failedMsg shows an error; what is as in fail.
+	failedMsg struct {
+		what string
+		err  error
+	}
 	noteMsg    notification
 	stoppedMsg struct{}
-	// noticeMsg shows a banner atop the pane the reviewer reads, until the
-	// next key.
-	noticeMsg string
+	// noticeMsg says what was done, and warningMsg that a key had nothing to
+	// do.
+	noticeMsg  string
+	warningMsg string
 )
 
 func (a *App) Init() tea.Cmd {
@@ -201,7 +210,7 @@ func (a *App) start(ctx context.Context) tea.Msg {
 		Client:          protocol.Peer{Name: "trail", Version: a.opts.Version},
 	}, nil)
 	if err != nil {
-		return failedMsg{err: fmt.Errorf("starting the server session: %w", err)}
+		return failedMsg{what: "start the server session", err: err}
 	}
 	return readyMsg{}
 }
@@ -233,13 +242,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case failedMsg:
-		a.notice = errorText(msg.err)
+		a.fail(msg.what, msg.err)
 		if a.review != nil && a.review.opened == nil {
 			a.review.err = msg.err
 		}
 		return a, nil
 	case noticeMsg:
-		a.notice = string(msg)
+		a.done(string(msg))
+		return a, nil
+	case warningMsg:
+		a.warn(string(msg))
 		return a, nil
 	case noteMsg:
 		cmd, sizing := a.sizeNote(notification(msg))
@@ -251,7 +263,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case pollsMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("read the last polls", msg.err)
 			return a, nil
 		}
 		a.settings.polls = map[string]store.Poll{}
@@ -277,14 +289,26 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
-	a.notice = ""
+	a.notice = message{}
 	a.pointer.held = ""
+	if a.messages != nil {
+		return a.messagesKey(msg)
+	}
+	if k == "esc" && len(a.errors) > 0 && a.textBox() == nil {
+		a.errors = nil
+		return nil
+	}
 	if a.help != nil {
 		a.helpKey(msg)
 		return nil
 	}
 	held := a.gHeld
 	a.gHeld = k == "g" && a.keys.pending() == ""
+	if held && k == "m" && !a.typing() {
+		a.keys.reset()
+		a.openMessages()
+		return nil
+	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
 		if k == "t" {
@@ -380,6 +404,8 @@ func (a *App) typing() bool {
 // textBox is the box being typed in on screen, or nil.
 func (a *App) textBox() *textBox {
 	switch {
+	case a.messages != nil:
+		return nil
 	case a.help != nil:
 		return a.help.filter
 	case a.screen == screenInbox && a.inboxSearch != nil:
@@ -422,14 +448,4 @@ func decode(n notification, out any) error {
 		return fmt.Errorf("decoding %s: %w", n.method, err)
 	}
 	return nil
-}
-
-// errorText is what the reviewer reads for err: the server's own message for
-// an error answer, the whole chain otherwise.
-func errorText(err error) string {
-	var answer protocol.ErrorObject
-	if errors.As(err, &answer) {
-		return answer.Message
-	}
-	return err.Error()
 }

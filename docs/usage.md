@@ -27,6 +27,7 @@ key can mean different things in different boxes
 | `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` | The box to the left, below, above, to the right |
 | `alt+1` `alt+2` `alt+3` | Inbox, review, settings |
 | `gt` `gT` | Next and previous screen |
+| `gm` | The errors and warnings so far, to read and copy |
 | `?` | The keys of the screen you're on, over it: the focused box's first, then the screen's other boxes, then these. `j` `k` scroll, `/` filters |
 
 While a text box has the keys, it answers Vim's (see [Typing](#typing)).
@@ -34,6 +35,27 @@ While a text box has the keys, it answers Vim's (see [Typing](#typing)).
 `K`. Every popup is a box with its keys in its bottom edge. `alt+N` needs a terminal that sends Option as Meta (on macOS:
 iTerm2's "Esc+", Terminal's "Use Option as Meta key", or Ghostty's
 `macos-option-as-alt`); `gt` `gT` work everywhere.
+
+### Errors and warnings
+
+What the app has to tell you shows in the top right corner, over whatever
+screen you're on, and never takes your keys:
+
+- A red `✗` is an error: what couldn't be done, and why. It stays until you
+  hide it with `esc`, or `esc` goes to the text if you're typing.
+- A yellow `⚠` is a warning: a key had nothing to do there, such as
+  `no call on this line`. The next key clears it.
+- A green `✓` says what was done, such as `posted`. The next key clears it.
+
+`gm`, or a click on an error, opens the messages box: the errors and warnings
+since the app started, the newest first. `j` `k` or a click pick one, which
+shows all of its text, `ctrl+d` `ctrl+u` scroll a long one, `y` copies it and
+`esc` closes the box. The same message is listed once, with its last time.
+
+A pane that has nothing to show because of an error keeps the reason too, after
+a red `✗`, and so does an image that can't be drawn. A host whose polls keep
+failing says so once, and stays marked in the inbox until a poll works. The
+same goes for a review that can't be saved. Errors also go to `trail.log`.
 
 ### Mouse
 
@@ -391,7 +413,7 @@ or `l` focuses the diff so scrolling marks visible hunks seen.
 When scrolling marks the last change of a path seen, a notice says so
 (`✓ path 1 reviewed: Total · → path 2`) and the next path with changes left
 opens, after the current one and then from the top. Once none is left, the
-notice ends with `✓ all paths reviewed · S to send` and the diff stays where
+notice ends with `all paths reviewed · S to send` and the diff stays where
 it is. A review with a single path neither shows the notice nor moves.
 
 The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).

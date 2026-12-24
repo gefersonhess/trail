@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -112,14 +113,31 @@ func (a *App) updateInbox(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 	case inboxDataMsg:
 		if msg.err != nil {
+			if in.err == nil {
+				a.fail("read the inbox", msg.err)
+			}
 			in.err = msg.err
 			return nil, true
 		}
+		a.failedPolls(msg.polls)
 		in.pulls, in.polls, in.loaded, in.err = msg.pulls, msg.polls, true, nil
 		in.cursor = max(0, min(in.cursor, len(a.sectionPulls())-1))
 		return nil, true
 	}
 	return nil, false
+}
+
+// failedPolls shows the hosts whose polls started to fail. One that keeps
+// failing stays marked in the sidebar without interrupting at every poll.
+func (a *App) failedPolls(polls []store.Poll) {
+	for _, p := range polls {
+		failing := slices.ContainsFunc(a.inbox.polls, func(was store.Poll) bool {
+			return was.Host == p.Host && was.Error != ""
+		})
+		if p.Error != "" && !failing {
+			a.fail("poll "+p.Host, errors.New(p.Error))
+		}
+	}
 }
 
 // sectionOf is where a pull request shows: done ones under done.
@@ -222,7 +240,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 			p := pulls[in.cursor]
 			return a.do(func(ctx context.Context) tea.Msg {
 				if err := a.opts.Store.MarkDone(ctx, p.Host, p.Repo, p.Number, !p.Done); err != nil {
-					return failedMsg{err: err}
+					return failedMsg{what: fmt.Sprintf("mark #%d done", p.Number), err: err}
 				}
 				return tickMsg{}
 			}), true
@@ -232,7 +250,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 			p := pulls[in.cursor]
 			return a.do(func(ctx context.Context) tea.Msg {
 				if err := a.opts.Store.Mute(ctx, p.Host, p.Repo, p.Number, !p.Muted); err != nil {
-					return failedMsg{err: err}
+					return failedMsg{what: fmt.Sprintf("mute #%d", p.Number), err: err}
 				}
 				return noticeMsg(map[bool]string{true: "muted", false: "unmuted"}[!p.Muted])
 			}), true
@@ -250,7 +268,7 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 		return tea.Batch(a.startReview(Review{Discussion: &DiscussionRef{Host: p.Host, Repo: p.Repo, Number: p.Number}}),
 			a.do(func(ctx context.Context) tea.Msg {
 				if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.Latest); err != nil {
-					return failedMsg{err: err}
+					return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
 				}
 				return nil
 			}))
@@ -260,7 +278,7 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 	}
 	dir := a.opts.ClonePath(p.Host, p.Repo)
 	if _, err := os.Stat(dir); err != nil {
-		a.notice = "no clone of " + p.Repo + " yet: trail watch makes it on its next poll"
+		a.refuse(fmt.Sprintf("open #%d", p.Number), noClone(p.Repo))
 		return nil
 	}
 	target := Review{
@@ -269,7 +287,7 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {
 		if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.HeadSHA); err != nil {
-			return failedMsg{err: err}
+			return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
 		}
 		return nil
 	}))
@@ -369,7 +387,7 @@ func (a *App) inboxLines(height int) []string {
 	pulls := a.sectionPulls()
 	switch {
 	case in.err != nil:
-		rows = append(rows, s.danger.Render(errorText(in.err)))
+		rows = append(rows, s.failed(errorText(in.err)))
 	case !in.loaded:
 		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
@@ -616,7 +634,7 @@ func (a *App) repoRows(w int) []string {
 				rows = append(rows, "", dot.Render("● ")+s.title.Render(sideRow(false, "", c.host, n, w)[2:]))
 			}
 			if e := errs[c.host]; e != "" {
-				rows = append(rows, s.danger.Render("  "+clip(e, w-2)))
+				rows = append(rows, s.failed(clip(e, w-2)))
 			}
 		case c.repo == "":
 			arrow := "▾ "
@@ -850,7 +868,7 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 func openURL(a *App, url string) tea.Cmd {
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
-			return noticeMsg("not a web page: " + url)
+			return failedMsg{what: "open the link", err: errors.New("not a web page: " + url)}
 		}
 		name := "xdg-open"
 		if runtime.GOOS == "darwin" {
@@ -858,7 +876,7 @@ func openURL(a *App, url string) tea.Cmd {
 		}
 		//nolint:gosec // G204: the program is xdg-open or open, with one argument checked above to be a web address; no shell runs.
 		if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
-			return noticeMsg("opening " + url + ": " + err.Error())
+			return failedMsg{what: "open " + url, err: err}
 		}
 		return nil
 	})

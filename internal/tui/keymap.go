@@ -53,6 +53,7 @@ func (m keymap) edge() [][2]string {
 var globalKeys = keymap{
 	{keys: []string{"alt+1", "alt+2", "alt+3"}, label: "alt+1 2 3", long: "inbox, review, settings"},
 	{keys: []string{"gt", "gT"}, label: "gt  gT", long: "next and previous screen"},
+	{keys: []string{"gm"}, label: "gm", long: "the errors and warnings so far, to read and copy"},
 	{keys: []string{"tab", "shift+tab"}, label: "tab  shift+tab", chip: "tab", short: "box", long: "next and previous box"},
 	{keys: []string{"ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l"}, label: "ctrl+h j k l", long: "the box to the left, below, above, to the right"},
 	{keys: backKeys, label: "esc  -  q", long: "back one level; at the top of a screen, q quits"},

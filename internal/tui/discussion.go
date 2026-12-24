@@ -68,11 +68,13 @@ type discItem struct {
 
 type (
 	discussionMsg struct {
-		d      forge.Discussion
-		viewer string
-		state  store.ReviewState
-		loaded bool
-		err    error
+		// stateErr is why the saved review state is missing.
+		stateErr error
+		d        forge.Discussion
+		viewer   string
+		state    store.ReviewState
+		loaded   bool
+		err      error
 	}
 	discussionSentMsg struct {
 		sent []string
@@ -110,12 +112,12 @@ func (a *App) openDiscussion() tea.Cmd {
 		if a.opts.Store != nil && !r.discLoaded {
 			state, err := a.opts.Store.ReviewState(ctx, r.stateKey)
 			if err != nil {
-				a.logErr("review.state", err)
+				msg.stateErr = err
 			}
 			msg.state, msg.loaded = state, true
 		}
 		if gh == nil {
-			msg.err = errors.New("no GitHub for " + ref.Host)
+			msg.err = errors.New(noGitHub(ref.Host))
 			return msg
 		}
 		msg.d, msg.viewer, msg.err = gh.Discussion(ctx, ref.Repo, ref.Number)
@@ -129,8 +131,12 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		if msg.loaded {
 			r.state, r.discLoaded = msg.state, true
 		}
+		if msg.stateErr != nil {
+			a.fail(loadSaved, msg.stateErr)
+		}
 		if msg.err != nil {
 			r.discErr = msg.err
+			a.fail("read the discussion", msg.err)
 			return nil
 		}
 		r.disc, r.viewer, r.discErr = &msg.d, msg.viewer, nil
@@ -153,12 +159,13 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		}
 		switch {
 		case msg.err != nil:
-			a.notice = errorText(msg.err)
+			what := "post the comment"
 			if len(msg.sent) > 0 {
-				a.notice = "posted " + count(len(msg.sent), "comment") + ", then " + a.notice
+				what = "post them all: only " + count(len(msg.sent), "comment") + " went out"
 			}
+			a.fail(what, msg.err)
 		default:
-			a.notice = "posted " + count(len(msg.sent), "comment")
+			a.done("posted " + count(len(msg.sent), "comment"))
 		}
 		return tea.Batch(a.save(), a.openDiscussion())
 	}
@@ -504,7 +511,7 @@ func (r *review) discussionBack() bool {
 
 func (r *review) locked(a *App) bool {
 	if r.disc != nil && r.disc.Locked {
-		a.notice = "the discussion is locked: GitHub takes no new comments on it"
+		a.warn("the discussion is locked: GitHub takes no new comments on it")
 		return true
 	}
 	return false
@@ -549,14 +556,14 @@ func (r *review) sendDiscussion(a *App) tea.Cmd {
 	case r.disc == nil:
 		return nil
 	case len(drafts) == 0:
-		a.notice = "no drafts to send"
+		a.warn("no drafts to send")
 		return nil
 	case r.locked(a):
 		return nil
 	}
 	gh := r.discussionForge(a)
 	if gh == nil {
-		a.notice = "no GitHub for this discussion"
+		a.refuse("post to the discussion", noGitHub(r.target.Discussion.Host))
 		return nil
 	}
 	r.sending = true
@@ -577,7 +584,7 @@ func (r *review) sendDiscussion(a *App) tea.Cmd {
 func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 	gh := r.discussionForge(a)
 	if gh == nil || r.disc == nil {
-		a.notice = "no GitHub for this discussion"
+		a.refuse("post to the discussion", noGitHub(r.target.Discussion.Host))
 		return nil
 	}
 	if r.locked(a) {
@@ -629,7 +636,7 @@ func (r *review) discussionLines(a *App, height int) []string {
 	if r.disc == nil {
 		msg := "reading the discussion from GitHub…"
 		if r.discErr != nil {
-			msg = errorText(r.discErr)
+			return a.messageBox(box{title: "discussion", tone: toneContext}, a.width, height, boxFocused, a.styles.failed(errorText(r.discErr)))
 		}
 		return a.emptyBox("discussion", toneContext, a.width, height, boxFocused, nil, msg)
 	}

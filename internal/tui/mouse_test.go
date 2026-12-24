@@ -299,7 +299,7 @@ func TestMouse_ScreensAndSettings(t *testing.T) {
 	assert.Contains(t, m.screen(), "Store user emails on signup")
 }
 
-// A notice moves the pane's rows down; a click lands on what is drawn.
+// A click clears a warning, as a key does.
 func TestMouse_ClickUnderANotice(t *testing.T) {
 	t.Parallel()
 	m := longFile(t, config.Review{}, runes("S"))

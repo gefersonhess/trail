@@ -448,8 +448,7 @@ func TestThreads_NeedsYouPreviewExplainsOutdated(t *testing.T) {
 	assert.Contains(t, view, "o GitHub", "a thread whose file is gone offers GitHub, not a file that isn't there")
 }
 
-// A notice shows inside the pane the reviewer reads, and the next key
-// clears it.
+// A warning shows in the corner, away from the header and the rail.
 func TestThreads_NoticeShowsInThePane(t *testing.T) {
 	t.Parallel()
 	tm, _ := runPull(t, &fakeGitHub{})
