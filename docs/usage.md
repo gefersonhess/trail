@@ -112,15 +112,41 @@ you, violet is only ever the AI, and cyan is why and where.
 
 ## Install
 
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install gefersonhess/tap/trail
+```
+
+That installs `trail`, `trail-server` and everything a review needs: `git`,
+difftastic, `gopls` and `rust-analyzer`. `brew services start trail` runs
+`trail watch` in the background; `trail watch install` does the same without
+Homebrew. Reviewing Rust also needs the standard library's source:
+`rustup component add rust-src`. If brew reports no formula, nothing has been
+released yet: build from source, below.
+
+Without Homebrew, download the archive for your platform from the
+[releases](https://github.com/gefersonhess/trail/releases), check it against
+`checksums.txt`, and put `trail` and `trail-server` on `PATH`:
+
+```sh
+tar -xzf trail_*_linux_amd64.tar.gz
+sudo install trail_*_linux_amd64/trail* /usr/local/bin/
+```
+
+Or build from source, which needs Go and a C compiler:
+
 ```sh
 go install github.com/gefersonhess/trail/cmd/trail@latest
 ```
 
-A review needs `git`, a language server for the change's language (`gopls`
-for Go, `rust-analyzer` for Rust) and difftastic's `difft` on `PATH`. Without
+Outside Homebrew, put the tools a review needs on `PATH` yourself: `git`, a
+language server for the change's language (`gopls` for Go, `rust-analyzer` for
+Rust) and difftastic's `difft`. Without
 `difft`, diffs fall back to plain line diffs. Without the language server
 there are no paths: the review says why and still lists the files
-([ADR 0014](adr/0014-always-a-language-server.md)).
+([ADR 0014](adr/0014-always-a-language-server.md)). `trail --version` prints
+the version you have.
 
 ## Start
 
