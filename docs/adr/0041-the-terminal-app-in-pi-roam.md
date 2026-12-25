@@ -11,9 +11,9 @@
 
 Pi Roam shows trail's terminal app itself, not a second set of screens in
 React. `trail sessions` runs one app per person inside one process, and the
-plugin draws each one in the browser with [xterm.js](https://xtermjs.org). The
-app is a client of that person's session and nothing under it knows it is a
-terminal, so a web UI can take its place later.
+plugin draws each one in the browser as rows of text. The app is a client of
+that person's session and nothing under it knows it is a terminal, so a web UI
+can take its place later.
 
 ## Motivation
 [motivation]: #motivation
@@ -29,7 +29,7 @@ We still want a web UI one day. What we build now has to carry over to it.
 [guide-level-explanation]: #guide-level-explanation
 
 ```
-browser          xterm.js draws, sends keys and clicks
+browser          draws rows of text, sends keys and clicks
    │  a Roam socket, opened with an address that works once
 server.ts        picks the person Roam signed in
    │  stdin and stdout, each line marked with its screen
@@ -46,7 +46,8 @@ things differ, because the program runs on a machine they share:
   run as the user that holds everyone's tokens.
 - The AI agent is off, for the same reason.
 - Copying and opening links happen in the browser.
-- Images show as their text, since xterm.js doesn't draw the kitty protocol.
+- Images show as their text. The app draws them only in a terminal with the
+  kitty graphics protocol.
 
 `trail` in a terminal doesn't change.
 
@@ -57,14 +58,14 @@ things differ, because the program runs on a machine they share:
 
 | Layer | Where | Knows about the terminal app |
 | --- | --- | --- |
-| Drawing and keys | `roam/terminal.tsx`, `cmd/trail/sessions.go` | yes |
+| Drawing and keys | `roam/screen.tsx`, `cmd/trail/sessions.go` | yes |
 | Who is asking, tokens, starting the process | `roam/server.ts` and its settings page | no |
 | A person: settings, store, GitHub, inbox polling | `internal/team` | no |
 | Reviews, access checks, clones, language servers | `internal/server` | no |
 
 A web UI replaces the first row. `internal/team` gives it the same protocol v1
 session the app talks to, so `trail sessions` gains one kind of line that
-carries a protocol message, and `terminal.tsx` gives way to the new screens.
+carries a protocol message, and `screen.tsx` gives way to the new screens.
 Tokens, settings, the inbox's data and drafts stay where they are.
 
 ### Lines
@@ -83,14 +84,19 @@ To `trail sessions`:
 From it:
 
 ```json
-{"screen": "s1", "output": "\u001b[H..."}
+{"screen": "s1", "rows": {"0": [["func ", "38;2;133;153;0"], ["Total", "1"]]}, "height": 40}
 {"screen": "s1", "copy": "internal/api/handler.go:42"}
 {"screen": "s1", "open": "https://github.com/acme/api/pull/412"}
 {"screen": "s1", "end": true, "error": "..."}
 ```
 
-`size` also redraws everything, so a page that comes back after a reload sends
-its size and has its screen again. A line that can't be read ends the screen it
+`rows` has the rows that changed. A row is stretches of text, each with the
+parameters of its style's SGR sequences, and with a width in cells when a font
+may not draw it one cell wide. `input` is what a terminal would send for a key,
+a paste or a click.
+
+`size` also brings every row, so a page that comes back after a reload sends its
+size and has its screen again. A line that can't be read ends the screen it
 names, if any, and never the others.
 
 ### People
@@ -136,8 +142,8 @@ names, if any, and never the others.
 ## Drawbacks
 [drawbacks]: #drawbacks
 
-- It looks like a terminal inside Roam. The browser's own search, text
-  selection across a pane and screen readers work badly or not at all.
+- It looks like a terminal inside Roam. A selection takes whole rows across the
+  app's boxes, and a screen reader finds text without structure.
 - On a phone the app shows one box at a time and needs a row of buttons for the
   keys a phone doesn't have.
 - Every key goes to the server and back. A slow connection feels slow.
@@ -156,8 +162,10 @@ names, if any, and never the others.
   that shell, and because everyone would share the owner's sign-in.
 - **A process per person.** Rejected for the reason in ADR 0040: each one would
   run its own language servers.
-- **Our own drawing of the rows.** We tried it and it worked, but xterm.js also
-  handles selection, wide characters, paste and phone keyboards.
+- **[xterm.js](https://xtermjs.org).** It would handle keys, the mouse, wide
+  characters and phone keyboards for us. Rejected because it adds `<style>`
+  elements to the page and Pi Roam's content policy blocks them. Allowing them
+  would weaken that policy for all of Roam.
 
 ## Prior art
 [prior-art]: #prior-art
@@ -179,6 +187,6 @@ names, if any, and never the others.
 [future-possibilities]: #future-possibilities
 
 - The web UI, built on the same people and sessions.
-- Images, once xterm.js draws them.
+- Images, which the page could draw itself.
 - Builds and an AI agent in a sandbox.
 - Sending review comments to a Roam session, so its agent can fix them.
