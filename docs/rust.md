@@ -63,9 +63,10 @@ path's `tests`, as for Go.
 Paths come from rust-analyzer ([ADR 0014](adr/0014-always-a-language-server.md)),
 started on the exported head like gopls ([lsp.md](lsp.md)), and given the
 same five minutes to load. It finds the crate from `Cargo.toml` at the root
-of the repository or a folder below it. A Rust change in a review without
-rust-analyzer on `PATH` gets `review/failed` with code 1012; the diff, nodes,
-file diffs and peek still work.
+of the repository or a folder below it. Without rust-analyzer on `PATH`, a
+Rust change gets no paths and the review says why
+([ADR 0033](adr/0033-a-language-fails-alone.md)); the diff, nodes, file diffs
+and peek still work.
 
 ## Testing it
 

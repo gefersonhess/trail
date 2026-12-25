@@ -440,8 +440,15 @@ What the server sends today:
   ([ADR 0031](adr/0031-java-through-jdtls.md)). It is empty when the language
   server could read everything. A review with an error in a build file isn't
   cached, so opening it again tries again.
+  `failed` lists the languages with no paths because their language server
+  didn't start or stopped answering, each a `language` and a `reason`
+  ([ADR 0033](adr/0033-a-language-fails-alone.md)). The other languages' paths
+  are complete. A client should keep saying which language is missing, since
+  the paths alone look like the whole change. A failed language isn't cached
+  either.
 - **`review/failed`**: `{"review", "error"}`, where `error` is an error object:
-  `code` 1012 when the language server didn't start or stopped answering
+  `code` 1012 when the language server of every changed language didn't start
+  or stopped answering
   (paths need it; there is no guess by name, per
   [ADR 0014](adr/0014-always-a-language-server.md)), -32603 for anything
   else, and a `message` saying why.
@@ -488,7 +495,8 @@ What the server sends today:
     }
   ],
   "notInBuild": [],
-  "incomplete": []
+  "incomplete": [],
+  "failed": []
 }
 ```
 
@@ -551,7 +559,7 @@ Every error has a message a client can show, and details in `data`.
 | 1009 | File not found | `review/file` or `review/image` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
 | 1010 | File too large | `review/file` names a file over 16 MiB, `review/image` one over 8 MiB, or `review/fileDiff` one over 16 MiB on either side |
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
-| 1012 | Language server failed | In `review/failed`: the language server didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
+| 1012 | Language server failed | In `review/failed`: the language server of every changed language didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
 | 1013 | Not an image | `review/image` names a file that isn't a PNG, JPEG or GIF, or one over 4096×4096 pixels |
 
 A WebSocket connection from an origin not on the allowlist is refused before any

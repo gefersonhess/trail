@@ -68,8 +68,11 @@ language-server spec, and the server hands that spec to the client.
 
 Paths come only from the language servers
 ([ADR 0014](adr/0014-always-a-language-server.md)). If one doesn't start or
-stops answering, the walk sends `review/failed` with code 1012 and the
-reason; the rest of the review keeps working.
+stops answering, its language has no paths and `review/paths` says why, with the
+other languages' paths. If they all fail, the walk sends `review/failed` with
+code 1012 instead
+([ADR 0033](adr/0033-a-language-fails-alone.md)). The rest of the review keeps
+working.
 
 ## Paths by entry point
 

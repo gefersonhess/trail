@@ -36,9 +36,10 @@ review. Closing the review, `shutdown`, or the end of the session cancels it.
    file and a line, becomes a node by finding which function in that file is
    declared there.
 5. **Send** the paths in one `final` `review/paths` batch, with the unchanged
-   nodes they name. If the walk fails, send `review/failed`: code 1012 when
-   the language server didn't start or stopped answering, -32603 for
-   anything else. There is no fallback ([ADR 0014](adr/0014-always-a-language-server.md)).
+   nodes they name. A language whose server didn't start or stopped answering
+   goes in the batch's `failed`. If every changed language's did, send
+   `review/failed` with code 1012 instead; anything else that stops the walk is
+   -32603. There is no fallback ([ADR 0014](adr/0014-always-a-language-server.md)).
 
 The language server keeps running after the walk, for the next review. It
 stops after 10 minutes without one, when a walk with it fails (the next
@@ -150,6 +151,9 @@ say that paths need gopls.
     merged path, the context nodes
   - the same with a `PATH` that has only `git`: `review/failed` with code
     1012 naming gopls, and `review/fileDiff` still answering
+- `cmd/trail-server/java_integration_test.go`: a Go and a Java change with a
+  `PATH` that has no jdtls: the Go paths, with Java in `failed`; opened again,
+  only Java is walked. With neither server, `review/failed` names both
 - `cmd/trail-server/kinds_integration_test.go`: a changed type and constant
   reached through `use` edges from the method mentioning them, and on up
   through its caller in another package

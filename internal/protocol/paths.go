@@ -57,6 +57,14 @@ type Paths struct {
 	// Incomplete is why callers may be missing from Paths, when a language
 	// server couldn't read all of a project (ADR 0031).
 	Incomplete []Incomplete `json:"incomplete"`
+	// Failed are the languages with no Paths because their server failed.
+	// When every language does, review/failed is sent instead (ADR 0033).
+	Failed []FailedLanguage `json:"failed"`
+}
+
+type FailedLanguage struct {
+	Language string `json:"language"`
+	Reason   string `json:"reason"`
 }
 
 type Incomplete struct {

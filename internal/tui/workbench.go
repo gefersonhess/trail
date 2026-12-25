@@ -902,7 +902,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railPath:
 			if !pathsHeaderDrawn {
 				pathsHeaderDrawn = true
-				rows = append(rows, "", r.pathsHeaderLine(a, inner))
+				rows = append(rows, r.pathsHeader(a, inner)...)
 			}
 			first = len(rows)
 			p := r.pathList()[it.path]
@@ -950,7 +950,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railFiles:
 			if !pathsHeaderDrawn {
 				pathsHeaderDrawn = true
-				rows = append(rows, "", r.pathsHeaderLine(a, inner))
+				rows = append(rows, r.pathsHeader(a, inner)...)
 				if len(r.pathList()) == 0 {
 					rows = append(rows, r.emptyPathsLine(a, inner))
 				}
@@ -993,7 +993,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	}
 
 	if !pathsHeaderDrawn {
-		rows = append(rows, "", r.pathsHeaderLine(a, inner), r.emptyPathsLine(a, inner))
+		rows = append(append(rows, r.pathsHeader(a, inner)...), r.emptyPathsLine(a, inner))
 	}
 	if skippedCount > 0 {
 		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", skippedCount)))
@@ -1054,7 +1054,8 @@ func (r *review) paneRow(kind railKind) (string, string) {
 	return "", ""
 }
 
-func (r *review) pathsHeaderLine(a *App, inner int) string {
+// pathsHeader names the languages missing from the paths under it.
+func (r *review) pathsHeader(a *App, inner int) []string {
 	s := a.styles
 	label := "paths"
 	if r.sinceOnly {
@@ -1062,7 +1063,17 @@ func (r *review) pathsHeaderLine(a *App, inner int) string {
 	} else if n := len(r.visiblePathIndices()); n > 0 {
 		label = fmt.Sprintf("paths (%d)", n)
 	}
-	return s.accentBold.Render(clip(label, inner))
+	rows := []string{"", s.accentBold.Render(clip(label, inner))}
+	if r.paths != nil {
+		for _, f := range r.paths.Failed {
+			rows = append(rows, s.body.Render("  ")+s.failed(clip(noPaths(f), inner-4)))
+		}
+	}
+	return rows
+}
+
+func noPaths(f protocol.FailedLanguage) string {
+	return "no " + f.Language + " paths: " + f.Reason
 }
 
 func (r *review) emptyPathsLine(a *App, inner int) string {
