@@ -1,8 +1,10 @@
 package golang
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"go/token"
 	"math"
 	"path"
 	"strings"
@@ -115,10 +117,22 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				NameAt:    nameAt,
 				Condition: needs,
 				Test:      test,
+				Public:    isPublic(d.short),
+				Signature: core.Signature(src[bytes.LastIndexByte(src[:d.node.StartByte()], '\n')+1 : d.node.EndByte()]),
 			})
 		}
 	}
 	return functions, nil
+}
+
+// isPublic is true for a capital letter, on a method's type too.
+func isPublic(short string) bool {
+	for part := range strings.SplitSeq(short, ".") {
+		if !token.IsExported(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // declaration is one name a top-level declaration declares. node spans it:
