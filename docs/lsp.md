@@ -150,7 +150,7 @@ deleted caller is still reported.
 ## Testing it
 
 The tests run a real gopls, so they're integration tests
-(`client_integration_test.go`). CI installs gopls v0.24.0; locally, gopls must
+(`client_integration_test.go`). CI installs gopls v0.25.0; locally, gopls must
 be on `PATH`. They cover:
 
 - callers across packages, tests included
