@@ -22,6 +22,10 @@ var walkEnded = regexp.MustCompile(`msg=walk\.(done|failed)`)
 // project does only with run_build on.
 func TestRunBuild_LocalRange(t *testing.T) {
 	t.Parallel()
+	// A race build takes 8 seconds of CPU to start, and this starts four.
+	trail := filepath.Join(t.TempDir(), "trail")
+	out, err := exec.Command("go", "build", "-o", trail, ".").CombinedOutput()
+	require.NoError(t, err, "%s", out)
 	const host = "[[host]]\nname = \"github.acme.internal\"\n[[host.repo]]\nname = \"accounts/api\"\n"
 	tests := []struct {
 		name   string
@@ -66,9 +70,9 @@ func TestRunBuild_LocalRange(t *testing.T) {
 
 			// script gives trail the terminal it needs. A dumb one isn't asked for
 			// its colors, which nothing here would answer.
-			args := []string{"-q", "/dev/null", binary, "main..feature"}
+			args := []string{"-q", "/dev/null", trail, "main..feature"}
 			if runtime.GOOS == "linux" {
-				args = []string{"-qec", binary + " main..feature", "/dev/null"}
+				args = []string{"-qec", trail + " main..feature", "/dev/null"}
 			}
 			cmd := exec.Command("script", args...)
 			cmd.Dir = repo
@@ -86,7 +90,7 @@ func TestRunBuild_LocalRange(t *testing.T) {
 			require.Eventually(t, func() bool {
 				log, err := os.ReadFile(filepath.Join(state, "trail", "trail.log"))
 				return err == nil && walkEnded.Match(log)
-			}, 30*time.Second, 50*time.Millisecond)
+			}, time.Minute, 50*time.Millisecond)
 
 			_, err = os.Stat(started)
 			assert.Equal(t, tt.want, err == nil, "jdtls started")
