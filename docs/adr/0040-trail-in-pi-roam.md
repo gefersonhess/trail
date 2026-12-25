@@ -112,6 +112,11 @@ GitHub has said its person can read that repository.
   or a cached path. Then it clones the repository if it has to and fetches the
   two commits. A refused token gets an error of its own, which doesn't say
   whether the repository is already cloned.
+- **Checking again.** An open review is checked again on the first request that
+  comes more than 15 minutes after its last check, with the same call to
+  GitHub. If GitHub refuses, the server closes the review and answers with the
+  same error as a refused open. If GitHub can't be reached, the request fails
+  and the review stays open, so the next request tries again.
 - **Folders are refused.** With `-sessions`, `{"path": ...}` is error 1002.
 - **The token's permissions.** Contents and Pull requests, both read-only. The
   server only reads from GitHub. Commenting and submitting a review stay in the
@@ -146,6 +151,9 @@ GitHub has said its person can read that repository.
 - Pi Roam is a public alpha, and its plugin API can break.
 - The screens exist twice, in Bubble Tea and in React.
 - Progress doesn't follow a person to another browser or to the terminal app.
+- Someone who loses access to a repository can keep reading a review they have
+  open for up to 15 minutes.
+- When GitHub is down, a review open for longer than that can't be read.
 
 ## Rationale and alternatives
 [rationale-and-alternatives]: #rationale-and-alternatives
