@@ -108,13 +108,20 @@ func TestApp_Keys(t *testing.T) {
 // cmd/trail does, at the size the screens were designed for.
 func run(t *testing.T, opts tui.Options) *teatest.TestModel {
 	t.Helper()
+	return runOn(t, opts, func(in io.Reader, out io.Writer) error {
+		return server.Serve(context.Background(), in, out, server.Config{Version: "test"})
+	})
+}
+
+func runOn(t *testing.T, opts tui.Options, serve func(in io.Reader, out io.Writer) error) *teatest.TestModel {
+	t.Helper()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		assert.NoError(t, server.Serve(context.Background(), toServer, fromServer, server.Config{Version: "test"}))
+		assert.NoError(t, serve(toServer, fromServer))
 		assert.NoError(t, fromServer.Close())
 	}()
 	app := tui.New(context.Background(), toApp, fromApp, opts)

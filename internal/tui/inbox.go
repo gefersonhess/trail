@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -273,25 +274,47 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 				return nil
 			}))
 	}
-	if a.opts.ClonePath == nil {
+	target, ok := a.reviewOf(p, "open")
+	if !ok {
 		return nil
 	}
-	dir := a.opts.ClonePath(p.Host, p.Repo)
-	if _, err := os.Stat(dir); err != nil {
-		a.refuse(fmt.Sprintf("open #%d", p.Number), noClone(p.Repo))
-		return nil
-	}
-	target := Review{
-		Repo: dir, Pull: &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number},
-		RunBuild: a.opts.Config.RunsBuild(p.Host, p.Repo),
-	}
-	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {
 		if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.HeadSHA); err != nil {
 			return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
 		}
 		return nil
 	}))
+}
+
+// reviewOf is p as a review the server can open. Without a clone of its
+// repository it says that it can't do what.
+func (a *App) reviewOf(p store.Pull, what string) (target Review, ok bool) {
+	target.Pull = &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number}
+	if a.opts.Shared {
+		return target, true
+	}
+	if a.opts.ClonePath == nil {
+		return target, false
+	}
+	target.Repo = a.opts.ClonePath(p.Host, p.Repo)
+	if _, err := os.Stat(target.Repo); err != nil {
+		a.refuse(fmt.Sprintf("%s #%d", what, p.Number), noClone(p.Repo))
+		return target, false
+	}
+	target.RunBuild = a.opts.Config.RunsBuild(p.Host, p.Repo)
+	target.Base, target.Head, target.Fetch = pullRevisions(p)
+	return target, true
+}
+
+// params ask the server for the review.
+func (r Review) params(ignore []string, previous string) protocol.OpenParams {
+	params := protocol.OpenParams{Ignore: ignore, Previous: previous, RunBuild: r.RunBuild}
+	if r.Repo == "" && r.Pull != nil {
+		params.Pull = &protocol.PullRequest{Host: r.Pull.Host, Repo: r.Pull.Repo, Number: r.Pull.Number}
+		return params
+	}
+	params.RepoPath, params.Fetch, params.Base, params.Head = r.Repo, r.Fetch, r.Base, r.Head
+	return params
 }
 
 // pullRevisions are the commits GitHub compares for p, so the review matches
@@ -394,8 +417,12 @@ func (a *App) inboxLines(height int) []string {
 	case !in.loaded:
 		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
-		rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
-			s.muted.Render("  trail watch install    or    trail watch poll"))
+		if a.opts.Shared {
+			rows = append(rows, s.muted.Render("Nothing yet. Add the repositories you review in settings."))
+		} else {
+			rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
+				s.muted.Render("  trail watch install    or    trail watch poll"))
+		}
 	case len(pulls) == 0:
 		rows = append(rows, s.muted.Render("nothing here"))
 	}
@@ -869,20 +896,31 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 
 // openURL opens a page in the browser.
 func openURL(a *App, url string) tea.Cmd {
+	browse := a.opts.OpenURL
+	if browse == nil {
+		browse = systemBrowser
+	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return failedMsg{what: "open the link", err: errors.New("not a web page: " + url)}
 		}
-		name := "xdg-open"
-		if runtime.GOOS == "darwin" {
-			name = "open"
-		}
-		//nolint:gosec // G204: the program is xdg-open or open, with one argument checked above to be a web address; no shell runs.
-		if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
+		if err := browse(ctx, url); err != nil {
 			return failedMsg{what: "open " + url, err: err}
 		}
 		return nil
 	})
+}
+
+func systemBrowser(ctx context.Context, url string) error {
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	//nolint:gosec // G204: the program is xdg-open or open, with one argument its caller checked to be a web address; no shell runs.
+	if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
+		return fmt.Errorf("running %s: %w", name, err)
+	}
+	return nil
 }
 
 func ago(t time.Time) string {

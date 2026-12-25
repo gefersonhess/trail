@@ -68,6 +68,10 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 		a.editor.hidden, a.editor.found = false, true
 		return nil
 	}
+	if a.opts.Shared {
+		a.refuse("open the file", "trail runs on a server here, and your editor doesn't")
+		return nil
+	}
 	if len(reviewerEditor()) == 0 {
 		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
