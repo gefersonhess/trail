@@ -2,7 +2,7 @@
 
 - Feature Name: `run_build`
 - Start Date: 2026-12-25
-- RFC PR: RFCPR
+- RFC PR: [gefersonhess/trail#224](https://github.com/gefersonhess/trail/pull/224)
 - Tracking Issue: [#219](https://github.com/gefersonhess/trail/issues/219)
 - Amends: [ADR 0031](0031-java-through-jdtls.md)
 
