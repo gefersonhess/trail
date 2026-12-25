@@ -336,8 +336,9 @@ func (r *review) selected() []store.Comment {
 	return out
 }
 
-// submit sends the review: inline comments and the body as one review, then
-// each reply to its thread.
+// submit sends each reply to its thread, then the inline comments and the
+// body as one review. The review goes last: once it is out, nothing is left
+// that could fail and have it sent again.
 func (r *review) submit(a *App) tea.Cmd {
 	gh := r.forge(a)
 	if gh == nil || r.opened == nil {
@@ -359,11 +360,13 @@ func (r *review) submit(a *App) tea.Cmd {
 	}[r.verdict()]
 	review := forge.NewReview{Commit: head, Body: r.state.Body, Event: event}
 	var replies []store.Comment
+	var inReview []string
 	for _, c := range r.selected() {
 		if c.ReplyTo != "" {
 			replies = append(replies, c)
 			continue
 		}
+		inReview = append(inReview, c.ID)
 		if r.adrift[c.ID] {
 			// GitHub would put it on whatever is on that line now.
 			review.Body = strings.TrimSpace(review.Body + "\n\n" + after(fmt.Sprintf("`%s:%d`", c.Path, max(c.Line, c.EndLine)), commentBody(c)))
@@ -372,21 +375,23 @@ func (r *review) submit(a *App) tea.Cmd {
 		review.Comments = append(review.Comments, newComment(c))
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
-		url, err := gh.SubmitReview(ctx, ref.Repo, ref.Number, review)
-		if err != nil {
-			return sentMsg{err: err}
-		}
+		var sent []string
 		for _, c := range replies {
 			_, id, _ := strings.Cut(c.ReplyTo, ":")
 			n, err := strconv.ParseInt(id, 10, 64)
 			if err != nil {
-				return sentMsg{err: fmt.Errorf("reading the thread's comment id: %w", err)}
+				return sentMsg{sent: sent, err: fmt.Errorf("reading the thread's comment id: %w", err)}
 			}
 			if err := gh.Reply(ctx, ref.Repo, ref.Number, n, c.Body); err != nil {
-				return sentMsg{err: err}
+				return sentMsg{sent: sent, err: err}
 			}
+			sent = append(sent, c.ID)
 		}
-		return sentMsg{url: url}
+		url, err := gh.SubmitReview(ctx, ref.Repo, ref.Number, review)
+		if err != nil {
+			return sentMsg{sent: sent, err: err}
+		}
+		return sentMsg{url: url, sent: append(sent, inReview...)}
 	})
 }
 
