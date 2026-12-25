@@ -2,7 +2,7 @@
 
 - Feature Name: `mermaid_diagrams_as_images`
 - Start Date: 2026-12-24
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#205](https://github.com/gefersonhess/trail/pull/205)
 - Tracking Issue: none
 
 ## Summary
