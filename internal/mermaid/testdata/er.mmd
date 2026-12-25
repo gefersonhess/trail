@@ -1,0 +1,9 @@
+erDiagram
+  REPO ||--o{ DISCUSSION : has
+  DISCUSSION ||--o{ THREAD : has
+  THREAD ||--|{ COMMENT : holds
+  COMMENT {
+    string id PK
+    string author
+    string body
+  }
