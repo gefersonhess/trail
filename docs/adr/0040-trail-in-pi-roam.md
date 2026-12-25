@@ -4,6 +4,7 @@
 - Start Date: 2026-12-25
 - RFC PR: [gefersonhess/trail#240](https://github.com/gefersonhess/trail/pull/240)
 - Tracking Issue: [#241](https://github.com/gefersonhess/trail/issues/241) to [#250](https://github.com/gefersonhess/trail/issues/250), one per pull request
+- Superseded in part by: [ADR 0041](0041-the-terminal-app-in-pi-roam.md), which shows the terminal app instead of screens of its own. The rules on access, tokens and sharing still hold.
 
 ## Summary
 [summary]: #summary
