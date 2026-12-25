@@ -4,25 +4,41 @@ import (
 	"bufio"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type screenLine struct {
-	Screen string `json:"screen"`
-	Output string `json:"output"`
-	Copy   string `json:"copy"`
-	Open   string `json:"open"`
-	End    bool   `json:"end"`
-	Error  string `json:"error"`
+	Screen string          `json:"screen"`
+	Rows   map[int][][]any `json:"rows"`
+	Height int             `json:"height"`
+	Copy   string          `json:"copy"`
+	Open   string          `json:"open"`
+	End    bool            `json:"end"`
+	Error  string          `json:"error"`
+}
+
+// text is the line's rows as plain text, from the top.
+func (l screenLine) text() string {
+	var b strings.Builder
+	for _, at := range slices.Sorted(maps.Keys(l.Rows)) {
+		for _, cells := range l.Rows[at] {
+			if text, ok := cells[0].(string); ok {
+				b.WriteString(text)
+			}
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 type sessions struct {
@@ -93,7 +109,7 @@ func (s *sessions) until(t *testing.T, screen string, ok func(drawn string, line
 			if line.Screen != screen {
 				continue
 			}
-			drawn.WriteString(ansi.Strip(line.Output))
+			drawn.WriteString(line.text())
 			if ok(drawn.String(), line) {
 				return drawn.String()
 			}
@@ -105,6 +121,25 @@ func (s *sessions) until(t *testing.T, screen string, ok func(drawn string, line
 
 func drew(text string) func(string, screenLine) bool {
 	return func(drawn string, _ screenLine) bool { return strings.Contains(drawn, text) }
+}
+
+// A row is its text in stretches of one style, and says how wide a character
+// is that a browser's font may draw at another width.
+func TestSessions_RowsHaveTheAppsStyles(t *testing.T) {
+	t.Parallel()
+	s := startSessions(t)
+	s.send(t, `{"screen":"a","start":{"person":"ana","cols":120,"rows":40}}`)
+	styled, wide := false, false
+	s.until(t, "a", func(_ string, line screenLine) bool {
+		for _, row := range line.Rows {
+			for _, cells := range row {
+				style, _ := cells[1].(string)
+				styled = styled || strings.Contains(style, "38;2;")
+				wide = wide || cells[0] == "⏎" && len(cells) == 3 && cells[2] == 1.0
+			}
+		}
+		return styled && wide
+	})
 }
 
 func ended(_ string, line screenLine) bool { return line.End }
@@ -136,9 +171,12 @@ func TestSessions_ASizeDrawsEverythingAgain(t *testing.T) {
 	s.until(t, "a", drew("Nothing yet"))
 	s.send(t, `{"screen":"a","input":"\u001b3"}`)
 	s.until(t, "a", drew("+ add a host"))
+	s.send(t, `{"screen":"a","size":[120,40]}`)
+	s.until(t, "a", func(_ string, line screenLine) bool {
+		return len(line.Rows) == 40 && line.Height == 40 && strings.Contains(line.text(), "+ add a host")
+	})
 	s.send(t, `{"screen":"a","size":[90,30]}`)
-	again := s.until(t, "a", drew("tab box"))
-	assert.Contains(t, again, "+ add a host", "still on the settings, all of them drawn again")
+	s.until(t, "a", func(_ string, line screenLine) bool { return len(line.Rows) == 30 && line.Height == 30 })
 }
 
 func TestSessions_QuittingEndsOnlyThatScreen(t *testing.T) {

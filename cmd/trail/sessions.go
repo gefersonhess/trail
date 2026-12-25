@@ -36,11 +36,6 @@ per line (ADR 0041). The Pi Roam plugin starts it.`
 // dropped: its app is stuck then, and must not hold up everyone else's.
 const screenQueue = 1024
 
-// redraw puts a terminal in the state the app expects: the alternate screen,
-// empty, without a cursor, reporting the mouse and pastes. Bubble Tea does so
-// only once, and a page that comes back starts with a new terminal.
-const redraw = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?2004h"
-
 type start struct {
 	Person string `json:"person"`
 	Cols   int    `json:"cols"`
@@ -61,7 +56,10 @@ type toScreen struct {
 
 type fromScreen struct {
 	Screen string `json:"screen"`
-	Output string `json:"output,omitempty"`
+	// Rows are the rows that changed, by their number from 0.
+	Rows map[int]json.RawMessage `json:"rows,omitempty"`
+	// Height is how many rows the screen has now, sent with Rows.
+	Height int    `json:"height,omitempty"`
 	Copy   string `json:"copy,omitempty"`
 	Open   string `json:"open,omitempty"`
 	End    bool   `json:"end,omitempty"`
@@ -271,20 +269,62 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 			return nil
 		},
 	}
+	page := &page{show: func(rows map[int]json.RawMessage, height int) {
+		h.send(fromScreen{Screen: id, Rows: rows, Height: height})
+	}}
 	return serveAndRun(ctx, opts, person.Serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
-		prog := tea.NewProgram(app, append(common,
-			tea.WithInput(keys), tea.WithOutput(screenWriter{h, id}), tea.WithoutSignalHandler())...)
+		prog := tea.NewProgram(drawnApp{App: app, show: page.draw}, append(common,
+			tea.WithInput(keys), tea.WithoutRenderer(), tea.WithoutSignalHandler())...)
 		guard.Go(ctx, &feeding, func() {
 			defer func() { _ = typed.Close() }()
 			prog.Send(tea.WindowSizeMsg{Width: begin.Cols, Height: begin.Rows})
-			h.feed(id, prog, typed, queue, done)
+			feed(prog, page, typed, queue, done)
 		})
 		return prog
 	})
 }
 
+// page is what a screen's page has drawn.
+type page struct {
+	show func(rows map[int]json.RawMessage, height int)
+
+	mu   sync.Mutex
+	rows []string
+}
+
+// draw shows the rows of view that differ from what the page has.
+func (p *page) draw(view string) {
+	rows := rowsOf(view)
+	changed := map[int]json.RawMessage{}
+	p.mu.Lock()
+	next := make([]string, len(rows))
+	for i, row := range rows {
+		data, err := json.Marshal(row)
+		if err != nil {
+			continue
+		}
+		next[i] = string(data)
+		if i >= len(p.rows) || p.rows[i] != next[i] {
+			changed[i] = data
+		}
+	}
+	shrunk := len(next) < len(p.rows)
+	p.rows = next
+	p.mu.Unlock()
+	if len(changed) > 0 || shrunk {
+		p.show(changed, len(next))
+	}
+}
+
+// forget makes the next draw show every row.
+func (p *page) forget() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.rows = nil
+}
+
 // feed passes what the page sends to the app, until the app ends.
-func (h *hub) feed(id string, prog *tea.Program, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
+func feed(prog *tea.Program, page *page, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
 	for {
 		select {
 		case <-done:
@@ -295,7 +335,7 @@ func (h *hub) feed(id string, prog *tea.Program, typed io.Writer, queue <-chan t
 				prog.Quit()
 				return
 			case msg.Size != nil:
-				h.send(fromScreen{Screen: id, Output: redraw})
+				page.forget()
 				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
 			case msg.Input != "":
 				if _, err := io.WriteString(typed, msg.Input); err != nil {
@@ -304,16 +344,6 @@ func (h *hub) feed(id string, prog *tea.Program, typed io.Writer, queue <-chan t
 			}
 		}
 	}
-}
-
-type screenWriter struct {
-	hub *hub
-	id  string
-}
-
-func (w screenWriter) Write(p []byte) (int, error) {
-	w.hub.send(fromScreen{Screen: w.id, Output: string(p)})
-	return len(p), nil
 }
 
 func (h *hub) send(msg fromScreen) {
