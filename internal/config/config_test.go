@@ -67,6 +67,7 @@ func TestParse(t *testing.T) {
 	assert.Equal(t, config.SignInKeychain, gh.SignInWith())
 	assert.False(t, gh.AI, "no AI unless the host allows it")
 	assert.Equal(t, config.DefaultGraphLimit, c.GraphLimit())
+	assert.Equal(t, config.DefaultEditorSize, c.EditorSize())
 }
 
 func TestParse_Rejects(t *testing.T) {
@@ -89,6 +90,8 @@ func TestParse_Rejects(t *testing.T) {
 		{name: "unknown layout", toml: "[review]\nlayout = \"split\"", want: "review.layout"},
 		{name: "sidebar narrower than its names", toml: "[review]\nsidebar_width = 10", want: "review.sidebar_width"},
 		{name: "negative graph limit", toml: "[graph]\nlimit = -1", want: "graph.limit"},
+		{name: "editor too small to use", toml: "[editor]\nsize = 20", want: "editor.size"},
+		{name: "editor bigger than the screen", toml: "[editor]\nsize = 101", want: "editor.size"},
 		{name: "env without a variable", toml: "[[host]]\nname = \"a\"\nsign_in = \"env\"", want: "token_env"},
 		{name: "variable without env", toml: "[[host]]\nname = \"a\"\ntoken_env = \"A_PAT\"", want: "sign_in = \"env\""},
 		{name: "host with a scheme", toml: "[[host]]\nname = \"https://github.acme.internal\"", want: "without https://"},

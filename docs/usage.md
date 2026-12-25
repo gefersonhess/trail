@@ -231,6 +231,9 @@ You help a person review a change. Look hard at error handling.
 [graph]
 limit = 30                 # functions the path graph draws
 
+[editor]
+size = 90                  # percent of the screen e's window takes, from 30 to 100
+
 [review]
 layout = "unified"         # or "side-by-side"
 fold_unchanged = true
@@ -632,7 +635,7 @@ when that text is gone, the note stays near where it was and says
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` `mr` | Mark the hunk seen, mark the path reviewed |
 | `e` | Open the file in `$VISUAL` or `$EDITOR` at this line, in a window over the diff: your own file when your checkout is at the commit under review, or else a read-only copy of the version shown; a removed line opens the old version. Every key but `ctrl+z` goes to the editor, `esc` and `ctrl+c` too, until you quit it |
-| `ctrl+z` | Hide the editor's window and leave the editor running, or bring it back as it was, from any screen. One editor is open at a time: with one hidden, `e` brings it back, and quitting trail asks first |
+| `ctrl+z` | Hide the editor's window (**editor window** in settings, under appearance, sets its size) and leave the editor running, or bring it back as it was, from any screen. One editor is open at a time: with one hidden, `e` brings it back, and quitting trail asks first |
 | `E` | The same, with the whole screen for the editor |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Open the ai pane, run an AI review in the background |

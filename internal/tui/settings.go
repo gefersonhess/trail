@@ -28,6 +28,7 @@ const (
 	rowAddHost
 	rowTheme
 	rowGraph
+	rowEditor
 	rowAgent
 	rowAIModel
 	rowAIThinking
@@ -119,6 +120,7 @@ func (a *App) loadPolls() tea.Cmd {
 var (
 	pollChoices     = []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute, 10 * time.Minute, 30 * time.Minute}
 	graphChoices    = []int{15, 30, 60, 120}
+	editorChoices   = []int{60, 70, 80, 90, 100}
 	agentChoices    = []config.Agent{config.AgentNone, config.AgentClaude, config.AgentPi}
 	thinkingChoices = []config.Thinking{
 		config.ThinkingDefault, config.ThinkingOff, config.ThinkingMinimal,
@@ -208,7 +210,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryAddHost:
 		return []settingRow{{kind: rowAddHost}}
 	case categoryAppearance:
-		return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
+		return []settingRow{{kind: rowTheme}, {kind: rowGraph}, {kind: rowEditor}}
 	case categoryReview:
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
@@ -444,6 +446,11 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.Graph.Limit = next(graphChoices, cfg.GraphLimit())
+	case rowEditor:
+		if !activate {
+			return nil
+		}
+		cfg.Editor.Size = next(editorChoices, cfg.EditorSize())
 	case rowAgent:
 		if !activate {
 			return nil
@@ -596,22 +603,24 @@ func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	if a.opts.ConfigPath == "" {
 		a.warn("no config file: the change lasts until you quit")
-		a.opts.Config = cfg
-		if a.review != nil {
-			a.review.graphLimit = cfg.GraphLimit()
-		}
+		a.useConfig(cfg)
 		return nil
 	}
 	if err := config.Save(a.opts.ConfigPath, cfg); err != nil {
 		a.fail("save the settings", err)
 		return nil
 	}
+	a.useConfig(cfg)
+	a.done("saved")
+	return nil
+}
+
+func (a *App) useConfig(cfg config.Config) {
 	a.opts.Config = cfg
 	if a.review != nil {
 		a.review.graphLimit = cfg.GraphLimit()
 	}
-	a.done("saved")
-	return nil
+	a.resizeEditor()
 }
 
 // nextTheme is the theme after the current one, its file read again. One that
@@ -644,6 +653,8 @@ func toggled(was bool) *bool {
 	v := !was
 	return &v
 }
+
+func percent(n int) string { return fmt.Sprintf("%d%%", n) }
 
 func onOff(b bool) string {
 	if b {
@@ -795,7 +806,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 				lines = append(lines, "")
 			}
 			put(i, label, "", s.muted, s.muted)
-		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
+		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowEditor, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
 			rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
@@ -876,7 +887,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "change"}, {"d", "default"}}
 	case rowInstructions:
 		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
-	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
+	case rowUnset, rowHost, rowTheme, rowGraph, rowEditor, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
 }
@@ -986,6 +997,12 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 			list[i] = fmt.Sprint(n)
 		}
 		return list, index(list, fmt.Sprint(cfg.GraphLimit())), "functions the path graph draws"
+	case rowEditor:
+		list := make([]string, len(editorChoices))
+		for i, n := range editorChoices {
+			list[i] = percent(n)
+		}
+		return list, index(list, percent(cfg.EditorSize())), "how much of the screen your editor takes"
 	case rowAgent:
 		list := []string{"none", "claude", "pi"}
 		v := string(cfg.AI.Agent)
@@ -1080,6 +1097,8 @@ func (a *App) settingText(row settingRow) (label, value string) {
 		return "theme", a.opts.Theme.name
 	case rowGraph:
 		return "graph", fmt.Sprintf("%d functions", cfg.GraphLimit())
+	case rowEditor:
+		return "editor window", percent(cfg.EditorSize())
 	case rowAgent:
 		agent := string(cfg.AI.Agent)
 		if agent == "" {

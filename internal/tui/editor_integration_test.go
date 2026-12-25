@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
@@ -322,4 +323,40 @@ func TestReview_HiddenEditor(t *testing.T) {
 
 		assert.NotContains(t, view, "shop.go · ctrl+z")
 	})
+}
+
+func TestReview_EditorSize(t *testing.T) {
+	askingEditor(t)
+	ctrlZ := tea.KeyMsg{Type: tea.KeyCtrlZ}
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.Config{Editor: config.Editor{Size: 60}}
+	edge := func(width int) string {
+		return "quit your editor to close it " + strings.Repeat("━", width-47) + "┛"
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Config: cfg, ConfigPath: path,
+		Review: &tui.Review{Repo: shopRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("1"))
+	waitForText(t, tm, "return sum + sum/10")
+	tm.Send(runes("e"))
+	waitForAll(t, tm, "editing line", edge(120*60/100))
+
+	tm.Send(ctrlZ)
+	tm.Send(alt("3"))
+	waitForText(t, tm, "+ add a host")
+	tm.Send(runes("]"))
+	waitForText(t, tm, "editor window")
+	tm.Send(runes("G"))
+	waitForText(t, tm, "editor window: [60%] · 70% · 80% · 90% · 100%")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "editor window: 60% · [70%] · 80% · 90% · 100%")
+	tm.Send(ctrlZ)
+	waitForAll(t, tm, "editing line", edge(120*70/100))
+	stopped(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, 70, got.Editor.Size)
 }

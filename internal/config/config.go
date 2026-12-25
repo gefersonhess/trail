@@ -26,6 +26,11 @@ const (
 	// DefaultGraphLimit is how many functions the change graph draws before
 	// it falls back to the tree.
 	DefaultGraphLimit = 30
+	// DefaultEditorSize is how much of the screen's width and height the
+	// floating editor takes, in percent: the review stays in view around it.
+	DefaultEditorSize = 90
+	// minEditorSize keeps room for a few lines of code on a small screen.
+	minEditorSize = 30
 )
 
 type SignIn string
@@ -80,6 +85,7 @@ type Config struct {
 	Theme  string `toml:"theme,omitempty"`
 	AI     AI     `toml:"ai,omitempty"`
 	Graph  Graph  `toml:"graph,omitempty"`
+	Editor Editor `toml:"editor,omitempty"`
 	Review Review `toml:"review,omitempty"`
 	Inbox  Inbox  `toml:"inbox,omitempty"`
 	Hosts  []Host `toml:"host,omitempty"`
@@ -126,6 +132,10 @@ type AI struct {
 
 type Graph struct {
 	Limit int `toml:"limit,omitempty"`
+}
+
+type Editor struct {
+	Size int `toml:"size,omitempty"`
 }
 
 type Review struct {
@@ -314,6 +324,9 @@ func (c Config) check() error {
 	if c.Graph.Limit < 0 {
 		return fmt.Errorf("%w: graph.limit can't be negative", errInvalid)
 	}
+	if n := c.Editor.Size; n != 0 && (n < minEditorSize || n > 100) {
+		return fmt.Errorf("%w: editor.size must be a percentage from %d to 100", errInvalid, minEditorSize)
+	}
 	return nil
 }
 
@@ -466,6 +479,14 @@ func (c Config) GraphLimit() int {
 		return DefaultGraphLimit
 	}
 	return c.Graph.Limit
+}
+
+// EditorSize is how much of the screen the floating editor takes, in percent.
+func (c Config) EditorSize() int {
+	if c.Editor.Size == 0 {
+		return DefaultEditorSize
+	}
+	return c.Editor.Size
 }
 
 // Host finds a host by name.
