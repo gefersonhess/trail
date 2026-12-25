@@ -329,7 +329,7 @@ type linesKey struct {
 	trim, fold bool
 	// mdWidth, images and theme are what rendered Markdown was laid out for.
 	mdWidth, images int
-	theme           string
+	theme           Theme
 }
 
 // mdDefaultWidth lays Markdown out before the diff box has been drawn.

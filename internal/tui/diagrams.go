@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -36,7 +37,7 @@ type diagrams struct {
 type diagramKey struct {
 	src   string
 	cols  int
-	theme string
+	theme Theme
 }
 
 type (
@@ -176,12 +177,13 @@ func (a *App) gotDiagram(msg diagramMsg) {
 	clear(a.styles.mdCache)
 }
 
-// diagramPalette draws diagrams in the theme's colours. The terminal theme
-// has none to give, only names of the terminal's own, so its diagrams are
-// drawn in night's, on their own background.
+// diagramPalette draws diagrams in the theme's colours. A theme that uses the
+// terminal's own has only names to give for those, so its diagrams are drawn
+// in night's, on their own background.
 func diagramPalette(t Theme) mermaid.Palette {
 	p, canvas := t.palette, lipgloss.Color("")
-	if p.Bg == "" {
+	used := []lipgloss.Color{p.Bg, p.Text, p.Panel, p.AccentSoft, p.Info, p.Warn, p.Ok, p.Danger, p.AIAccent, p.Accent, p.ChgText, p.Muted}
+	if slices.ContainsFunc(used, func(c lipgloss.Color) bool { return !hexColor.MatchString(string(c)) }) {
 		if night, err := ThemeNamed("night", nil); err == nil {
 			p, canvas = night.palette, night.palette.Bg
 		}

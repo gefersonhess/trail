@@ -4,12 +4,20 @@ package tui_test
 
 import (
 	"context"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -66,6 +74,20 @@ func (i *imageTerminal) sent(t *testing.T) string {
 	require.NoError(t, err)
 	require.NoError(t, i.write.Close())
 	return <-done
+}
+
+var sentPNG = regexp.MustCompile(`\x1b_G(?:a=t,[^;]*|m=[01]);([^\x1b]*)\x1b`)
+
+// sentPicture is the one picture in what a terminal was sent.
+func sentPicture(t *testing.T, sent string) image.Image {
+	t.Helper()
+	var data strings.Builder
+	for _, part := range sentPNG.FindAllStringSubmatch(sent, -1) {
+		data.WriteString(part[1])
+	}
+	pic, err := png.Decode(base64.NewDecoder(base64.StdEncoding, strings.NewReader(data.String())))
+	require.NoError(t, err)
+	return pic
 }
 
 // runDiagrams opens discussion 418 with body, wide and with its thread
@@ -184,6 +206,83 @@ func TestDiagrams_RefusedOnes(t *testing.T) {
 	tm := runDiagrams(t, &discussionGitHub{body: "```mermaid\npie\n  \"Dogs\" 3\n```\n\n```mermaid\ngraph LR\n  注文 --> Ship\n```"}, newImageTerminal(t), config.Config{})
 	waitForAll(t, tm, "mermaid not drawn: laying the diagram out: Parse error on line 2", "►│ Ship │")
 	quit(t, tm)
+}
+
+// A theme with one of the terminal's own colours has nothing a picture can be
+// drawn in, so its diagrams use night's, on their own background.
+func TestDiagrams_InThemesWithTerminalColors(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{
+		"numbered.toml": {Data: []byte("extends = \"solarized-light\"\n[colors]\naccent = \"213\"\n")},
+		"empty.toml":    {Data: []byte("extends = \"solarized-light\"\n[colors]\ntext = \"\"\n")},
+	}
+	night := color.RGBA{R: 0x0E, G: 0x10, B: 0x0F, A: 0xFF}
+	for _, name := range []string{"terminal", "numbered", "empty"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			theme, err := tui.ThemeNamed(name, files)
+			require.NoError(t, err)
+			r, err := diagramRenderer()
+			require.NoError(t, err)
+			client := (&discussionGitHub{body: stateDiagram}).serve(t)
+			term := newImageTerminal(t)
+			tm := run(t, tui.Options{
+				Theme: theme, Version: "test", Graphics: term.Graphics, Diagrams: r,
+				Review: &tui.Review{Discussion: &tui.DiscussionRef{Host: "h", Repo: "o/shop", Number: 418}},
+				Forge:  func(string) *forge.Client { return client },
+			})
+			tm.Send(tea.WindowSizeMsg{Width: 160, Height: 46})
+			waitForText(t, tm, imageCell)
+			quit(t, tm)
+
+			pic := sentPicture(t, term.sent(t))
+
+			assert.Equal(t, night, color.RGBAModel.Convert(pic.At(0, 0)))
+		})
+	}
+}
+
+// Editing a theme's file changes its colours but not its name, and the
+// diagrams already drawn follow.
+func TestDiagrams_FollowAnEditedTheme(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write := func(accent string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "mine.toml"), []byte("[colors]\naccent = \""+accent+"\"\n"), 0o600))
+	}
+	write("#FF79C6")
+	theme, err := tui.ThemeNamed("mine", os.DirFS(dir))
+	require.NoError(t, err)
+	r, err := diagramRenderer()
+	require.NoError(t, err)
+	client := (&discussionGitHub{body: stateDiagram}).serve(t)
+	term := newImageTerminal(t)
+	tm := run(t, tui.Options{
+		Theme: theme, ThemeFiles: os.DirFS(dir), Version: "test", Graphics: term.Graphics, Diagrams: r,
+		Review: &tui.Review{Discussion: &tui.DiscussionRef{Host: "h", Repo: "o/shop", Number: 418}},
+		Forge:  func(string) *forge.Client { return client },
+	})
+	tm.Send(tea.WindowSizeMsg{Width: 160, Height: 46})
+	waitForText(t, tm, imageCell)
+
+	write("#50FA7B")
+	tm.Send(alt("3"))
+	waitForText(t, tm, "no hosts yet")
+	tm.Send(runes("1"))
+	waitForText(t, tm, "[mine]")
+	names := append(slices.Collect(maps.Keys(readThemes(t))), "mine")
+	slices.Sort(names)
+	at := slices.Index(names, "mine")
+	for _, name := range slices.Concat(names[at+1:], names[:at+1]) {
+		tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+		waitForText(t, tm, "["+name+"]")
+	}
+	tm.Send(alt("2"))
+	waitForText(t, tm, imageCell)
+	quit(t, tm)
+
+	assert.Equal(t, 2, strings.Count(term.sent(t), "a=p,U=1,"), "drawn again in the new colours")
 }
 
 // Opening something else frees the pictures the last one showed.
