@@ -317,6 +317,10 @@ means every public one.
 A repository that isn't in `config.toml` never runs its build, such as one you
 open by its pull request's URL. List it to change that.
 
+**The setting doesn't cover Maven yet.** jdtls reads a Maven project either way,
+and its `pom.xml` can name build extensions and annotation processors for jdtls
+to load. Don't open a Maven pull request from someone you don't trust.
+
 `trail watch` doesn't run builds. A local range such as `main..feature` uses
 the setting of the repository its `origin` names.
 

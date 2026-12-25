@@ -12,6 +12,10 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/gefersonhess/trail/internal/core"
 )
@@ -95,11 +99,24 @@ func extract(r io.Reader, dir string, leaveOut []string) (err error) {
 	}
 }
 
-// isLeftOut ignores case, as some file systems do when they look a name up.
 func isLeftOut(name string, leaveOut []string) bool {
 	return slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
+		part = foldName(part)
 		return slices.ContainsFunc(leaveOut, func(out string) bool { return strings.EqualFold(part, out) })
 	})
+}
+
+// foldName is the same for every spelling a file system may take for one name.
+// macOS's ignores case the way Unicode folds it, where the one character \ufb06
+// is st, and HFS+ also skips invisible characters.
+func foldName(name string) string {
+	visible := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, name)
+	return cases.Fold().String(norm.NFKC.String(visible))
 }
 
 func mkdirAll(root *os.Root, dir string) error {
