@@ -179,10 +179,14 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		}
 	case editMsg:
 		if msg.err != nil {
+			a.editing = false
 			a.fail("open the file", msg.err)
 			return nil
 		}
-		return runEditor(msg.file, msg.line)
+		if msg.full {
+			return editFull(msg.file, msg.line)
+		}
+		return a.editFloating(msg.file, msg.line)
 	case editorMsg:
 		if msg.err != nil {
 			a.fail("run your editor", msg.err)
