@@ -17,6 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// patience is long because SQLite compiles itself when a program first opens
+// the store: 6 seconds with the race detector, and several programs do so at
+// once here.
+const patience = 2 * time.Minute
+
 type screenLine struct {
 	Screen string          `json:"screen"`
 	Rows   map[int][][]any `json:"rows"`
@@ -81,7 +86,7 @@ func startSessions(t *testing.T, env ...string) *sessions {
 		select {
 		case err := <-s.done:
 			assert.NoError(t, err)
-		case <-time.After(20 * time.Second):
+		case <-time.After(patience):
 			_ = cmd.Process.Kill()
 			t.Error("trail sessions didn't stop when its input ended")
 		}
@@ -100,7 +105,7 @@ func (s *sessions) send(t *testing.T, line string) {
 func (s *sessions) until(t *testing.T, screen string, ok func(drawn string, line screenLine) bool) string {
 	t.Helper()
 	var drawn strings.Builder
-	timeout := time.After(20 * time.Second)
+	timeout := time.After(patience)
 	for {
 		select {
 		case line, open := <-s.lines:
