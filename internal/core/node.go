@@ -74,6 +74,20 @@ func (k Kind) Callable() bool {
 	return k == KindFunction || k == KindMethod
 }
 
+// RunsWhen is when a declaration's code runs, which says what reaches it.
+type RunsWhen int
+
+const (
+	// RunsWhenCalled is a function's, and anything with no code.
+	RunsWhenCalled RunsWhen = iota
+	// RunsOnItsOwn is code nothing in the program calls, such as a block that
+	// runs when its class loads.
+	RunsOnItsOwn
+	// RunsWhenUsed is a value that holds code, such as a lambda in a field:
+	// what uses the value reaches it.
+	RunsWhenUsed
+)
+
 // Position is a place in a file: a line, and a column counted in bytes
 // from the start of the line.
 type Position struct {
@@ -114,6 +128,7 @@ type Function struct {
 	Start   Line
 	End     Line
 	NameAt  Position
+	Runs    RunsWhen
 	// Condition is what the build needs for the function to be in it, as its
 	// language writes it: a Go file's build tags, a Rust item's cfg. It is
 	// empty for one every build has. An id says which of several conditional
@@ -141,7 +156,8 @@ type Node struct {
 	Start   Line
 	End     Line
 	NameAt  Position
-	// Condition is the declaration's, as in Function.
+	// Runs and Condition are the declaration's, as in Function.
+	Runs      RunsWhen
 	Condition string
 	Status    NodeStatus
 	// Hunks are the hunks that touch the node, in diff order: what a reviewer
@@ -358,6 +374,7 @@ func nodeOf(f Function, path string, status NodeStatus) Node {
 		Start:     f.Start,
 		End:       f.End,
 		NameAt:    f.NameAt,
+		Runs:      f.Runs,
 		Condition: f.Condition,
 		Status:    status,
 		Test:      f.Test,

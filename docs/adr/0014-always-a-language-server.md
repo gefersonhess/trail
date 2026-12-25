@@ -5,6 +5,7 @@
 - RFC PR: [gefersonhess/trail-server#31](https://github.com/gefersonhess/trail-server/pull/31)
 - Tracking Issue: none
 - Supersedes: [ADR 0009](0009-language-server-first-degraded-visibly.md)
+- Amended by: [ADR 0039](0039-code-outside-methods.md), which lets a field or a block call something
 
 ## Summary
 [summary]: #summary

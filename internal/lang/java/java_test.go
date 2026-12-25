@@ -185,6 +185,28 @@ public class Store
 			},
 		},
 		{
+			name: "initializer blocks, numbered from the second of a kind",
+			file: "a/A.java",
+			src: `class A {
+    static {
+        load();
+    }
+    { open(); }
+    static { more(); }
+    enum E { X; static { load(); } }
+}
+`,
+			want: []decl{
+				{"java:a.A", "A", core.KindType, 1, 1},
+				{"java:a.A.static{}", "A.static {}", core.KindMethod, 2, 4},
+				{"java:a.A.{}", "A.{}", core.KindMethod, 5, 5},
+				{"java:a.A.static{}2", "A.static {}", core.KindMethod, 6, 6},
+				{"java:a.A.E", "A.E", core.KindType, 7, 7},
+				{"java:a.A.E.X", "A.E.X", core.KindConst, 7, 7},
+				{"java:a.A.E.static{}", "A.E.static {}", core.KindMethod, 7, 7},
+			},
+		},
+		{
 			name: "a syntax error doesn't stop it",
 			file: "a/A.java",
 			src: `class A {
@@ -211,6 +233,36 @@ public class Store
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestFunctions_WhenTheyRun(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		member string
+		want   core.RunsWhen
+	}{
+		{"void f() { g(); }", core.RunsWhenCalled},
+		{"int n;", core.RunsWhenCalled},
+		{"Store store = new Store();", core.RunsOnItsOwn},
+		{"static { g(); }", core.RunsOnItsOwn},
+		{"{ g(); }", core.RunsOnItsOwn},
+		{"Handler h = name -> g(name);", core.RunsWhenUsed},
+		{"Handler h = this::g;", core.RunsWhenUsed},
+		{"Handler h = new Handler() { public void run() { g(); } };", core.RunsWhenUsed},
+		{"List<Handler> all = List.of(name -> g(name));", core.RunsWhenUsed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.member, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, functions(t, "a/A.java", "class A {\n"+tt.member+"\n}\n")[1].Runs)
+		})
+	}
+	constants := functions(t, "a/E.java", "enum E {\nA,\nB(g()),\nC(n -> g(n)),\nD { void f() { g(); } };\n}\n")[1:]
+	runs := []core.RunsWhen{}
+	for _, c := range constants {
+		runs = append(runs, c.Runs)
+	}
+	assert.Equal(t, []core.RunsWhen{core.RunsWhenCalled, core.RunsOnItsOwn, core.RunsWhenUsed, core.RunsWhenUsed}, runs)
 }
 
 func TestFunctions_Package(t *testing.T) {

@@ -28,6 +28,9 @@ type callRow struct {
 	kind     callRowKind
 	count    int
 	chain    []string
+	// changedType is true for one of the changed types listed after a path's
+	// tree.
+	changedType bool
 }
 
 type callTreeNode struct {
@@ -40,7 +43,7 @@ type callTreeNode struct {
 	children []*callTreeNode
 }
 
-// callRows are a path's tree of functions followed by its changed types,
+// callRows are a path's tree of what runs followed by its other changed types,
 // constants and variables: a function stays when it changed, or when a
 // function under it in the tree is on the path. A changed type reaches every
 // method that mentions it, so in the tree it buried the change under
@@ -50,10 +53,11 @@ type callTreeNode struct {
 // copy of that target, and later occurrences of an already-expanded node
 // collapse to a ┆ join row.
 func (r *review) callRows(p protocol.Path) []callRow {
+	runs := r.running(p)
 	keep := make([]bool, len(p.Rows))
 	for i := len(p.Rows) - 1; i >= 0; i-- {
 		n := r.nodes[p.Rows[i].Node]
-		if !callable(n.Kind) {
+		if !runs(p.Rows[i].Node) {
 			continue
 		}
 		keep[i] = n.Status != protocol.NodeContext
@@ -136,15 +140,9 @@ func (r *review) callRows(p protocol.Path) []callRow {
 		if at < 0 {
 			at = len(p.Rows) + len(out)
 		}
-		out = append(out, callRow{at: at, targetAt: -1, row: protocol.Row{Node: id}, kind: callRowNode})
+		out = append(out, callRow{at: at, targetAt: -1, row: protocol.Row{Node: id}, kind: callRowNode, changedType: true})
 	}
 	return out
-}
-
-// isChangedType reports whether c is one of the changed types listed after
-// a path's tree.
-func (r *review) isChangedType(c callRow) bool {
-	return c.kind == callRowNode && !callable(r.nodes[c.row.Node].Kind)
 }
 
 func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
@@ -290,14 +288,14 @@ func skipSubtree(rows []callRow, start int, drawn, skipped map[string]bool) int 
 	return i
 }
 
-// changedTypes are the types, constants and variables a path changes, each
-// once, in the order the path reaches them.
+// changedTypes are the types, constants and variables a path changes that
+// aren't in its tree, each once, in the order the path reaches them.
 func (r *review) changedTypes(p protocol.Path) []string {
 	var out []string
 	seen := map[string]bool{}
+	runs := r.running(p)
 	for _, id := range p.Changes {
-		n := r.nodes[id]
-		if callable(n.Kind) || seen[id] {
+		if runs(id) || seen[id] {
 			continue
 		}
 		seen[id] = true
@@ -306,18 +304,30 @@ func (r *review) changedTypes(p protocol.Path) []string {
 	return out
 }
 
-// changedCalls are the functions and methods a path changes, each once,
-// in the order the path reaches them.
+// changedCalls are the changes in a path's tree, each once, in the order the
+// path reaches them.
 func (r *review) changedCalls(p protocol.Path) []string {
 	var out []string
+	runs := r.running(p)
 	for _, id := range p.Changes {
-		if callable(r.nodes[id].Kind) && !slices.Contains(out, id) {
+		if runs(id) && !slices.Contains(out, id) {
 			out = append(out, id)
 		}
 	}
 	return out
 }
 
-func callable(k protocol.NodeKind) bool {
-	return k == protocol.NodeFunction || k == protocol.NodeMethod
+// running tells the nodes that belong in p's tree: functions, methods, and
+// anything else that calls one of p's, such as a Java field holding a lambda.
+func (r *review) running(p protocol.Path) func(id string) bool {
+	calls := map[string]bool{}
+	for _, e := range p.Edges {
+		if e.Kind == protocol.EdgeCall {
+			calls[e.From] = true
+		}
+	}
+	return func(id string) bool {
+		kind := r.nodes[id].Kind
+		return kind == protocol.NodeFunction || kind == protocol.NodeMethod || calls[id]
+	}
 }

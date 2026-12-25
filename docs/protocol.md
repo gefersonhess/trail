@@ -145,7 +145,9 @@ also mean it started.
   on.
 - **Nodes** are the declarations a hunk touches, on either side: functions,
   methods, and top-level types, constants and variables, one node per name.
-  `kind` says which: `function`, `method`, `type`, `const` or `var`. A node is
+  `kind` says which: `function`, `method`, `type`, `const` or `var`. A Java
+  initializer block is a `method`, and a `const` or `var` can be the `from` of a
+  `call` edge when its value holds the call. A node is
   `changed` if it is in both versions, `added` if only in the head, `deleted` if only
   in the base. A deleted node's `path` and `lines` are in the base; any other's
   are in the head. Paths add unchanged nodes with `status` `context`.
