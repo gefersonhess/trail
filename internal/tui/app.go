@@ -104,13 +104,16 @@ type App struct {
 	// up with hangUp.
 	startTerminal func(args []string, opts terminal.Options) (*terminal.Terminal, error)
 	hangUp        context.CancelFunc
-	// editor is the reviewer's editor while it floats over the review.
+	// editor is the reviewer's editor while it floats over the app or is hidden.
 	editor *floatingEditor
 	// editing is true from the key that opens an editor until it closes, so
 	// pressing the key twice doesn't open two.
 	editing bool
-	styles  styles
-	opts    Options
+	// quitAsked is the key that asked to quit while an editor was hidden,
+	// until another key.
+	quitAsked string
+	styles    styles
+	opts      Options
 	// diagrams draws the mermaid blocks of everything rendered as Markdown.
 	diagrams *diagrams
 
@@ -328,8 +331,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	k := msg.String()
+	if k != a.quitAsked {
+		a.quitAsked = ""
+	}
 	if k == "ctrl+c" {
-		return tea.Quit
+		return a.quit(k)
 	}
 	a.notice = message{}
 	a.pointer.held = ""

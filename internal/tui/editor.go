@@ -64,6 +64,10 @@ func reviewerEditor() []string {
 // file that line is in: their own file when their checkout is at the head
 // under review, or else a copy.
 func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
+	if a.editor != nil {
+		a.editor.hidden, a.editor.found = false, true
+		return nil
+	}
 	if len(reviewerEditor()) == 0 {
 		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
@@ -139,7 +143,18 @@ func editFull(file editFile, line int) tea.Cmd {
 type floatingEditor struct {
 	term *terminal.Terminal
 	file editFile
+	// hidden is true while the editor runs without its window.
+	hidden bool
+	// found is true when a key that opens a file brought this editor back
+	// instead.
+	found bool
 }
+
+func (e *floatingEditor) name() string { return filepath.Base(e.file.path) }
+
+// hideKey hides the floating editor and brings it back. It is the one key the
+// editor never gets.
+const hideKey = "ctrl+z"
 
 const (
 	// editorShare is how much of the screen the floating editor takes, in
@@ -184,8 +199,8 @@ func (a *App) watchEditor() tea.Cmd {
 	})
 }
 
-// updateEditor answers what the floating editor has first call on: while it
-// is open, that is every key and the mouse.
+// updateEditor answers what the floating editor has first call on: while its
+// window shows, that is every key and the mouse.
 func (a *App) updateEditor(msg tea.Msg) (tea.Cmd, bool) {
 	switch msg := msg.(type) {
 	case floatingMsg:
@@ -201,9 +216,23 @@ func (a *App) updateEditor(msg tea.Msg) (tea.Cmd, bool) {
 		return a.watchEditor(), true
 	case editorMsg:
 		a.editor, a.editing = nil, false
-		return nil, false
+		if msg.err != nil {
+			a.fail("run your editor", msg.err)
+		}
+		if err := msg.file.remove(); err != nil {
+			a.fail("clean up after your editor", err)
+		}
+		// Bubble Tea turns the mouse off for the editor and leaves it off.
+		return tea.EnableMouseCellMotion, true
 	}
 	if a.editor == nil {
+		return nil, false
+	}
+	if k, ok := msg.(tea.KeyMsg); ok && k.String() == hideKey {
+		a.editor.hidden, a.editor.found = !a.editor.hidden, false
+		return nil, true
+	}
+	if a.editor.hidden {
 		return nil, false
 	}
 	switch msg := msg.(type) {
@@ -237,9 +266,9 @@ func (a *App) resizeEditor() {
 func (a *App) overEditor(lines []string, height int) []string {
 	at := a.editorRegion()
 	b := box{
-		title: filepath.Base(a.editor.file.path), tone: toneContext, exact: true,
+		title: a.editor.name(), tone: toneContext, exact: true,
 		rows: a.editor.term.Rows(a.styles.bodyAnsi.open),
-		keys: [][2]string{{"quit", "your editor to come back"}},
+		keys: [][2]string{{hideKey, "hide"}, {"quit", "your editor to close it"}},
 	}
 	switch f := a.editor.file; {
 	case f.copied == "":
@@ -250,4 +279,25 @@ func (a *App) overEditor(lines []string, height int) []string {
 		b.tag = "the version under review, read-only"
 	}
 	return placeAt(lines, a.render(b, at.w, boxFocused), at.w, height, a.width, at.y-1, at.x)
+}
+
+// editorStatus is the status line while the editor's window shows.
+func (a *App) editorStatus() string {
+	s := a.styles
+	does := "  has every key but " + hideKey + " until you quit it"
+	if a.editor.found {
+		does = "  was still open: quit it to open another file"
+	}
+	return a.fill(s.bar.Foreground(s.p.Accent).Bold(true).Render(" editor")+s.bar.Render(does), s.bar)
+}
+
+// quit ends the app. With an editor hidden it asks for key again, since the
+// editor goes too, and what isn't saved in it.
+func (a *App) quit(key string) tea.Cmd {
+	if a.editor == nil || a.quitAsked == key {
+		return tea.Quit
+	}
+	a.quitAsked = key
+	a.warn(fmt.Sprintf("%s is still open in your editor: %s brings it back, %s again quits and drops what you haven't saved", a.editor.name(), hideKey, key))
+	return nil
 }

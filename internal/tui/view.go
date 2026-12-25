@@ -217,7 +217,7 @@ func (a *App) View() string {
 		lines = a.scan(a.messagesOverlay(lines, height))
 	}
 	lines = a.corner(lines, height)
-	if a.editor != nil {
+	if a.editor != nil && !a.editor.hidden {
 		lines = a.overEditor(lines, height)
 	}
 	filled := a.help == nil && a.messages == nil && a.screen == screenReview && a.review != nil &&
@@ -310,8 +310,8 @@ func (a *App) header() string {
 // and find the rest of the keys.
 func (a *App) statusLine() string {
 	s := a.styles
-	if a.editor != nil {
-		return a.fill(s.bar.Foreground(s.p.Accent).Bold(true).Render(" editor")+s.bar.Render("  has every key until you quit it"), s.bar)
+	if a.editor != nil && !a.editor.hidden {
+		return a.editorStatus()
 	}
 	p := a.focusedPane()
 	if t := a.textBox(); t != nil {
@@ -325,6 +325,9 @@ func (a *App) statusLine() string {
 		left += s.bar.Render("  " + pending)
 	}
 	var right string
+	if a.editor != nil {
+		right = s.key.Render(a.editor.name()+" · "+hideKey) + s.bar.Render("  ")
+	}
 	for _, k := range globalKeys.edge() {
 		right += s.key.Render(k[0]) + s.bar.Render(" "+k[1]+"  ")
 	}

@@ -42,7 +42,7 @@ func (a *App) back(key string) tea.Cmd {
 		return a.entered()
 	}
 	if key == "q" {
-		return tea.Quit
+		return a.quit(key)
 	}
 	return nil
 }

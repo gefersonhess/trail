@@ -58,6 +58,7 @@ var globalKeys = keymap{
 	{keys: []string{"ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l"}, label: "ctrl+h j k l", long: "the box to the left, below, above, to the right"},
 	{keys: backKeys, label: "esc  -  q", long: "back one level; at the top of a screen, q quits"},
 	{keys: []string{"?"}, label: "?", short: "keys", long: "show or hide these keys"},
+	{keys: []string{hideKey}, label: hideKey, long: "hide your editor's window, or bring it back"},
 	{keys: []string{"ctrl+c"}, label: "ctrl+c", long: "quit from anywhere"},
 	{label: "mouse", long: "click selects, double click opens, drag selects lines, the wheel scrolls"},
 }

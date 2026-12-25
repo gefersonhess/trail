@@ -22,7 +22,7 @@ key can mean different things in different boxes
 | Keys | What they do |
 | --- | --- |
 | `esc` `-` `q` | Back one level: the last part of the header goes. At the top of a screen, back to the screen you came from; `q` with nowhere left quits |
-| `ctrl+c` | Quit from anywhere |
+| `ctrl+c` | Quit from anywhere; twice when an editor is hidden |
 | `tab` `shift+tab` | Next and previous box |
 | `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` | The box to the left, below, above, to the right |
 | `alt+1` `alt+2` `alt+3` | Inbox, review, settings |
@@ -627,7 +627,8 @@ when that text is gone, the note stays near where it was and says
 | `za` | Fold comments, threads and notes to the gutter's `●` or `✎`, or unfold them |
 | `⏎`, `r` `x` | Open the thread on the line, reply, resolve; with several threads on the line, pick one |
 | `mh` `mr` | Mark the hunk seen, mark the path reviewed |
-| `e` | Open the file in `$VISUAL` or `$EDITOR` at this line, in a window over the diff: your own file when your checkout is at the commit under review, or else a read-only copy of the version shown; a removed line opens the old version. Every key goes to the editor, `esc` and `ctrl+c` too, until you quit it |
+| `e` | Open the file in `$VISUAL` or `$EDITOR` at this line, in a window over the diff: your own file when your checkout is at the commit under review, or else a read-only copy of the version shown; a removed line opens the old version. Every key but `ctrl+z` goes to the editor, `esc` and `ctrl+c` too, until you quit it |
+| `ctrl+z` | Hide the editor's window and leave the editor running, or bring it back as it was, from any screen. One editor is open at a time: with one hidden, `e` brings it back, and quitting trail asks first |
 | `E` | The same, with the whole screen for the editor |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Open the ai pane, run an AI review in the background |
