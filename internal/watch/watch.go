@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/gefersonhess/trail/internal/config"
@@ -33,9 +34,10 @@ type Watcher struct {
 	Notify Notifier
 }
 
-// Run polls each host when it is due, until ctx is done.
+// Run polls each host when it is due or its settings change, until ctx is
+// done.
 func (w *Watcher) Run(ctx context.Context) error {
-	next := map[string]time.Time{}
+	next, polled := map[string]time.Time{}, map[string]settings{}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -59,13 +61,21 @@ func (w *Watcher) Run(ctx context.Context) error {
 			logging.From(ctx).Error("watch.forget_polls", "error", err)
 		}
 		for _, h := range cfg.Hosts {
-			if now.Before(next[h.Name]) {
+			current := settings{host: h, inbox: cfg.Inbox}
+			if now.Before(next[h.Name]) && reflect.DeepEqual(polled[h.Name], current) {
 				continue
 			}
+			polled[h.Name] = current
 			next[h.Name] = now.Add(w.pollHost(ctx, cfg.Inbox, h))
 		}
 		timer.Reset(tick)
 	}
+}
+
+// settings are what a host's poll depends on.
+type settings struct {
+	host  config.Host
+	inbox config.Inbox
 }
 
 // pollHost polls one host and returns how long to wait before the next.
