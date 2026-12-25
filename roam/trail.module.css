@@ -1,225 +1,197 @@
-.app {
-	--canvas: light-dark(#fdf6e3, #002b36);
-	--panel: light-dark(#eee8d5, #073642);
-	--border: light-dark(#d8d0b9, #0f4a57);
-	--text: light-dark(#073642, #adbaba);
-	--muted: light-dark(#475b61, #9aa9a9);
-	--accent: light-dark(#1b6e67, #35b5ab);
-	--on-accent: light-dark(#fdf6e3, #002b36);
-	--accent-soft: light-dark(#e3ede0, #0a3f45);
-	--added: light-dark(#187633, #41ba52);
-	--deleted: light-dark(#c3202b, #fa807a);
-	--mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-	box-sizing: border-box;
+.screen {
+	--trail-row: 17px;
+	--trail-page: light-dark(#fdf6e3, #002b36);
+	--trail-text: light-dark(#657b83, #839496);
 	display: flex;
 	flex-direction: column;
-	block-size: 100%;
-	background: var(--canvas);
-	color: var(--text);
-	font: 0.8125rem / 1.375rem var(--mono);
-	font-variant-ligatures: none;
-}
-
-.app button {
-	font: inherit;
-	color: inherit;
-	cursor: pointer;
-}
-
-.app :is(button, input):focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-.form {
-	display: flex;
-	flex-direction: column;
-	gap: 1rem;
-	inline-size: min(32rem, 100% - 2rem);
-	margin: 15vh auto 0;
-}
-
-.form h1 {
-	margin: 0;
-	color: var(--accent);
-	font-size: 1.25rem;
-}
-
-.form label {
-	display: flex;
-	flex-direction: column;
-	gap: 0.25rem;
-	color: var(--muted);
-}
-
-.form input {
-	min-block-size: 2.75rem;
-	padding: 0 0.75rem;
-	border: 1px solid var(--border);
-	border-radius: 0.25rem;
-	background: var(--panel);
-	color: var(--text);
-	font: inherit;
-}
-
-.form button {
-	min-block-size: 2.75rem;
-	border: 0;
-	border-radius: 0.25rem;
-	background: var(--accent);
-	color: var(--on-accent);
-	font-weight: 700;
-}
-
-.header {
-	display: flex;
-	align-items: center;
-	gap: 1rem;
-	padding: 0.5rem 1rem;
-	border-block-end: 1px solid var(--border);
-	background: var(--panel);
-}
-
-.header strong {
-	color: var(--accent);
-}
-
-.header button,
-.failure button {
-	padding: 0.25rem 0.75rem;
-	border: 1px solid var(--border);
-	border-radius: 0.25rem;
-	background: none;
-}
-
-.range {
 	flex: 1;
-	min-inline-size: 0;
-	overflow: hidden;
-	color: var(--muted);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.panes {
-	flex: 1;
-	display: flex;
 	min-block-size: 0;
+	block-size: 100%;
+	background: var(--trail-page);
+	color: var(--trail-text);
 }
 
-.files {
-	flex: 0 0 min(20rem, 40%);
-	overflow-y: auto;
-	border-inline-end: 1px solid var(--border);
-}
-
-.files h2 {
-	margin: 0;
-	padding: 0.75rem 1rem 0.5rem;
-	color: var(--muted);
-	font: inherit;
-}
-
-.files ul {
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.files button {
-	display: flex;
-	gap: 0.75rem;
-	inline-size: 100%;
-	padding: 0.25rem 1rem;
-	border: 0;
-	background: none;
-	text-align: start;
-}
-
-.files button[aria-current="true"] {
-	background: var(--accent-soft);
-	color: var(--accent);
-}
-
-.status {
-	color: var(--muted);
-}
-
-.path {
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}
-
-.diff {
+.box {
+	position: relative;
 	flex: 1;
-	min-inline-size: 0;
-	overflow: auto;
+	min-block-size: 0;
+	overflow: hidden;
+	font:
+		13px / 18px ui-monospace,
+		"SF Mono",
+		"Cascadia Mono",
+		Menlo,
+		Consolas,
+		"DejaVu Sans Mono",
+		monospace;
+	font-variant-ligatures: none;
+	cursor: default;
+	touch-action: none;
 }
 
-.lines {
-	inline-size: max-content;
-	min-inline-size: 100%;
-	padding-block: 0.5rem;
+.probe {
+	block-size: var(--trail-row);
+	position: absolute;
+	visibility: hidden;
 }
 
-.block {
-	content-visibility: auto;
+.rows {
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.row {
+	block-size: var(--trail-row);
+	white-space: pre;
+	overflow: hidden;
+}
+
+.row span {
+	display: inline-block;
+	block-size: var(--trail-row);
+	vertical-align: top;
 }
 
 .line {
-	display: grid;
-	grid-template-columns: 3.5rem 3.5rem 1.5rem auto;
-	block-size: 1.375rem;
-	white-space: pre;
+	font-weight: inherit;
+	text-shadow:
+		0 3px,
+		0 -3px;
 }
 
-.line code {
-	font: inherit;
-	tab-size: 4;
+.wide {
+	overflow: hidden;
 }
 
-.number {
-	color: var(--muted);
-	text-align: end;
-	user-select: none;
-}
-
-.mark {
-	text-align: center;
-	user-select: none;
-}
-
-.line[data-kind="old"] :is(.mark, b) {
-	color: var(--deleted);
-}
-
-.line[data-kind="new"] :is(.mark, b) {
-	color: var(--added);
-}
-
-.fold {
-	display: block;
-	inline-size: 100%;
-	padding: 0.25rem 1rem 0.25rem 8.5rem;
+/* The field takes the keys. It is there for the browser and for a phone's keyboard, and never seen. */
+.field {
+	position: absolute;
+	inset-block-end: 0;
+	inset-inline-start: 0;
+	inline-size: 1px;
+	block-size: 1px;
+	padding: 0;
 	border: 0;
-	background: var(--panel);
-	color: var(--muted);
-	text-align: start;
+	opacity: 0;
+	resize: none;
+	/* Below 16px, iOS zooms the page into a field that gets the focus. */
+	font-size: 16px;
 }
 
+.connecting,
 .notice {
+	position: absolute;
+	inset-block-start: 50%;
+	inset-inline-start: 50%;
+	transform: translate(-50%, -50%);
 	margin: 0;
-	padding: 1rem;
-	color: var(--muted);
+	padding: 12px 16px;
+	max-inline-size: min(90%, 72ch);
+	border: 1px solid currentcolor;
+	border-radius: 8px;
+	background: var(--trail-page);
 }
 
-.failure {
-	padding: 1rem;
-}
-
-.failure pre {
-	margin: 0 0 1rem;
-	color: var(--deleted);
-	font: inherit;
+.notice pre {
+	margin: 0 0 12px;
 	white-space: pre-wrap;
+}
+
+.screen button,
+.first button,
+.tokens button {
+	padding: 6px 12px;
+	border: 1px solid currentcolor;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.keys {
+	display: none;
+}
+
+@media (pointer: coarse) {
+	.keys {
+		display: flex;
+		gap: 4px;
+		padding: 4px;
+		padding-block-end: max(4px, env(safe-area-inset-bottom));
+	}
+
+	.keys button {
+		flex: 1;
+		min-inline-size: 0;
+		min-block-size: 44px;
+		padding: 0;
+	}
+
+	.keys button[aria-pressed="true"] {
+		background: var(--trail-text);
+		color: var(--trail-page);
+	}
+}
+
+.first {
+	display: grid;
+	gap: 16px;
+	justify-items: start;
+	max-inline-size: 60ch;
+	margin-inline: auto;
+	padding: 48px 16px;
+	overflow: auto;
+}
+
+.first h1,
+.first p,
+.tokens p,
+.said {
+	margin: 0;
+}
+
+.said {
+	padding: 48px 16px;
+}
+
+.tokens {
+	display: grid;
+	gap: 16px;
+	inline-size: 100%;
+}
+
+.token {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 8px;
+}
+
+.token label {
+	display: grid;
+	gap: 4px;
+	flex: 1 1 24ch;
+}
+
+.token a {
+	padding-block-end: 8px;
+}
+
+.token input {
+	padding: 7px 10px;
+	border: 1px solid currentcolor;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.token [role="alert"] {
+	flex-basis: 100%;
+	color: light-dark(#dc322f, #dc322f);
+}
+
+.quiet {
+	opacity: 0.75;
 }

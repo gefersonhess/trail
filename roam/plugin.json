@@ -3,5 +3,5 @@
 	"name": "gefersonhess.trail",
 	"version": "0.1.0",
 	"title": "Trail",
-	"description": "Review a change by following its calls, with trail."
+	"description": "Review pull requests by following their calls, with trail."
 }
