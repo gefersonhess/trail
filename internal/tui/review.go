@@ -325,6 +325,13 @@ func (r *review) note(a *App, n notification) {
 		} else if p.Review == id {
 			r.paths = &p
 			r.index(p.Nodes)
+			if n := len(p.Incomplete); n > 0 {
+				why := p.Incomplete[0].Reason
+				if n > 1 {
+					why += fmt.Sprintf(" (and %d more)", n-1)
+				}
+				a.refuse("find every caller", why)
+			}
 		}
 	case protocol.NotifyFailed:
 		var f protocol.Failed

@@ -12,6 +12,7 @@ import (
 	"github.com/gefersonhess/trail/internal/git"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/lang/golang"
+	"github.com/gefersonhess/trail/internal/lang/java"
 	"github.com/gefersonhess/trail/internal/lang/rust"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -30,7 +31,7 @@ type language interface {
 }
 
 func builtinLanguages() []language {
-	return []language{golang.Language{}, rust.Language{}}
+	return []language{golang.Language{}, rust.Language{}, java.Language{}}
 }
 
 func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {

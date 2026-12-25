@@ -58,12 +58,14 @@ paths.
 - **Gradle import is turned off** in `InitOptions`.
 - **A changed file with no build file** in its folder or one above is in no
   path. It is listed in `notInBuild`, and `incomplete` says which build file
-  is missing. When that is every changed Java file, jdtls isn't started.
+  is missing. When that is every changed Java file, jdtls isn't started. A
+  file jdtls finds no method in, because it's outside the project's source
+  folders, is listed in `notInBuild` too.
 - **Errors in a build file** are the errors jdtls publishes as diagnostics for
   it. Any still there when the walk ends go in `incomplete`. That walk isn't
   cached and its server is stopped, so opening the review again tries again.
 - **A new head that changes a build file** gets a fresh workspace and server.
-  jdtls reads a changed `pom.xml` only in part until it's told to reload.
+  jdtls picks up changed dependencies, but not a module added to the parent.
 - **Questions go to a server one at a time,** whichever goroutines ask them.
   When they overlap, jdtls sometimes leaves callers out without an error.
 - **The data folder** is a temporary one the client removes when the server

@@ -126,9 +126,10 @@ func TestInitialize_ReportsTheProtocolAndServer(t *testing.T) {
 	require.NoError(t, json.Unmarshal(find(t, answers, "1").Result, &result))
 	assert.Equal(t, "1.0", result.ProtocolVersion)
 	assert.Equal(t, "trail-server", result.Server["name"])
-	require.Len(t, result.Languages, 2)
+	require.Len(t, result.Languages, 3)
 	assert.Equal(t, "go", result.Languages[0].ID)
 	assert.Equal(t, "rust", result.Languages[1].ID)
+	assert.Equal(t, "java", result.Languages[2].ID)
 	for _, lang := range result.Languages {
 		assert.Contains(t, []string{"ready", "missing"}, lang.LanguageServer.State, lang.ID)
 	}

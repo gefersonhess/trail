@@ -142,11 +142,18 @@ go install github.com/gefersonhess/trail/cmd/trail@latest
 
 Outside Homebrew, put the tools a review needs on `PATH` yourself: `git`, a
 language server for the change's language (`gopls` for Go, `rust-analyzer` for
-Rust) and difftastic's `difft`. Without
+Rust, `jdtls` for Java) and difftastic's `difft`. Without
 `difft`, diffs fall back to plain line diffs. Without the language server
 there are no paths: the review says why and still lists the files
 ([ADR 0014](adr/0014-always-a-language-server.md)). `trail --version` prints
 the version you have.
+
+Java paths need a Maven project, and `jdtls`, which trail's formula doesn't
+install: `brew install jdtls`, or any copy with Java 25 to run it. trail doesn't run
+a pull request's Gradle build, so Java files in a Gradle project are listed
+under *not in this build*. When some callers may be missing, such as after a
+dependency couldn't be downloaded, the review says why in the corner
+([ADR 0031](adr/0031-java-through-jdtls.md)).
 
 ## Start
 

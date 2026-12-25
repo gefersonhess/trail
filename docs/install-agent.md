@@ -24,7 +24,8 @@ brew install gefersonhess/tap/trail
 ```
 
 This installs `trail`, `trail-server`, `git`, `difftastic`, `gopls` and
-`rust-analyzer`. Go to [step 2](#2-rust-only).
+`rust-analyzer`. For Java reviews, also run `brew install jdtls`. Go to
+[step 2](#2-rust-only).
 
 If brew reports no formula, nothing has been released yet: use method C.
 
@@ -92,6 +93,7 @@ trail needs these on `PATH` at runtime:
 | `difft` | Lines up a file's two versions; without it, diffs fall back to plain line diffs | `brew install difftastic` or `cargo install --locked difftastic` |
 | `gopls` | Call paths in Go reviews | `go install golang.org/x/tools/gopls@latest` |
 | `rust-analyzer` | Call paths in Rust reviews | `rustup component add rust-analyzer` |
+| `jdtls` | Call paths in Java reviews of Maven projects | `brew install jdtls`, or [Eclipse's download](https://download.eclipse.org/jdtls/milestones/). Version 1.64 needs Java 25 to run, on `PATH` or in `JAVA_HOME` |
 
 Install only the language servers for the languages the person reviews.
 Without the right language server, a review still lists its files but shows
@@ -109,7 +111,7 @@ rustup component add rust-src
 
 ```sh
 trail --version
-command -v trail-server git difft gopls rust-analyzer
+command -v trail-server git difft gopls rust-analyzer jdtls
 ```
 
 `trail --version` prints `trail v<version>`. A source build prints a
