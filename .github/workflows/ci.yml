@@ -19,7 +19,7 @@ jobs:
         with:
           go-version: stable
       # The language-server client's integration tests run a real gopls.
-      - run: go install golang.org/x/tools/gopls@v0.24.0
+      - run: go install golang.org/x/tools/gopls@v0.25.0
       # review/fileDiff's integration tests run a real difftastic. Built from
       # crates.io, whose checksums cargo verifies.
       - run: cargo install --locked difftastic@0.72.0
