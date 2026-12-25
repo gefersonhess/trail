@@ -64,6 +64,8 @@ paths.
   cached and its server is stopped, so opening the review again tries again.
 - **A new head that changes a build file** gets a fresh workspace and server.
   jdtls reads a changed `pom.xml` only in part until it's told to reload.
+- **Questions go to a server one at a time,** whichever goroutines ask them.
+  When they overlap, jdtls sometimes leaves callers out without an error.
 - **The data folder** is a temporary one the client removes when the server
   stops. By default jdtls leaves one per workspace in the user's cache.
 - **Ids carry parameter types,** as in `java:src/main/java/shop.Store.save(User,boolean)`,

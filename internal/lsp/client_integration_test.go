@@ -29,6 +29,10 @@ func TestMain(m *testing.M) {
 		serveForgetful()
 		return
 	}
+	if slices.Contains(os.Args, confused) {
+		serveConfused()
+		return
+	}
 	goleak.VerifyTestMain(m)
 }
 

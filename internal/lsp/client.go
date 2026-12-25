@@ -55,6 +55,9 @@ var (
 // Client talks to one language server process. One goroutine owns the
 // process and is the only one that writes to it; requests reach it over a
 // channel, so callers on any goroutine can use a Client.
+//
+// turn holds one token while a question about the code is asked. jdtls leaves
+// callers out of some answers, without an error, when questions overlap.
 type Client struct {
 	root      string
 	spec      core.ServerSpec
@@ -68,6 +71,7 @@ type Client struct {
 	quit      chan struct{}
 	stopped   chan struct{}
 	waiters   chan chan<- struct{}
+	turn      chan struct{}
 	workers   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -167,6 +171,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 		quit:    make(chan struct{}),
 		stopped: make(chan struct{}),
 		waiters: make(chan chan<- struct{}),
+		turn:    make(chan struct{}, 1),
 	}
 	background := context.WithoutCancel(ctx)
 	incoming := make(chan message)
@@ -253,10 +258,25 @@ func (c *Client) awaitSettled(ctx context.Context) error {
 	}
 }
 
+func (c *Client) takeTurn(ctx context.Context) error {
+	select {
+	case c.turn <- struct{}{}:
+		return nil
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the last question's answer: %w", ctx.Err())
+	}
+}
+
 // IncomingCalls lists the functions that call the function whose name is at
 // at in file. Callers outside the workspace, such as in the module cache,
 // are left out.
 func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([]Caller, error) {
+	if err := c.takeTurn(ctx); err != nil {
+		return nil, fmt.Errorf("taking a turn: %w", err)
+	}
+	defer func() { <-c.turn }()
 	items, err := c.functionsAt(ctx, file, at)
 	if err != nil {
 		return nil, fmt.Errorf("finding function: %w", err)
@@ -333,6 +353,10 @@ func (c *Client) functionsAt(ctx context.Context, file string, at Position) ([]j
 // at in file, in file and line order, once each. The declaration itself and
 // references outside the workspace are left out.
 func (c *Client) References(ctx context.Context, file string, at Position) ([]Reference, error) {
+	if err := c.takeTurn(ctx); err != nil {
+		return nil, fmt.Errorf("taking a turn: %w", err)
+	}
+	defer func() { <-c.turn }()
 	path := filepath.Join(c.root, filepath.FromSlash(file))
 	column, err := c.column(file, at)
 	if err != nil {
