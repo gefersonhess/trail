@@ -161,6 +161,10 @@ Java, is the one that needs these
   `pom.xml: Missing artifact com.acme:client:jar:1`. With any, an answer can
   leave callers out without saying so.
 
+A server with `BuildFiles` that finds no function at a position is asked once
+more after it settles. jdtls has given that answer for a function it knew, once,
+on a busy CI machine. The cause isn't known.
+
 ## Testing it
 
 The tests run real servers, so they're integration tests. CI installs gopls

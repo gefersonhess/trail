@@ -257,18 +257,19 @@ func (c *Client) awaitSettled(ctx context.Context) error {
 // at in file. Callers outside the workspace, such as in the module cache,
 // are left out.
 func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([]Caller, error) {
-	path := filepath.Join(c.root, filepath.FromSlash(file))
-	column, err := c.column(file, at)
+	items, err := c.functionsAt(ctx, file, at)
 	if err != nil {
-		return nil, fmt.Errorf("locating function: %w", err)
+		return nil, fmt.Errorf("finding function: %w", err)
 	}
-	var items []json.RawMessage
-	prepare := map[string]any{
-		"textDocument": map[string]string{"uri": fileURI(path)},
-		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
-	}
-	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
-		return nil, fmt.Errorf("preparing call hierarchy: %w", c.explain(err))
+	// jdtls has answered this for a function it knew, on a busy machine.
+	if len(items) == 0 && len(c.spec.BuildFiles) > 0 {
+		if err := c.awaitSettled(ctx); err != nil {
+			return nil, fmt.Errorf("waiting to ask again: %w", err)
+		}
+		items, err = c.functionsAt(ctx, file, at)
+		if err != nil {
+			return nil, fmt.Errorf("finding function: %w", err)
+		}
 	}
 	if len(items) == 0 {
 		return nil, ErrNoFunction
@@ -307,6 +308,25 @@ func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([
 		callers = append(callers, caller)
 	}
 	return callers, nil
+}
+
+// functionsAt asks the server for the function at at, as the item it wants
+// back to find callers.
+func (c *Client) functionsAt(ctx context.Context, file string, at Position) ([]json.RawMessage, error) {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	column, err := c.column(file, at)
+	if err != nil {
+		return nil, fmt.Errorf("locating function: %w", err)
+	}
+	var items []json.RawMessage
+	prepare := map[string]any{
+		"textDocument": map[string]string{"uri": fileURI(path)},
+		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
+	}
+	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
+		return nil, fmt.Errorf("preparing call hierarchy: %w", c.explain(err))
+	}
+	return items, nil
 }
 
 // References lists the lines that mention the declaration whose name is at

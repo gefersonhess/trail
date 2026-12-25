@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,10 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	if slices.Contains(os.Args, forgetful) {
+		serveForgetful()
+		return
+	}
 	goleak.VerifyTestMain(m)
 }
 
