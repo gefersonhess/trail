@@ -25,6 +25,7 @@ import (
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/team"
 )
 
@@ -278,6 +279,29 @@ func TestTeam_TheInboxFollowsThePersonsRepositories(t *testing.T) {
 	pulls, err := bruno.Store().Pulls(context.Background())
 	require.NoError(t, err)
 	assert.Empty(t, pulls)
+}
+
+// Saving a token ends a person's screens and starts them again at once, so
+// they come back while their store is still closing.
+func TestTeam_APersonComesBackWhileTheyLeave(t *testing.T) {
+	t.Parallel()
+	people := newTeam(t, newGitHub(t), server.Config{})
+	ctx := context.Background()
+	p, err := people.Join(ctx, "ana", nil)
+	require.NoError(t, err)
+	for i := range 200 {
+		require.NoError(t, p.Store().PutPulls(ctx, "github.test", "acme/shop", []store.Pull{{Number: i, Title: "x"}}))
+		left := make(chan error, 1)
+		leaving := p
+		go func() { left <- leaving.Leave() }()
+		time.Sleep(time.Duration(i%20) * 100 * time.Microsecond)
+		p, err = people.Join(ctx, "ana", nil)
+		require.NoError(t, err)
+		require.NoError(t, <-left)
+		_, err = p.Store().Pulls(ctx)
+		require.NoError(t, err)
+	}
+	require.NoError(t, p.Leave())
 }
 
 func TestTeam_NamesAreSafeFolders(t *testing.T) {
