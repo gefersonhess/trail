@@ -104,7 +104,8 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
   dereferences, and tests run with the race detector.
 - **stdout is the protocol.** Logs go through `log/slog` to stderr.
 - **Long jobs** can be cancelled, and a finished walk is cached for the
-  session by repository, merge base, head, language and `ignore` patterns
+  server, across its sessions, by repository, merge base, head, language and
+  `ignore` patterns
   ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)).
 
 ## Where it runs

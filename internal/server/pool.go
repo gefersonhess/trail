@@ -24,7 +24,7 @@ const (
 	// reapInterval is how often idle servers are looked for; a server may
 	// outlive idleTimeout by up to this much.
 	reapInterval = time.Minute
-	// defaultMaxServers bounds a session's running language servers: each
+	// defaultMaxServers bounds a server's running language servers: each
 	// can hold a gigabyte, and trail watch's session reaches many
 	// repositories in a day.
 	defaultMaxServers = 4
@@ -48,7 +48,7 @@ type pooled struct {
 	lastUsed time.Time
 }
 
-// pool is a session's language servers, one per repository and language.
+// pool is a server's language servers, one per repository and language.
 type pool struct {
 	mu      sync.Mutex
 	servers map[poolKey]*pooled
@@ -244,8 +244,7 @@ func (pl *pool) stopIdle(ctx context.Context, now time.Time) {
 	}
 }
 
-// closeAll stops every server, waiting for walks still using one. It runs
-// when the session ends, after its walks have.
+// closeAll stops every server, waiting for walks still using one.
 func (pl *pool) closeAll(ctx context.Context) {
 	for _, p := range pl.all() {
 		p.turn <- struct{}{}
