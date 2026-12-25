@@ -28,8 +28,6 @@ import (
 	"github.com/gefersonhess/trail/internal/team"
 )
 
-const waitFor = 10 * time.Second
-
 func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
 
 // github is a host with one repository, acme/shop, and pull request 7, which
