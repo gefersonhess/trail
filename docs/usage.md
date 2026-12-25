@@ -208,7 +208,7 @@ a command line ([ADR 0016](adr/0016-trail-watch.md)).
 ## config.toml
 
 ```toml
-theme = "solarized-dark"   # solarized-light, night, terminal
+theme = "solarized-dark"   # solarized-light, night, terminal, or one of your own (see Themes)
 
 [ai]
 agent = "claude"           # or "pi"; leave out for no AI
@@ -287,6 +287,54 @@ once it no longer matches. A pattern that isn't a valid glob makes the
 config fail to load.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
+
+## Themes
+
+trail comes with `solarized-dark`, `solarized-light`, `night` and `terminal`,
+which uses your terminal's own 16 colors. `⏎` on **theme**, in settings under
+appearance, goes to the next one and saves it as `theme` in `config.toml`.
+`TRAIL_THEME` picks one for a single run:
+
+```sh
+TRAIL_THEME=night trail
+```
+
+For a theme of your own, write `themes/<name>.toml` next to `config.toml`. It
+starts from a built-in theme and lists only the colors it changes:
+
+```toml
+# ~/.config/trail/themes/pink.toml
+extends = "night"          # solarized-dark when left out
+
+[colors]
+accent = "#FF79C6"
+accent-soft = "#3A1D30"
+```
+
+Then pick `pink` like any other theme. A color is `"#RRGGBB"`, a terminal color
+from `"0"` to `"255"`, or `""` for the terminal's own.
+
+| Colors | What they draw |
+| --- | --- |
+| `bg` `text` | The screen and its text |
+| `panel` | The header, the status line, the cursor's row and code in Markdown |
+| `muted` `faint` | Secondary text |
+| `border` | The edges of boxes and rules |
+| `accent` `on-accent` `accent-soft` | The focus and keys, text on top of the accent, and the background of a selected row |
+| `info` | The change's structure: its paths, the graph, the diff's box; also links |
+| `ok` `warn` `danger` | Good, needs attention, wrong |
+| `warn-soft` `danger-soft` | The background of warnings and of errors |
+| `ai-accent` `ai-text` `ai-muted` `ai-bg` | What the AI agent wrote |
+| `add-text` `del-text` | Added and removed code |
+| `add-soft` `del-soft` | The background of added and removed lines, with `line_tint` |
+| `dim-text` `dim-add` `dim-del` | The same code outside the function you're reading |
+
+[`themes.json`](../internal/tui/themes.json) has the built-in themes' values.
+
+A file with the name of a built-in theme replaces it. trail reads the files when
+it starts and each time you change the theme. A mistake in the theme you start
+with stops trail with the file and the reason; in settings, a theme that doesn't
+load is skipped and the reason shows in the corner.
 
 ## Inbox
 

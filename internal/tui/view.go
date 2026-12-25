@@ -83,7 +83,7 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 }
 
 type styles struct {
-	theme                             string
+	theme                             Theme
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
 	notice, key                       lipgloss.Style
@@ -113,7 +113,7 @@ func newStyles(t Theme, d *diagrams) styles {
 	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
 	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
-		theme:      t.name,
+		theme:      t,
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
 		tab:        bar,

@@ -118,6 +118,8 @@ func TestArguments(t *testing.T) {
 	t.Parallel()
 	badConfig, err := filepath.Abs("testdata/badconfig")
 	require.NoError(t, err)
+	badTheme, err := filepath.Abs("testdata/badtheme")
+	require.NoError(t, err)
 	tests := []struct {
 		name       string
 		args       []string
@@ -133,6 +135,7 @@ func TestArguments(t *testing.T) {
 		{name: "three dots", args: []string{"main...feature"}, wantCode: 2, wantStderr: "want base..head"},
 		{name: "two reviews", args: []string{"a..b", "c..d"}, wantCode: 2, wantStderr: "one review at a time"},
 		{name: "unknown theme", env: []string{"TRAIL_THEME=dracula"}, wantCode: 2, wantStderr: `unknown theme "dracula"`},
+		{name: "a bad theme file", env: []string{"TRAIL_THEME=mine", "XDG_CONFIG_HOME=" + badTheme}, wantCode: 2, wantStderr: `themes/mine.toml: unknown color "acent"`},
 		{name: "unknown log level", env: []string{"TRAIL_LOG=loud"}, wantCode: 1, wantStderr: "TRAIL_LOG must be"},
 		{name: "watch without a command", args: []string{"watch"}, wantCode: 2, wantStderr: "usage: trail watch"},
 		{name: "watch status before any poll", args: []string{"watch", "status"}, wantCode: 0, wantStdout: "no host polled yet"},
