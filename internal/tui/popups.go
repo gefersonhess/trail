@@ -80,9 +80,14 @@ type (
 	}
 	sentMsg struct {
 		url string
+		// sent are the comments GitHub took, some even when err is set.
+		sent []string
+		err  error
+	}
+	postedMsg struct {
+		id  string
 		err error
 	}
-	postedMsg   struct{ err error }
 	resolvedMsg struct {
 		thread   string
 		where    string
@@ -91,7 +96,9 @@ type (
 		undo bool
 		// replied is true when a reply went with it.
 		replied bool
-		err     error
+		// sent is the reply, once GitHub took it.
+		sent string
+		err  error
 	}
 	editorMsg struct{ err error }
 )
@@ -121,33 +128,34 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		r.popup = &popup{kind: popupText, title: msg.title, lines: numbered(msg.lines, msg.first)}
 	case sentMsg:
 		r.sending = false
+		r.markSent(msg.sent...)
 		if msg.err != nil {
 			a.fail("send the review", msg.err)
-			return nil
+			return a.save()
 		}
 		r.sentURL = msg.url
-		sent := len(r.selected())
-		for i := range r.state.Comments {
-			if !r.state.Comments[i].Unselected {
-				r.state.Comments[i].Sent = true
-			}
-		}
 		if r.opened != nil {
 			r.state.ReviewedHead = r.opened.Commits.Head
 		}
-		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(sent, "comment")))
+		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(len(msg.sent), "comment")))
 		return tea.Batch(a.save(), a.loadPull())
 	case postedMsg:
+		r.sending = false
 		if msg.err != nil {
 			a.fail("post the comment", msg.err)
-			return nil
+			return a.save()
 		}
+		r.markSent(msg.id)
 		a.done("posted")
 		return tea.Batch(a.save(), a.loadPull())
 	case resolvedMsg:
+		if msg.replied {
+			r.sending = false
+			r.markSent(msg.sent)
+		}
 		if msg.err != nil {
 			a.fail("change the thread on "+msg.where, msg.err)
-			return nil
+			return a.save()
 		}
 		if r.pull != nil {
 			for i := range r.pull.Threads {
@@ -680,14 +688,13 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		if text == "" {
 			return nil
 		}
-		c := r.written(p.comment, text)
-		if p.edit >= 0 && p.edit < len(r.state.Comments) {
-			r.state.Comments[p.edit] = c
-		} else {
-			r.state.Comments = append(r.state.Comments, c)
-		}
+		r.draft(r.written(p.comment, text), p.edit)
 		return a.save()
 	case "ctrl+y":
+		if r.sending {
+			a.warn("wait for GitHub to take the last one")
+			return nil
+		}
 		text := strings.TrimSpace(p.text.Value())
 		if r.target.Discussion != nil && text != "" {
 			r.popup = nil
@@ -709,25 +716,45 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		}
 		r.popup = nil
 		c := r.written(p.comment, text)
-		c.Sent = true
-		r.state.Comments = append(r.state.Comments, c)
+		r.draft(c, p.edit)
+		r.sending = true
 		ref, head := *r.target.Pull, r.opened.Commits.Head
 		return a.do(func(ctx context.Context) tea.Msg {
 			if c.ReplyTo != "" {
 				_, id, _ := strings.Cut(c.ReplyTo, ":")
 				n, err := strconv.ParseInt(id, 10, 64)
 				if err != nil {
-					return postedMsg{err: fmt.Errorf("reading the thread's comment id: %w", err)}
+					return postedMsg{id: c.ID, err: fmt.Errorf("reading the thread's comment id: %w", err)}
 				}
-				return postedMsg{err: gh.Reply(ctx, ref.Repo, ref.Number, n, text)}
+				return postedMsg{id: c.ID, err: gh.Reply(ctx, ref.Repo, ref.Number, n, text)}
 			}
-			return postedMsg{err: gh.PostComment(ctx, ref.Repo, ref.Number, head, newComment(c))}
+			return postedMsg{id: c.ID, err: gh.PostComment(ctx, ref.Repo, ref.Number, head, newComment(c))}
 		})
 	}
 	if p.text.key(a, msg) == textClosed {
 		r.popup = nil
 	}
 	return nil
+}
+
+// draft keeps c as a draft, in place of the one at edit unless that is
+// negative.
+func (r *review) draft(c store.Comment, edit int) {
+	if edit >= 0 && edit < len(r.state.Comments) {
+		r.state.Comments[edit] = c
+		return
+	}
+	r.state.Comments = append(r.state.Comments, c)
+}
+
+// markSent takes the comments GitHub has out of the drafts. Until it answers
+// they stay drafts, so a failure loses none and nothing goes out twice.
+func (r *review) markSent(ids ...string) {
+	for i, c := range r.state.Comments {
+		if slices.Contains(ids, c.ID) {
+			r.state.Comments[i].Sent = true
+		}
+	}
 }
 
 // replyAndFlip posts a reply, if there is text, then resolves or reopens its
@@ -740,8 +767,9 @@ func (r *review) replyAndFlip(a *App, gh *forge.Client, t forge.Thread, c store.
 	ref := *r.target.Pull
 	replied := text != ""
 	if replied {
-		c.Body, c.Sent = text, true
-		r.state.Comments = append(r.state.Comments, c)
+		c.Body = text
+		r.draft(c, -1)
+		r.sending = true
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		done := resolvedMsg{thread: t.ID, where: threadWhere(t), resolved: !t.Resolved, replied: replied}
@@ -750,6 +778,7 @@ func (r *review) replyAndFlip(a *App, gh *forge.Client, t forge.Thread, c store.
 				done.err = err
 				return done
 			}
+			done.sent = c.ID
 		}
 		done.err = gh.Resolve(ctx, t.ID, !t.Resolved)
 		return done
