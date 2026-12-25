@@ -26,4 +26,20 @@ jobs:
       # Rust reviews walk with rust-analyzer, which needs the standard
       # library's source to resolve calls into it.
       - run: rustup component add rust-analyzer rust-src
+      # Java reviews walk with jdtls, which needs Java 25. conda-forge
+      # builds it from Eclipse's v1.64.0 tag and keeps every build.
+      - name: Install jdtls
+        env:
+          PACKAGE: jdtls-1.64.0-hc364b38_0.conda
+          SHA256: 54701fe7f916fa18986e74b9b03f9632c80900a0a55b8c47e6670041580479d7
+        run: |
+          mkdir -p "$RUNNER_TEMP/jdtls" "$HOME/.local/bin"
+          cd "$RUNNER_TEMP/jdtls"
+          curl -fsSLO "https://conda.anaconda.org/conda-forge/noarch/$PACKAGE"
+          echo "$SHA256  $PACKAGE" | sha256sum -c
+          unzip -q "$PACKAGE"
+          tar --zstd -xf pkg-*.tar.zst
+          printf '#!/bin/sh\nexport JAVA_HOME=%s\nexec %s "$@"\n' "${JAVA_HOME_25_X64:?}" "$PWD/libexec/jdtls/bin/jdtls" > "$HOME/.local/bin/jdtls"
+          chmod +x "$HOME/.local/bin/jdtls" libexec/jdtls/bin/jdtls
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: scripts/check

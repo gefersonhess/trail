@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -54,6 +55,9 @@ var (
 // Client talks to one language server process. One goroutine owns the
 // process and is the only one that writes to it; requests reach it over a
 // channel, so callers on any goroutine can use a Client.
+//
+// turn holds one token while a question about the code is asked. jdtls leaves
+// callers out of some answers, without an error, when questions overlap.
 type Client struct {
 	root      string
 	spec      core.ServerSpec
@@ -61,10 +65,13 @@ type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	stderr    *tail
+	data      string
+	build     *buildErrors
 	outbox    chan outgoing
 	quit      chan struct{}
 	stopped   chan struct{}
 	waiters   chan chan<- struct{}
+	turn      chan struct{}
 	workers   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -128,6 +135,12 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("resolving workspace root: %w", err)
 	}
+	// Servers may answer with resolved paths, as jdtls does, which only match a
+	// resolved root.
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolving workspace root: %w", err)
+	}
 	cmd := exec.Command(program, spec.Args...) //nolint:gosec // G204: the command is the language's own spec, compiled in.
 	cmd.Dir = root
 	stderr := &tail{}
@@ -140,8 +153,16 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("connecting to language server: %w", err)
 	}
+	data := ""
+	if spec.DataFlag != "" {
+		data, err = os.MkdirTemp("", "trail-language-server-")
+		if err != nil {
+			return nil, fmt.Errorf("making the server's data folder: %w", err)
+		}
+		cmd.Args = append(cmd.Args, spec.DataFlag, data)
+	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("starting language server: %w", err)
+		return nil, errors.Join(fmt.Errorf("starting language server: %w", err), os.RemoveAll(data))
 	}
 
 	c := &Client{
@@ -150,10 +171,13 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 		cmd:     cmd,
 		stdin:   stdin,
 		stderr:  stderr,
+		data:    data,
+		build:   &buildErrors{byFile: map[string][]string{}},
 		outbox:  make(chan outgoing),
 		quit:    make(chan struct{}),
 		stopped: make(chan struct{}),
 		waiters: make(chan chan<- struct{}),
+		turn:    make(chan struct{}, 1),
 	}
 	background := context.WithoutCancel(ctx)
 	incoming := make(chan message)
@@ -191,6 +215,9 @@ func (c *Client) handshake(ctx context.Context) error {
 				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
 			},
 		},
+	}
+	if c.spec.InitOptions != nil {
+		params["initializationOptions"] = c.spec.InitOptions
 	}
 	var result struct {
 		Capabilities struct {
@@ -237,22 +264,38 @@ func (c *Client) awaitSettled(ctx context.Context) error {
 	}
 }
 
+func (c *Client) takeTurn(ctx context.Context) error {
+	select {
+	case c.turn <- struct{}{}:
+		return nil
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the last question's answer: %w", ctx.Err())
+	}
+}
+
 // IncomingCalls lists the functions that call the function whose name is at
 // at in file. Callers outside the workspace, such as in the module cache,
 // are left out.
 func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([]Caller, error) {
-	path := filepath.Join(c.root, filepath.FromSlash(file))
-	column, err := c.column(file, at)
+	if err := c.takeTurn(ctx); err != nil {
+		return nil, fmt.Errorf("taking a turn: %w", err)
+	}
+	defer func() { <-c.turn }()
+	items, err := c.functionsAt(ctx, file, at)
 	if err != nil {
-		return nil, fmt.Errorf("locating function: %w", err)
+		return nil, fmt.Errorf("finding function: %w", err)
 	}
-	var items []json.RawMessage
-	prepare := map[string]any{
-		"textDocument": map[string]string{"uri": fileURI(path)},
-		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
-	}
-	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
-		return nil, fmt.Errorf("preparing call hierarchy: %w", c.explain(err))
+	// jdtls has answered this for a function it knew, on a busy machine.
+	if len(items) == 0 && len(c.spec.BuildFiles) > 0 {
+		if err := c.awaitSettled(ctx); err != nil {
+			return nil, fmt.Errorf("waiting to ask again: %w", err)
+		}
+		items, err = c.functionsAt(ctx, file, at)
+		if err != nil {
+			return nil, fmt.Errorf("finding function: %w", err)
+		}
 	}
 	if len(items) == 0 {
 		return nil, ErrNoFunction
@@ -293,10 +336,33 @@ func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([
 	return callers, nil
 }
 
+// functionsAt asks the server for the function at at, as the item it wants
+// back to find callers.
+func (c *Client) functionsAt(ctx context.Context, file string, at Position) ([]json.RawMessage, error) {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	column, err := c.column(file, at)
+	if err != nil {
+		return nil, fmt.Errorf("locating function: %w", err)
+	}
+	var items []json.RawMessage
+	prepare := map[string]any{
+		"textDocument": map[string]string{"uri": fileURI(path)},
+		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
+	}
+	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
+		return nil, fmt.Errorf("preparing call hierarchy: %w", c.explain(err))
+	}
+	return items, nil
+}
+
 // References lists the lines that mention the declaration whose name is at
 // at in file, in file and line order, once each. The declaration itself and
 // references outside the workspace are left out.
 func (c *Client) References(ctx context.Context, file string, at Position) ([]Reference, error) {
+	if err := c.takeTurn(ctx); err != nil {
+		return nil, fmt.Errorf("taking a turn: %w", err)
+	}
+	defer func() { <-c.turn }()
 	path := filepath.Join(c.root, filepath.FromSlash(file))
 	column, err := c.column(file, at)
 	if err != nil {
@@ -392,6 +458,38 @@ func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) er
 	return nil
 }
 
+// BuildErrors lists the errors the server found in the workspace's build
+// files, each after its file's path. With any, such as a dependency it
+// couldn't download, its answers can leave callers out without saying so.
+func (c *Client) BuildErrors() []string {
+	return c.build.list()
+}
+
+func (c *Client) recordBuildErrors(raw json.RawMessage) {
+	const severityError = 1
+	var params struct {
+		URI         string `json:"uri"`
+		Diagnostics []struct {
+			Severity int    `json:"severity"`
+			Message  string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	if json.Unmarshal(raw, &params) != nil {
+		return
+	}
+	file, err := c.relative(params.URI)
+	if err != nil || !slices.Contains(c.spec.BuildFiles, filepath.Base(file)) {
+		return
+	}
+	var found []string
+	for _, d := range params.Diagnostics {
+		if d.Severity == severityError && !slices.Contains(found, d.Message) {
+			found = append(found, d.Message)
+		}
+	}
+	c.build.set(file, found)
+}
+
 // fileChangeType is LSP's FileChangeType for a change.
 func fileChangeType(kind core.PathChangeKind) (int, bool) {
 	switch kind {
@@ -449,6 +547,9 @@ func (c *Client) stop(ctx context.Context, polite bool) error {
 	}
 	waiter.Wait()
 	c.workers.Wait()
+	if err := os.RemoveAll(c.data); err != nil {
+		logging.From(ctx).Warn("lsp.data_not_removed", "dir", c.data, "error", err)
+	}
 	if closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
 		return fmt.Errorf("closing language server: %w", closeErr)
 	}
@@ -563,6 +664,8 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 				} else if len(waiting) > 0 {
 					quiet.Reset(settle)
 				}
+			case msg.Method == "textDocument/publishDiagnostics":
+				c.recordBuildErrors(msg.Params)
 			case msg.Method != "":
 			default:
 				var id int64
@@ -811,4 +914,28 @@ func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// buildErrors holds the latest errors reported in each build file.
+type buildErrors struct {
+	mu     sync.Mutex
+	byFile map[string][]string
+}
+
+func (b *buildErrors) set(file string, found []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byFile[file] = found
+}
+
+func (b *buildErrors) list() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, file := range slices.Sorted(maps.Keys(b.byFile)) {
+		for _, text := range b.byFile[file] {
+			out = append(out, file+": "+text)
+		}
+	}
+	return out
 }
