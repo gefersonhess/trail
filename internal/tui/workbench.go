@@ -930,7 +930,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if at < 0 || at >= len(kept) {
 				continue
 			}
-			if r.isChangedType(kept[at]) && (at == 0 || !r.isChangedType(kept[at-1])) {
+			if kept[at].changedType && (at == 0 || !kept[at-1].changedType) {
 				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
 			first = len(rows)

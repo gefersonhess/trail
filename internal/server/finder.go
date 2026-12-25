@@ -69,6 +69,11 @@ func (f *lspFinder) close(ctx context.Context) error {
 }
 
 func (f *lspFinder) callers(ctx context.Context, n core.Node) ([]core.Call, error) {
+	// What uses a value a call made isn't what made the call. A changed value
+	// still matters to what uses it.
+	if n.Runs == core.RunsOnItsOwn && (n.Kind.Callable() || n.Status == core.NodeContext) {
+		return nil, nil
+	}
 	at := lsp.Position{Line: n.NameAt.Line, Column: n.NameAt.Column}
 	if !n.Kind.Callable() {
 		return f.users(ctx, n, at)
@@ -84,7 +89,9 @@ func (f *lspFinder) callers(ctx context.Context, n core.Node) ([]core.Call, erro
 		}
 		// A call is always inside its caller, while where a server says the
 		// caller starts varies: rust-analyzer counts its attributes.
-		caller, ok, err := f.functionAt(c.File, c.Calls[0])
+		caller, ok, err := f.declarationAt(c.File, c.Calls[0], func(fn core.Function) bool {
+			return fn.Kind.Callable() || fn.Runs != core.RunsWhenCalled
+		})
 		if err != nil {
 			return nil, fmt.Errorf("finding caller: %w", err)
 		}
@@ -113,7 +120,7 @@ func (f *lspFinder) users(ctx context.Context, n core.Node, at lsp.Position) ([]
 		if !f.lang.Matches(r.File) {
 			continue
 		}
-		user, ok, err := f.functionAt(r.File, r.Line)
+		user, ok, err := f.declarationAt(r.File, r.Line, func(fn core.Function) bool { return fn.Kind.Callable() })
 		if err != nil {
 			return nil, fmt.Errorf("finding user: %w", err)
 		}
@@ -126,9 +133,9 @@ func (f *lspFinder) users(ctx context.Context, n core.Node, at lsp.Position) ([]
 	return uses, nil
 }
 
-// functionAt finds the function declared around line in file, reading and
-// parsing each file once.
-func (f *lspFinder) functionAt(file string, line core.Line) (core.Function, bool, error) {
+// declarationAt finds the first of the declarations that runs accepts around
+// line in file, reading and parsing each file once.
+func (f *lspFinder) declarationAt(file string, line core.Line, runs func(core.Function) bool) (core.Function, bool, error) {
 	if f.functions == nil {
 		f.functions = map[string][]core.Function{}
 	}
@@ -145,7 +152,7 @@ func (f *lspFinder) functionAt(file string, line core.Line) (core.Function, bool
 		f.functions[file] = functions
 	}
 	for _, fn := range functions {
-		if fn.Kind.Callable() && fn.Start <= line && line <= fn.End {
+		if runs(fn) && fn.Start <= line && line <= fn.End {
 			return fn, true, nil
 		}
 	}
@@ -163,6 +170,7 @@ func contextNode(fn core.Function, path string) core.Node {
 		Start:     fn.Start,
 		End:       fn.End,
 		NameAt:    fn.NameAt,
+		Runs:      fn.Runs,
 		Condition: fn.Condition,
 		Status:    core.NodeContext,
 	}

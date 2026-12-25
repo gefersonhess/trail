@@ -16,7 +16,9 @@ the `CallFinder` it's given, which in the server is the language server
 variable, each line of a function that mentions it. Each comes with the
 calling function, the line inside it, its kind (`call` or `use`) and, when
 known, the interface method a call goes through. A use climbs like a call:
-the function that uses a changed type is walked up to its own callers. The walk never asks
+the function that uses a changed type is walked up to its own callers. A Java
+field or initializer block can be a caller too
+([ADR 0039](adr/0039-code-outside-methods.md)). The walk never asks
 for callees. The call lines are enough to order each function's children the
 way its body calls them.
 

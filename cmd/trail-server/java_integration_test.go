@@ -218,6 +218,66 @@ func TestReviewPaths_JavaOutsideTheSourceFolders(t *testing.T) {
 	assert.Equal(t, []string{javaMainID + "Service.create(String)"}, batch.Paths[0].Changes)
 }
 
+// Not all of Java's code is in a method. A lambda in a field runs when the
+// field is used; any other value, and a block, runs on its own.
+func TestReviewPaths_JavaCallersOutsideMethods(t *testing.T) {
+	t.Parallel()
+	files := javaFiles()
+	files[javaMain+"Wiring.java"] = `package shop;
+
+import java.util.function.Consumer;
+
+public class Wiring {
+    private final Service service = new Service(new SqlStore());
+    private final Consumer<String> onSave = name -> service.create(name);
+
+    static {
+        new Service(null).create("first");
+    }
+
+    public void save(String name) {
+        onSave.accept(name);
+    }
+
+    public Object other() {
+        return service;
+    }
+}
+`
+	r := javaRepo(t, files, map[string]string{
+		javaMain + "Service.java": strings.NewReplacer("store.save(name);", "store.save(name.trim());", "this.store = store;", "this.store = store == null ? new SqlStore() : store;").Replace(javaService),
+	})
+	c := startClient(t)
+
+	batch, _ := openJava(t, c, 1, r)
+
+	edges := javaEdges(batch)
+	assert.Contains(t, edges, "Wiring.onSave>Service.create(String)[7]")
+	assert.Contains(t, edges, "Wiring.save(String)>Wiring.onSave[14]")
+	assert.Contains(t, edges, "Wiring.static{}>Service.create(String)[10]")
+	assert.Contains(t, edges, "Wiring.service>Service.Service(Store)[6]")
+	assert.NotContains(t, strings.Join(edges, "\n"), "Wiring.other()", "it only uses what the field holds")
+	assert.Empty(t, batch.NotInBuild)
+}
+
+// A change in a block is a change to review, and leaves the rest of its file
+// in the paths.
+func TestReviewPaths_JavaChangedBlock(t *testing.T) {
+	t.Parallel()
+	files := javaFiles()
+	const wiring = "package shop;\n\npublic class Wiring {\n    static {\n        load(1);\n    }\n\n    void run() {\n        load(3);\n    }\n\n    static void load(int n) {\n    }\n}\n"
+	files[javaMain+"Wiring.java"] = wiring
+	r := javaRepo(t, files, map[string]string{
+		javaMain + "Wiring.java": strings.NewReplacer("load(1)", "load(2)", "int n) {", "int n) { // once").Replace(wiring),
+	})
+	c := startClient(t)
+
+	batch, _ := openJava(t, c, 1, r)
+
+	assert.Empty(t, batch.NotInBuild)
+	assert.ElementsMatch(t, []string{"Wiring.static{}>Wiring.load(int)[5]", "Wiring.run()>Wiring.load(int)[9]"}, javaEdges(batch))
+}
+
 func TestReviewPaths_JavaDependencyMissing(t *testing.T) {
 	t.Parallel()
 	files := javaFiles()
