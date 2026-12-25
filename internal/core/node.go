@@ -83,7 +83,11 @@ type Position struct {
 // function or method, or a top-level type, constant or variable. NameAt is where its name is, which is where a language server is
 // asked about it.
 type Function struct {
-	ID      NodeID
+	ID NodeID
+	// Name is the id without what only tells functions of one name apart: a
+	// build condition, or an overload's parameters. It is empty when the id
+	// has nothing of the kind.
+	Name    NodeID
 	Short   string
 	Package string
 	Kind    Kind
@@ -157,7 +161,7 @@ const (
 // changed if it exists in both versions, added if only in the head, deleted if
 // only in the base. Nodes come in head order, deleted ones last in base order.
 func ChangedNodes(file File, base, head []Function) []Node {
-	base = followConditions(base, head)
+	base = followVariants(base, head)
 	touched := map[NodeID][]HunkID{}
 	touch := func(id NodeID, hunk HunkID) {
 		if !slices.Contains(touched[id], hunk) {
@@ -220,42 +224,33 @@ func ChangedNodes(file File, base, head []Function) []Node {
 	return append(nodes, deleted...)
 }
 
-// followConditions gives a base function the id it has in the head when only
-// its build condition, or the name of the file that has it, is different there.
-// Both are part of the id, so without this a function that gained a condition
+// followVariants gives a base function the id it has in the head when only
+// what tells it from others of its name is different there. Without this it
 // would be deleted and added.
-func followConditions(base, head []Function) []Function {
+func followVariants(base, head []Function) []Function {
 	gone, added := onlyIn(base, head), onlyIn(head, base)
-	out := make([]Function, 0, len(base))
-	for _, f := range base {
-		if len(gone[f.Short]) == 1 && len(added[f.Short]) == 1 {
-			for id, now := range added[f.Short] {
-				if _, ok := gone[f.Short][f.ID]; ok && (f.Condition != "" || now != "") {
-					f.ID = id
-				}
-			}
+	out := slices.Clone(base)
+	for i, f := range out {
+		name := cmp.Or(f.Name, f.ID)
+		if len(gone[name]) == 1 && len(added[name]) == 1 && gone[name][0] == f.ID {
+			out[i].ID = added[name][0]
 		}
-		out = append(out, f)
 	}
 	return out
 }
 
-// onlyIn maps the short names in fns to the ids that others doesn't have, each
-// with its condition.
-func onlyIn(fns, others []Function) map[string]map[NodeID]string {
+// onlyIn maps each name to the ids in fns that others doesn't have.
+func onlyIn(fns, others []Function) map[NodeID][]NodeID {
 	ids := map[NodeID]bool{}
 	for _, f := range others {
 		ids[f.ID] = true
 	}
-	out := map[string]map[NodeID]string{}
+	out := map[NodeID][]NodeID{}
 	for _, f := range fns {
-		if ids[f.ID] {
-			continue
+		name := cmp.Or(f.Name, f.ID)
+		if !ids[f.ID] && !slices.Contains(out[name], f.ID) {
+			out[name] = append(out[name], f.ID)
 		}
-		if out[f.Short] == nil {
-			out[f.Short] = map[NodeID]string{}
-		}
-		out[f.Short][f.ID] = f.Condition
 	}
 	return out
 }

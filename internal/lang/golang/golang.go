@@ -89,7 +89,9 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				continue
 			}
 			name := d.short
+			var base core.NodeID
 			if needs != "" {
+				base = core.NodeID(id + ":" + qualifier + "." + d.short)
 				name += "@" + path.Base(file)
 			}
 			if d.short == "init" && d.kind == core.KindFunction {
@@ -104,6 +106,7 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 			}
 			functions = append(functions, core.Function{
 				ID:        core.NodeID(id + ":" + qualifier + "." + name),
+				Name:      base,
 				Short:     d.short,
 				Package:   pkg,
 				Kind:      d.kind,

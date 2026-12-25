@@ -196,6 +196,10 @@ func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test boo
 	if prefix != "" {
 		short, idShort = prefix+"."+short, prefix+"."+idShort
 	}
+	var base core.NodeID
+	if len(in.cfgs) > 0 {
+		base = core.NodeID(id + ":" + r.qualifier + "." + idShort)
+	}
 	needs := make([]string, len(in.cfgs))
 	for i, cfg := range in.cfgs {
 		idShort += "@" + cfg
@@ -209,6 +213,7 @@ func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test boo
 	}
 	r.out = append(r.out, core.Function{
 		ID:        core.NodeID(id + ":" + r.qualifier + "." + idShort),
+		Name:      base,
 		Short:     short,
 		Package:   r.pkg,
 		Kind:      kind,
