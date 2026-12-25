@@ -33,14 +33,28 @@ func (Language) Matches(file string) bool {
 }
 
 // Server is jdtls. Importing a Gradle project runs its build script, which a
-// pull request can change, so it's off (ADR 0031).
+// pull request can change, so only the RunBuild server does (ADR 0034).
 func (Language) Server() core.ServerSpec {
+	spec := jdtls(map[string]any{"enabled": false})
+	spec.BuildFiles = []string{manifest}
+	building := jdtls(map[string]any{
+		"enabled": true,
+		// The Gradle daemon outlives jdtls, by three hours unless told otherwise.
+		"arguments": []string{"-Dorg.gradle.daemon.idletimeout=20000"},
+	})
+	building.BuildFiles = []string{manifest, "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"}
+	building.ReloadFiles = []string{"*.gradle", "*.gradle.kts", "gradle.properties", "gradle-wrapper.properties", "*.versions.toml"}
+	spec.RunBuild = &building
+	return spec
+}
+
+func jdtls(gradle map[string]any) core.ServerSpec {
 	return core.ServerSpec{
-		Command:    "jdtls",
-		DataFlag:   "-data",
-		BuildFiles: []string{manifest},
+		Command:      "jdtls",
+		DataFlag:     "-data",
+		ListProjects: "java.project.getAll",
 		InitOptions: map[string]any{"settings": map[string]any{"java": map[string]any{
-			"import": map[string]any{"gradle": map[string]any{"enabled": false}},
+			"import": map[string]any{"gradle": gradle},
 		}}},
 	}
 }

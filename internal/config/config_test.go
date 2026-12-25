@@ -237,3 +237,45 @@ func TestParse_AIModelAndThinking(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_RunsBuild(t *testing.T) {
+	t.Parallel()
+	c, err := config.Parse([]byte(`
+[[host]]
+name = "github.com"
+
+[[host.repo]]
+name = "o/api"
+run_build = true
+
+[[host.repo]]
+name = "o/web"
+
+[[host]]
+name = "github.acme.internal"
+
+[[host.repo]]
+name = "o/api"
+run_build = false
+`))
+	require.NoError(t, err)
+	tests := []struct {
+		name string
+		host string
+		repo string
+		want bool
+	}{
+		{name: "turned on", host: "github.com", repo: "o/api", want: true},
+		{name: "in another case", host: "GitHub.com", repo: "O/API", want: true},
+		{name: "not said", host: "github.com", repo: "o/web", want: true},
+		{name: "turned off on another host", host: "github.acme.internal", repo: "o/api"},
+		{name: "a repository the config doesn't list", host: "github.com", repo: "o/new"},
+		{name: "a host the config doesn't list", host: "ghe.test", repo: "o/api"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, c.RunsBuild(tt.host, tt.repo))
+		})
+	}
+}

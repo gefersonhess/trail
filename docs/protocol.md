@@ -58,7 +58,7 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns and `previous` (`{"head": ...}`, the last reviewed head) | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -125,6 +125,11 @@ also mean it started.
   ([ADR 0018](adr/0018-since-a-previous-review.md)). A deleted node is
   `changed` if it still existed at the previous head. An unknown previous head
   is error 1003. Without `previous`, no `since` appears.
+- **`runBuild`**, optional and false when absent, lets a language server run
+  the repository's own build, which jdtls needs to read a Gradle project. The
+  build is code from `head` and runs as the server's user, so a client sends
+  `true` only for a repository its reader trusts
+  ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 - **Files** come in git's order. `status` is `added`, `modified`, `deleted`,
   `renamed` or `copied`. `oldPath` appears only when it differs from `path`; a
   deleted file's `path` is where it was. `language` appears when a supported
@@ -433,13 +438,14 @@ What the server sends today:
   `//go:build legacy`. A file for another system isn't one of them with gopls,
   which loads that system's build too. Rust types, constants and statics under
   a `cfg` that is off aren't listed either: rust-analyzer answers that nothing
-  uses them. A Java file outside a Maven project is one of them.
+  uses them. A Java file in no project jdtls reads is one of them: with
+  no `pom.xml` above it, or in a Gradle project without `runBuild`.
   `incomplete` lists why callers may be missing from the paths, each a
   `language` and a `reason` to show the reader, such as
   `pom.xml: Missing artifact com.acme:client:jar:1`
   ([ADR 0031](adr/0031-java-through-jdtls.md)). It is empty when the language
-  server could read everything. A review with an error in a build file isn't
-  cached, so opening it again tries again.
+  server could read everything. A review where the server couldn't read a
+  project isn't cached, so opening it again tries again.
   `failed` lists the languages with no paths because their language server
   didn't start or stopped answering, each a `language` and a `reason`
   ([ADR 0033](adr/0033-a-language-fails-alone.md)). The other languages' paths

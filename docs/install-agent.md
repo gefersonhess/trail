@@ -93,7 +93,7 @@ trail needs these on `PATH` at runtime:
 | `difft` | Lines up a file's two versions; without it, diffs fall back to plain line diffs | `brew install difftastic` or `cargo install --locked difftastic` |
 | `gopls` | Call paths in Go reviews | `go install golang.org/x/tools/gopls@latest` |
 | `rust-analyzer` | Call paths in Rust reviews | `rustup component add rust-analyzer` |
-| `jdtls` | Call paths in Java reviews of Maven projects | `brew install jdtls`, or [Eclipse's download](https://download.eclipse.org/jdtls/milestones/). Version 1.64 needs Java 25 to run, on `PATH` or in `JAVA_HOME` |
+| `jdtls` | Call paths in Java reviews | `brew install jdtls`, or [Eclipse's download](https://download.eclipse.org/jdtls/milestones/). Version 1.64 needs Java 25 to run, on `PATH` or in `JAVA_HOME` |
 
 Install only the language servers for the languages the person reviews.
 Without the right language server, a review still lists its files but shows
@@ -149,6 +149,10 @@ Ask these before writing anything:
 4. **How do they sign in to each host?** `gh` (the default), `keychain` or
    `env`. See [sign-in](#sign-in).
 5. **May each host's code go to an AI agent?** Default no.
+6. **Is any repository public, or open to pull requests from people they don't
+   trust?** Set `run_build = false` on it. Otherwise, opening a pull request of
+   a Gradle project runs the build script it brings, as them
+   ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 
 A good guess from the current repository's remote is one place to start:
 `git remote get-url origin` gives the host and `owner/repo`. Confirm it with

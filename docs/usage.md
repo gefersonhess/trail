@@ -149,12 +149,14 @@ and still lists the files
 ([ADR 0014](adr/0014-always-a-language-server.md)). Its size can't be measured
 from the inbox either. `trail --version` prints the version you have.
 
-Java paths need a Maven project, and `jdtls`, which trail's formula doesn't
-install: `brew install jdtls`, or any copy with Java 25 to run it. trail doesn't run
-a pull request's Gradle build, so Java files in a Gradle project are listed
-under *not in this build*. When some callers may be missing, such as after a
-dependency couldn't be downloaded, the review says why in the corner
-([ADR 0031](adr/0031-java-through-jdtls.md)).
+Java paths need a Maven or Gradle project, and `jdtls`, which trail's formula
+doesn't install: `brew install jdtls`, or any copy with Java 25 to run it.
+Reading a Gradle project runs its build, so trail does that only for the
+repositories in `config.toml` that don't
+[turn it off](#run-a-repositorys-build). In any other, Java files in a Gradle
+project are listed under *not in this build*. When some callers may be missing,
+such as after a dependency couldn't be downloaded, the review says why in the
+corner ([ADR 0031](adr/0031-java-through-jdtls.md)).
 
 ## Start
 
@@ -262,6 +264,7 @@ ignore_labels = ["no-review"]
 ignore_authors = ["release-bot"]
 discussions = true         # follow the repository's GitHub Discussions too; default false
 ignore_categories = ["Announcements"]   # discussion categories to leave out
+run_build = false          # reviews don't run the repository's build; default true, read below
 ```
 
 With `discussions = true`, `trail watch` follows the repository's GitHub
@@ -295,6 +298,28 @@ once it no longer matches. A pattern that isn't a valid glob makes the
 config fail to load.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
+
+### Run a repository's build
+
+Reviews of a repository listed in `config.toml` may run its build. Java changes
+in a Gradle project need this to get paths, since jdtls learns the project by
+running `build.gradle` ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
+
+**Opening or measuring a pull request of a Gradle project runs code its author
+wrote, before you have read it.** It runs as you: it can read your files, use
+your network and change what you can change. Set `run_build = false` on every
+repository where you don't trust everyone who can open a pull request, which
+means every public one.
+
+A repository that isn't in `config.toml` never runs its build, such as one you
+open by its pull request's URL. List it to change that.
+
+`trail watch` doesn't run builds. A local range such as `main..feature` uses
+the setting of the repository its `origin` names.
+
+The build uses the Gradle its wrapper names, downloaded the first time. If
+that fails, or the build script does, the review says so in the corner, and
+opening it again tries again.
 
 ## Themes
 

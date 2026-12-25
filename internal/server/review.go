@@ -25,6 +25,8 @@ type review struct {
 	nodes     []core.Node
 	languages []language
 	ignore    ignore
+	// runBuild lets a language server run the repository's own build.
+	runBuild bool
 	// cancel stops the review's impact walk when the review is closed.
 	cancel context.CancelFunc
 	// diffs keeps each file's answer to review/fileDiff: the review's
@@ -32,6 +34,15 @@ type review struct {
 	// file. Requests run concurrently, so every access holds diffMu.
 	diffMu sync.Mutex
 	diffs  map[string]protocol.FileDiffResult
+}
+
+// server is the language server rv's walks use for lang.
+func (rv *review) server(lang language) core.ServerSpec {
+	spec := lang.Server()
+	if rv.runBuild && spec.RunBuild != nil {
+		return *spec.RunBuild
+	}
+	return spec
 }
 
 // reviews is a session's open reviews. Requests run concurrently, so every

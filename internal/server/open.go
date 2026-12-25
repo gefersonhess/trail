@@ -71,6 +71,7 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 	skipped = append(skipped, generated...)
 	rv.files = kept
 	rv.ignore = ignored
+	rv.runBuild = params.RunBuild
 
 	result := protocol.OpenResult{
 		Commits: protocol.Commits{Base: string(rv.base), Head: string(rv.head), MergeBase: string(rv.mergeBase)},

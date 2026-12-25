@@ -29,6 +29,9 @@ type OpenParams struct {
 	// Previous is the head of the reviewer's last review: with it, nodes
 	// and files say what changed since (ADR 0018).
 	Previous string
+	// RunBuild lets the server run the repository's own build where a language
+	// needs it to find callers. The build is code from Head (ADR 0034).
+	RunBuild bool
 }
 
 var _ json.Marshaler = OpenParams{}
@@ -49,7 +52,8 @@ func (p OpenParams) MarshalJSON() ([]byte, error) {
 		Languages []string          `json:"languages,omitempty"`
 		Ignore    []string          `json:"ignore,omitempty"`
 		Previous  *previous         `json:"previous,omitempty"`
-	}{map[string]string{"path": p.RepoPath}, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore, prev})
+		RunBuild  bool              `json:"runBuild,omitempty"`
+	}{map[string]string{"path": p.RepoPath}, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore, prev, p.RunBuild})
 	if err != nil {
 		return nil, fmt.Errorf("encoding review/open params: %w", err)
 	}
@@ -67,6 +71,7 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 		Previous  *struct {
 			Head string `json:"head"`
 		} `json:"previous"`
+		RunBuild bool `json:"runBuild"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &wire); err != nil {
@@ -96,6 +101,7 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 		Head:      *wire.Head,
 		Languages: wire.Languages,
 		Ignore:    wire.Ignore,
+		RunBuild:  wire.RunBuild,
 	}
 	if wire.Previous != nil {
 		if wire.Previous.Head == "" {
