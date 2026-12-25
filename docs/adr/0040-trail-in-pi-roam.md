@@ -93,6 +93,16 @@ GitHub has said its person can read that repository.
   The messages inside are protocol v1. Without the flag, stdio carries bare
   messages as today. Nothing listens on a port or a socket, so there is no
   second login to protect.
+- **Whose session.** `trail-server` trusts the plugin to say which session a
+  message belongs to, so the plugin follows two rules:
+  - It picks the session only from the person Roam signed in. A session id sent
+    by the page is ignored.
+  - The page can call only a fixed list of review actions, which the plugin
+    turns into protocol messages. It can't send a raw message to
+    `trail-server`.
+
+  A review id is looked up only in the session it came with, so another
+  person's id finds nothing.
 - **Tokens.** `initialize` takes an optional `tokens`, a list of
   `{"host", "token"}`. They stay in memory for the session, under the rules of
   [ADR 0013](0013-fetch-with-a-read-only-token.md): never on a command line, in
