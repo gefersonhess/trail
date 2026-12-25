@@ -62,6 +62,7 @@ type palette struct {
 	Info    lipgloss.Color `json:"info"`
 	AddSoft lipgloss.Color `json:"add-soft"`
 	DelSoft lipgloss.Color `json:"del-soft"`
+	ChgText lipgloss.Color `json:"chg-text"`
 	AddText lipgloss.Color `json:"add-text"`
 	DelText lipgloss.Color `json:"del-text"`
 	// DimText, DimAdd and DimDel draw code outside the function a step is

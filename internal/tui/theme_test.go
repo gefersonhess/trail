@@ -24,6 +24,7 @@ import (
 var readablePairs = [][2]string{
 	{"text", "bg"}, {"muted", "bg"}, {"accent", "bg"}, {"warn", "bg"}, {"danger", "bg"}, {"ok", "bg"},
 	{"info", "bg"}, {"ai-accent", "bg"},
+	{"chg-text", "bg"},
 	{"text", "panel"}, {"muted", "panel"}, {"accent", "panel"}, {"warn", "panel"}, {"danger", "panel"}, {"ok", "panel"},
 	{"on-accent", "accent"}, {"accent", "accent-soft"},
 	{"warn", "warn-soft"}, {"text", "warn-soft"}, {"danger", "danger-soft"},
