@@ -2,21 +2,27 @@ name: release
 
 # A v* tag builds trail on each platform natively (tree-sitter's grammars are
 # C, so no cross-compiling), publishes a GitHub release and updates the
-# Homebrew formula in gefersonhess/homebrew-tap.
+# Homebrew formula in gefersonhess/homebrew-tap. A pull request that changes how
+# that is done runs the builds alone, and publishes nothing.
 
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml, scripts/package]
 
 permissions:
   contents: read
+
+env:
+  TAG: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0-pr' }}
 
 jobs:
   build:
     strategy:
       matrix:
         # The oldest supported Ubuntu, so the binaries need the oldest glibc.
-        runner: [macos-14, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
+        runner: [macos-15, macos-15-intel, ubuntu-22.04, ubuntu-22.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,14 +30,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: stable
       - id: package
-        env:
-          TAG: ${{ github.ref_name }}
         run: echo "file=$(scripts/package "$TAG")" >> "$GITHUB_OUTPUT"
       - name: Smoke test
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
           tar -xzf "${{ steps.package.outputs.file }}" -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP"/trail_*/trail --version)" = "trail $TAG"
@@ -42,6 +44,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.event_name == 'push'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -57,20 +60,22 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum trail_*.tar.gz > checksums.txt
+      # Before publishing, so a token that can't push there leaves no release
+      # without its formula.
+      - name: Check the Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/gefersonhess/homebrew-tap.git" tap
+          git -C tap push --dry-run
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: gh release create "$TAG" --verify-tag --generate-notes dist/*.tar.gz dist/checksums.txt
       - name: Update the Homebrew formula
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ github.ref_name }}
         run: |
-          scripts/formula "$TAG" > trail.rb
-          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/gefersonhess/homebrew-tap.git" tap
           mkdir -p tap/Formula
-          mv trail.rb tap/Formula/trail.rb
+          scripts/formula "$TAG" > tap/Formula/trail.rb
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
