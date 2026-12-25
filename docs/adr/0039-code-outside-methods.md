@@ -2,7 +2,7 @@
 
 - Feature Name: `code_outside_methods`
 - Start Date: 2026-12-25
-- RFC PR: RFCPR
+- RFC PR: [gefersonhess/trail#236](https://github.com/gefersonhess/trail/pull/236)
 - Tracking Issue: [#220](https://github.com/gefersonhess/trail/issues/220)
 - Amends: [ADR 0014](0014-always-a-language-server.md), [ADR 0024](0024-changed-types-are-steps-after-the-tree.md), [ADR 0031](0031-java-through-jdtls.md)
 
