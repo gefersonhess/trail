@@ -90,7 +90,9 @@ func TestMoveExport(t *testing.T) {
 	})
 }
 
-// Some file systems find a file under a name in another case.
+// Some file systems find a file under a name in another case, macOS's under one
+// spelled with a ligature, and an older one of its under one with an invisible
+// character.
 func TestExport_LeavesOut(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -101,6 +103,9 @@ func TestExport_LeavesOut(t *testing.T) {
 	f.write(".cargo/config.toml", "new\n")
 	f.write("member/.Cargo/config.toml", "new\n")
 	f.write("member/RUST-toolchain.toml", "new\n")
+	f.write("member/ru\ufb06-toolchain.toml", "new\n")
+	f.write("member/ru\ufb05-toolchain.toml", "new\n")
+	f.write(".car\u200dgo/config.toml", "new\n")
 	f.write("my.cargo/kept.txt", "kept\n")
 	f.git("rm", "-q", "--cached", "rust-toolchain.toml")
 	require.NoError(t, os.Remove(filepath.Join(f.dir, "rust-toolchain.toml")))
