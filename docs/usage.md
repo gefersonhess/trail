@@ -656,7 +656,9 @@ draft comments by kind: `── ! BLOCKING`, `── ? QUESTIONS`, `── · NI
 jump between the kinds.
 Its top edge counts the comments that go and names the verdict
 (`send  2 of 3 comments · approve`). Once GitHub has it, the header says
-`sent · approve · 2 comments` and the rail's count drops.
+`sent · approve · 2 comments` and the rail's count drops. A comment stays a
+draft until GitHub has it, here and with `ctrl+y`, so after a failure `S` sends
+only what is left.
 
 | Keys | What they do |
 | --- | --- |
@@ -671,7 +673,7 @@ Its top edge counts the comments that go and names the verdict
 | `u` | Bring back what the last removal took |
 | `⏎` | Go to the comment's line; `esc` in the diff comes back here |
 | `y` | Copy the review as markdown |
-| `S` | Send it to GitHub as one review |
+| `S` | Send it to GitHub: the replies, then the rest as one review |
 | `esc` `-` `q` `h` | Back to the rail |
 
 ## Diagrams

@@ -33,6 +33,16 @@ type fakeGitHub struct {
 	copied   []string
 	// reviews are the bodies of the reviews submitted.
 	reviews []string
+	// comments are the bodies of the comments posted on their own.
+	comments []string
+	// refuse has GitHub fail a request, by its path and body.
+	refuse func(path, body string) bool
+}
+
+func (g *fakeGitHub) refuses(what func(path, body string) bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refuse = what
 }
 
 func (g *fakeGitHub) copy(_ context.Context, text string) error {
@@ -79,7 +89,17 @@ func (g *fakeGitHub) serve(t *testing.T) *httptest.Server {
 		body, err := io.ReadAll(req.Body)
 		assert.NoError(t, err)
 		w.Header().Set("Content-Type", "application/json")
+		g.mu.Lock()
+		refused := g.refuse != nil && g.refuse(req.URL.Path, string(body))
+		g.mu.Unlock()
 		switch {
+		case refused:
+			http.Error(w, `{"message": "maintenance"}`, http.StatusBadGateway)
+		case strings.HasSuffix(req.URL.Path, "/comments"):
+			g.mu.Lock()
+			g.comments = append(g.comments, string(body))
+			g.mu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
 		case strings.HasSuffix(req.URL.Path, "/replies"):
 			var in struct {
 				Body string `json:"body"`
