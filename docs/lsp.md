@@ -162,7 +162,7 @@ Java, is the one that needs these
   leave callers out without saying so.
 
 A server with `BuildFiles` that finds no function at a position is asked once
-more after it settles. jdtls has given that answer for a function it knew, once,
+more after it settles. jdtls has given that answer for a function it knew, twice,
 on a busy CI machine. The cause isn't known.
 
 The client asks every server one question at a time: `IncomingCalls` and

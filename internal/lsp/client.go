@@ -135,6 +135,12 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("resolving workspace root: %w", err)
 	}
+	// Servers may answer with resolved paths, as jdtls does, which only match a
+	// resolved root.
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, fmt.Errorf("resolving workspace root: %w", err)
+	}
 	cmd := exec.Command(program, spec.Args...) //nolint:gosec // G204: the command is the language's own spec, compiled in.
 	cmd.Dir = root
 	stderr := &tail{}
