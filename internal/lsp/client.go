@@ -71,6 +71,7 @@ type Client struct {
 	stderr    *tail
 	stdout    *head
 	data      string
+	keepData  bool
 	build     *buildErrors
 	outbox    chan outgoing
 	quit      chan struct{}
@@ -132,11 +133,7 @@ type Reference struct {
 // Start runs the server spec describes with root as its workspace, and
 // returns once the server has loaded it.
 func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, error) {
-	program, err := exec.LookPath(spec.Command)
-	if err != nil {
-		return nil, fmt.Errorf("finding language server: %w", err)
-	}
-	root, err = filepath.Abs(root)
+	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, fmt.Errorf("resolving workspace root: %w", err)
 	}
@@ -146,8 +143,46 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("resolving workspace root: %w", err)
 	}
+	data := ""
+	if spec.DataFlag != "" {
+		data, err = os.MkdirTemp("", "trail-language-server-")
+		if err != nil {
+			return nil, fmt.Errorf("making the server's data folder: %w", err)
+		}
+	}
+	c, err := launch(ctx, spec, root, data)
+	if err != nil {
+		return nil, errors.Join(err, os.RemoveAll(data))
+	}
+	agent := c.agentFile(ctx)
+	if agent == "" {
+		return c, nil
+	}
+	logging.From(ctx).Info("lsp.agent", "file", agent)
+	// The second start reads what the first left in its data folder, which
+	// takes seconds however long the first one took.
+	c.keepData = true
+	if err := c.Close(context.WithoutCancel(ctx)); err != nil {
+		return nil, errors.Join(fmt.Errorf("restarting with %s: %w", filepath.Base(agent), err), os.RemoveAll(data))
+	}
+	spec.Args = append(slices.Clone(spec.Args), spec.Agent.Arg+agent)
+	c, err = launch(ctx, spec, root, data)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("restarting with %s: %w", filepath.Base(agent), err), os.RemoveAll(data))
+	}
+	return c, nil
+}
+
+func launch(ctx context.Context, spec core.ServerSpec, root, data string) (*Client, error) {
+	program, err := exec.LookPath(spec.Command)
+	if err != nil {
+		return nil, fmt.Errorf("finding language server: %w", err)
+	}
 	cmd := exec.Command(program, spec.Args...) //nolint:gosec // G204: the command is the language's own spec, compiled in.
 	cmd.Dir = root
+	if data != "" {
+		cmd.Args = append(cmd.Args, spec.DataFlag, data)
+	}
 	stderr, printed := &tail{}, &head{}
 	cmd.Stderr = stderr
 	stdin, err := cmd.StdinPipe()
@@ -158,16 +193,8 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("connecting to language server: %w", err)
 	}
-	data := ""
-	if spec.DataFlag != "" {
-		data, err = os.MkdirTemp("", "trail-language-server-")
-		if err != nil {
-			return nil, fmt.Errorf("making the server's data folder: %w", err)
-		}
-		cmd.Args = append(cmd.Args, spec.DataFlag, data)
-	}
 	if err := cmd.Start(); err != nil {
-		return nil, errors.Join(fmt.Errorf("starting language server: %w", err), os.RemoveAll(data))
+		return nil, fmt.Errorf("starting language server: %w", err)
 	}
 
 	c := &Client{
@@ -472,6 +499,41 @@ func (c *Client) BuildErrors() []string {
 	return c.build.list()
 }
 
+// agentFile is the library a project in the workspace needs the server
+// started with, or empty when none does. Without an answer the server is
+// used as it is.
+func (c *Client) agentFile(ctx context.Context) string {
+	if c.spec.Agent == nil {
+		return ""
+	}
+	projects, _, err := c.Projects(ctx)
+	if err != nil {
+		logging.From(ctx).Warn("lsp.agent_unknown", "error", err)
+		return ""
+	}
+	for _, project := range projects {
+		var result struct {
+			Classpaths []string `json:"classpaths"`
+		}
+		params := map[string]any{"command": c.spec.Agent.ListClasspath, "arguments": []any{
+			fileURI(filepath.Join(c.root, filepath.FromSlash(project))), `{"scope":"test"}`,
+		}}
+		if err := c.request(ctx, "workspace/executeCommand", params, &result); err != nil {
+			logging.From(ctx).Warn("lsp.agent_unknown", "project", project, "error", err)
+			continue
+		}
+		for _, file := range result.Classpaths {
+			if ok, err := filepath.Match(c.spec.Agent.Jar, filepath.Base(file)); err != nil || !ok {
+				continue
+			}
+			if _, err := os.Stat(file); err == nil {
+				return file
+			}
+		}
+	}
+	return ""
+}
+
 // Projects lists the folders of the projects the server has read, relative to
 // the workspace root, or reports false for a server that can't list them.
 func (c *Client) Projects(ctx context.Context) (folders []string, ok bool, err error) {
@@ -590,8 +652,10 @@ func (c *Client) stop(ctx context.Context, polite bool) error {
 	}
 	waiter.Wait()
 	c.workers.Wait()
-	if err := os.RemoveAll(c.data); err != nil {
-		logging.From(ctx).Warn("lsp.data_not_removed", "dir", c.data, "error", err)
+	if !c.keepData {
+		if err := os.RemoveAll(c.data); err != nil {
+			logging.From(ctx).Warn("lsp.data_not_removed", "dir", c.data, "error", err)
+		}
 	}
 	if closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
 		return fmt.Errorf("closing language server: %w", closeErr)

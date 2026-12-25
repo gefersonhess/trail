@@ -70,6 +70,20 @@ real Gradle (`gradle_integration_test.go`): modules, a failing build script, a G
 can't be downloaded, a missing library, an added module, and a build script
 that must not run unless allowed.
 
+## Lombok
+
+Lombok adds getters, builders and constructors that aren't in the source.
+Without them jdtls drops every call that has one in its arguments, and reports
+no error. So when a project's libraries include Lombok, the client restarts
+jdtls with that jar as a Java agent (`ServerSpec.Agent`). The restart keeps
+jdtls's data folder and takes a few seconds, whatever the first load took.
+
+A changed field of a `@Data` class then has the callers of its getter, setter
+and builder method above it.
+
+Any version of Lombok works, since jdtls loads the project's own. A launcher
+other than jdtls's own script must accept `--jvm-arg`.
+
 ## When jdtls doesn't start
 
 jdtls 1.64 needs Java 25. A `JAVA_HOME` set to an older one, for the projects'

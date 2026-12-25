@@ -184,6 +184,9 @@ type ServerSpec struct {
 	// ListProjects is the command that lists the folders of the projects the
 	// server has read, for one that doesn't say when it couldn't read one.
 	ListProjects string
+	// Agent is a library the server has to be started with to understand the
+	// projects that use it, or nil for a server with none.
+	Agent *ServerAgent
 	// Exit explains why the server stopped, or is nil for one that says so on
 	// stderr.
 	Exit *ServerExit
@@ -206,6 +209,18 @@ type ServerExit struct {
 	Log    *regexp.Regexp
 	Cause  *regexp.Regexp
 	Reason string
+}
+
+// ServerAgent is a library that changes what a project's code means, such as
+// Lombok, which adds methods the source doesn't have. The project's own copy
+// is used, and only the server can say where that is.
+type ServerAgent struct {
+	// ListClasspath is the command that lists a project's libraries.
+	ListClasspath string
+	// Jar is the pattern of the library's file name.
+	Jar string
+	// Arg goes right before the library's path, as one more argument.
+	Arg string
 }
 
 // PathChange is a file that changed in a directory holding an export, as a

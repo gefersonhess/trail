@@ -151,7 +151,7 @@ from the inbox either. `trail --version` prints the version you have.
 
 Java paths need a Maven or Gradle project, and `jdtls`, which trail's formula
 doesn't install: `brew install jdtls`, or any copy with Java 25 to run it.
-Reading either can run the project's own code, so trail does that only for the
+Projects that use Lombok need nothing more. Reading either can run the project's own code, so trail does that only for the
 repositories in `config.toml` that don't
 [turn it off](#run-a-repositorys-build). In any other, Java files are listed
 under *not in this build*. When some callers may be missing,

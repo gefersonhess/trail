@@ -170,6 +170,10 @@ A language can say more about its server in `core.ServerSpec`. jdtls
   such as `.cargo`, whose config can name a program to start.
 - `Unseen` says what the server misses in any repository, for the review to
   show.
+- `Agent` is a library the server must be started with, such as Lombok for
+  jdtls. Once the workspace has loaded, the client asks the server where the
+  projects' own copy is, and restarts it with that. The data folder is kept, so
+  the second load is short.
 - `Exit` finds why the server stopped in the log it names, for one that doesn't
   say so on stderr.
 - `RunBuild` is the server to use instead where the reviewer lets trail run

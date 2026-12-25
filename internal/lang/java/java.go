@@ -41,7 +41,12 @@ func (Language) Server() core.ServerSpec {
 		Command:      "jdtls",
 		DataFlag:     "-data",
 		ListProjects: "java.project.getAll",
-		Exit:         &oldJava,
+		Agent: &core.ServerAgent{
+			ListClasspath: "java.project.getClasspaths",
+			Jar:           "lombok-[0-9]*.jar",
+			Arg:           "--jvm-arg=-javaagent:",
+		},
+		Exit: &oldJava,
 		InitOptions: map[string]any{"settings": map[string]any{"java": map[string]any{
 			"import": map[string]any{"gradle": map[string]any{
 				"enabled": true,
