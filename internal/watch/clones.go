@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -23,6 +24,23 @@ type Clones struct {
 	// Remote is where a repository is cloned from; for a host it is
 	// https://<host>/<owner>/<repo>.git.
 	Remote func(host, repo string) string
+
+	mu sync.Mutex
+	// turns has a channel per clone that holds a value while it is updated,
+	// so two people's polls never clone into one folder at once.
+	turns map[string]chan struct{}
+}
+
+func (c *Clones) turn(dir string) chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.turns == nil {
+		c.turns = map[string]chan struct{}{}
+	}
+	if c.turns[dir] == nil {
+		c.turns[dir] = make(chan struct{}, 1)
+	}
+	return c.turns[dir]
 }
 
 // ClonesDir is $XDG_DATA_HOME/trail/repos, or ~/.local/share/trail/repos.
@@ -43,7 +61,7 @@ func HTTPSRemote(host, repo string) string {
 }
 
 // Path is where a repository's clone lives.
-func (c Clones) Path(host, repo string) string {
+func (c *Clones) Path(host, repo string) string {
 	return filepath.Join(c.Root, host, filepath.FromSlash(repo)+".git")
 }
 
@@ -51,10 +69,17 @@ func (c Clones) Path(host, repo string) string {
 // branches and pull request heads. The token reaches git only through a
 // credential helper scoped to the host, which reads it from the git
 // process's environment: never a command line, a file or a log (ADR 0016).
-func (c Clones) Update(ctx context.Context, host, repo, token string) error {
+func (c *Clones) Update(ctx context.Context, host, repo, token string) error {
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	dir := c.Path(host, repo)
+	turn := c.turn(dir)
+	select {
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for another update of %s: %w", repo, ctx.Err())
+	}
 	remote := c.Remote(host, repo)
 	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, os.ErrNotExist) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {

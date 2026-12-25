@@ -1,0 +1,292 @@
+//go:build integration
+
+package team_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/goleak"
+
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/team"
+)
+
+const waitFor = 10 * time.Second
+
+func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+
+// github is a host with one repository, acme/shop, and pull request 7, which
+// it shows to the tokens in shows.
+type github struct {
+	url    string
+	remote string
+
+	mu     sync.Mutex
+	shows  map[string]bool
+	tokens []string
+}
+
+func newGitHub(t *testing.T, shows ...string) *github {
+	t.Helper()
+	g := &github{remote: t.TempDir(), shows: map[string]bool{}}
+	for _, token := range shows {
+		g.shows[token] = true
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", g.remote, "-c", "user.email=t@e", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+	git("init", "-q", "-b", "main")
+	git("config", "uploadpack.allowAnySHA1InWant", "true")
+	require.NoError(t, os.WriteFile(filepath.Join(g.remote, "notes.txt"), []byte("one\n"), 0o600))
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "--detach")
+	g.push(t, "two\n")
+	srv := httptest.NewServer(g)
+	t.Cleanup(srv.Close)
+	g.url = srv.URL
+	return g
+}
+
+// push moves pull request 7 on.
+func (g *github) push(t *testing.T, text string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(g.remote, "notes.txt"), []byte(text), 0o600))
+	for _, args := range [][]string{{"commit", "-q", "-am", "change"}, {"update-ref", "refs/pull/7/head", "HEAD"}} {
+		cmd := exec.Command("git", append([]string{"-C", g.remote, "-c", "user.email=t@e", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
+}
+
+func (g *github) rev(ref string) string {
+	out, _ := exec.Command("git", "-C", g.remote, "rev-parse", ref).Output()
+	return strings.TrimSpace(string(out))
+}
+
+func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	body, _ := io.ReadAll(r.Body)
+	g.mu.Lock()
+	g.tokens = append(g.tokens, token)
+	shown := g.shows[token]
+	g.mu.Unlock()
+	if !shown {
+		_, _ = io.WriteString(w, `{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository"}]}`)
+		return
+	}
+	pull := fmt.Sprintf(`{"number":7,"title":"Two notes","url":"https://github.test/acme/shop/pull/7","author":{"login":"marta"},
+		"updatedAt":"2026-12-25T08:00:00Z","baseRefName":"main","headRefName":"x","baseRefOid":%q,"headRefOid":%q}`, g.rev("main"), g.rev("refs/pull/7/head"))
+	repository := `{"pullRequests":{"nodes":[` + pull + `]}}`
+	if strings.Contains(string(body), `"number":7`) {
+		repository = `{"pullRequest":` + pull + `}`
+	}
+	_, _ = io.WriteString(w, `{"data":{"viewer":{"login":"ana"},"rateLimit":{"remaining":4000,"resetAt":"2026-12-25T10:00:00Z"},"repository":`+repository+`}}`)
+}
+
+func (g *github) show(token string, shown bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.shows[token] = shown
+}
+
+func (g *github) asked() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string{}, g.tokens...)
+}
+
+func newTeam(t *testing.T, g *github, cfg server.Config) *team.Team {
+	t.Helper()
+	cfg.Version = "test"
+	people := team.New(context.Background(), team.Config{
+		Dir: t.TempDir(), Hosts: []string{"github.test"}, Server: cfg,
+		Endpoints: func(string) forge.Endpoints { return forge.Endpoints{REST: g.url, GraphQL: g.url} },
+		Remote:    func(string, string) string { return g.remote },
+	})
+	t.Cleanup(func() { people.Close(context.Background()) })
+	return people
+}
+
+func join(t *testing.T, people *team.Team, name, token string) *team.Person {
+	t.Helper()
+	tokens := map[string]string{}
+	if token != "" {
+		tokens["github.test"] = token
+	}
+	p, err := people.Join(context.Background(), name, tokens)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, p.Leave()) })
+	return p
+}
+
+// ask runs a whole session: initialize, then each request, and returns the
+// last answer.
+type session struct {
+	in      *io.PipeWriter
+	answers *bufio.Reader
+	id      int
+}
+
+type answer struct {
+	ID     int             `json:"id"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func serve(t *testing.T, p *team.Person) *session {
+	t.Helper()
+	inReader, in := io.Pipe()
+	outReader, out := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := p.Serve(context.Background(), inReader, out)
+		_ = out.Close()
+		done <- err
+	}()
+	s := &session{in: in, answers: bufio.NewReader(outReader)}
+	t.Cleanup(func() {
+		assert.NoError(t, in.Close())
+		_, _ = io.Copy(io.Discard, s.answers)
+		assert.NoError(t, <-done)
+	})
+	require.Nil(t, s.ask(t, "initialize", `{"protocolVersion":"1.0","client":{"name":"t","version":"0"}}`).Error)
+	return s
+}
+
+func (s *session) ask(t *testing.T, method, params string) answer {
+	t.Helper()
+	s.id++
+	_, err := fmt.Fprintf(s.in, `{"jsonrpc":"2.0","id":%d,"method":%q,"params":%s}`+"\n", s.id, method, params)
+	require.NoError(t, err)
+	for {
+		line, err := s.answers.ReadBytes('\n')
+		require.NoError(t, err)
+		var a answer
+		require.NoError(t, json.Unmarshal(line, &a))
+		if a.ID == s.id {
+			return a
+		}
+	}
+}
+
+const pullSeven = `{"repo":{"host":"github.test","name":"acme/shop"},"pull":7}`
+
+func TestTeam_EachPersonReadsWhatTheirOwnTokenShows(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, "ana-token")
+	people := newTeam(t, g, server.Config{})
+	ana, bruno, carla := serve(t, join(t, people, "ana", "ana-token")), serve(t, join(t, people, "bruno", "bruno-token")), serve(t, join(t, people, "carla", ""))
+
+	opened := ana.ask(t, "review/open", pullSeven)
+	require.Nil(t, opened.Error)
+	assert.Contains(t, string(opened.Result), "notes.txt")
+
+	refused := bruno.ask(t, "review/open", pullSeven)
+	require.NotNil(t, refused.Error, "the clone is there, but not for Bruno")
+	assert.Equal(t, 1014, refused.Error.Code)
+	none := carla.ask(t, "review/open", pullSeven)
+	require.NotNil(t, none.Error)
+	assert.Equal(t, 1014, none.Error.Code)
+	assert.Contains(t, none.Error.Message, "no token for github.test")
+	assert.NotContains(t, refused.Error.Message+none.Error.Message, "token\"")
+	assert.ElementsMatch(t, []string{"ana-token", "bruno-token"}, g.asked(), "nobody else's token is ever tried")
+}
+
+func TestTeam_LosingAccessClosesTheReview(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, "ana-token")
+	ana := serve(t, join(t, newTeam(t, g, server.Config{Recheck: time.Nanosecond}), "ana", "ana-token"))
+	require.Nil(t, ana.ask(t, "review/open", pullSeven).Error)
+	require.Nil(t, ana.ask(t, "review/commits", `{"review":"r1"}`).Error)
+
+	g.show("ana-token", false)
+	refused := ana.ask(t, "review/commits", `{"review":"r1"}`)
+	require.NotNil(t, refused.Error)
+	assert.Equal(t, 1014, refused.Error.Code)
+}
+
+func TestTeam_AMovedPullRequestIsFetched(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, "ana-token")
+	ana := serve(t, join(t, newTeam(t, g, server.Config{}), "ana", "ana-token"))
+	require.Nil(t, ana.ask(t, "review/open", pullSeven).Error)
+	g.push(t, "three\n")
+	require.Nil(t, ana.ask(t, "review/open", pullSeven).Error)
+	file := ana.ask(t, "review/file", `{"review":"r2","side":"head","path":"notes.txt"}`)
+	require.Nil(t, file.Error)
+	assert.Contains(t, string(file.Result), "three")
+}
+
+func TestTeam_ATokenForAnotherHostIsDropped(t *testing.T) {
+	t.Parallel()
+	people := newTeam(t, newGitHub(t), server.Config{})
+	p, err := people.Join(context.Background(), "ana", map[string]string{"evil.test": "ana-token"})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, p.Leave()) })
+	_, _, err = p.Forge("evil.test").Pull(context.Background(), "acme/shop", 7)
+	assert.ErrorContains(t, err, "no token of yours for this host")
+	cfg, err := p.Config()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.Hosts)
+}
+
+func TestTeam_TheInboxFollowsThePersonsRepositories(t *testing.T) {
+	t.Parallel()
+	people := newTeam(t, newGitHub(t, "ana-token"), server.Config{})
+	ana, bruno := join(t, people, "ana", "ana-token"), join(t, people, "bruno", "bruno-token")
+	cfg, err := ana.Config()
+	require.NoError(t, err)
+	require.Len(t, cfg.Hosts, 1, "a host with a token is there to add repositories to")
+	for _, p := range []*team.Person{ana, bruno} {
+		require.NoError(t, config.Save(p.ConfigPath(), config.Config{Hosts: []config.Host{{
+			Name: "github.test", Repos: []config.Repo{{Name: "acme/shop"}}, Poll: config.Duration{Duration: 30 * time.Second},
+		}}}))
+	}
+	// Ana joins again, as from a second window, which mustn't end the first.
+	again, err := people.Join(context.Background(), "ana", map[string]string{"github.test": "ana-token"})
+	require.NoError(t, err)
+	assert.Same(t, ana, again)
+	require.NoError(t, again.Leave())
+
+	require.Eventually(t, func() bool {
+		pulls, err := ana.Store().Pulls(context.Background())
+		return err == nil && len(pulls) == 1 && pulls[0].Title == "Two notes"
+	}, 40*time.Second, 50*time.Millisecond)
+	pulls, err := bruno.Store().Pulls(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, pulls)
+}
+
+func TestTeam_NamesAreSafeFolders(t *testing.T) {
+	t.Parallel()
+	people := newTeam(t, newGitHub(t), server.Config{})
+	for _, name := range []string{"", "..", "a/b", ".hidden", "-x", "a b", strings.Repeat("a", 200)} {
+		_, err := people.Join(context.Background(), name, nil)
+		assert.Error(t, err, name)
+	}
+}

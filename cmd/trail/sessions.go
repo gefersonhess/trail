@@ -1,0 +1,355 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/muesli/termenv"
+
+	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/team"
+	"github.com/gefersonhess/trail/internal/tui"
+)
+
+const sessionsUsage = `usage: trail sessions [-hosts github.com,...] [-max-language-servers 4]
+
+Runs the app for several people at once over stdin and stdout, one JSON object
+per line (ADR 0041). The Pi Roam plugin starts it.`
+
+// screenQueue is how many lines a screen may be behind before the next are
+// dropped: its app is stuck then, and must not hold up everyone else's.
+const screenQueue = 1024
+
+// redraw puts a terminal in the state the app expects: the alternate screen,
+// empty, without a cursor, reporting the mouse and pastes. Bubble Tea does so
+// only once, and a page that comes back starts with a new terminal.
+const redraw = "\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?2004h"
+
+type start struct {
+	Person string `json:"person"`
+	Cols   int    `json:"cols"`
+	Rows   int    `json:"rows"`
+	Tokens []struct {
+		Host  string `json:"host"`
+		Token string `json:"token"`
+	} `json:"tokens"`
+}
+
+type toScreen struct {
+	Screen string  `json:"screen"`
+	Start  *start  `json:"start"`
+	Size   *[2]int `json:"size"`
+	Input  string  `json:"input"`
+	End    bool    `json:"end"`
+}
+
+type fromScreen struct {
+	Screen string `json:"screen"`
+	Output string `json:"output,omitempty"`
+	Copy   string `json:"copy,omitempty"`
+	Open   string `json:"open,omitempty"`
+	End    bool   `json:"end,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+func runSessions(args []string, log *slog.Logger) int {
+	// Bubble Tea prints a panic it recovers to os.Stdout, which here carries
+	// only JSON.
+	out := os.Stdout
+	os.Stdout = os.Stderr
+	flags := flag.NewFlagSet("sessions", flag.ContinueOnError)
+	flags.Usage = func() { fmt.Fprintln(os.Stderr, sessionsUsage) }
+	hosts := flags.String("hosts", "github.com", "")
+	servers := flags.Int("max-language-servers", 0, "")
+	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+		if err == nil {
+			flags.Usage()
+		}
+		return exitUsage
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx = logging.With(ctx, log)
+	// One person's token must not come from the environment of whoever
+	// started the server.
+	if _, err := githubToken(); err != nil {
+		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
+		return exitFailed
+	}
+	state, err := stateDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
+		return exitFailed
+	}
+	// stdout is a pipe, so nothing can be asked about the terminal at its end.
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	lipgloss.SetHasDarkBackground(true)
+	version := buildVersion()
+	people := team.New(ctx, team.Config{
+		Dir: filepath.Join(state, "team"), Hosts: strings.Split(*hosts, ","),
+		Server: server.Config{Version: version, MaxLanguageServers: *servers},
+	})
+	defer people.Close(ctx)
+	err = (&hub{people: people, version: version}).run(ctx, os.Stdin, out)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("sessions.failed", "error", err)
+		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
+		return exitFailed
+	}
+	return exitOK
+}
+
+// hub runs one app per screen.
+type hub struct {
+	people  *team.Team
+	version string
+	outbox  chan fromScreen
+	written chan struct{}
+	running sync.WaitGroup
+}
+
+// run reads lines until in ends or ctx is cancelled, then ends every screen.
+func (h *hub) run(ctx context.Context, in io.Reader, out io.Writer) error {
+	h.outbox, h.written = make(chan fromScreen), make(chan struct{})
+	var writer sync.WaitGroup
+	var writeErr error
+	guard.Go(ctx, &writer, func() {
+		defer close(h.written)
+		writeErr = writeScreens(out, h.outbox)
+	})
+
+	lines := make(chan []byte)
+	var reader sync.WaitGroup
+	var readErr error
+	reading, stopReading := context.WithCancel(ctx)
+	guard.Go(ctx, &reader, func() {
+		defer close(lines)
+		readErr = readScreens(reading, in, lines)
+	})
+
+	err := h.loop(ctx, lines)
+	stopReading()
+	if err == nil {
+		reader.Wait()
+		err = readErr
+	}
+	h.running.Wait()
+	close(h.outbox)
+	writer.Wait()
+	return errors.Join(err, writeErr)
+}
+
+func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
+	// A screen told to end stays here without a queue until it has.
+	screens := map[string]chan toScreen{}
+	ended := make(chan string)
+	defer func() {
+		for _, queue := range screens {
+			if queue != nil {
+				close(queue)
+			}
+		}
+		// Every screen still says that it ended.
+		for range screens {
+			<-ended
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("running sessions: %w", ctx.Err())
+		case <-h.written:
+			return nil
+		case id := <-ended:
+			delete(screens, id)
+		case line, ok := <-lines:
+			if !ok {
+				return nil
+			}
+			var msg toScreen
+			if err := json.Unmarshal(line, &msg); err != nil || msg.Screen == "" {
+				// The line may hold a token, so not even the error is logged.
+				logging.From(ctx).Warn("sessions.line_unreadable")
+				continue
+			}
+			queue, open := screens[msg.Screen]
+			switch {
+			case !open && msg.Start == nil:
+				h.send(fromScreen{Screen: msg.Screen, End: true, Error: "this screen isn't open"})
+			case !open:
+				queue = make(chan toScreen, screenQueue)
+				screens[msg.Screen] = queue
+				guard.Go(ctx, &h.running, func() {
+					defer func() { ended <- msg.Screen }()
+					h.screen(ctx, msg.Screen, *msg.Start, queue)
+				})
+			case msg.End:
+				if queue != nil {
+					close(queue)
+					screens[msg.Screen] = nil
+				}
+			case msg.Start != nil:
+				logging.From(ctx).Warn("sessions.started_twice", "screen", msg.Screen)
+			default:
+				select {
+				case queue <- msg:
+				default:
+					logging.From(ctx).Error("sessions.screen_stuck", "screen", msg.Screen)
+				}
+			}
+		}
+	}
+}
+
+// screen runs the app for one person until they quit, the screen is ended or
+// the queue is closed.
+func (h *hub) screen(ctx context.Context, id string, begin start, queue <-chan toScreen) {
+	log := logging.From(ctx).With("screen", id, "person", begin.Person)
+	ctx = logging.With(ctx, log)
+	log.Info("screen.started")
+	_, err := guard.Call(func() (struct{}, error) { return struct{}{}, h.runApp(ctx, id, begin, queue) })
+	last := fromScreen{Screen: id, End: true}
+	if err != nil {
+		log.Error("screen.failed", "error", err)
+		last.Error = err.Error()
+	}
+	h.send(last)
+	log.Info("screen.ended")
+}
+
+func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan toScreen) (err error) {
+	tokens := map[string]string{}
+	for _, t := range begin.Tokens {
+		tokens[t.Host] = t.Token
+	}
+	person, err := h.people.Join(ctx, begin.Person, tokens)
+	if err != nil {
+		return fmt.Errorf("starting: %w", err)
+	}
+	defer func() { err = errors.Join(err, person.Leave()) }()
+	cfg, err := person.Config()
+	if err != nil {
+		return err
+	}
+	theme, err := chooseTheme("", cfg.Theme, nil)
+	if err != nil {
+		return err
+	}
+
+	keys, typed := io.Pipe()
+	var feeding sync.WaitGroup
+	defer feeding.Wait()
+	done := make(chan struct{})
+	defer close(done)
+	// The app stops reading when it ends, and a key on its way must not wait.
+	defer func() { _ = keys.Close() }()
+	opts := tui.Options{
+		Theme: theme, Version: h.version, Shared: true,
+		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
+		Clipboard: func(_ context.Context, text string) error {
+			h.send(fromScreen{Screen: id, Copy: text})
+			return nil
+		},
+		OpenURL: func(_ context.Context, url string) error {
+			h.send(fromScreen{Screen: id, Open: url})
+			return nil
+		},
+	}
+	return serveAndRun(ctx, opts, person.Serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
+		prog := tea.NewProgram(app, append(common,
+			tea.WithInput(keys), tea.WithOutput(screenWriter{h, id}), tea.WithoutSignalHandler())...)
+		guard.Go(ctx, &feeding, func() {
+			defer func() { _ = typed.Close() }()
+			prog.Send(tea.WindowSizeMsg{Width: begin.Cols, Height: begin.Rows})
+			h.feed(id, prog, typed, queue, done)
+		})
+		return prog
+	})
+}
+
+// feed passes what the page sends to the app, until the app ends.
+func (h *hub) feed(id string, prog *tea.Program, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		case msg, ok := <-queue:
+			switch {
+			case !ok:
+				prog.Quit()
+				return
+			case msg.Size != nil:
+				h.send(fromScreen{Screen: id, Output: redraw})
+				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
+			case msg.Input != "":
+				if _, err := io.WriteString(typed, msg.Input); err != nil {
+					return
+				}
+			}
+		}
+	}
+}
+
+type screenWriter struct {
+	hub *hub
+	id  string
+}
+
+func (w screenWriter) Write(p []byte) (int, error) {
+	w.hub.send(fromScreen{Screen: w.id, Output: string(p)})
+	return len(p), nil
+}
+
+func (h *hub) send(msg fromScreen) {
+	select {
+	case h.outbox <- msg:
+	case <-h.written:
+	}
+}
+
+func readScreens(ctx context.Context, in io.Reader, lines chan<- []byte) error {
+	reader := bufio.NewReader(in)
+	for {
+		line, err := reader.ReadBytes('\n')
+		if len(strings.TrimSpace(string(line))) > 0 {
+			select {
+			case lines <- line:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading stdin: %w", err)
+		}
+	}
+}
+
+func writeScreens(out io.Writer, msgs <-chan fromScreen) error {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	for msg := range msgs {
+		if err := enc.Encode(msg); err != nil {
+			return fmt.Errorf("writing stdout: %w", err)
+		}
+	}
+	return nil
+}
