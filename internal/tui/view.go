@@ -190,7 +190,7 @@ func (s styles) markdown(src string, w int) []string {
 	}
 	prose := max(min(w, proseMax)-1, 10)
 	rows := markdown.Render(src, prose, s.md, markdown.Options{Diagram: func(src string, avail int) ([]string, string) {
-		return s.diagrams.rows(s, src, avail+max(w-1-prose, 0))
+		return s.diagrams.rows(s, s.body, src, avail+max(w-1-prose, 0))
 	}})
 	if len(s.mdCache) >= mdCacheMax {
 		clear(s.mdCache)
