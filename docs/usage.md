@@ -122,7 +122,8 @@ That installs `trail`, `trail-server` and everything a review needs: `git`,
 difftastic, `gopls` and `rust-analyzer`. `brew services start trail` runs
 `trail watch` in the background; `trail watch install` does the same without
 Homebrew. Reviewing Rust also needs the standard library's source:
-`rustup component add rust-src`.
+`rustup component add rust-src`. If brew reports no formula, nothing has been
+released yet: build from source, below.
 
 Without Homebrew, download the archive for your platform from the
 [releases](https://github.com/gefersonhess/trail/releases), check it against

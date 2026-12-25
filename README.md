@@ -12,6 +12,9 @@ they follow and the design documents.
 brew install gefersonhess/tap/trail
 ```
 
+If brew reports no formula, nothing has been released yet:
+[build from source](docs/usage.md#install).
+
 [`docs/usage.md`](docs/usage.md#install) covers other ways to install, the app's
 screens and keys, `config.toml`, signing in to each GitHub host, and
 `trail watch`.
