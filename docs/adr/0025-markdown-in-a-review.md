@@ -8,6 +8,9 @@
 ## Summary
 [summary]: #summary
 
+> [ADR 0030](0030-mermaid-diagrams-as-images.md) replaces how `mermaid` blocks
+> are drawn in a terminal that draws images.
+
 A changed Markdown file opens rendered, not as a line diff: changed blocks
 show their old version over their new one, `mermaid` blocks are drawn as
 box-drawing text, and the file's own images are drawn with the kitty

@@ -23,6 +23,10 @@ type language interface {
 	IsTest(file string) bool
 	Functions(file string, src []byte) ([]core.Function, error)
 	Server() core.ServerSpec
+	// IsManifest reports whether file names a project's dependencies, which
+	// Dependencies reads: each one's version by its name.
+	IsManifest(file string) bool
+	Dependencies(src []byte) map[string]string
 }
 
 func builtinLanguages() []language {
