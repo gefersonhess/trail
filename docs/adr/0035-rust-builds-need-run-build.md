@@ -91,9 +91,7 @@ Measured on a crate where four functions call the changed one:
 ## Unresolved questions
 [unresolved-questions]: #unresolved-questions
 
-- Maven projects are still read whatever `run_build` says. ADR 0031 notes that
-  a `pom.xml` can name build extensions and annotation processors for jdtls to
-  load.
+None. [ADR 0038](0038-maven-needs-run-build.md) covers Maven.
 
 ## Future possibilities
 [future-possibilities]: #future-possibilities

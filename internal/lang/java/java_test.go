@@ -17,7 +17,8 @@ func TestLanguage(t *testing.T) {
 	assert.Equal(t, "java", language.ID())
 	assert.True(t, language.Matches("src/main/java/shop/Store.java"))
 	assert.False(t, language.Matches("src/main/kotlin/shop/Store.kt"))
-	assert.Equal(t, "jdtls", language.Server().Command)
+	assert.Empty(t, language.Server().Command, "reading a project can run its code")
+	assert.Equal(t, "jdtls", language.Server().RunBuild.Command)
 }
 
 func TestIsTest(t *testing.T) {

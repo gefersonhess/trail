@@ -5,7 +5,8 @@
 - RFC PR: [gefersonhess/trail#224](https://github.com/gefersonhess/trail/pull/224)
 - Tracking Issue: [#219](https://github.com/gefersonhess/trail/issues/219)
 - Amends: [ADR 0031](0031-java-through-jdtls.md)
-- Amended by: [ADR 0035](0035-rust-builds-need-run-build.md), which covers Rust
+- Amended by: [ADR 0035](0035-rust-builds-need-run-build.md), which covers Rust,
+  and [ADR 0038](0038-maven-needs-run-build.md), which covers Maven
 
 ## Summary
 [summary]: #summary

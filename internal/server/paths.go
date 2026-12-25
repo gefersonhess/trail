@@ -138,7 +138,7 @@ type walked struct {
 // no walk without one; ADR 0015: it's kept between reviews).
 func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (found walked, err error) {
 	spec := rv.server(lang)
-	if len(spec.BuildFiles) > 0 {
+	if len(spec.BuildFiles) > 0 || spec.Command == "" {
 		nodes, found, err = inProjects(ctx, rv, spec, nodes)
 		if err != nil {
 			return walked{}, fmt.Errorf("looking for build files: %w", err)
@@ -170,7 +170,7 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 	opts := core.WalkOptions{
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
-	finder := &lspFinder{client: l.client, lang: lang, head: l.head}
+	finder := &lspFinder{client: l.client, lang: lang, spec: spec, head: l.head}
 	impact, err := core.Walk(ctx, nodes, finder, opts)
 	if closeErr := finder.close(context.WithoutCancel(ctx)); err == nil {
 		err = closeErr
@@ -261,7 +261,11 @@ func outsideProjects(ctx context.Context, rv *review, spec core.ServerSpec, file
 			return found + " is only read with run_build on", nil
 		}
 	}
-	return "no " + strings.Join(spec.BuildFiles, " or ") + " for " + file, nil
+	names := spec.BuildFiles
+	if spec.RunBuild != nil {
+		names = spec.RunBuild.BuildFiles
+	}
+	return "no build file for " + file + ", such as " + names[0], nil
 }
 
 // buildFileFor finds the nearest of names in file's folder or one above.

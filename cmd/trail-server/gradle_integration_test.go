@@ -3,7 +3,6 @@
 package main_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -52,24 +51,13 @@ func gradleHome(t *testing.T) string {
 	return "GRADLE_HOME=" + filepath.Dir(filepath.Dir(program))
 }
 
-// openGradle opens the feature branch, letting it run the repository's build.
-func openGradle(t *testing.T, c *client, id int, r *repo) (batch javaBatch, sent []string) {
-	t.Helper()
-	c.notes = nil
-	got := c.call(open(id, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "runBuild": true}))
-	require.Nil(t, got.Error, "%+v", got.Error)
-	notes := c.until("review/paths")
-	require.NoError(t, json.Unmarshal(notes[len(notes)-1].Params, &batch))
-	return batch, methods(notes)
-}
-
 func TestReviewPaths_GradleAcrossModules(t *testing.T) {
 	t.Parallel()
 	r := javaRepo(t, gradleFiles(), trimmedService())
 	c := startClient(t, gradleHome(t))
 
-	batch, _ := openGradle(t, c, 1, r)
-	_, sent := openGradle(t, c, 2, r)
+	batch, _ := openJava(t, c, 1, r)
+	_, sent := openJava(t, c, 2, r)
 
 	require.Len(t, batch.Paths, 1, "%s", batch.reasons())
 	assert.Equal(t, []string{gradleAppMainID + "Handler.post(String)"}, batch.Paths[0].Entries)
@@ -89,14 +77,14 @@ func TestReviewPaths_GradleRunsOnlyWhenAllowed(t *testing.T) {
 	r := javaRepo(t, files, trimmedService())
 	c := startClient(t, gradleHome(t))
 
-	refused, sent := openJava(t, c, 1, r)
+	refused, sent := openBuild(t, c, 1, r, false)
 	_, err := os.Stat(ran)
 	require.ErrorIs(t, err, os.ErrNotExist, "build.gradle ran")
-	allowed, _ := openGradle(t, c, 2, r)
+	allowed, _ := openJava(t, c, 2, r)
 	_, err = os.Stat(ran)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(ran))
-	refusedAgain, _ := openJava(t, c, 3, r)
+	refusedAgain, _ := openBuild(t, c, 3, r, false)
 
 	assert.Equal(t, []string{"review/paths"}, sent, "no language server is loaded")
 	assert.Equal(t, []string{gradleCoreMainID + "Service.create(String)"}, refused.NotInBuild)
@@ -107,8 +95,6 @@ func TestReviewPaths_GradleRunsOnlyWhenAllowed(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist, "build.gradle ran")
 }
 
-// A server that leaves Gradle out isn't used again for a review that may run
-// the build.
 func TestReviewPaths_GradleBesideMaven(t *testing.T) {
 	t.Parallel()
 	const tool = "package tools;\n\npublic class Tool {\n    void run() {\n        total();\n    }\n\n    int total() {\n        return 0;\n    }\n}\n"
@@ -123,11 +109,11 @@ func TestReviewPaths_GradleBesideMaven(t *testing.T) {
 	r := javaRepo(t, base, feature)
 	c := startClient(t, gradleHome(t))
 
-	refused, _ := openJava(t, c, 1, r)
-	allowed, _ := openGradle(t, c, 2, r)
+	refused, _ := openBuild(t, c, 1, r, false)
+	allowed, _ := openJava(t, c, 2, r)
 
-	assert.Len(t, refused.Paths, 1)
-	assert.Equal(t, "java: shop/build.gradle is only read with run_build on", refused.reasons())
+	assert.Empty(t, refused.Paths)
+	assert.ElementsMatch(t, []string{"java: shop/build.gradle is only read with run_build on", "java: tools/pom.xml is only read with run_build on"}, strings.Split(refused.reasons(), "\n"))
 	assert.Len(t, allowed.Paths, 2, "%s", allowed.reasons())
 	assert.Empty(t, allowed.NotInBuild)
 }
@@ -164,8 +150,8 @@ func TestReviewPaths_GradleNotRead(t *testing.T) {
 			r := javaRepo(t, files, trimmedService())
 			c := startClient(t, tt.env)
 
-			batch, _ := openGradle(t, c, 1, r)
-			_, sent := openGradle(t, c, 2, r)
+			batch, _ := openJava(t, c, 1, r)
+			_, sent := openJava(t, c, 2, r)
 
 			assert.Empty(t, batch.Paths)
 			assert.Equal(t, []string{gradleCoreMainID + "Service.create(String)"}, batch.NotInBuild)
@@ -182,7 +168,7 @@ func TestReviewPaths_GradleDependencyMissing(t *testing.T) {
 	r := javaRepo(t, files, trimmedService())
 	c := startClient(t, gradleHome(t))
 
-	batch, _ := openGradle(t, c, 1, r)
+	batch, _ := openJava(t, c, 1, r)
 
 	assert.Len(t, batch.Paths, 1, "what the server did find is still shown")
 	assert.Contains(t, batch.reasons(), "java: build.gradle: Unresolved dependency: com.example.nowhere:client:1")
@@ -197,7 +183,7 @@ func TestReviewPaths_GradleAfterAModuleIsAdded(t *testing.T) {
 	files["modules.gradle"] = "include 'core', 'app'\n"
 	r := javaRepo(t, files, trimmedService())
 	c := startClient(t, gradleHome(t))
-	first, _ := openGradle(t, c, 1, r)
+	first, _ := openJava(t, c, 1, r)
 	require.Len(t, first.Paths, 1, "%s", first.reasons())
 	r.write(map[string]string{
 		"modules.gradle":                       "include 'core', 'app', 'other'\n",
@@ -205,7 +191,7 @@ func TestReviewPaths_GradleAfterAModuleIsAdded(t *testing.T) {
 	})
 	r.commit("add other")
 
-	second, _ := openGradle(t, c, 2, r)
+	second, _ := openJava(t, c, 2, r)
 
 	assert.Empty(t, second.NotInBuild)
 	assert.Contains(t, javaEdges(second), "java:other/src/main/java/other.Other.send()>java:other/src/main/java/other.Other.total()[5]")

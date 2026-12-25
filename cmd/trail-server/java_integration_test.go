@@ -134,11 +134,17 @@ func (b javaBatch) reasons() string {
 	return strings.Join(out, "\n")
 }
 
-// openJava opens the feature branch and waits for its paths.
+// openJava opens the feature branch, letting it run the repository's build,
+// and waits for its paths.
 func openJava(t *testing.T, c *client, id int, r *repo) (batch javaBatch, sent []string) {
 	t.Helper()
+	return openBuild(t, c, id, r, true)
+}
+
+func openBuild(t *testing.T, c *client, id int, r *repo, runBuild bool) (batch javaBatch, sent []string) {
+	t.Helper()
 	c.notes = nil
-	got := c.call(open(id, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature"}))
+	got := c.call(open(id, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "runBuild": runBuild}))
 	require.Nil(t, got.Error, "%+v", got.Error)
 	notes := c.until("review/paths")
 	require.NoError(t, json.Unmarshal(notes[len(notes)-1].Params, &batch))
@@ -191,7 +197,7 @@ func TestReviewPaths_JavaWithoutABuildFile(t *testing.T) {
 	assert.Equal(t, []string{"review/paths"}, sent, "no language server is loaded")
 	assert.Empty(t, batch.Paths)
 	assert.Equal(t, []string{javaMainID + "SqlStore.save(String)"}, batch.NotInBuild)
-	assert.Equal(t, "java: no pom.xml for "+javaMain+"SqlStore.java", batch.reasons())
+	assert.Equal(t, "java: no build file for "+javaMain+"SqlStore.java, such as pom.xml", batch.reasons())
 }
 
 // A file the Maven project doesn't build leaves the rest of the review whole.
@@ -324,7 +330,8 @@ func TestReviewPaths_EveryLanguageFails(t *testing.T) {
 	r := goAndJavaRepo(t)
 	c := startClient(t, pathWith(t, "git"))
 
-	openShop(t, c, r)
+	got := c.call(open(1, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "runBuild": true}))
+	require.Nil(t, got.Error, "%+v", got.Error)
 	notes := c.until("review/failed")
 
 	assert.Equal(t, []string{"review/progress", "review/failed"}, methods(notes))

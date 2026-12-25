@@ -162,6 +162,8 @@ type Node struct {
 // ServerSpec is how to start a language's server, described as data so the
 // language package never depends on the client that runs it.
 type ServerSpec struct {
+	// Command is empty for a language that has a server only with RunBuild.
+	// RunBuild then has BuildFiles, and no file is in a project without it.
 	Command string
 	Args    []string
 	// NotInBuild is in the server's error for a file its build leaves out.

@@ -31,6 +31,6 @@ func TestReview_SaysWhenCallersMayBeMissing(t *testing.T) {
 	waitForText(t, tm, "couldn't find every caller")
 	m := settled(t, tm)
 
-	assert.Contains(t, m.screen(), "no pom.xml for tools/Tool.java")
+	assert.Contains(t, m.screen(), "no build file for tools/Tool.java")
 	assert.Regexp(t, `▸ not in this build +1`, m.screen())
 }
