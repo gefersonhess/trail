@@ -212,7 +212,7 @@ func (r *review) talkKey(a *App, t forge.Thread, cmd string) (tea.Cmd, bool) {
 		c.selecting, c.anchor = !c.selecting, c.row
 	case "y":
 		if c.selecting {
-			lines := selectedText(rows, *c)
+			lines := a.diagrams.selectedText(rows, *c)
 			c.selecting = false
 			return copyText(a, strings.Join(lines, "\n"), count(len(lines), "line")), true
 		}
@@ -230,7 +230,7 @@ func (r *review) talkKey(a *App, t forge.Thread, cmd string) (tea.Cmd, bool) {
 	case "r", "c":
 		quote := ""
 		if c.selecting {
-			quote = quoted(selectedText(rows, *c))
+			quote = quoted(a.diagrams.selectedText(rows, *c))
 			c.selecting = false
 		}
 		switch {
@@ -296,11 +296,24 @@ func commentAt(t forge.Thread, rows []talkRow, row int) (forge.Comment, bool) {
 }
 
 // selectedText is the plain text of the selected rows, without trailing
-// spaces.
-func selectedText(rows []talkRow, c talkCursor) []string {
+// spaces. A picture's rows are its Mermaid source, once.
+func (d *diagrams) selectedText(rows []talkRow, c talkCursor) []string {
 	from, to := c.selected()
 	var out []string
+	last := uint32(0)
 	for i := from; i <= to && i < len(rows); i++ {
+		id, _ := imageOn(rows[i].text)
+		repeated := id != 0 && id == last
+		last = id
+		if repeated {
+			continue
+		}
+		if src, ok := d.sources[id]; ok {
+			out = append(out, "```mermaid")
+			out = append(out, strings.Split(strings.TrimRight(src, "\n"), "\n")...)
+			out = append(out, "```")
+			continue
+		}
 		out = append(out, strings.TrimRight(ansi.Strip(rows[i].text), " "))
 	}
 	return out
@@ -423,8 +436,8 @@ func (r *review) talk(a *App, t forge.Thread, w, room int) []string {
 func (r *review) talkLines(a *App, t forge.Thread, w, room int) []string {
 	c := &r.threads.talk
 	if !c.on {
-		talk := r.conversation(a, t, min(w, proseMax))
-		code := len(r.codeLine(a, t, min(w, proseMax)))
+		talk := r.conversation(a, t, w)
+		code := len(r.codeLine(a, t, w))
 		for i := code; i < len(talk); i++ {
 			a.mark(target{pane: onTalk, row: i - code}, talk[i:i+1])
 		}
@@ -432,7 +445,7 @@ func (r *review) talkLines(a *App, t forge.Thread, w, room int) []string {
 		return slicePreview(talk, r.threads.top, room)
 	}
 	s := a.styles
-	c.w = min(w-2, proseMax)
+	c.w = w - 2
 	rows := r.talkRows(a, t, c.w)
 	c.row = max(0, min(c.row, len(rows)-1))
 	switch {

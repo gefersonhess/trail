@@ -1,0 +1,7 @@
+C4Context
+  title trail and GitHub
+  Person(dev, "Reviewer", "Reads and replies")
+  System(trail, "trail", "Terminal app")
+  System_Ext(gh, "GitHub", "Discussions and PRs")
+  Rel(dev, trail, "Uses")
+  Rel(trail, gh, "Reads, posts", "GraphQL")

@@ -1,0 +1,9 @@
+sequenceDiagram
+  participant T as trail
+  participant G as GitHub
+  T->>G: discussions(first: 50)
+  G-->>T: 418 updated
+  T->>G: discussion(418)
+  G-->>T: 5 threads
+  Note over T: classify
+  T->>T: notify

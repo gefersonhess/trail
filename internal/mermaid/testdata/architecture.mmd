@@ -1,0 +1,7 @@
+architecture-beta
+  group mac(cloud)[Your machine]
+  service tui(server)[trail] in mac
+  service db(database)[SQLite] in mac
+  service gh(internet)[GitHub]
+  tui:R --> L:db
+  tui:B --> T:gh

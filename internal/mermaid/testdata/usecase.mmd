@@ -1,0 +1,11 @@
+usecase-beta
+  direction LR
+  actor You
+  systemBoundary trail
+    Read("Read a thread")
+    Reply("Reply")
+    Quote("Quote a line")
+  end
+  You --> Read
+  You --> Reply
+  Reply ..> : include Quote

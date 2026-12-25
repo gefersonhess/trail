@@ -58,7 +58,7 @@ Then [install the dependencies](#dependencies-for-b-and-c).
 
 ## C. From source
 
-This needs Go 1.24 or newer and a C compiler, because the tree-sitter grammars
+This needs Go 1.25 or newer and a C compiler, because the tree-sitter grammars
 are C. On macOS, `xcode-select --install` provides one; on Linux, `gcc`.
 
 ```sh

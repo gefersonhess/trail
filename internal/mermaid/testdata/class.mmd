@@ -1,0 +1,16 @@
+classDiagram
+  class Discussion {
+    +ID string
+    +Title string
+    +Threads []Thread
+  }
+  class Thread {
+    +ID string
+    +Answer bool
+  }
+  class Comment {
+    +Author string
+    +Body string
+  }
+  Discussion "1" *-- "many" Thread
+  Thread "1" *-- "many" Comment

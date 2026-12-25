@@ -1,0 +1,9 @@
+stateDiagram-v2
+  direction LR
+  [*] --> New
+  New --> Reading : open
+  Reading --> Replied : r
+  Replied --> Sent : S
+  Sent --> New : someone answers
+  Reading --> Done : d
+  Done --> [*]

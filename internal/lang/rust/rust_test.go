@@ -236,6 +236,52 @@ mod checks {
 	}, conditions)
 }
 
+func TestFunctions_PublicAPI(t *testing.T) {
+	t.Parallel()
+	src := `/// Opens.
+#[inline]
+pub fn open(
+    name: &str,
+) -> Store {
+    Store
+}
+
+pub(crate) fn inside() {}
+
+#[derive(Debug)] pub struct Store;
+
+fn hidden() {}
+`
+	type api struct {
+		short     string
+		public    bool
+		signature string
+	}
+
+	functions, err := rust.Language{}.Functions("src/lib.rs", []byte(src))
+
+	require.NoError(t, err)
+	got := []api{}
+	for _, fn := range functions {
+		got = append(got, api{fn.Short, fn.Public, fn.Signature})
+	}
+	assert.Equal(t, []api{
+		{"open", true, "pub fn open( name: &str, ) -> Store"},
+		{"inside", false, "pub(crate) fn inside()"},
+		{"Store", true, "pub struct Store;"},
+		{"hidden", false, "fn hidden()"},
+	}, got)
+}
+
+func TestDependencies(t *testing.T) {
+	t.Parallel()
+	src := "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\n# a note\n\n[dev-dependencies]\ninsta = \"1.40\"\n"
+
+	assert.True(t, rust.Language{}.IsManifest("engine/Cargo.toml"))
+	assert.False(t, rust.Language{}.IsManifest("Cargo.lock"))
+	assert.Equal(t, map[string]string{"serde": "1", "insta (dev-dependencies)": "1.40"}, rust.Language{}.Dependencies([]byte(src)))
+}
+
 func TestFunctions_NameAt(t *testing.T) {
 	t.Parallel()
 	src := "struct Café;\n\nimpl Café {\n    fn brew(&self) {}\n}\n"

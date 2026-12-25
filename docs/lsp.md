@@ -68,7 +68,7 @@ msg=lsp.received method=workspace/configuration id=2 params={"items":[{"scopeUri
 msg=lsp.received method=window/logMessage params={"type":3,"message":"... Created View (#1) ..."}
 msg=lsp.received method=window/logMessage params={"type":3,"message":"... go/packages.Load #1 ..."}
 msg=lsp.received method=$/progress params={"token":"2144977544430403517","value":{"kind":"end","message":"Finished loading packages."}}
-msg=lsp.loaded
+msg=lsp.settled
 msg=lsp.sent     method=textDocument/prepareCallHierarchy id=2
 msg=lsp.received method="" id=2
 msg=lsp.sent     method=callHierarchy/incomingCalls id=3
@@ -82,7 +82,7 @@ What to notice:
 
 - gopls asks the client two things before it loads: a progress token, and its
   configuration. The client answers both (`null`, and one `null` per item).
-- Loading is the `begin`/`end` pair. `lsp.loaded` comes one `settle` after
+- Loading is the `begin`/`end` pair. `lsp.settled` comes one `settle` after
   `end`.
 - Ids are per direction: the client's request 2 and gopls's request 2 are
   different messages.
@@ -136,7 +136,11 @@ any function.
 A server kept between reviews works in a workspace that moves from one head
 to the next (`git.Repo.MoveExport`). `FilesChanged(ctx, changes)` sends
 `workspace/didChangeWatchedFiles` with each file created, changed or deleted,
-and the server reloads them before its next answer. The client offers
+then waits for the server to settle, as `Start` does, before it returns.
+gopls reloads the files before its next answer, but rust-analyzer reloads them
+in the background: asked at once, it answers `content modified`, or looks for
+the function where it was before the move. It announces no progress for this,
+so the one-second `settle` is what covers it. The client offers
 `workspace.didChangeWatchedFiles` with dynamic registration, so a server
 that could watch the disk itself, as rust-analyzer can, relies on these
 notifications instead of a watcher that might still be catching up. Without
@@ -146,7 +150,7 @@ deleted caller is still reported.
 ## Testing it
 
 The tests run a real gopls, so they're integration tests
-(`client_integration_test.go`). CI installs gopls v0.24.0; locally, gopls must
+(`client_integration_test.go`). CI installs gopls v0.25.0; locally, gopls must
 be on `PATH`. They cover:
 
 - callers across packages, tests included

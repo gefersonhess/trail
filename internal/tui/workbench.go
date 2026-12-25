@@ -1258,7 +1258,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	deps := r.projectionLines(a, "dependencies", inner)
 	b.add("⧉", "dependencies", count(len(r.entries("dependencies")), "change"), deps)
 
-	b.add("◆", "ai", r.aiCounts(), r.aiOverviewLines(a, proseW))
+	b.add("◆", "ai", r.aiCounts(), r.aiOverviewLines(a, inner))
 
 	body := ""
 	switch {
@@ -1268,7 +1268,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		body = strings.TrimSpace(r.stored.Body)
 	}
 	if body != "" {
-		b.add("≡", "description", "", s.markdown(body, proseW))
+		b.add("≡", "description", "", s.markdown(body, inner))
 	}
 
 	if since := r.sinceLines(a, inner); len(since) > 0 {
@@ -1316,7 +1316,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			rows = append(rows, r.findingDiffLines(a, f, inner, snippetRoom, 0)...)
 			rows = append(rows, s.border.Render(strings.Repeat("─", inner)))
 		}
-		talk := r.conversation(a, t, min(inner, proseMax))
+		talk := r.conversation(a, t, inner)
 		rows = append(rows, talk...)
 		r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 		rows = slicePreview(rows, r.wb.previewTop, room)

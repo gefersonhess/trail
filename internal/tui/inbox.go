@@ -317,6 +317,8 @@ func (a *App) startReview(target Review) tea.Cmd {
 			return nil
 		})
 	}
+	a.diagrams.forget()
+	clear(a.styles.mdCache)
 	a.review = newReview(target, a.opts.Config.GraphLimit())
 	a.switchScreen(screenReview)
 	a.entering = false
