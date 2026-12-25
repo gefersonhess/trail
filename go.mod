@@ -1,8 +1,8 @@
 module github.com/gefersonhess/trail
 
-go 1.24.2
+go 1.25.0
 
-toolchain go1.24.7
+toolchain go1.25.14
 
 require (
 	github.com/AlexanderGrooff/mermaid-ascii v0.0.0-20261210215911-17ba896e3b5b
@@ -52,5 +52,5 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.38.0 // indirect
-	golang.org/x/text v0.28.0 // indirect
+	golang.org/x/text v0.39.0 // indirect
 )
