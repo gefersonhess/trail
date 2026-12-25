@@ -34,6 +34,7 @@ const (
 // Review names what to review: two revisions of a repository, and the pull
 // request they belong to, if any.
 type Review struct {
+	// Repo is the repository's folder; empty when the server finds Pull.
 	Repo string
 	Base string
 	Head string
@@ -81,6 +82,12 @@ type Options struct {
 	Diagrams *mermaid.Renderer
 	// Clipboard copies text; nil uses the system's clipboard tool.
 	Clipboard func(ctx context.Context, text string) error
+	// OpenURL opens a page in a browser; nil uses the system's.
+	OpenURL func(ctx context.Context, url string) error
+	// Shared says the app runs on a machine the reviewer shares with others
+	// (ADR 0041). The server then finds pull requests itself, nothing of the
+	// reviewer's runs there, and signing in happens outside the app.
+	Shared bool
 }
 
 type screen int

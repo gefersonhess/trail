@@ -178,10 +178,7 @@ func (a *App) openReview() tea.Cmd {
 			}
 		}
 		var result protocol.OpenResult
-		err := a.request(ctx, protocol.MethodReviewOpen, protocol.OpenParams{
-			RepoPath: r.target.Repo, Fetch: r.target.Fetch, Base: r.target.Base, Head: r.target.Head,
-			Ignore: a.opts.Config.Review.Ignore, Previous: state.ReviewedHead, RunBuild: r.target.RunBuild,
-		}, &result)
+		err := a.request(ctx, protocol.MethodReviewOpen, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead), &result)
 		if err != nil {
 			return failedMsg{what: "open the review", err: err}
 		}

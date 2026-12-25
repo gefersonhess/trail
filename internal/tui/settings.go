@@ -135,8 +135,11 @@ func (a *App) categories() []category {
 	for i := range a.opts.Config.Hosts {
 		out = append(out, category{kind: categoryHost, host: i})
 	}
-	return append(out, category{kind: categoryAddHost}, category{kind: categoryAppearance},
-		category{kind: categoryReview}, category{kind: categoryAI})
+	out = append(out, category{kind: categoryAddHost}, category{kind: categoryAppearance}, category{kind: categoryReview})
+	if a.opts.Shared {
+		return out
+	}
+	return append(out, category{kind: categoryAI})
 }
 
 // categoryNumber is the digit that opens category i, from 1, or 0 for
@@ -201,6 +204,9 @@ func (a *App) settingRows() []settingRow {
 	switch c.kind {
 	case categoryHost:
 		rows := []settingRow{{kind: rowSignIn, host: c.host}, {kind: rowPoll, host: c.host}, {kind: rowHostAI, host: c.host}}
+		if a.opts.Shared {
+			rows = []settingRow{{kind: rowPoll, host: c.host}}
+		}
 		if c.host < len(a.opts.Config.Hosts) {
 			for j := range a.opts.Config.Hosts[c.host].Repos {
 				rows = append(rows, settingRow{kind: rowRepo, host: c.host, repo: j})
@@ -210,6 +216,9 @@ func (a *App) settingRows() []settingRow {
 	case categoryAddHost:
 		return []settingRow{{kind: rowAddHost}}
 	case categoryAppearance:
+		if a.opts.Shared {
+			return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
+		}
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}, {kind: rowEditor}}
 	case categoryReview:
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
@@ -912,9 +921,12 @@ func (a *App) settingsFooter(w int) []string {
 		}
 	}
 	where := a.opts.ConfigPath
-	if where == "" {
+	switch {
+	case where == "":
 		where = "no config file: changes last until you quit"
-	} else {
+	case a.opts.Shared:
+		where = "saved for you on the server, not in your terminal's config"
+	default:
 		const note = " · trail watch reads it on its next poll"
 		where = clipLeft(where, max(a.width-2-len(note), 10)) + note
 	}
@@ -1152,6 +1164,8 @@ func (a *App) settingText(row settingRow) (label, value string) {
 func (a *App) hostStatus(host string) string {
 	p, ok := a.settings.polls[host]
 	switch {
+	case !ok && a.opts.Shared:
+		return "○ not checked yet"
 	case !ok:
 		return "○ not checked yet: is trail watch running?"
 	case p.Error != "":
