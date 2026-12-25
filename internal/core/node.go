@@ -102,6 +102,11 @@ type Function struct {
 	// Test is true for a test, or code only tests build, as its language
 	// tells them apart: a Go _test.go file, a Rust #[test] function.
 	Test bool
+	// Public is true when it is part of its package's public API, as its
+	// language says: a Go name with a capital letter, Rust's pub.
+	Public bool
+	// Signature is the declaration's text up to its body, on one line.
+	Signature string
 }
 
 // Node is a declaration in a review: where it is, and how the change affects it.
@@ -128,6 +133,11 @@ type Node struct {
 	BaseStart, BaseEnd Line
 	// Test is true when the node is in a test file.
 	Test bool
+	// Public and Signature are the declaration's, as in Function.
+	// BaseSignature is a changed node's signature in the base.
+	Public        bool
+	Signature     string
+	BaseSignature string
 }
 
 // ServerSpec is how to start a language's server, described as data so the
@@ -203,6 +213,7 @@ func ChangedNodes(file File, base, head []Function) []Node {
 		node.Hunks = touched[f.ID]
 		if changed {
 			node.BaseStart, node.BaseEnd = old.Start, old.End
+			node.BaseSignature = old.Signature
 		}
 		nodes = append(nodes, node)
 	}
@@ -276,5 +287,7 @@ func nodeOf(f Function, path string, status NodeStatus) Node {
 		Condition: f.Condition,
 		Status:    status,
 		Test:      f.Test,
+		Public:    f.Public,
+		Signature: f.Signature,
 	}
 }

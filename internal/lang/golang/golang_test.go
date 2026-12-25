@@ -181,7 +181,7 @@ var (
 
 			require.NoError(t, err)
 			for i := range got {
-				got[i].NameAt = core.Position{}
+				got[i].NameAt, got[i].Public, got[i].Signature = core.Position{}, false, ""
 			}
 			assert.Equal(t, tt.want, got)
 		})
@@ -214,6 +214,61 @@ func TestFunctions_NameAt(t *testing.T) {
 			require.FailNow(t, "no such function", tt.id)
 		})
 	}
+}
+
+func TestFunctions_PublicAPI(t *testing.T) {
+	t.Parallel()
+	src := `package a
+
+// Open opens.
+func Open(
+	name string,
+) (*store, error) {
+	return nil, nil
+}
+
+func (s *store) Save() error { return nil }
+
+func (s *Store) Save() error { return nil }
+
+func hidden() {}
+
+const Limit = 3 // per user
+
+type Store struct {
+	path string
+}
+`
+	type api struct {
+		short     string
+		public    bool
+		signature string
+	}
+
+	functions, err := golang.Language{}.Functions("a/a.go", []byte(src))
+
+	require.NoError(t, err)
+	got := []api{}
+	for _, fn := range functions {
+		got = append(got, api{fn.Short, fn.Public, fn.Signature})
+	}
+	assert.Equal(t, []api{
+		{"Open", true, "func Open( name string, ) (*store, error)"},
+		{"store.Save", false, "func (s *store) Save() error"},
+		{"Store.Save", true, "func (s *Store) Save() error"},
+		{"hidden", false, "func hidden()"},
+		{"Limit", true, "const Limit = 3"},
+		{"Store", true, "type Store struct"},
+	}, got)
+}
+
+func TestDependencies(t *testing.T) {
+	t.Parallel()
+	src := "module x\n\ngo 1.24\n\nrequire github.com/a/one v1.0.0\n\nrequire (\n\tgithub.com/b/two v1.2.0 // indirect\n)\n"
+
+	assert.True(t, golang.Language{}.IsManifest("tools/go.mod"))
+	assert.False(t, golang.Language{}.IsManifest("go.sum"))
+	assert.Equal(t, map[string]string{"github.com/a/one": "v1.0.0", "github.com/b/two": "v1.2.0"}, golang.Language{}.Dependencies([]byte(src)))
 }
 
 func FuzzFunctions(f *testing.F) {
