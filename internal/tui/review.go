@@ -265,6 +265,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case aiMsg, askedMsg:
 		return r.updateAI(a, msg)
+	case discussedMsg:
+		r.discussed(a, msg)
+		return nil
 	case projectionsMsg:
 		if msg.err != nil {
 			a.fail("load the projections", msg.err)

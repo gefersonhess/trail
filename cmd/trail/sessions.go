@@ -44,6 +44,9 @@ type start struct {
 		Host  string `json:"host"`
 		Token string `json:"token"`
 	} `json:"tokens"`
+	// Discuss says the screen is shown beside an agent that Discuss lines
+	// reach.
+	Discuss bool `json:"discuss"`
 }
 
 type toScreen struct {
@@ -52,6 +55,8 @@ type toScreen struct {
 	Size   *[2]int `json:"size"`
 	Input  string  `json:"input"`
 	End    bool    `json:"end"`
+	// Discussed answers a Discuss line.
+	Discussed *discussed `json:"discussed"`
 }
 
 type fromScreen struct {
@@ -62,8 +67,10 @@ type fromScreen struct {
 	Height int    `json:"height,omitempty"`
 	Copy   string `json:"copy,omitempty"`
 	Open   string `json:"open,omitempty"`
-	End    bool   `json:"end,omitempty"`
-	Error  string `json:"error,omitempty"`
+	// Discuss goes to the session's agent.
+	Discuss *discuss `json:"discuss,omitempty"`
+	End     bool     `json:"end,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 func runSessions(args []string, log *slog.Logger) int {
@@ -269,6 +276,12 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 			return nil
 		},
 	}
+	talk := &talk{waiting: map[int]chan discussed{}}
+	if begin.Discuss {
+		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error {
+			return talk.say(ctx, m, func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) })
+		}
+	}
 	page := &page{show: func(rows map[int]json.RawMessage, height int) {
 		h.send(fromScreen{Screen: id, Rows: rows, Height: height})
 	}}
@@ -278,7 +291,7 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 		guard.Go(ctx, &feeding, func() {
 			defer func() { _ = typed.Close() }()
 			prog.Send(tea.WindowSizeMsg{Width: begin.Cols, Height: begin.Rows})
-			feed(prog, page, typed, queue, done)
+			feed(prog, page, talk, typed, queue, done)
 		})
 		return prog
 	})
@@ -324,7 +337,7 @@ func (p *page) forget() {
 }
 
 // feed passes what the page sends to the app, until the app ends.
-func feed(prog *tea.Program, page *page, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
+func feed(prog *tea.Program, page *page, talk *talk, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
 	for {
 		select {
 		case <-done:
@@ -334,6 +347,8 @@ func feed(prog *tea.Program, page *page, typed io.Writer, queue <-chan toScreen,
 			case !ok:
 				prog.Quit()
 				return
+			case msg.Discussed != nil:
+				talk.answer(*msg.Discussed)
 			case msg.Size != nil:
 				page.forget()
 				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})

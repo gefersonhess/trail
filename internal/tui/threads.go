@@ -185,6 +185,8 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 		return r.reply(t, "")
 	case "x":
 		return r.resolve(a, t)
+	case "i":
+		return r.openAskAbout(a, threadAskContext(t))
 	}
 	return nil
 }

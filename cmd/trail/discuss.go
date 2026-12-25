@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/gefersonhess/trail/internal/tui"
+)
+
+// discussWait is long because the first message to a session may have to start
+// its agent's process.
+const discussWait = time.Minute
+
+var errDiscussLate = errors.New("the session didn't answer: look in its chat before sending again")
+
+// discuss is what a reviewer says to the agent of the session around the
+// screen, as a line of trail sessions.
+type discuss struct {
+	ID            int    `json:"id"`
+	Host          string `json:"host"`
+	Repo          string `json:"repo"`
+	Number        int    `json:"number"`
+	Title         string `json:"title"`
+	URL           string `json:"url,omitempty"`
+	Head          string `json:"head"`
+	About         string `json:"about"`
+	Material      string `json:"material"`
+	Text          string `json:"text"`
+	OthersMayRead bool   `json:"othersMayRead,omitempty"`
+}
+
+type discussed struct {
+	ID int `json:"id"`
+	// OthersCanRead means it wasn't sent, because others can open the session.
+	OthersCanRead bool   `json:"othersCanRead"`
+	Error         string `json:"error"`
+}
+
+// talk matches the answers a screen gets with what it said.
+type talk struct {
+	mu      sync.Mutex
+	last    int
+	waiting map[int]chan discussed
+}
+
+func (t *talk) say(ctx context.Context, m tui.SessionMessage, send func(discuss)) error {
+	answered := make(chan discussed, 1)
+	t.mu.Lock()
+	t.last++
+	id := t.last
+	t.waiting[id] = answered
+	t.mu.Unlock()
+	defer func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		delete(t.waiting, id)
+	}()
+
+	send(discuss{
+		ID: id, Host: m.Pull.Host, Repo: m.Pull.Repo, Number: m.Pull.Number,
+		Title: m.Title, URL: m.URL, Head: m.Head,
+		About: m.About, Material: m.Material, Text: m.Text, OthersMayRead: m.OthersMayRead,
+	})
+	ctx, cancel := context.WithTimeoutCause(ctx, discussWait, errDiscussLate)
+	defer cancel()
+	select {
+	case a := <-answered:
+		switch {
+		case a.OthersCanRead:
+			return tui.ErrOthersCanRead
+		case a.Error != "":
+			return errors.New(a.Error)
+		}
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the session: %w", context.Cause(ctx))
+	}
+}
+
+func (t *talk) answer(a discussed) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if answered, ok := t.waiting[a.ID]; ok {
+		delete(t.waiting, a.ID)
+		answered <- a
+	}
+}

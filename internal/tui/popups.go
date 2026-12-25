@@ -29,6 +29,8 @@ const (
 	popupSearch
 	// popupAsk is the floating Ask AI conversation palette.
 	popupAsk
+	// popupDiscuss writes to the agent of the session the app is shown in.
+	popupDiscuss
 )
 
 type popup struct {
@@ -44,10 +46,16 @@ type popup struct {
 	pick    func(a *App, choice string) tea.Cmd
 	cursor  int
 
-	// For popupAsk: captured code/finding context and auto-scroll.
+	// For popupAsk and popupDiscuss: captured code/finding context and
+	// auto-scroll.
 	askCtx    askContext
 	askScoped bool
 	follow    bool
+
+	// For popupDiscuss: whether it is on its way, and whether it came back
+	// because the session isn't private.
+	sending       bool
+	othersCanRead bool
 
 	// For popupCompose: what the text becomes.
 	comment store.Comment
@@ -610,6 +618,8 @@ func (r *review) popupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		return r.composeKey(a, msg)
 	case popupAsk:
 		return r.askPopupKey(a, msg)
+	case popupDiscuss:
+		return r.discussKey(a, msg)
 	case popupUnset:
 	}
 	return nil
@@ -849,6 +859,9 @@ func (r *review) popupView(a *App, width, height int) string {
 				title += " (" + string(a.opts.Config.AI.Thinking) + ")"
 			}
 		}
+	case popupDiscuss:
+		tone = toneAI
+		rows, body = r.discussBody(a, p, w)
 	case popupUnset:
 	}
 	return strings.Join(a.render(box{title: title, tone: tone, rows: rows, keys: body}, w, boxFocused), "\n")

@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -51,6 +52,11 @@ type askedMsg struct {
 func (r *review) aiBlocked(a *App) string {
 	cfg := a.opts.Config
 	switch {
+	case a.opts.Shared:
+		if a.opts.Discuss != nil {
+			return "trail runs no agent here: i discusses this with the session's agent"
+		}
+		return "open Trail beside a session's chat to discuss this with its agent"
 	case a.opts.Agent == nil || cfg.AI.Agent == config.AgentNone:
 		return "no AI agent: choose one in settings"
 	case r.target.Pull != nil:
@@ -94,6 +100,8 @@ func (r *review) runAI(a *App) tea.Cmd {
 		return aiMsg{answer: answer, err: err}
 	})
 }
+
+const wholeChange = "whole change"
 
 type askContext struct {
 	// label is the short chip shown in the palette and saved on store.Asked.
@@ -191,15 +199,20 @@ func (r *review) material(a *App) string {
 	if paths := r.pathList(); len(paths) > 0 {
 		b.WriteString("\nPaths from entry points to the changed functions:\n")
 		for _, p := range paths {
-			var names []string
-			for _, row := range p.Rows {
-				n := r.nodes[row.Node]
-				names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
-			}
-			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), strings.Join(names, "\n"))
+			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), r.pathTree(p))
 		}
 	}
 	return b.String()
+}
+
+// pathTree is p's calls as text, each function under its caller.
+func (r *review) pathTree(p protocol.Path) string {
+	names := make([]string, 0, len(p.Rows))
+	for _, row := range p.Rows {
+		n := r.nodes[row.Node]
+		names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
+	}
+	return strings.Join(names, "\n")
 }
 
 // diffText asks for each changed file's diff and writes it as unified lines.
@@ -217,23 +230,29 @@ func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("reading a diff for the agent: %w", err)
 		}
-		fmt.Fprintf(&b, "\n--- %s\n", f.Path)
-		for _, l := range newDiffDoc(f.Path, result).lines {
-			switch l.kind {
-			case lineAdd:
-				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-			case lineDel:
-				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-			case lineSame:
-				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-			case lineFold, lineUnset:
-			}
-		}
+		fmt.Fprintf(&b, "\n--- %s\n%s", f.Path, unified(newDiffDoc(f.Path, result).lines))
 	}
 	if cut > 0 {
 		fmt.Fprintf(&b, "\n(%d more files are left out: the change is too big for one prompt.)\n", cut)
 	}
 	return b.String(), nil
+}
+
+// unified writes diff lines as unified ones with their line numbers.
+func unified(lines []diffLine) string {
+	var b strings.Builder
+	for _, l := range lines {
+		switch l.kind {
+		case lineAdd:
+			fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
+		case lineDel:
+			fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
+		case lineSame:
+			fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
+		case lineFold, lineUnset:
+		}
+	}
+	return b.String()
 }
 
 // defaultInstructions open the review prompt unless config.toml's
@@ -431,7 +450,7 @@ func (r *review) currentAskContext(a *App) askContext {
 		dl := r.lines(a)
 		st := r.pv.current()
 		if len(dl) == 0 || st.file == "" {
-			return askContext{label: "whole change"}
+			return askContext{label: wholeChange}
 		}
 		from, to := r.pv.selection()
 		from = max(0, min(from, len(dl)-1))
@@ -453,26 +472,13 @@ func (r *review) currentAskContext(a *App) askContext {
 			lo = max(0, from-5)
 			hi = min(len(dl)-1, to+5)
 		}
-		var b strings.Builder
-		for i := lo; i <= hi; i++ {
-			l := dl[i]
-			switch l.kind {
-			case lineAdd:
-				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-			case lineDel:
-				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-			case lineSame:
-				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-			case lineFold, lineUnset:
-			}
-		}
-		return askContext{label: label, extra: strings.TrimSpace(b.String())}
+		return askContext{label: label, extra: strings.TrimRight(unified(dl[lo:hi+1]), "\n")}
 	}
 	cur := r.currentRailItem()
 	if cur.kind == railFinding {
 		f, ok := r.findingByID(cur.findingID)
 		if !ok {
-			return askContext{label: "whole change"}
+			return askContext{label: wholeChange}
 		}
 		label := "finding · " + findingWhere(f)
 		if f.Function != "" {
@@ -484,31 +490,58 @@ func (r *review) currentAskContext(a *App) askContext {
 			target := findingLineIndex(doc.lines, f.Line)
 			lo := max(0, target-5)
 			hi := min(len(doc.lines)-1, target+5)
-			b.WriteString("\nCode around the finding:\n")
-			for i := lo; i <= hi; i++ {
-				l := doc.lines[i]
-				switch l.kind {
-				case lineAdd:
-					fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-				case lineDel:
-					fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-				case lineSame:
-					fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-				case lineFold, lineUnset:
-				}
-			}
+			b.WriteString("\nCode around the finding:\n" + unified(doc.lines[lo:hi+1]))
 		}
 		return askContext{label: label, extra: strings.TrimSpace(b.String())}
 	}
-	return askContext{label: "whole change"}
+	return r.railAskContext(a, cur)
+}
+
+func (r *review) railAskContext(a *App, cur railItem) askContext {
+	paths := r.pathList()
+	switch {
+	case cur.kind == railThread:
+		if t, ok := r.threadByID(cur.threadID); ok {
+			return threadAskContext(t)
+		}
+	case cur.kind == railPath && cur.path < len(paths):
+		p := paths[cur.path]
+		return askContext{label: "path · " + r.pathName(p), extra: r.pathTree(p)}
+	case cur.kind == railStep:
+		st := r.pv.current()
+		if st.node == nil {
+			break
+		}
+		own := slices.DeleteFunc(slices.Clone(r.lines(a)), func(l diffLine) bool { return l.dim })
+		return askContext{label: st.file + " · " + st.node.Short, extra: strings.TrimRight(unified(own), "\n")}
+	}
+	return askContext{label: wholeChange}
+}
+
+func threadAskContext(t forge.Thread) askContext {
+	label := "thread · " + t.Path
+	if t.Line > 0 {
+		label += fmt.Sprintf(":%d", t.Line)
+	}
+	said := make([]string, 0, len(t.Comments))
+	for _, c := range t.Comments {
+		said = append(said, c.Author+": "+strings.TrimSpace(strings.ReplaceAll(c.Body, "\r\n", "\n")))
+	}
+	return askContext{label: label, extra: strings.Join(said, "\n\n")}
 }
 
 func (r *review) openAsk(a *App) tea.Cmd {
+	return r.openAskAbout(a, r.currentAskContext(a))
+}
+
+func (r *review) openAskAbout(a *App, ctx askContext) tea.Cmd {
+	if a.opts.Discuss != nil {
+		return r.openDiscuss(a, ctx)
+	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("ask the AI", why)
 		return nil
 	}
-	ctx := r.currentAskContext(a)
 	r.popup = &popup{
 		kind:      popupAsk,
 		title:     "ask ai",
@@ -553,7 +586,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			a.warn("wait for the current AI run to finish")
 			return nil
 		}
-		ctx := askContext{label: "whole change"}
+		ctx := askContext{label: wholeChange}
 		if p.askScoped {
 			ctx = p.askCtx
 		}
@@ -647,7 +680,7 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 		history = history[p.top:min(p.top+maxHist, len(history))]
 	}
 
-	ctxLabel := "whole change"
+	ctxLabel := wholeChange
 	if p.askScoped && p.askCtx.label != "" {
 		ctxLabel = p.askCtx.label
 	}

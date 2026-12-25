@@ -135,6 +135,7 @@ var threadsMap = join(keymap{
 	{keys: []string{"r"}, label: "r", long: "reply: ctrl+s keeps it for the review, ctrl+y posts it now"},
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve or reopen the thread; undo that"},
 	{keys: []string{"f"}, label: "f", long: "open, outdated, resolved or all threads"},
+	{keys: []string{"i"}, label: "i", long: "ask the AI about the thread"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, outdated, resolved"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
 	{keys: []string{"l", "right"}, label: "l", long: "move into the conversation: j k move a line, esc comes back"},

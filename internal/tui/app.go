@@ -88,6 +88,9 @@ type Options struct {
 	// (ADR 0041). The server then finds pull requests itself, nothing of the
 	// reviewer's runs there, and signing in happens outside the app.
 	Shared bool
+	// Discuss sends to the agent of the Pi Roam session the app is shown in;
+	// nil means it isn't shown in one.
+	Discuss func(ctx context.Context, m SessionMessage) error
 }
 
 type screen int
@@ -111,6 +114,9 @@ type App struct {
 	// up with hangUp.
 	startTerminal func(args []string, opts terminal.Options) (*terminal.Terminal, error)
 	hangUp        context.CancelFunc
+	// discuss is Options.Discuss until Close, which doesn't wait for a
+	// session that is slow to answer.
+	discuss func(m SessionMessage) error
 	// editor is the reviewer's editor while it floats over the app or is hidden.
 	editor *floatingEditor
 	// editing is true from the key that opens an editor until it closes, so
@@ -119,8 +125,11 @@ type App struct {
 	// quitAsked is the key that asked to quit while an editor was hidden,
 	// until another key.
 	quitAsked string
-	styles    styles
-	opts      Options
+	// othersMayRead is true once the reviewer sent code to a session that
+	// isn't private, knowing it.
+	othersMayRead bool
+	styles        styles
+	opts          Options
 	// diagrams draws the mermaid blocks of everything rendered as Markdown.
 	diagrams *diagrams
 
@@ -194,11 +203,12 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			return msg
 		}
 	}
-	terminals, hangUp := context.WithCancel(ctx)
+	open, hangUp := context.WithCancel(ctx)
 	a.hangUp = hangUp
 	a.startTerminal = func(args []string, opts terminal.Options) (*terminal.Terminal, error) {
-		return terminal.Start(terminals, &a.wg, args, opts)
+		return terminal.Start(open, &a.wg, args, opts)
 	}
+	a.discuss = func(m SessionMessage) error { return opts.Discuss(open, m) }
 	names, err := listThemes(opts.ThemeFiles)
 	if err != nil {
 		a.fail("list the themes", err)
