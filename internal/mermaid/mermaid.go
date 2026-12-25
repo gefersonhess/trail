@@ -100,16 +100,6 @@ func (r *Renderer) draw(ctx context.Context, d Diagram) (Picture, error) {
 	return Picture{PNG: png, Width: laid.width, Height: laid.height}, nil
 }
 
-// Close waits for the diagram being drawn and frees the engines.
-func (r *Renderer) Close(ctx context.Context) error {
-	if err := r.take(ctx); err != nil {
-		return err
-	}
-	defer r.release()
-	r.pele = pele{}
-	return r.resvg.close(ctx)
-}
-
 func (r *Renderer) take(ctx context.Context) error {
 	select {
 	case <-r.turn:

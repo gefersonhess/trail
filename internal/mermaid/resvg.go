@@ -30,7 +30,6 @@ const maxPages = 512 << 20 / 65536
 // resvg rasterises SVG with resvg's WebAssembly build for JavaScript.
 type resvg struct {
 	cacheDir string
-	cache    wazero.CompilationCache
 	runtime  wazero.Runtime
 	module   wazero.CompiledModule
 }
@@ -44,35 +43,19 @@ func (r *resvg) load(ctx context.Context) error {
 		}
 		cache = c
 	}
-	r.cache = cache
 	// The engines outlive the diagram that loads them.
 	ctx = context.WithoutCancel(ctx)
-	r.runtime = wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().
+	runtime := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfig().
 		WithCompilationCache(cache).
 		WithMemoryLimitPages(maxPages))
-	if err := exportGlue(ctx, r.runtime); err != nil {
-		return errors.Join(err, r.close(ctx))
+	if err := exportGlue(ctx, runtime); err != nil {
+		return err
 	}
-	module, err := r.runtime.CompileModule(ctx, resvgCode)
+	module, err := runtime.CompileModule(ctx, resvgCode)
 	if err != nil {
-		return errors.Join(fmt.Errorf("compiling resvg: %w", err), r.close(ctx))
+		return fmt.Errorf("compiling resvg: %w", err)
 	}
-	r.module = module
-	return nil
-}
-
-func (r *resvg) close(ctx context.Context) error {
-	var errs []error
-	if r.runtime != nil {
-		errs = append(errs, r.runtime.Close(ctx))
-	}
-	if r.cache != nil {
-		errs = append(errs, r.cache.Close(ctx))
-	}
-	r.runtime, r.cache, r.module = nil, nil, nil
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("closing resvg: %w", err)
-	}
+	r.runtime, r.module = runtime, module
 	return nil
 }
 

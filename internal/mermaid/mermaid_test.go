@@ -44,13 +44,6 @@ func night() mermaid.Palette {
 	}
 }
 
-func renderer(t *testing.T) *mermaid.Renderer {
-	t.Helper()
-	r := mermaid.New(cacheDir)
-	t.Cleanup(func() { assert.NoError(t, r.Close(context.Background())) })
-	return r
-}
-
 func decode(t *testing.T, p mermaid.Picture) *image.NRGBA {
 	t.Helper()
 	img, err := png.Decode(bytes.NewReader(p.PNG))
@@ -77,7 +70,7 @@ func TestDraw_EveryType(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.mmd")
 	require.NoError(t, err)
 	require.Len(t, files, 33)
-	r := renderer(t)
+	r := mermaid.New(cacheDir)
 	for _, f := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(f), ".mmd"), func(t *testing.T) {
 			src, err := os.ReadFile(f)
@@ -95,7 +88,7 @@ func TestDraw_EveryType(t *testing.T) {
 
 func TestDraw_Refuses(t *testing.T) {
 	t.Parallel()
-	r := renderer(t)
+	r := mermaid.New(cacheDir)
 	tests := []struct {
 		name, src, want string
 	}{
@@ -120,7 +113,7 @@ func TestDraw_Refuses(t *testing.T) {
 
 func TestDraw_FitsTheWidth(t *testing.T) {
 	t.Parallel()
-	r := renderer(t)
+	r := mermaid.New(cacheDir)
 	src := "graph LR\n  A[Poll GitHub] --> B[Read threads] --> C[Classify each one] --> D[Notify the reviewer]"
 	wide, err := r.Draw(context.Background(), mermaid.Diagram{Source: src, Width: 900, Palette: night()})
 	require.NoError(t, err)
@@ -135,7 +128,7 @@ func TestDraw_TransparentWithoutACanvas(t *testing.T) {
 	t.Parallel()
 	p := night()
 	p.Canvas = ""
-	pic, err := renderer(t).Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: p})
+	pic, err := mermaid.New(cacheDir).Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: p})
 	require.NoError(t, err)
 	_, _, _, a := decode(t, pic).At(0, 0).RGBA()
 	assert.Zero(t, a)
@@ -143,7 +136,7 @@ func TestDraw_TransparentWithoutACanvas(t *testing.T) {
 
 func TestDraw_StopsWithItsContext(t *testing.T) {
 	t.Parallel()
-	r := renderer(t)
+	r := mermaid.New(cacheDir)
 	small := mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: night()}
 	_, err := r.Draw(context.Background(), small)
 	require.NoError(t, err)
