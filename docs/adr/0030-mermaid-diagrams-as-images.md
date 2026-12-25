@@ -47,7 +47,9 @@ The first diagram or image of a session in a terminal without images also
 puts a warning in the corner ([ADR 0029](0029-messages-in-the-corner.md)).
 With `images = false` there is no warning: the reviewer chose text.
 
-Copying lines that include a picture copies its Mermaid source.
+Copying lines that include a picture copies its Mermaid source. In a review, a
+changed diagram shows its old picture over its new one, and a comment on
+either lands on the first line of its source that changed.
 
 ## Reference-level explanation
 [reference-level-explanation]: #reference-level-explanation
@@ -64,7 +66,7 @@ Copying lines that include a picture copies its Mermaid source.
   wazero, which the SQLite driver already brings in. trail provides the 18
   functions wasm-bindgen expects of its host. Text is drawn in Liberation Sans
   (OFL), which is embedded.
-- **Cost.** The binary grows by about 13 MB. Compiling resvg takes about two
+- **Cost.** The binary grows by about 14 MB. Compiling resvg takes about two
   seconds the first time and is kept in the user's cache directory. After
   that the engines load in about 0.2 s, at the first diagram, and a diagram
   takes under 0.1 s on average.
@@ -80,7 +82,10 @@ Copying lines that include a picture copies its Mermaid source.
 ## Drawbacks
 [drawbacks]: #drawbacks
 
-- The binary goes from 18 to 31 MB.
+- The binary goes from 18 to 32 MB.
+- trail needs Go 1.25 to build, up from 1.24: goja uses `golang.org/x/text`,
+  whose first version without GO-2026-5970, an endless loop on bad input,
+  needs it.
 - A terminal or multiplexer that says it draws images but drops them shows
   empty cells, and no warning. `images = false` is the way out.
 - Rasterising can't be stopped halfway: making wazero check for it takes five
@@ -88,7 +93,7 @@ Copying lines that include a picture copies its Mermaid source.
   holds up the diagrams after it for some seconds; the screen doesn't wait.
 - Liberation Sans has no Chinese, Japanese, Korean or Arabic. A diagram with
   letters it lacks falls back to text rather than show empty labels. Emoji
-  are left out of the picture.
+  are left blank.
 - A new resvg build renames the functions it expects of its host, so updating
   it means updating `internal/mermaid/glue.go`.
 
