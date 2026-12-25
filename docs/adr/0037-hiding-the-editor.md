@@ -10,7 +10,7 @@
 
 `ctrl+z` hides the floating editor's window without ending the editor, and
 brings it back as it was. This replaces what
-[ADR 0033](0033-floating-editor.md) says about every key going to the editor:
+[ADR 0036](0036-floating-editor.md) says about every key going to the editor:
 every key but `ctrl+z` does.
 
 ## Motivation
