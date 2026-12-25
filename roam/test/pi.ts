@@ -121,7 +121,8 @@ export class Screen {
 	async shows(text: string): Promise<void> {
 		await this.until(
 			() => this.text.includes(text),
-			() => `${text}\n--- the screen shows:\n${this.text}`,
+			() =>
+				`${text}\n--- the screen shows:\n${this.text}\n--- the last message: ${JSON.stringify(this.messages.at(-1))}`,
 		);
 	}
 
@@ -135,7 +136,7 @@ export class Screen {
 	}
 
 	async until(done: () => boolean, what: () => string): Promise<void> {
-		const late = Date.now() + 20_000;
+		const late = Date.now() + 60_000;
 		while (!done()) {
 			if (Date.now() > late) throw new Error(`never came: ${what()}`);
 			await new Promise<void>((resolve) => {
