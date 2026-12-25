@@ -126,6 +126,9 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitFailed
 	}
+	if review != nil {
+		review.RunBuild = runsBuild(ctx, cfg, review.Repo)
+	}
 	dbPath, err := store.Path()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)

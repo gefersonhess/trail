@@ -70,7 +70,7 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 	base, head, fetch := pullRevisions(p)
 	params := protocol.OpenParams{
 		RepoPath: dir, Fetch: fetch, Base: base, Head: head,
-		Ignore: a.opts.Config.Review.Ignore,
+		Ignore: a.opts.Config.Review.Ignore, RunBuild: a.opts.Config.RunsBuild(p.Host, p.Repo),
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.OpenResult

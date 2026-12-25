@@ -56,8 +56,20 @@ Dependencies come from `pom.xml`: the parent, managed dependencies and
 dependencies, as `group:name` with the scope when there is one. A version kept
 in the same file's `<properties>` is looked up.
 
+## Maven and Gradle
+
+jdtls reads a Maven project from its `pom.xml`. It reads a Gradle project by
+running its build, so `Server()` leaves Gradle out and its `RunBuild` server,
+used when a review is opened with `runBuild`, takes it in
+([ADR 0033](adr/0033-run-a-repositorys-build.md)). The tests run a real Gradle
+(`gradle_integration_test.go`): modules, a failing build script, a Gradle that
+can't be downloaded, a missing library, an added module, and a build script
+that must not run unless allowed.
+
 ## Known gaps
 
 - A call in a field's initial value or a `static { }` block has no method
   around it, so it isn't a caller. A lambda kept in a field is the common case.
 - Gradle files aren't read for dependencies.
+- With a Gradle build at the repository's root, Maven projects below it aren't
+  read.

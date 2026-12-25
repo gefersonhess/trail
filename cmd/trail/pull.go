@@ -15,6 +15,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
@@ -72,6 +73,17 @@ func origin(ctx context.Context, repoDir string) (host, repo string, err error) 
 		return "", "", fmt.Errorf("reading the origin remote: %w", err)
 	}
 	return parseRemote(strings.TrimSpace(string(out)))
+}
+
+// runsBuild reports whether the config lets reviews in repoDir run the
+// repository's build. A repository without an origin isn't in the config.
+func runsBuild(ctx context.Context, c config.Config, repoDir string) bool {
+	host, repo, err := origin(ctx, repoDir)
+	if err != nil {
+		logging.From(ctx).Debug("run_build.no_origin", "error", err)
+		return false
+	}
+	return c.RunsBuild(host, repo)
 }
 
 var scpRemote = regexp.MustCompile(`^(?:[^@]+@)?([^:/]+):(.+)$`)

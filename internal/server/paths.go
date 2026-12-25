@@ -13,6 +13,7 @@ import (
 	"github.com/gefersonhess/trail/internal/core"
 	"github.com/gefersonhess/trail/internal/git"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/lsp"
 	"github.com/gefersonhess/trail/internal/protocol"
 )
 
@@ -115,8 +116,8 @@ type walked struct {
 // walkLanguage walks with the language's pooled server (ADR 0014: there is
 // no walk without one; ADR 0015: it's kept between reviews).
 func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (found walked, err error) {
-	if files := lang.Server().BuildFiles; len(files) > 0 {
-		nodes, found, err = inProjects(ctx, rv, files, nodes)
+	if spec := rv.server(lang); len(spec.BuildFiles) > 0 {
+		nodes, found, err = inProjects(ctx, rv, spec, nodes)
 		if err != nil {
 			return walked{}, fmt.Errorf("looking for build files: %w", err)
 		}
@@ -140,6 +141,10 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 		}
 		l.release(ctx, broken)
 	}()
+	nodes, unread, err := readByServer(ctx, l.client, nodes)
+	if err != nil {
+		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
+	}
 	opts := core.WalkOptions{
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
@@ -151,54 +156,101 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 	if err != nil {
 		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
 	}
-	impact.NotInBuild = append(found.impact.NotInBuild, impact.NotInBuild...)
+	impact.NotInBuild = slices.Concat(found.impact.NotInBuild, unread.impact.NotInBuild, impact.NotInBuild)
 	found.impact, found.buildErrors = impact, l.client.BuildErrors()
+	if len(found.buildErrors) == 0 {
+		found.buildErrors = unread.buildErrors
+	}
 	return found, nil
 }
 
-// inProjects keeps the nodes a walk starts from whose file has one of
-// buildFiles in its folder or one above. A server finds nothing about the
-// others, so they are reported instead.
-func inProjects(ctx context.Context, rv *review, buildFiles []string, nodes []core.Node) (inside []core.Node, rest walked, err error) {
-	known := map[string]bool{}
+// readByServer keeps the nodes whose file is in a project the server says it
+// has read. jdtls leaves a project out without an error when it can't get
+// the Gradle the project asks for.
+func readByServer(ctx context.Context, client *lsp.Client, nodes []core.Node) (inside []core.Node, rest walked, err error) {
+	projects, known, err := client.Projects(ctx)
+	if err != nil {
+		return nil, walked{}, fmt.Errorf("listing projects: %w", err)
+	}
+	if !known {
+		return nodes, walked{}, nil
+	}
 	for _, n := range nodes {
-		if n.Status == core.NodeDeleted || n.Test {
-			continue
-		}
-		dir := path.Dir(n.Path)
-		has, seen := known[dir]
-		if !seen {
-			has, err = inProject(ctx, rv, buildFiles, dir)
-			if err != nil {
-				return nil, walked{}, err
-			}
-			known[dir] = has
-		}
-		if has {
+		if slices.ContainsFunc(projects, func(dir string) bool { return dir == "." || strings.HasPrefix(n.Path, dir+"/") }) {
 			inside = append(inside, n)
 			continue
 		}
 		rest.impact.NotInBuild = append(rest.impact.NotInBuild, n.ID)
-		if reason := "no " + strings.Join(buildFiles, " or ") + " for " + n.Path; !slices.Contains(rest.outside, reason) {
+		if reason := "the language server read no project for " + n.Path; !slices.Contains(rest.buildErrors, reason) {
+			rest.buildErrors = append(rest.buildErrors, reason)
+		}
+	}
+	return inside, rest, nil
+}
+
+// inProjects keeps the nodes a walk starts from whose file has one of the
+// server's build files in its folder or one above. The server finds nothing
+// about the others, so they are reported instead.
+func inProjects(ctx context.Context, rv *review, spec core.ServerSpec, nodes []core.Node) (inside []core.Node, rest walked, err error) {
+	reasons := map[string]string{}
+	for _, n := range nodes {
+		if n.Status == core.NodeDeleted || n.Test {
+			continue
+		}
+		reason, seen := reasons[n.Path]
+		if !seen {
+			reason, err = outsideProjects(ctx, rv, spec, n.Path)
+			if err != nil {
+				return nil, walked{}, err
+			}
+			reasons[n.Path] = reason
+		}
+		if reason == "" {
+			inside = append(inside, n)
+			continue
+		}
+		rest.impact.NotInBuild = append(rest.impact.NotInBuild, n.ID)
+		if !slices.Contains(rest.outside, reason) {
 			rest.outside = append(rest.outside, reason)
 		}
 	}
 	return inside, rest, nil
 }
 
-func inProject(ctx context.Context, rv *review, buildFiles []string, dir string) (bool, error) {
-	for ; ; dir = path.Dir(dir) {
-		for _, name := range buildFiles {
-			_, err := rv.repo.Stat(ctx, rv.head, path.Join(dir, name))
+// outsideProjects says why the server reads no project for file, or nothing
+// when it can.
+func outsideProjects(ctx context.Context, rv *review, spec core.ServerSpec, file string) (string, error) {
+	found, err := buildFileFor(ctx, rv, spec.BuildFiles, file)
+	if err != nil || found != "" {
+		return "", err
+	}
+	if spec.RunBuild != nil {
+		found, err = buildFileFor(ctx, rv, spec.RunBuild.BuildFiles, file)
+		if err != nil {
+			return "", err
+		}
+		if found != "" {
+			return found + " is only read with run_build on", nil
+		}
+	}
+	return "no " + strings.Join(spec.BuildFiles, " or ") + " for " + file, nil
+}
+
+// buildFileFor finds the nearest of names in file's folder or one above.
+func buildFileFor(ctx context.Context, rv *review, names []string, file string) (string, error) {
+	for dir := path.Dir(file); ; dir = path.Dir(dir) {
+		for _, name := range names {
+			candidate := path.Join(dir, name)
+			_, err := rv.repo.Stat(ctx, rv.head, candidate)
 			if err == nil {
-				return true, nil
+				return candidate, nil
 			}
 			if !errors.Is(err, git.ErrFileNotFound) {
-				return false, fmt.Errorf("checking for a build file: %w", err)
+				return "", fmt.Errorf("checking for a build file: %w", err)
 			}
 		}
 		if dir == "." {
-			return false, nil
+			return "", nil
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -172,7 +173,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 		stdin:   stdin,
 		stderr:  stderr,
 		data:    data,
-		build:   &buildErrors{byFile: map[string][]string{}},
+		build:   &buildErrors{byFile: map[string][]string{}, byFolder: map[string][]string{}},
 		outbox:  make(chan outgoing),
 		quit:    make(chan struct{}),
 		stopped: make(chan struct{}),
@@ -459,10 +460,39 @@ func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) er
 }
 
 // BuildErrors lists the errors the server found in the workspace's build
-// files, each after its file's path. With any, such as a dependency it
+// files, each after its file's path. An error about a project as a whole comes
+// after its folder's, unless a build file there has one too. With any, such as a dependency it
 // couldn't download, its answers can leave callers out without saying so.
 func (c *Client) BuildErrors() []string {
 	return c.build.list()
+}
+
+// Projects lists the folders of the projects the server has read, relative to
+// the workspace root, or reports false for a server that can't list them.
+func (c *Client) Projects(ctx context.Context) (folders []string, ok bool, err error) {
+	if c.spec.ListProjects == "" {
+		return nil, false, nil
+	}
+	if err := c.takeTurn(ctx); err != nil {
+		return nil, false, fmt.Errorf("taking a turn: %w", err)
+	}
+	defer func() { <-c.turn }()
+	var uris []string
+	params := map[string]any{"command": c.spec.ListProjects, "arguments": []any{}}
+	if err := c.request(ctx, "workspace/executeCommand", params, &uris); err != nil {
+		return nil, false, fmt.Errorf("asking for projects: %w", err)
+	}
+	for _, uri := range uris {
+		folder, err := c.relative(uri)
+		if errors.Is(err, errOutsideOfRoot) {
+			continue
+		}
+		if err != nil {
+			return nil, false, fmt.Errorf("reading project location: %w", err)
+		}
+		folders = append(folders, folder)
+	}
+	return folders, true, nil
 }
 
 func (c *Client) recordBuildErrors(raw json.RawMessage) {
@@ -478,8 +508,16 @@ func (c *Client) recordBuildErrors(raw json.RawMessage) {
 		return
 	}
 	file, err := c.relative(params.URI)
-	if err != nil || !slices.Contains(c.spec.BuildFiles, filepath.Base(file)) {
+	if err != nil || len(c.spec.BuildFiles) == 0 {
 		return
+	}
+	set := c.build.setFile
+	if !slices.Contains(c.spec.BuildFiles, path.Base(file)) {
+		info, err := os.Stat(filepath.Join(c.root, filepath.FromSlash(file)))
+		if err != nil || !info.IsDir() {
+			return
+		}
+		set = c.build.setFolder
 	}
 	var found []string
 	for _, d := range params.Diagnostics {
@@ -487,7 +525,7 @@ func (c *Client) recordBuildErrors(raw json.RawMessage) {
 			found = append(found, d.Message)
 		}
 	}
-	c.build.set(file, found)
+	set(file, found)
 }
 
 // fileChangeType is LSP's FileChangeType for a change.
@@ -916,25 +954,46 @@ func (t *tail) String() string {
 	return string(t.buf)
 }
 
-// buildErrors holds the latest errors reported in each build file.
+// buildErrors holds the latest errors reported on each build file, and on the
+// folder of each project.
 type buildErrors struct {
-	mu     sync.Mutex
-	byFile map[string][]string
+	mu       sync.Mutex
+	byFile   map[string][]string
+	byFolder map[string][]string
 }
 
-func (b *buildErrors) set(file string, found []string) {
+func (b *buildErrors) setFile(file string, found []string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.byFile[file] = found
+}
+
+func (b *buildErrors) setFolder(folder string, found []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byFolder[folder] = found
 }
 
 func (b *buildErrors) list() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var out []string
+	explained := map[string]bool{}
 	for _, file := range slices.Sorted(maps.Keys(b.byFile)) {
 		for _, text := range b.byFile[file] {
 			out = append(out, file+": "+text)
+			explained[path.Dir(file)] = true
+		}
+	}
+	for _, folder := range slices.Sorted(maps.Keys(b.byFolder)) {
+		if explained[folder] {
+			continue
+		}
+		for _, text := range b.byFolder[folder] {
+			if folder != "." {
+				text = folder + ": " + text
+			}
+			out = append(out, text)
 		}
 	}
 	return out

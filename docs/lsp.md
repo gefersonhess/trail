@@ -159,7 +159,15 @@ Java, is the one that needs these
 - `BuildFiles` are the names of the files the server learns a project from.
   `BuildErrors()` lists the errors it has published for them, such as
   `pom.xml: Missing artifact com.acme:client:jar:1`. With any, an answer can
-  leave callers out without saying so.
+  leave callers out without saying so. An error on a project's folder counts
+  too, which is where jdtls puts a Gradle build script that failed.
+- `ReloadFiles` are patterns for other files, such as `*.gradle`, that need a
+  fresh server when they change.
+- `ListProjects` is the command that lists the projects the server read.
+  `Projects()` runs it, since jdtls reports no error for a project it couldn't
+  get a Gradle for.
+- `RunBuild` is the server to use instead where the reviewer lets trail run
+  the repository's build ([ADR 0033](adr/0033-run-a-repositorys-build.md)).
 
 A server with `BuildFiles` that finds no function at a position is asked once
 more after it settles. jdtls has given that answer for a function it knew, twice,

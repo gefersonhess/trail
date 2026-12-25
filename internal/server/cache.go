@@ -20,6 +20,7 @@ type walkKey struct {
 	head      core.Commit
 	language  string
 	ignore    string
+	runBuild  bool
 }
 
 func newWalkKey(rv *review, language string) walkKey {
@@ -29,6 +30,7 @@ func newWalkKey(rv *review, language string) walkKey {
 		head:      rv.head,
 		language:  language,
 		ignore:    strings.Join(rv.ignore, "\x00"),
+		runBuild:  rv.runBuild,
 	}
 }
 

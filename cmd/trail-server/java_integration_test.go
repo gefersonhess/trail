@@ -5,8 +5,6 @@ package main_test
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -173,13 +171,10 @@ func TestReviewPaths_Java(t *testing.T) {
 	assert.Empty(t, batch.Incomplete)
 }
 
-// A Gradle build script is code from the pull request, so it never runs.
-func TestReviewPaths_JavaWithoutMaven(t *testing.T) {
+func TestReviewPaths_JavaWithoutABuildFile(t *testing.T) {
 	t.Parallel()
-	ran := filepath.Join(t.TempDir(), "ran")
 	files := javaFiles()
 	delete(files, "pom.xml")
-	files["build.gradle"] = fmt.Sprintf("new File('%s').text = 'yes'\napply plugin: 'java'\n", ran)
 	r := javaRepo(t, files, map[string]string{javaMain + "SqlStore.java": strings.Replace(javaSQL, "write(name);", "write(name.trim());", 1)})
 	c := startClient(t)
 
@@ -189,8 +184,6 @@ func TestReviewPaths_JavaWithoutMaven(t *testing.T) {
 	assert.Empty(t, batch.Paths)
 	assert.Equal(t, []string{javaMainID + "SqlStore.save(String)"}, batch.NotInBuild)
 	assert.Equal(t, "java: no pom.xml for "+javaMain+"SqlStore.java", batch.reasons())
-	_, err := os.Stat(ran)
-	assert.ErrorIs(t, err, os.ErrNotExist, "build.gradle ran")
 }
 
 // A file the Maven project doesn't build leaves the rest of the review whole.

@@ -42,4 +42,17 @@ jobs:
           printf '#!/bin/sh\nexport JAVA_HOME=%s\nexec %s "$@"\n' "${JAVA_HOME_25_X64:?}" "$PWD/libexec/jdtls/bin/jdtls" > "$HOME/.local/bin/jdtls"
           chmod +x "$HOME/.local/bin/jdtls" libexec/jdtls/bin/jdtls
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # The Gradle tests give jdtls this one instead of downloading it.
+      - name: Install Gradle
+        env:
+          PACKAGE: gradle-9.9.4-h707e725_0.conda
+          SHA256: ed70dae40b0568e7f21ce4975ca16f9f058e400a5b90673f937100f60046cc5a
+        run: |
+          mkdir -p "$RUNNER_TEMP/gradle"
+          cd "$RUNNER_TEMP/gradle"
+          curl -fsSLO "https://conda.anaconda.org/conda-forge/noarch/$PACKAGE"
+          echo "$SHA256  $PACKAGE" | sha256sum -c
+          unzip -q "$PACKAGE"
+          tar --zstd -xf pkg-*.tar.zst
+          ln -s "$PWD/share/gradle-9.9.4/bin/gradle" "$HOME/.local/bin/gradle"
       - run: scripts/check

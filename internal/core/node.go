@@ -175,6 +175,15 @@ type ServerSpec struct {
 	// such as pom.xml, for one that finds nothing in a project it couldn't
 	// read. It reports what is wrong with them as diagnostics.
 	BuildFiles []string
+	// ReloadFiles are patterns for the names of other files that change what
+	// the server reads from a project, and that it only reads when it starts.
+	ReloadFiles []string
+	// ListProjects is the command that lists the folders of the projects the
+	// server has read, for one that doesn't say when it couldn't read one.
+	ListProjects string
+	// RunBuild is the server to use instead where the reviewer lets trail run
+	// the repository's own build, or nil where that changes nothing.
+	RunBuild *ServerSpec
 }
 
 // PathChange is a file that changed in a directory holding an export, as a

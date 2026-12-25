@@ -148,10 +148,11 @@ there are no paths: the review says why and still lists the files
 ([ADR 0014](adr/0014-always-a-language-server.md)). `trail --version` prints
 the version you have.
 
-Java paths need a Maven project, and `jdtls`, which trail's formula doesn't
-install: `brew install jdtls`, or any copy with Java 25 to run it. trail doesn't run
-a pull request's Gradle build, so Java files in a Gradle project are listed
-under *not in this build*. When some callers may be missing, such as after a
+Java paths need a Maven or Gradle project, and `jdtls`, which trail's formula doesn't
+install: `brew install jdtls`, or any copy with Java 25 to run it. Reading a
+Gradle project runs its build, so trail does that only for repositories with
+[`run_build`](#run-a-repositorys-build) on. Without it, their Java files are
+listed under *not in this build*. When some callers may be missing, such as after a
 dependency couldn't be downloaded, the review says why in the corner
 ([ADR 0031](adr/0031-java-through-jdtls.md)).
 
@@ -261,6 +262,7 @@ ignore_labels = ["no-review"]
 ignore_authors = ["release-bot"]
 discussions = true         # follow the repository's GitHub Discussions too; default false
 ignore_categories = ["Announcements"]   # discussion categories to leave out
+run_build = false          # true runs the repository's build in reviews; read below first
 ```
 
 With `discussions = true`, `trail watch` follows the repository's GitHub
@@ -294,6 +296,25 @@ once it no longer matches. A pattern that isn't a valid glob makes the
 config fail to load.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
+
+### Run a repository's build
+
+With `run_build = true`, reviews of that repository may run its build. Java
+changes in a Gradle project need this to get paths, since jdtls learns the
+project by running `build.gradle`
+([ADR 0033](adr/0033-run-a-repositorys-build.md)). It is off by default.
+
+**Opening or measuring a pull request then runs code its author wrote, before
+you have read it.** It runs as you: it can read your files, use your network
+and change what you can change. Turn it on only where you trust everyone who
+can open a pull request, and never for a public repository.
+
+`trail watch` doesn't run builds. A local range such as `main..feature` uses
+the setting of the repository its `origin` names.
+
+The build uses the Gradle its wrapper names, downloaded the first time. If
+that fails, or the build script does, the review says so in the corner, and
+opening it again tries again.
 
 ## Themes
 

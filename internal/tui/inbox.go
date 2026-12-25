@@ -283,6 +283,7 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 	}
 	target := Review{
 		Repo: dir, Pull: &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number},
+		RunBuild: a.opts.Config.RunsBuild(p.Host, p.Repo),
 	}
 	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {

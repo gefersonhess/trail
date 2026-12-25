@@ -33,6 +33,7 @@ const (
 type poolKey struct {
 	root     string
 	language string
+	runBuild bool
 }
 
 // pooled is one language server kept between reviews, with the workspace it
@@ -74,7 +75,7 @@ type lease struct {
 // its workspace to the head and telling it which files changed. A workspace
 // that can't be moved is exported again from scratch.
 func (pl *pool) acquire(ctx context.Context, rv *review, lang language) (*lease, error) {
-	key := poolKey{root: rv.repo.Root(), language: lang.ID()}
+	key := poolKey{root: rv.repo.Root(), language: lang.ID(), runBuild: rv.runBuild}
 	p := pl.get(key)
 	select {
 	case p.turn <- struct{}{}:
@@ -148,7 +149,7 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	log := logging.From(ctx)
 	if p.client != nil && p.head != rv.head {
 		changes, err := rv.repo.MoveExport(ctx, p.head, rv.head, p.dir)
-		if err == nil && touchesBuild(lang.Server().BuildFiles, changes) {
+		if err == nil && touchesBuild(rv.server(lang), changes) {
 			err = errBuildFiles
 		}
 		if err == nil {
@@ -173,7 +174,7 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	if err := rv.repo.Export(ctx, rv.head, dir); err != nil {
 		return fmt.Errorf("exporting the head: %w", err)
 	}
-	client, err := lsp.Start(ctx, lang.Server(), dir)
+	client, err := lsp.Start(ctx, rv.server(lang), dir)
 	if err != nil {
 		return fmt.Errorf("%w didn't start: %w", errLanguageServer, err)
 	}
@@ -265,9 +266,13 @@ func (pl *pool) all() []*pooled {
 
 // touchesBuild reports whether a move changed a file the server only reads in
 // full when it starts.
-func touchesBuild(buildFiles []string, changes []core.PathChange) bool {
+func touchesBuild(spec core.ServerSpec, changes []core.PathChange) bool {
 	return slices.ContainsFunc(changes, func(c core.PathChange) bool {
-		return slices.Contains(buildFiles, path.Base(c.Path))
+		name := path.Base(c.Path)
+		return slices.Contains(spec.BuildFiles, name) || slices.ContainsFunc(spec.ReloadFiles, func(pattern string) bool {
+			ok, err := path.Match(pattern, name)
+			return ok && err == nil
+		})
 	})
 }
 

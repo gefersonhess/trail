@@ -93,7 +93,7 @@ trail needs these on `PATH` at runtime:
 | `difft` | Lines up a file's two versions; without it, diffs fall back to plain line diffs | `brew install difftastic` or `cargo install --locked difftastic` |
 | `gopls` | Call paths in Go reviews | `go install golang.org/x/tools/gopls@latest` |
 | `rust-analyzer` | Call paths in Rust reviews | `rustup component add rust-analyzer` |
-| `jdtls` | Call paths in Java reviews of Maven projects | `brew install jdtls`, or [Eclipse's download](https://download.eclipse.org/jdtls/milestones/). Version 1.64 needs Java 25 to run, on `PATH` or in `JAVA_HOME` |
+| `jdtls` | Call paths in Java reviews | `brew install jdtls`, or [Eclipse's download](https://download.eclipse.org/jdtls/milestones/). Version 1.64 needs Java 25 to run, on `PATH` or in `JAVA_HOME` |
 
 Install only the language servers for the languages the person reviews.
 Without the right language server, a review still lists its files but shows
