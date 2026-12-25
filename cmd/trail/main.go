@@ -49,8 +49,7 @@ const usage = `usage: trail [base..head | #number | pull request URL]
   trail --version       print the version
 
 Settings live in $XDG_CONFIG_HOME/trail/config.toml, and your own themes in
-themes/<name>.toml next to it. Environment: TRAIL_THEME (solarized-dark,
-solarized-light, night, terminal, or one of yours) overrides the config's
+themes/<name>.toml next to it. Environment: TRAIL_THEME overrides the config's
 theme; TRAIL_LOG (debug, info, warn, error).`
 
 var (

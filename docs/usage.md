@@ -208,7 +208,7 @@ a command line ([ADR 0016](adr/0016-trail-watch.md)).
 ## config.toml
 
 ```toml
-theme = "solarized-dark"   # solarized-light, night, terminal, or one of your own (see Themes)
+theme = "solarized-dark"   # any built-in theme or one of your own: see Themes
 
 [ai]
 agent = "claude"           # or "pi"; leave out for no AI
@@ -290,10 +290,16 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 
 ## Themes
 
-trail comes with `solarized-dark`, `solarized-light`, `night` and `terminal`,
-which uses your terminal's own 16 colors. `⏎` on **theme**, in settings under
-appearance, goes to the next one and saves it as `theme` in `config.toml`.
-`TRAIL_THEME` picks one for a single run:
+trail comes with these themes:
+
+- `solarized-dark` (the default) and `solarized-light`
+- `night`
+- `tokyonight-moon`, `catppuccin-mocha` and `gruvbox-dark`, with some colors
+  lightened so text is readable on every background
+- `terminal`, which uses your terminal's own 16 colors
+
+`⏎` on **theme**, in settings under appearance, goes to the next one and saves
+it as `theme` in `config.toml`. `TRAIL_THEME` picks one for a single run:
 
 ```sh
 TRAIL_THEME=night trail
