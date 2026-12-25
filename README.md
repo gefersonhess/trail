@@ -5,11 +5,21 @@ app; behind it, the server reads a git change, finds the changed functions,
 walks the call graph with each language's server, and streams review paths to
 the app, and to any other client, over JSON-RPC 2.0.
 
-Work in progress, written in Go. See `AGENTS.md` for the packages, the rules
+Written in Go, MIT licensed. See `AGENTS.md` for the packages, the rules
 they follow and the design documents.
 
-[`docs/usage.md`](docs/usage.md) covers the app's screens and keys,
-`config.toml`, signing in to each GitHub host, and `trail watch`.
+```sh
+brew install gefersonhess/tap/trail
+```
+
+If brew reports no formula, nothing has been released yet:
+[build from source](docs/usage.md#install).
+
+[`docs/usage.md`](docs/usage.md#install) covers other ways to install, the app's
+screens and keys, `config.toml`, signing in to each GitHub host, and
+`trail watch`.
+
+To work on trail itself:
 
 ```sh
 go run ./cmd/trail                 # the inbox of pull requests trail watch follows

@@ -151,7 +151,7 @@ deleted caller is still reported.
 
 A language can say more about its server in `core.ServerSpec`. jdtls, for
 Java, is the one that needs these
-([ADR 0030](adr/0030-java-through-jdtls.md)):
+([ADR 0031](adr/0031-java-through-jdtls.md)):
 
 - `InitOptions` is sent as `initializationOptions`.
 - `DataFlag` is the flag that takes a folder for the server's own data. The
@@ -164,7 +164,7 @@ Java, is the one that needs these
 ## Testing it
 
 The tests run real servers, so they're integration tests. CI installs gopls
-v0.24.0, rust-analyzer and jdtls 1.64; locally, all three must be on `PATH`.
+v0.25.0, rust-analyzer and jdtls 1.64; locally, all three must be on `PATH`.
 With gopls (`client_integration_test.go`) they cover:
 
 - callers across packages, tests included
