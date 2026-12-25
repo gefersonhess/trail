@@ -29,7 +29,7 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 	log := logging.From(ctx).With("review", id)
 	ctx = logging.With(ctx, log)
 
-	impact, incomplete, err := s.impact(ctx, id, rv)
+	found, err := s.impact(ctx, id, rv)
 	if err != nil {
 		if ctx.Err() != nil {
 			log.Info("walk.stopped")
@@ -46,26 +46,35 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 		}))
 		return
 	}
-	paths := toPaths(id, impact, addedLines(rv, impact))
-	paths.Incomplete = incomplete
+	paths := toPaths(id, found.impact, addedLines(rv, found.impact))
+	paths.Incomplete, paths.Failed = found.incomplete, found.failed
 	log.Info("walk.done", "paths", len(paths.Paths), "context", len(paths.Nodes))
 	s.send(ctx, protocol.Notify(protocol.NotifyPaths, paths))
+}
+
+// reviewImpact is what a review's walks found, in every language together.
+type reviewImpact struct {
+	impact     core.Impact
+	incomplete []protocol.Incomplete
+	failed     []protocol.FailedLanguage
+}
+
+func (r *reviewImpact) add(lang language, w walked) {
+	r.impact.Paths = append(r.impact.Paths, w.impact.Paths...)
+	r.impact.Context = append(r.impact.Context, w.impact.Context...)
+	r.impact.NotInBuild = append(r.impact.NotInBuild, w.impact.NotInBuild...)
+	for _, reason := range slices.Concat(w.outside, w.buildErrors) {
+		r.incomplete = append(r.incomplete, protocol.Incomplete{Language: lang.ID(), Reason: reason})
+	}
 }
 
 // impact walks each language's changed nodes over an export of the head,
 // which is the language server's workspace. A language walked before for
 // the same commits and ignore patterns comes from the cache, and a review
-// whose every language does needs no export at all.
-func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (impact core.Impact, incomplete []protocol.Incomplete, err error) {
-	incomplete = []protocol.Incomplete{}
-	add := func(lang language, w walked) {
-		impact.Paths = append(impact.Paths, w.impact.Paths...)
-		impact.Context = append(impact.Context, w.impact.Context...)
-		impact.NotInBuild = append(impact.NotInBuild, w.impact.NotInBuild...)
-		for _, reason := range slices.Concat(w.outside, w.buildErrors) {
-			incomplete = append(incomplete, protocol.Incomplete{Language: lang.ID(), Reason: reason})
-		}
-	}
+// whose every language does needs no export at all. A language whose server
+// fails leaves the others their paths; when they all do, that is the error.
+func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (reviewImpact, error) {
+	all := reviewImpact{incomplete: []protocol.Incomplete{}, failed: []protocol.FailedLanguage{}}
 	byLanguage := map[string][]core.Node{}
 	for _, n := range rv.nodes {
 		for _, lang := range rv.languages {
@@ -86,20 +95,32 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 			continue
 		}
 		logging.From(ctx).Info("walk.cached", "language", lang.ID())
-		add(lang, cached)
+		all.add(lang, cached)
 	}
 
+	var failures []error
 	for _, lang := range toWalk {
 		found, err := s.walkLanguage(ctx, id, rv, lang, byLanguage[lang.ID()])
+		if errors.Is(err, errLanguageServer) && ctx.Err() == nil {
+			failures = append(failures, fmt.Errorf("walking %s: %w", lang.ID(), err))
+			all.failed = append(all.failed, protocol.FailedLanguage{Language: lang.ID(), Reason: err.Error()})
+			continue
+		}
 		if err != nil {
-			return core.Impact{}, nil, fmt.Errorf("walking %s: %w", lang.ID(), err)
+			return reviewImpact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
 		if len(found.buildErrors) == 0 {
 			s.walkCache.put(newWalkKey(rv, lang.ID()), found)
 		}
-		add(lang, found)
+		all.add(lang, found)
 	}
-	return impact, incomplete, nil
+	if len(failures) > 0 && len(failures) == len(byLanguage) {
+		return reviewImpact{}, errors.Join(failures...)
+	}
+	for _, err := range failures {
+		logging.From(ctx).Error("walk.language_failed", "error", err)
+	}
+	return all, nil
 }
 
 // walked is what one language's walk found. outside says which changed files
