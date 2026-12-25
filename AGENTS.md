@@ -26,7 +26,7 @@ wrong.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
   - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
-    `lsp`, `lang-go`, `lang-rust`, `server`, `tui`, `watch`, `forge`, `store`), or `deps`, `repo`
+    `lsp`, `lang-go`, `lang-rust`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -53,11 +53,12 @@ wrong.
 | `internal/store` | The SQLite file the app and trail watch share: review state, the inbox's pull requests, polls ([ADR 0016](docs/adr/0016-trail-watch.md)) | nothing trail-specific |
 | `internal/forge` | GitHub and GitHub Enterprise Server with the reviewer's own token: reading pull requests and threads, posting comments and reviews | nothing trail-specific |
 | `internal/watch` | trail watch: polling each host, the inbox rules, bare clones, notifications ([ADR 0016](docs/adr/0016-trail-watch.md)) | `internal/config`, `internal/store`, `internal/forge`, `internal/guard`, `internal/logging` |
-| `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/guard`, `internal/logging`, `internal/config`, `internal/store`, `internal/forge`, `internal/tui/markdown`, `internal/tui/vim` |
+| `internal/mermaid` | Drawing Mermaid diagrams as PNG images, with nothing installed ([ADR 0030](docs/adr/0030-mermaid-diagrams-as-images.md)) | `internal/guard` |
+| `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/guard`, `internal/logging`, `internal/config`, `internal/store`, `internal/forge`, `internal/mermaid`, `internal/tui/markdown`, `internal/tui/vim` |
 | `internal/tui/markdown` | Laying out GitHub-flavoured markdown as styled terminal rows | nothing trail-specific |
 | `internal/tui/vim` | The text box every screen types in, with Vim's modes ([ADR 0028](docs/adr/0028-vim-modes-in-text-boxes.md)) | nothing trail-specific |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
-| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch` | `internal/server`, `internal/tui`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
+| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch` | `internal/server`, `internal/tui`, `internal/mermaid`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
 
 golangci-lint's `depguard` rejects any other import between these packages. A
 language package never imports `internal/lsp`: it describes its server as data

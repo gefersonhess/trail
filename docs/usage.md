@@ -175,6 +175,9 @@ Files trail keeps:
 - `$XDG_STATE_HOME/trail/trail.log`: the app's log.
 - `$XDG_DATA_HOME/trail/repos/<host>/<owner>/<repo>.git`: `trail watch`'s bare
   clones, which the inbox opens reviews in.
+- `trail` in the user's cache directory (`$XDG_CACHE_HOME`, or
+  `~/Library/Caches` on macOS): the compiled diagram renderer, about 10 MB.
+  Deleting it only makes the next first diagram take a few seconds.
 
 ## Signing in
 
@@ -205,7 +208,7 @@ a command line ([ADR 0016](adr/0016-trail-watch.md)).
 ## config.toml
 
 ```toml
-theme = "solarized-dark"   # solarized-light, night, terminal
+theme = "solarized-dark"   # any built-in theme or one of your own: see Themes
 
 [ai]
 agent = "claude"           # or "pi"; leave out for no AI
@@ -224,7 +227,7 @@ fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
 render_markdown = true     # open Markdown files rendered; p switches to the source
-images = true              # draw a Markdown file's images where the terminal can
+images = true              # draw diagrams and a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
@@ -284,6 +287,60 @@ once it no longer matches. A pattern that isn't a valid glob makes the
 config fail to load.
 
 Unknown keys are errors, so a typo is reported rather than ignored.
+
+## Themes
+
+trail comes with these themes:
+
+- `solarized-dark` (the default) and `solarized-light`
+- `night`
+- `tokyonight-moon`, `catppuccin-mocha` and `gruvbox-dark`, with some colors
+  lightened so text is readable on every background
+- `terminal`, which uses your terminal's own 16 colors
+
+`⏎` on **theme**, in settings under appearance, goes to the next one and saves
+it as `theme` in `config.toml`. `TRAIL_THEME` picks one for a single run:
+
+```sh
+TRAIL_THEME=night trail
+```
+
+For a theme of your own, write `themes/<name>.toml` next to `config.toml`. It
+starts from a built-in theme and lists only the colors it changes:
+
+```toml
+# ~/.config/trail/themes/pink.toml
+extends = "night"          # solarized-dark when left out
+
+[colors]
+accent = "#FF79C6"
+accent-soft = "#3A1D30"
+```
+
+Then pick `pink` like any other theme. A color is `"#RRGGBB"`, a terminal color
+from `"0"` to `"255"`, or `""` for the terminal's own.
+
+| Colors | What they draw |
+| --- | --- |
+| `bg` `text` | The screen and its text |
+| `panel` | The header, the status line, the cursor's row and code in Markdown |
+| `muted` `faint` | Secondary text |
+| `border` | The edges of boxes and rules |
+| `accent` `on-accent` `accent-soft` | The focus and keys, text on top of the accent, and the background of a selected row |
+| `info` | The change's structure: its paths, the graph, the diff's box; also links |
+| `ok` `warn` `danger` | Good, needs attention, wrong |
+| `warn-soft` `danger-soft` | The background of warnings and of errors |
+| `ai-accent` `ai-text` `ai-muted` `ai-bg` | What the AI agent wrote |
+| `add-text` `del-text` | Added and removed code |
+| `add-soft` `del-soft` | The background of added and removed lines, with `line_tint` |
+| `dim-text` `dim-add` `dim-del` | The same code outside the function you're reading |
+
+[`themes.json`](../internal/tui/themes.json) has the built-in themes' values.
+
+A file with the name of a built-in theme replaces it. trail reads the files when
+it starts and each time you change the theme. A mistake in the theme you start
+with stops trail with the file and the reason; in settings, a theme that doesn't
+load is skipped and the reason shows in the corner.
 
 ## Inbox
 
@@ -564,9 +621,9 @@ seen marks work as they do on source. A code block's rows are its own lines;
 any other block's rows are its first changed line, or its first line when it
 didn't change, so a comment on a paragraph lands where GitHub can show it.
 
-A `mermaid` code block is drawn as boxes and arrows: flowcharts, sequence
-diagrams and entity relationships. One it can't draw shows its code, with
-the reason under it.
+A `mermaid` code block is drawn as a [diagram](#diagrams); a changed one
+shows its old version over its new one, and a comment on either lands on the
+first line of its source that changed.
 
 In a terminal that has the kitty graphics protocol (kitty, Ghostty, WezTerm,
 and multiplexers that pass it on), an image the file shows is drawn in
@@ -577,7 +634,8 @@ folder, or from the repository's root with a leading `/`. PNG, JPEG and GIF
 up to 8 MiB and 4096×4096 pixels are drawn. An image on another server is
 never fetched, since loading it would tell that server who reviews the
 change and when: it shows as `▣ alt · host, not loaded`. Without the
-protocol, an image shows as its alt text.
+protocol, an image shows as its alt text, and the corner says once that the
+terminal doesn't show images.
 
 ### Ask AI
 
@@ -698,6 +756,25 @@ only what is left.
 | `y` | Copy the review as markdown |
 | `S` | Send it to GitHub: the replies, then the rest as one review |
 | `esc` `-` `q` `h` | Back to the rail |
+
+## Diagrams
+
+A `mermaid` block in a discussion, a description, a thread, a comment, an AI
+answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
+the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
+Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
+nothing to install. `▣ diagram · drawing` stands in its place for a moment.
+Selecting its rows with `V` copies or quotes the Mermaid source.
+
+In any other terminal, or with `images = false`, flowcharts, sequence
+diagrams and entity relationships are drawn as text, and other types show
+their code. The first diagram also puts a warning in the corner, unless
+`images = false`. If diagrams are blank instead, the terminal or a
+multiplexer says it shows images but doesn't: set `images = false`.
+
+A diagram with a mistake shows its code and where the mistake is. So does one
+with Chinese, Japanese, Korean or Arabic text, which the diagram font lacks,
+unless it can be drawn as text.
 
 ## Settings
 

@@ -296,7 +296,8 @@ func (r *review) lines(a *App) []diffLine {
 	r.pv.mdShown = rendered
 	if rendered {
 		key.mdWidth = max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10)
-		key.images = r.imagesLoaded
+		key.images = r.imagesLoaded + a.diagrams.drawn
+		key.theme = a.styles.theme
 	}
 	if r.pv.built != nil && r.pv.builtFor == key {
 		return r.pv.built
@@ -326,8 +327,9 @@ type linesKey struct {
 	doc        *diffDoc
 	node       *protocol.Node
 	trim, fold bool
-	// mdWidth and images are what rendered Markdown was laid out for.
+	// mdWidth, images and theme are what rendered Markdown was laid out for.
 	mdWidth, images int
+	theme           Theme
 }
 
 // mdDefaultWidth lays Markdown out before the diff box has been drawn.

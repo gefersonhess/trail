@@ -67,6 +67,15 @@ func (g *Graphics) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// free drops images from the terminal, before the next frame.
+func (g *Graphics) free(ids []uint32) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, id := range ids {
+		g.pending = fmt.Appendf(g.pending, "\x1b_Ga=d,d=I,i=%d,q=2\x1b\\", id)
+	}
+}
+
 // Clear frees the images sent, which the terminal otherwise keeps after
 // the app quits.
 func (g *Graphics) Clear() error {
@@ -125,23 +134,46 @@ var diacritics = []rune{
 	0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
 	0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
 	0x035B, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369,
+	0x036A, 0x036B, 0x036C, 0x036D, 0x036E, 0x036F, 0x0483, 0x0484,
+	0x0485, 0x0486, 0x0487, 0x0592,
 }
 
-// maxImageRows keeps an image to a share of the screen; it is also as many
-// rows as diacritics numbers.
-const maxImageRows = 20
+const (
+	// maxImageRows keeps an image to a share of the screen.
+	maxImageRows = 20
+	// maxDiagramRows lets a whole diagram, whose text has to be read, fill a
+	// window. It is as many rows as diacritics numbers.
+	maxDiagramRows = 36
+)
+
+// imageColor names an image to its cells.
+const imageColor = "\x1b[38;2;%d;%d;%dm"
 
 // placeholders are the rows of cells an image id is drawn over. A row names
 // its first cell's row and column; the cells after it count on from there.
 func placeholders(id uint32, cols, rows int) []string {
-	rows = min(rows, maxImageRows, len(diacritics))
-	color := fmt.Sprintf("\x1b[38;2;%d;%d;%dm", id>>16&0xff, id>>8&0xff, id&0xff)
+	rows = min(rows, len(diacritics))
+	color := fmt.Sprintf(imageColor, id>>16&0xff, id>>8&0xff, id&0xff)
 	out := make([]string, 0, rows)
 	for r := range rows {
 		out = append(out, color+placeholder+string(diacritics[r])+string(diacritics[0])+
 			strings.Repeat(placeholder, max(cols-1, 0))+"\x1b[39m")
 	}
 	return out
+}
+
+// imageOn is the image a row of placeholders draws.
+func imageOn(row string) (uint32, bool) {
+	before, _, ok := strings.Cut(row, placeholder)
+	at := strings.LastIndex(before, "\x1b[")
+	if !ok || at < 0 {
+		return 0, false
+	}
+	var r, g, b uint32
+	if _, err := fmt.Sscanf(before[at:], imageColor, &r, &g, &b); err != nil {
+		return 0, false
+	}
+	return r<<16 | g<<8 | b, true
 }
 
 // graphicsQuery asks for a 1×1 image without keeping it, then the primary

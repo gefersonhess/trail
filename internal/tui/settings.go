@@ -87,6 +87,7 @@ func (c category) name(cfg config.Config) string {
 // selected one's settings on the right, each a value ⏎ changes.
 type settings struct {
 	category int
+	themes   []string
 	// cursor is the row in each category's settings, by its name, so moving
 	// between categories keeps where each was.
 	cursor map[string]int
@@ -431,15 +432,13 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		if !activate {
 			return nil
 		}
-		all, err := loadThemes()
-		if err != nil {
-			a.fail("load the themes", err)
+		theme, ok := a.nextTheme()
+		if !ok {
 			return nil
 		}
-		name := next(sortedKeys(all), a.opts.Theme.name)
-		cfg.Theme = name
-		a.opts.Theme = Theme{name: name, palette: all[name]}
-		a.styles = newStyles(a.opts.Theme)
+		cfg.Theme = theme.name
+		a.opts.Theme = theme
+		a.styles = newStyles(theme, a.diagrams)
 	case rowGraph:
 		if !activate {
 			return nil
@@ -613,6 +612,27 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	}
 	a.done("saved")
 	return nil
+}
+
+// nextTheme is the theme after the current one, its file read again. One that
+// doesn't load is reported and passed over, so it doesn't block the rest.
+func (a *App) nextTheme() (Theme, bool) {
+	names, err := listThemes(a.opts.ThemeFiles)
+	if err != nil {
+		a.fail("list the themes", err)
+		return Theme{}, false
+	}
+	a.settings.themes = names
+	name := a.opts.Theme.name
+	for range names {
+		name = next(names, name)
+		theme, err := ThemeNamed(name, a.opts.ThemeFiles)
+		if err == nil {
+			return theme, true
+		}
+		a.fail("load the theme "+name, err)
+	}
+	return Theme{}, false
 }
 
 // next is the choice after cur, or the first when cur isn't one.
@@ -905,7 +925,15 @@ func (a *App) settingsFooter(w int) []string {
 				parts[i] = s.muted.Render(c)
 			}
 		}
-		line = s.body.Render("  "+strings.TrimSpace(label)+": ") + strings.Join(parts, s.muted.Render(" · "))
+		choose := func() string {
+			return s.body.Render("  "+strings.TrimSpace(label)+": ") + strings.Join(parts, s.muted.Render(" · "))
+		}
+		// The first choices give way, so the line shows the current one.
+		for ; current > 2 && lipgloss.Width(choose()) > a.width; current-- {
+			parts = parts[1:]
+			parts[0] = s.muted.Render("…")
+		}
+		line = choose()
 		if about != "" {
 			line += s.muted.Render("  " + about)
 		}
@@ -951,12 +979,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 	case rowAddHost:
 		return nil, 0, "a GitHub or GitHub Enterprise host, such as github.example.com"
 	case rowTheme:
-		all, err := loadThemes()
-		if err != nil {
-			return nil, 0, ""
-		}
-		list := sortedKeys(all)
-		return list, index(list, a.opts.Theme.name), ""
+		return a.settings.themes, index(a.settings.themes, a.opts.Theme.name), ""
 	case rowGraph:
 		list := make([]string, len(graphChoices))
 		for i, n := range graphChoices {

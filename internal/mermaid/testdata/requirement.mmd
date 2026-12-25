@@ -1,0 +1,11 @@
+requirementDiagram
+  requirement no_install {
+    id: 1
+    text: nothing to install
+    risk: medium
+    verifymethod: test
+  }
+  element renderer {
+    type: package
+  }
+  renderer - satisfies -> no_install

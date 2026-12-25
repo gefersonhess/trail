@@ -60,6 +60,35 @@ linters:
               desc: guard depends on logging only
             - pkg: github.com/gefersonhess/trail/internal/server
               desc: guard depends on logging only
+        mermaid:
+          files:
+            - "**/internal/mermaid/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail/internal/config
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/core
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/difftastic
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/forge
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/git
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/lang
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/lsp
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/protocol
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/server
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/store
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/tui
+              desc: mermaid depends on guard only
+            - pkg: github.com/gefersonhess/trail/internal/watch
+              desc: mermaid depends on guard only
         adapters:
           files:
             - "**/internal/git/**"

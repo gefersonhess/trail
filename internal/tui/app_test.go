@@ -158,7 +158,7 @@ func quit(t testing.TB, tm *teatest.TestModel) string {
 
 func themeNamed(t testing.TB, name string) tui.Theme {
 	t.Helper()
-	theme, err := tui.ThemeNamed(name)
+	theme, err := tui.ThemeNamed(name, nil)
 	require.NoError(t, err)
 	return theme
 }

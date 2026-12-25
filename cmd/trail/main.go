@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -25,6 +26,7 @@ import (
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
@@ -46,9 +48,9 @@ const usage = `usage: trail [base..head | #number | pull request URL]
   trail watch ...       follow pull requests in the background: trail watch help
   trail --version       print the version
 
-Settings live in $XDG_CONFIG_HOME/trail/config.toml. Environment:
-TRAIL_THEME (solarized-dark, solarized-light, night, terminal) overrides the
-config's theme; TRAIL_LOG (debug, info, warn, error).`
+Settings live in $XDG_CONFIG_HOME/trail/config.toml, and your own themes in
+themes/<name>.toml next to it. Environment: TRAIL_THEME overrides the config's
+theme; TRAIL_LOG (debug, info, warn, error).`
 
 var (
 	errUsage = errors.New("usage")
@@ -96,7 +98,8 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "trail: %s: %v\n", cfgPath, err)
 		return exitUsage
 	}
-	theme, err := chooseTheme(os.Getenv("TRAIL_THEME"), cfg.Theme)
+	themeFiles := os.DirFS(filepath.Join(filepath.Dir(cfgPath), "themes"))
+	theme, err := chooseTheme(os.Getenv("TRAIL_THEME"), cfg.Theme, themeFiles)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitUsage
@@ -151,7 +154,7 @@ func run(args []string) int {
 		return exitFailed
 	}
 	clones := watch.Clones{Root: clonesDir}
-	opts := tui.Options{Theme: theme, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath,
+	opts := tui.Options{Theme: theme, ThemeFiles: themeFiles, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath,
 		Agent: runAgent,
 	}
 	if err := serveAndRun(ctx, version, token, opts); err != nil {
@@ -206,7 +209,7 @@ func target(ctx context.Context, arg string, forge func(string) *forge.Client) (
 	return pullReview(ctx, forge(ref.Host), ref, dir)
 }
 
-func chooseTheme(env, configured string) (tui.Theme, error) {
+func chooseTheme(env, configured string, files fs.FS) (tui.Theme, error) {
 	name := env
 	if name == "" {
 		name = configured
@@ -214,7 +217,7 @@ func chooseTheme(env, configured string) (tui.Theme, error) {
 	if name == "" {
 		name = tui.DefaultTheme
 	}
-	theme, err := tui.ThemeNamed(name)
+	theme, err := tui.ThemeNamed(name, files)
 	if err != nil {
 		return tui.Theme{}, fmt.Errorf("theme: %w", err)
 	}
@@ -240,6 +243,7 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
 	if g := graphics(ctx, opts.Config); g != nil {
 		opts.Graphics = g
+		opts.Diagrams = mermaid.New(cacheDir(ctx))
 		progOpts = append(progOpts, tea.WithOutput(g))
 	}
 	app := tui.New(ctx, toApp, fromApp, opts)
@@ -283,6 +287,17 @@ func graphics(ctx context.Context, cfg config.Config) *tui.Graphics {
 		return nil
 	}
 	return tui.NewGraphics(os.Stdout)
+}
+
+// cacheDir is where trail keeps what it can make again, or empty to keep it
+// in memory.
+func cacheDir(ctx context.Context) string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		logging.From(ctx).Warn("cache.dir", "error", err)
+		return ""
+	}
+	return filepath.Join(dir, "trail")
 }
 
 // githubToken reads TRAIL_GITHUB_TOKEN and removes it from the environment,

@@ -161,7 +161,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	r.aiPane.at = min(r.aiPane.at, max(len(fs)-1, 0))
 	sec := sectioned{s: s, w: inner}
 	if ai.Overview != "" {
-		sec.rows = append(sec.rows, s.markdown(ai.Overview, min(inner, proseMax))...)
+		sec.rows = append(sec.rows, s.markdown(ai.Overview, inner)...)
 	}
 	cursorRow := 0
 	group := func(icon, title string, from, to int) {
