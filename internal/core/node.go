@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"math"
+	"regexp"
 	"slices"
 )
 
@@ -202,6 +203,9 @@ type ServerSpec struct {
 	// Agent is a library the server has to be started with to understand the
 	// projects that use it, or nil for a server with none.
 	Agent *ServerAgent
+	// Exit explains why the server stopped, or is nil for one that says so on
+	// stderr.
+	Exit *ServerExit
 	// LeaveOut are names of files and folders the server never gets, in any
 	// folder: ones that would have it start a program from the repository.
 	LeaveOut []string
@@ -211,6 +215,16 @@ type ServerSpec struct {
 	// RunBuild is the server to use instead where the reviewer lets trail run
 	// the repository's own build, or nil where that changes nothing.
 	RunBuild *ServerSpec
+}
+
+// ServerExit finds the reason in the log of a server that keeps it there. Log
+// matches what the server prints as it stops, with the log's path as its
+// group. When Cause matches the log, Reason is why, with Cause's groups as $1,
+// $2 and so on.
+type ServerExit struct {
+	Log    *regexp.Regexp
+	Cause  *regexp.Regexp
+	Reason string
 }
 
 // ServerAgent is a library that changes what a project's code means, such as

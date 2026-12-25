@@ -407,6 +407,48 @@ func TestReviewPaths_EveryLanguageFails(t *testing.T) {
 	assert.Contains(t, failed.Error.Message, "jdtls")
 }
 
+// startupLog is what matters in the log of a jdtls 1.64 that Java 21 ran.
+const startupLog = `!SESSION 2026-12-25 14:59:28.534 -----------------------------------------------
+eclipse.buildId=unknown
+java.version=21.0.13.1
+java.vendor=Ubuntu
+
+!ENTRY org.eclipse.buildship.core 4 0 2026-12-25 14:59:29.515
+!MESSAGE FrameworkEvent ERROR
+                       Unresolved requirement: Require-Capability: osgi.ee; filter:="(&(osgi.ee=JavaSE)(version=25))"
+`
+
+// jdtls says that Java is too old only in a log, whose name it prints.
+func TestReviewPaths_JavaTooOldForJdtls(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		log  string
+		want string
+	}{
+		{name: "an old Java", log: startupLog, want: "jdtls needs Java 25 to run and got Java 21: set JAVA_HOME to a newer one"},
+		{name: "anything else", log: "java.version=25.0.1\n!MESSAGE no space left\n", want: "An error has occurred. See the log file"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			bin := t.TempDir()
+			log := filepath.Join(t.TempDir(), "1798210768741.log")
+			require.NoError(t, os.WriteFile(log, []byte(tt.log), 0o600))
+			script := fmt.Sprintf("#!/bin/sh\necho 'WARNING: Using incubator modules: jdk.incubator.vector' >&2\nprintf 'An error has occurred. See the log file\\n%s.\\n'\nexit 13\n", log)
+			require.NoError(t, os.WriteFile(filepath.Join(bin, "jdtls"), []byte(script), 0o700))
+			r := javaRepo(t, javaFiles(), map[string]string{javaMain + "Service.java": strings.Replace(javaService, "store.save(name);", "store.save(name.trim());", 1)})
+			c := startClient(t, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			got := c.call(open(1, map[string]any{"repo": map[string]string{"path": r.dir}, "base": "main", "head": "feature", "runBuild": true}))
+			require.Nil(t, got.Error, "%+v", got.Error)
+			notes := c.until("review/failed")
+
+			assert.Contains(t, string(notes[len(notes)-1].Params), tt.want)
+		})
+	}
+}
+
 func walkedLanguages(t *testing.T, notes []notification) []string {
 	t.Helper()
 	var out []string

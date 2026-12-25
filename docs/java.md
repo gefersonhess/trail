@@ -90,6 +90,14 @@ and builder method above it.
 Any version of Lombok works, since jdtls loads the project's own. A launcher
 other than jdtls's own script must accept `--jvm-arg`.
 
+## When jdtls doesn't start
+
+jdtls 1.64 needs Java 25. A `JAVA_HOME` set to an older one, for the projects'
+sake, stops it, and it says why only in a log it names on stdout. The client
+reads that log (`ServerSpec.Exit`), so the review says
+`jdtls needs Java 25 to run and got Java 21: set JAVA_HOME to a newer one`. For
+any other reason it shows what jdtls printed, which names the log.
+
 ## Known gaps
 
 - A field used only in another field's value starts a path, though something
