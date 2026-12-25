@@ -19,10 +19,10 @@ var walkEnded = regexp.MustCompile(`msg=walk\.(done|failed)`)
 
 // A local range finds its repository's run_build through origin. The fake
 // jdtls leaves a file behind when a review starts it, which one of a Gradle
-// project does only with run_build on.
+// project does only where its build may run.
 func TestRunBuild_LocalRange(t *testing.T) {
 	t.Parallel()
-	// A race build takes 8 seconds of CPU to start, and this starts four.
+	// A race build takes 8 seconds of CPU to start, and this starts five.
 	trail := filepath.Join(t.TempDir(), "trail")
 	out, err := exec.Command("go", "build", "-o", trail, ".").CombinedOutput()
 	require.NoError(t, err, "%s", out)
@@ -34,7 +34,8 @@ func TestRunBuild_LocalRange(t *testing.T) {
 		want   bool
 	}{
 		{name: "turned on", config: host + "run_build = true\n", origin: "git@github.acme.internal:accounts/api.git", want: true},
-		{name: "not said", config: host, origin: "git@github.acme.internal:accounts/api.git"},
+		{name: "not said", config: host, origin: "git@github.acme.internal:accounts/api.git", want: true},
+		{name: "turned off", config: host + "run_build = false\n", origin: "git@github.acme.internal:accounts/api.git"},
 		{name: "another repository", config: host + "run_build = true\n", origin: "git@github.acme.internal:accounts/web.git"},
 		{name: "no origin", config: host + "run_build = true\n"},
 	}

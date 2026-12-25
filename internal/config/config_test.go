@@ -267,7 +267,7 @@ run_build = false
 	}{
 		{name: "turned on", host: "github.com", repo: "o/api", want: true},
 		{name: "in another case", host: "GitHub.com", repo: "O/API", want: true},
-		{name: "not said", host: "github.com", repo: "o/web"},
+		{name: "not said", host: "github.com", repo: "o/web", want: true},
 		{name: "turned off on another host", host: "github.acme.internal", repo: "o/api"},
 		{name: "a repository the config doesn't list", host: "github.com", repo: "o/new"},
 		{name: "a host the config doesn't list", host: "ghe.test", repo: "o/api"},

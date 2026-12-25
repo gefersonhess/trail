@@ -128,7 +128,7 @@ also mean it started.
 - **`runBuild`**, optional and false when absent, lets a language server run
   the repository's own build, which jdtls needs to read a Gradle project. The
   build is code from `head` and runs as the server's user, so a client sends
-  `true` only when its reader has allowed it for that repository
+  `true` only for a repository its reader trusts
   ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 - **Files** come in git's order. `status` is `added`, `modified`, `deleted`,
   `renamed` or `copied`. `oldPath` appears only when it differs from `path`; a

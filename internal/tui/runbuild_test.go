@@ -21,8 +21,8 @@ import (
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
-// A pull request's build runs only for a repository the reviewer turned
-// run_build on for, whether they open it or measure it.
+// A pull request's build runs for the repositories the config lists, whether
+// the reviewer opens it or measures it, except where run_build is off.
 func TestInbox_RunBuildFollowsTheConfig(t *testing.T) {
 	t.Parallel()
 	on, off := true, false
@@ -34,10 +34,11 @@ func TestInbox_RunBuildFollowsTheConfig(t *testing.T) {
 	}{
 		{name: "opened, turned on", repos: []config.Repo{{Name: "O/Shop", RunBuild: &on}}, key: enter, want: true},
 		{name: "opened, turned off", repos: []config.Repo{{Name: "o/shop", RunBuild: &off}}, key: enter},
-		{name: "opened, not said", repos: []config.Repo{{Name: "o/shop"}}, key: enter},
-		{name: "opened, on for another repository", repos: []config.Repo{{Name: "o/other", RunBuild: &on}, {Name: "o/shop"}}, key: enter},
+		{name: "opened, not said", repos: []config.Repo{{Name: "o/shop"}}, key: enter, want: true},
+		{name: "opened, not listed", repos: []config.Repo{{Name: "o/other", RunBuild: &on}}, key: enter},
 		{name: "measured, turned on", repos: []config.Repo{{Name: "o/shop", RunBuild: &on}}, key: runes("s"), want: true},
-		{name: "measured, not said", repos: []config.Repo{{Name: "o/shop"}}, key: runes("s")},
+		{name: "measured, turned off", repos: []config.Repo{{Name: "o/shop", RunBuild: &off}}, key: runes("s")},
+		{name: "measured, not said", repos: []config.Repo{{Name: "o/shop"}}, key: runes("s"), want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

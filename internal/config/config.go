@@ -175,7 +175,7 @@ type Repo struct {
 	// unless the config says so (ADR 0026).
 	Discussions *bool `toml:"discussions,omitempty"`
 	// RunBuild lets a review run the repository's own build, which is code
-	// from the pull request. Off unless the config says so (ADR 0034).
+	// from the pull request. On unless the config says otherwise (ADR 0034).
 	RunBuild *bool `toml:"run_build,omitempty"`
 	Ignore
 }
@@ -386,8 +386,9 @@ func (r Repo) FollowsDiscussions() bool {
 	return r.Discussions != nil && *r.Discussions
 }
 
-// RunsBuild reports whether reviews of repo on host may run its build.
-// GitHub's names ignore case.
+// RunsBuild reports whether reviews of repo on host may run its build. The
+// config lists the repositories the reviewer trusts, so one it doesn't list
+// may not. GitHub's names ignore case.
 func (c Config) RunsBuild(host, repo string) bool {
 	for _, h := range c.Hosts {
 		if !strings.EqualFold(h.Name, host) {
@@ -395,7 +396,7 @@ func (c Config) RunsBuild(host, repo string) bool {
 		}
 		for _, r := range h.Repos {
 			if strings.EqualFold(r.Name, repo) {
-				return r.RunBuild != nil && *r.RunBuild
+				return r.RunBuild == nil || *r.RunBuild
 			}
 		}
 	}

@@ -60,7 +60,8 @@ in the same file's `<properties>` is looked up.
 
 jdtls reads a Maven project from its `pom.xml`. It reads a Gradle project by
 running its build, so `Server()` leaves Gradle out and its `RunBuild` server,
-used when a review is opened with `runBuild`, takes it in
+used when a review is opened with `runBuild`, takes it in. The app sends that
+for the repositories in `config.toml`, except with `run_build = false`
 ([ADR 0034](adr/0034-run-a-repositorys-build.md)). The tests run a real Gradle
 (`gradle_integration_test.go`): modules, a failing build script, a Gradle that
 can't be downloaded, a missing library, an added module, and a build script

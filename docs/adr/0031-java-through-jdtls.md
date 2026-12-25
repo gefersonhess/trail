@@ -4,7 +4,7 @@
 - Start Date: 2026-12-24
 - RFC PR: [gefersonhess/trail#212](https://github.com/gefersonhess/trail/pull/212)
 - Tracking Issue: none
-- Amended by: [ADR 0034](0034-run-a-repositorys-build.md), which lets a reviewer allow Gradle per repository
+- Amended by: [ADR 0034](0034-run-a-repositorys-build.md), which reads Gradle projects in the repositories a reviewer lists
 - Amends: [ADR 0014](0014-always-a-language-server.md), [ADR 0015](0015-reuse-language-servers-and-cache-walks.md)
 
 ## Summary

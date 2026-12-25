@@ -1,4 +1,4 @@
-# Run a repository's build when the reviewer allows it
+# Run the build of the repositories a reviewer lists
 
 - Feature Name: `run_build`
 - Start Date: 2026-12-25
@@ -9,27 +9,32 @@
 ## Summary
 [summary]: #summary
 
-`run_build = true` on a repository in `config.toml` lets reviews of it run its
-own build. Java changes in a Gradle project then get paths. It is off by
-default, and turning it on means that opening a pull request runs its author's
-code on your machine.
+Reviews of a repository listed in `config.toml` run its own build when a language
+server needs that, so Java changes in a Gradle project get paths. This means
+that opening a pull request there runs its author's code on your machine.
+`run_build = false` on a repository turns it off, and a repository that isn't
+listed never runs its build.
 
 ## Motivation
 [motivation]: #motivation
 
 jdtls learns a Gradle project's modules and libraries by running its build
 script. A pull request can change that script, so ADR 0031 left Gradle out,
-and reviews of Gradle projects have no paths. For a repository where everyone
-who can open a pull request is already trusted to run code, such as a team's
-own, that protects little and costs the main thing trail does.
+and reviews of Gradle projects have no paths. The repositories a reviewer lists
+are the ones they trust, mostly their team's own, where everyone who can open a
+pull request can already get code run. There, leaving Gradle out protects little
+and costs the main thing trail does.
 
 ## Guide-level explanation
 [guide-level-explanation]: #guide-level-explanation
 
 ```toml
 [[host.repo]]
-name = "accounts/api"
-run_build = true
+name = "accounts/api"       # its build runs
+
+[[host.repo]]
+name = "acme/open-library"
+run_build = false           # public: anyone can open a pull request
 ```
 
 - It counts for a pull request opened or measured from the inbox, one opened
@@ -37,9 +42,11 @@ run_build = true
   repository is found through `origin`.
 - `trail watch` never runs a build. One runs only after you open or measure a
   review.
-- Leave it off for a public repository, where anyone can open a pull request.
+- Turn it off for a public repository, where anyone can open a pull request.
+- A repository that isn't in `config.toml`, such as one opened by its pull
+  request's URL, never runs its build.
 
-Without it, a review of a Gradle project says
+Where a build may not run, a review of a Gradle project says
 `build.gradle is only read with run_build on`.
 
 ## Reference-level explanation
@@ -74,8 +81,9 @@ Without it, a review of a Gradle project says
 ## Drawbacks
 [drawbacks]: #drawbacks
 
-- It is a switch that lets other people's code run, and nothing contains that
-  code. The setting's documentation says so.
+- By default, opening or measuring a pull request runs other people's code, and
+  nothing contains it. A reviewer who lists a public repository and doesn't know
+  about `run_build` is exposed. The usage and install docs say so.
 - The first review of a project waits for Gradle to be downloaded and to run.
 - With a Gradle build at the repository's root, jdtls doesn't read Maven
   projects in the folders below it. Their files are listed as not in the build.
@@ -83,8 +91,13 @@ Without it, a review of a Gradle project says
 ## Rationale and alternatives
 [rationale-and-alternatives]: #rationale-and-alternatives
 
-- **One switch for every repository.** Shorter to set, but it would also cover
-  the public ones.
+- **Off by default.** Safer for a reviewer who lists public repositories, but
+  every Gradle project would open without paths until its reviewer found the
+  setting. Listing a repository already says it is trusted.
+- **On for every repository.** Covers one opened by its URL too, which nobody has
+  said they trust.
+- **One switch for every repository.** Shorter to set, but it couldn't tell the
+  public ones apart.
 - **Ask on each pull request.** You would be asked before reading the change,
   which is when you know least about it, and soon always say yes.
 - **Only when the pull request leaves the build files alone.** A build can run
@@ -96,8 +109,9 @@ Without it, a review of a Gradle project says
 ## Prior art
 [prior-art]: #prior-art
 
-- VS Code's Workspace Trust asks before a folder's own code can run.
-- `discussions` (ADR 0026) is a setting per repository that is off by default.
+- VS Code's Workspace Trust asks before a folder's own code can run. Listing a
+  repository is trail's version of that answer.
+- `drafts` is a setting per repository that is on unless the config says no.
 
 ## Unresolved questions
 [unresolved-questions]: #unresolved-questions
