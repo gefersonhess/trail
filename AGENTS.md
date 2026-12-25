@@ -17,6 +17,9 @@ and `-tags=integration`, and govulncheck. The integration tests run `git`,
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
+The Pi Roam plugin in `roam/` ([ADR 0040](docs/adr/0040-trail-in-pi-roam.md)) is TypeScript and has its
+own check: `npm run check`, `npm test` and `npm run test:page` in that folder.
+
 ## Commits and pull requests
 
 - **Never commit or push to `main`.** Every change is a branch and a pull
@@ -26,7 +29,7 @@ wrong.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
   - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
-    `lsp`, `lang-go`, `lang-rust`, `lang-java`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`), or `deps`, `repo`
+    `lsp`, `lang-go`, `lang-rust`, `lang-java`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`, `roam`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was

@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "gefersonhess.trail",
+	"version": "0.1.0",
+	"title": "Trail",
+	"description": "Review a change by following its calls, with trail."
+}
