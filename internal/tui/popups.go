@@ -3,9 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -100,7 +97,6 @@ type (
 		sent string
 		err  error
 	}
-	editorMsg struct{ err error }
 )
 
 func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
@@ -181,9 +177,18 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			r.lastResolved = &last
 			a.notice.text += " · u undo"
 		}
+	case editMsg:
+		if msg.err != nil {
+			a.fail("open the file", msg.err)
+			return nil
+		}
+		return runEditor(msg.file, msg.line)
 	case editorMsg:
 		if msg.err != nil {
 			a.fail("run your editor", msg.err)
+		}
+		if err := msg.file.remove(); err != nil {
+			a.fail("clean up after your editor", err)
 		}
 		// Bubble Tea turns the mouse off for the editor and leaves it off.
 		return tea.EnableMouseCellMotion
@@ -271,28 +276,6 @@ func keyword(name string) bool {
 		return true
 	}
 	return false
-}
-
-// edit opens the reviewer's editor at the cursor's line, in the repository.
-func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
-	editor := os.Getenv("VISUAL")
-	if editor == "" {
-		editor = os.Getenv("EDITOR")
-	}
-	if editor == "" {
-		a.refuse("open the file", "set $VISUAL or $EDITOR first")
-		return nil
-	}
-	line := 1
-	if len(lines) > 0 {
-		if l := lines[r.pv.cursor]; l.new != 0 {
-			line = l.new
-		}
-	}
-	args := strings.Fields(editor)
-	args = append(args, "+"+strconv.Itoa(line), filepath.Join(r.target.Repo, r.pv.current().file))
-	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // G204: the reviewer's own editor, from their environment.
-	return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorMsg{err: err} })
 }
 
 func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.Cmd {
