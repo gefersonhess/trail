@@ -19,15 +19,19 @@ import (
 	"github.com/gefersonhess/trail/internal/mermaid"
 )
 
-// cacheDir keeps resvg compiled between tests.
-var cacheDir string
+// The tests share a renderer: compiling resvg takes most of a minute with
+// the race detector on.
+var (
+	cacheDir string
+	renderer *mermaid.Renderer
+)
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "trail-mermaid")
 	if err != nil {
 		panic(err)
 	}
-	cacheDir = dir
+	cacheDir, renderer = dir, mermaid.New(dir)
 	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) {
 		if err := os.RemoveAll(dir); err != nil {
 			panic(err)
@@ -70,12 +74,11 @@ func TestDraw_EveryType(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.mmd")
 	require.NoError(t, err)
 	require.Len(t, files, 33)
-	r := mermaid.New(cacheDir)
 	for _, f := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(f), ".mmd"), func(t *testing.T) {
 			src, err := os.ReadFile(f)
 			require.NoError(t, err)
-			pic, err := r.Draw(context.Background(), mermaid.Diagram{Source: string(src), Width: 904, Palette: night()})
+			pic, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: string(src), Width: 904, Palette: night()})
 			require.NoError(t, err)
 			img := decode(t, pic)
 			assert.Equal(t, image.Pt(2*pic.Width, 2*pic.Height), img.Bounds().Size(), "two pixels to a CSS pixel")
@@ -88,7 +91,6 @@ func TestDraw_EveryType(t *testing.T) {
 
 func TestDraw_Refuses(t *testing.T) {
 	t.Parallel()
-	r := mermaid.New(cacheDir)
 	tests := []struct {
 		name, src, want string
 	}{
@@ -97,27 +99,26 @@ func TestDraw_Refuses(t *testing.T) {
 		{name: "nothing", src: "", want: "No diagram type detected"},
 		{name: "text the font can't draw", src: "graph LR\n  A[注文] --> B", want: "script the diagram font doesn't have"},
 		{name: "a huge source", src: "graph LR\n" + strings.Repeat("A --> B\n", 200000), want: "longer than the limit"},
-		{name: "a huge picture", src: "sequenceDiagram\n" + strings.Repeat("A->>B: hi\n", 800), want: "too big to draw"},
+		{name: "a huge picture", src: "graph LR\n  A[" + strings.Repeat("x", 10000) + "]", want: "too big to draw"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := r.Draw(context.Background(), mermaid.Diagram{Source: tt.src, Width: 800, Palette: night()})
+			_, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: tt.src, Width: 800, Palette: night()})
 			require.ErrorContains(t, err, tt.want)
 			assert.NotContains(t, err.Error(), "\n")
 			assert.Less(t, len(err.Error()), 200, "short enough for a line")
 		})
 	}
-	_, err := r.Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: night()})
+	_, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: night()})
 	require.NoError(t, err, "a refused diagram doesn't stop the next one")
 }
 
 func TestDraw_FitsTheWidth(t *testing.T) {
 	t.Parallel()
-	r := mermaid.New(cacheDir)
 	src := "graph LR\n  A[Poll GitHub] --> B[Read threads] --> C[Classify each one] --> D[Notify the reviewer]"
-	wide, err := r.Draw(context.Background(), mermaid.Diagram{Source: src, Width: 900, Palette: night()})
+	wide, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: src, Width: 900, Palette: night()})
 	require.NoError(t, err)
-	narrow, err := r.Draw(context.Background(), mermaid.Diagram{Source: src, Width: 300, Palette: night()})
+	narrow, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: src, Width: 300, Palette: night()})
 	require.NoError(t, err)
 	assert.Greater(t, wide.Width, wide.Height)
 	assert.LessOrEqual(t, narrow.Width, 300)
@@ -128,7 +129,7 @@ func TestDraw_TransparentWithoutACanvas(t *testing.T) {
 	t.Parallel()
 	p := night()
 	p.Canvas = ""
-	pic, err := mermaid.New(cacheDir).Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: p})
+	pic, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: p})
 	require.NoError(t, err)
 	_, _, _, a := decode(t, pic).At(0, 0).RGBA()
 	assert.Zero(t, a)
@@ -136,17 +137,25 @@ func TestDraw_TransparentWithoutACanvas(t *testing.T) {
 
 func TestDraw_StopsWithItsContext(t *testing.T) {
 	t.Parallel()
-	r := mermaid.New(cacheDir)
 	small := mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: night()}
-	_, err := r.Draw(context.Background(), small)
+	_, err := renderer.Draw(context.Background(), small)
 	require.NoError(t, err)
 
 	slow := "treemap-beta\n\"all\"\n" + strings.Repeat("  \"part\": 3\n", 3000)
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	_, err = r.Draw(ctx, mermaid.Diagram{Source: slow, Width: 800, Palette: night()})
+	_, err = renderer.Draw(ctx, mermaid.Diagram{Source: slow, Width: 800, Palette: night()})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
-	_, err = r.Draw(context.Background(), small)
+	_, err = renderer.Draw(context.Background(), small)
 	require.NoError(t, err, "the next diagram is drawn")
+}
+
+func TestDraw_KeepsCompiledCode(t *testing.T) {
+	t.Parallel()
+	_, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A --> B", Width: 800, Palette: night()})
+	require.NoError(t, err)
+	kept, err := os.ReadDir(cacheDir)
+	require.NoError(t, err)
+	assert.NotEmpty(t, kept)
 }

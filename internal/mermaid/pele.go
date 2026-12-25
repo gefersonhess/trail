@@ -34,7 +34,11 @@ type layout struct {
 	width, height int
 }
 
+// load starts Pele, unless it is running.
 func (p *pele) load() error {
+	if p.vm != nil {
+		return nil
+	}
 	vm := goja.New()
 	vm.SetMaxCallStackSize(maxCallStack)
 	if _, err := vm.RunScript("pele.js", peleSource); err != nil {
@@ -53,11 +57,6 @@ func (p *pele) load() error {
 }
 
 func (p *pele) layout(ctx context.Context, source string, width int) (layout, error) {
-	if p.vm == nil {
-		if err := p.load(); err != nil {
-			return layout{}, err
-		}
-	}
 	vm := p.vm
 	stop := context.AfterFunc(ctx, func() { vm.Interrupt(context.Cause(ctx)) })
 	defer func() {

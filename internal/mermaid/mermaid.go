@@ -80,6 +80,9 @@ func (r *Renderer) Draw(ctx context.Context, d Diagram) (Picture, error) {
 }
 
 func (r *Renderer) draw(ctx context.Context, d Diagram) (Picture, error) {
+	if err := r.pele.load(); err != nil {
+		return Picture{}, err
+	}
 	limited, cancel := context.WithTimeoutCause(ctx, layoutTimeout, errors.New("it takes too long"))
 	defer cancel()
 	laid, err := r.pele.layout(limited, d.Source, d.Width)
