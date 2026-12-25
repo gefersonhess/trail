@@ -11,9 +11,9 @@
 
 Pi Roam shows trail's terminal app itself, not a second set of screens in
 React. `trail sessions` runs one app per person inside one process, and the
-plugin draws each one in the browser as rows of text. The app is a client of
-that person's session and nothing under it knows it is a terminal, so a web UI
-can take its place later.
+plugin draws each one in the browser as rows of text. The app is a client of that
+person's session and nothing under it knows it is a terminal, so a web UI can
+take its place later.
 
 ## Motivation
 [motivation]: #motivation
@@ -58,7 +58,7 @@ things differ, because the program runs on a machine they share:
 
 | Layer | Where | Knows about the terminal app |
 | --- | --- | --- |
-| Drawing and keys | `roam/screen.tsx`, `cmd/trail/sessions.go` | yes |
+| Drawing and keys | `roam/screen.tsx`, `keys.ts`, `sgr.ts`, `cmd/trail/sessions.go` | yes |
 | Who is asking, tokens, starting the process | `roam/server.ts` and its settings page | no |
 | A person: settings, store, GitHub, inbox polling | `internal/team` | no |
 | Reviews, access checks, clones, language servers | `internal/server` | no |
@@ -136,6 +136,8 @@ names, if any, and never the others.
   slept returns to the same place.
 - Tokens are encrypted with Roam's vault and leave it only for `start`. They
   can be replaced or removed in the person's settings, never read back.
+- The app also comments and submits reviews, so a person's token needs Contents
+  read-only and Pull requests read and write. Read-only is enough just to read.
 - `gefersonhess.trail.json` names the `trail` program, the hosts people may add
   a token for, and `maxLanguageServers`.
 
@@ -181,7 +183,7 @@ names, if any, and never the others.
 [unresolved-questions]: #unresolved-questions
 
 - Whether the app is usable on a phone for more than reading.
-- How much memory each open screen takes in real reviews.
+- How much memory open reviews take. Twenty idle screens take about 80 MB.
 
 ## Future possibilities
 [future-possibilities]: #future-possibilities
