@@ -340,7 +340,7 @@ func TestExport(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 
-		require.NoError(t, repo.Export(context.Background(), head, dir))
+		require.NoError(t, repo.Export(context.Background(), head, dir, nil))
 
 		read := func(name string) string {
 			content, err := os.ReadFile(filepath.Join(dir, name))
@@ -359,7 +359,7 @@ func TestExport(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 
-		require.NoError(t, repo.Export(context.Background(), base, dir))
+		require.NoError(t, repo.Export(context.Background(), base, dir, nil))
 
 		entries, err := os.ReadDir(dir)
 		require.NoError(t, err)
@@ -369,7 +369,7 @@ func TestExport(t *testing.T) {
 	t.Run("a directory that doesn't exist", func(t *testing.T) {
 		t.Parallel()
 
-		err := repo.Export(context.Background(), head, filepath.Join(t.TempDir(), "missing"))
+		err := repo.Export(context.Background(), head, filepath.Join(t.TempDir(), "missing"), nil)
 
 		require.Error(t, err)
 	})

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/gefersonhess/trail/internal/core"
@@ -18,8 +19,9 @@ import (
 // Export writes the files of commit at into dir, which must exist, so a tool
 // that reads a work tree, such as a language server, sees exactly that
 // commit without touching the repository or its work tree. Regular files and
-// directories are written; symbolic links and submodules are left out.
-func (r *Repo) Export(ctx context.Context, at core.Commit, dir string) error {
+// directories are written; symbolic links and submodules are left out, and so
+// is any file or folder named in leaveOut, wherever it is.
+func (r *Repo) Export(ctx context.Context, at core.Commit, dir string, leaveOut []string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -33,7 +35,7 @@ func (r *Repo) Export(ctx context.Context, at core.Commit, dir string) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("exporting commit: %w", err)
 	}
-	extractErr := extract(stdout, dir)
+	extractErr := extract(stdout, dir, leaveOut)
 	if extractErr != nil {
 		cancel()
 	}
@@ -49,7 +51,7 @@ func (r *Repo) Export(ctx context.Context, at core.Commit, dir string) error {
 
 // extract writes a tar stream into dir. It goes through os.Root, which
 // refuses any entry that would land outside dir.
-func extract(r io.Reader, dir string) (err error) {
+func extract(r io.Reader, dir string, leaveOut []string) (err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("opening export directory: %w", err)
@@ -70,6 +72,9 @@ func extract(r io.Reader, dir string) (err error) {
 			return fmt.Errorf("reading archive: %w", err)
 		}
 		name := path.Clean(header.Name)
+		if isLeftOut(name, leaveOut) {
+			continue
+		}
 		switch header.Typeflag {
 		case tar.TypeDir:
 			if err := mkdirAll(root, name); err != nil {
@@ -88,6 +93,13 @@ func extract(r io.Reader, dir string) (err error) {
 			}
 		}
 	}
+}
+
+// isLeftOut ignores case, as some file systems do when they look a name up.
+func isLeftOut(name string, leaveOut []string) bool {
+	return slices.ContainsFunc(strings.Split(name, "/"), func(part string) bool {
+		return slices.ContainsFunc(leaveOut, func(out string) bool { return strings.EqualFold(part, out) })
+	})
 }
 
 func mkdirAll(root *os.Root, dir string) error {

@@ -114,7 +114,7 @@ server share a filesystem: repositories are named by a `repo` object, and every
 file a client shows comes through the protocol. The WebSocket transport listens
 on loopback only and checks the `Origin` header. A remote deployment would add
 authentication, isolation between users, and sandboxing for language servers,
-which run build scripts and proc macros from the code under review.
+which run the build of the code under review when a client asks for `runBuild`.
 
 ## Decisions
 

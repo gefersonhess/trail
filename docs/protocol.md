@@ -126,7 +126,8 @@ also mean it started.
   `changed` if it still existed at the previous head. An unknown previous head
   is error 1003. Without `previous`, no `since` appears.
 - **`runBuild`**, optional and false when absent, lets a language server run
-  the repository's own build, which jdtls needs to read a Gradle project. The
+  the repository's own build, which jdtls needs to read a Gradle project and
+  rust-analyzer needs to see into macros and generated code. The
   build is code from `head` and runs as the server's user, so a client sends
   `true` only for a repository its reader trusts
   ([ADR 0034](adr/0034-run-a-repositorys-build.md)).

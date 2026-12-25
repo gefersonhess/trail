@@ -68,6 +68,13 @@ Rust change gets no paths and the review says why
 ([ADR 0033](adr/0033-a-language-fails-alone.md)); the diff, nodes, file diffs
 and peek still work.
 
+Without `runBuild`, rust-analyzer runs none of the repository's code: no build
+scripts, procedural macros or `cargo check`, and the workspace lacks the files
+that could start a program, such as `.cargo/config.toml`. Callers inside a
+procedural macro's `call!(...)` or under a `cfg` that `build.rs` turns on are
+then missing, and `incomplete` says so
+([ADR 0035](adr/0035-rust-builds-need-run-build.md)).
+
 ## Testing it
 
 - `internal/lang/rust`: the declarations, ids, kinds and lines above, test
@@ -79,3 +86,6 @@ and peek still work.
   edges, and the `#[cfg(test)]` test calling `create` kept as the path's
   test, not an entry point. It needs rust-analyzer on `PATH`; CI installs it
   with `rustup component add rust-analyzer rust-src`.
+- `cmd/trail-server/rustbuild_integration_test.go`: a crate whose build script,
+  macros and a stand-in `rustc` each leave a file behind when they run. None
+  does without `runBuild`, with each of the files that could start one.

@@ -303,9 +303,12 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 
 Reviews of a repository listed in `config.toml` may run its build. Java changes
 in a Gradle project need this to get paths, since jdtls learns the project by
-running `build.gradle` ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
+running `build.gradle` ([ADR 0034](adr/0034-run-a-repositorys-build.md)). Rust
+changes get paths either way, but callers inside macros and generated code are
+only found by running the crate's macros and build scripts
+([ADR 0035](adr/0035-rust-builds-need-run-build.md)).
 
-**Opening or measuring a pull request of a Gradle project runs code its author
+**Opening or measuring a pull request of a Gradle or Rust project runs code its author
 wrote, before you have read it.** It runs as you: it can read your files, use
 your network and change what you can change. Set `run_build = false` on every
 repository where you don't trust everyone who can open a pull request, which

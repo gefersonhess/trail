@@ -181,6 +181,12 @@ type ServerSpec struct {
 	// ListProjects is the command that lists the folders of the projects the
 	// server has read, for one that doesn't say when it couldn't read one.
 	ListProjects string
+	// LeaveOut are names of files and folders the server never gets, in any
+	// folder: ones that would have it start a program from the repository.
+	LeaveOut []string
+	// Unseen says why this server may miss callers in any repository, or is
+	// empty for one that doesn't.
+	Unseen string
 	// RunBuild is the server to use instead where the reviewer lets trail run
 	// the repository's own build, or nil where that changes nothing.
 	RunBuild *ServerSpec

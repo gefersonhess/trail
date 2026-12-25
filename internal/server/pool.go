@@ -148,7 +148,7 @@ func (pl *pool) evict(ctx context.Context, keep *pooled) {
 func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	log := logging.From(ctx)
 	if p.client != nil && p.head != rv.head {
-		changes, err := rv.repo.MoveExport(ctx, p.head, rv.head, p.dir)
+		changes, err := rv.repo.MoveExport(ctx, p.head, rv.head, p.dir, rv.server(lang).LeaveOut)
 		if err == nil && touchesBuild(rv.server(lang), changes) {
 			err = errBuildFiles
 		}
@@ -171,7 +171,7 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 		return fmt.Errorf("making a workspace: %w", err)
 	}
 	p.dir = dir
-	if err := rv.repo.Export(ctx, rv.head, dir); err != nil {
+	if err := rv.repo.Export(ctx, rv.head, dir, rv.server(lang).LeaveOut); err != nil {
 		return fmt.Errorf("exporting the head: %w", err)
 	}
 	client, err := lsp.Start(ctx, rv.server(lang), dir)

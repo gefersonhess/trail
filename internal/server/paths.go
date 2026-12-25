@@ -124,8 +124,8 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 	return all, nil
 }
 
-// walked is what one language's walk found. outside says which changed files
-// belong to no project its server can read, and buildErrors what the server
+// walked is what one language's walk found. outside says what its server never
+// reads, such as a changed file that belongs to no project, and buildErrors what the server
 // couldn't read in the projects' build files. The second can come right
 // without the code changing, such as when a download works again.
 type walked struct {
@@ -137,7 +137,8 @@ type walked struct {
 // walkLanguage walks with the language's pooled server (ADR 0014: there is
 // no walk without one; ADR 0015: it's kept between reviews).
 func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (found walked, err error) {
-	if spec := rv.server(lang); len(spec.BuildFiles) > 0 {
+	spec := rv.server(lang)
+	if len(spec.BuildFiles) > 0 {
 		nodes, found, err = inProjects(ctx, rv, spec, nodes)
 		if err != nil {
 			return walked{}, fmt.Errorf("looking for build files: %w", err)
@@ -175,7 +176,13 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 		err = closeErr
 	}
 	if err != nil {
+		if spec.Unseen != "" {
+			err = fmt.Errorf("%w (%s)", err, spec.Unseen)
+		}
 		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
+	}
+	if spec.Unseen != "" {
+		found.outside = append(found.outside, spec.Unseen)
 	}
 	impact.NotInBuild = slices.Concat(found.impact.NotInBuild, unread.impact.NotInBuild, impact.NotInBuild)
 	found.impact, found.buildErrors = impact, l.client.BuildErrors()

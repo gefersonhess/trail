@@ -19,8 +19,9 @@ var errBadRawDiff = errors.New("unexpected git diff --raw output")
 // only the files that differ between the two, and returns what it changed.
 // It follows Export's rules: regular files only, with their executable bit;
 // a file that became a symbolic link or a submodule is deleted. A directory
-// left empty stays, as nothing reads empty directories.
-func (r *Repo) MoveExport(ctx context.Context, from, to core.Commit, dir string) (changes []core.PathChange, err error) {
+// left empty stays, as nothing reads empty directories. leaveOut must be what
+// dir was exported with.
+func (r *Repo) MoveExport(ctx context.Context, from, to core.Commit, dir string, leaveOut []string) (changes []core.PathChange, err error) {
 	out, err := run(ctx, r.root, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", "--no-textconv",
 		"--end-of-options", string(from), string(to))
 	if err != nil {
@@ -49,6 +50,9 @@ func (r *Repo) MoveExport(ctx context.Context, from, to core.Commit, dir string)
 			return nil, errBadRawDiff
 		}
 		name := fields[i+1]
+		if isLeftOut(name, leaveOut) {
+			continue
+		}
 		kind, err := r.move(ctx, root, to, name, modes[0], modes[1])
 		if err != nil {
 			return nil, fmt.Errorf("updating a file: %w", err)
