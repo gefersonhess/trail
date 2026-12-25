@@ -65,7 +65,10 @@ func (r *review) layoutMarkdown(a *App, file string, side protocol.Side, text []
 	removed := side == protocol.SideBase
 	var out mdLayout
 	for i, base := range []lipgloss.Style{s.body, s.cursor, s.selected} {
-		out[i] = markdown.Blocks(src, w, mdStylesOn(base, s.p, removed), markdown.Options{Image: r.mdImage(a, file, side, base)})
+		out[i] = markdown.Blocks(src, w, mdStylesOn(base, s.p, removed), markdown.Options{
+			Image:   r.mdImage(a, file, side, base),
+			Diagram: func(src string, w int) ([]string, string) { return s.diagrams.rows(*s, base, src, w) },
+		})
 	}
 	return out
 }
@@ -317,7 +320,12 @@ func pictureSource(file, dest string) (src, remote string, ok bool) {
 // no graphics the renderer writes the alt text.
 func (r *review) mdImage(a *App, file string, side protocol.Side, base lipgloss.Style) func(dest, alt string, w int) ([]string, bool) {
 	if a.opts.Graphics == nil {
-		return nil
+		return func(dest, _ string, _ int) ([]string, bool) {
+			if _, _, ok := pictureSource(file, dest); ok {
+				a.diagrams.miss()
+			}
+			return nil, false
+		}
 	}
 	return func(dest, alt string, w int) ([]string, bool) {
 		note := func(why string) ([]string, bool) {

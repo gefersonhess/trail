@@ -567,9 +567,9 @@ seen marks work as they do on source. A code block's rows are its own lines;
 any other block's rows are its first changed line, or its first line when it
 didn't change, so a comment on a paragraph lands where GitHub can show it.
 
-A `mermaid` code block is drawn as boxes and arrows: flowcharts, sequence
-diagrams and entity relationships. One it can't draw shows its code, with
-the reason under it.
+A `mermaid` code block is drawn as a [diagram](#diagrams); a changed one
+shows its old version over its new one, and a comment on either lands on the
+first line of its source that changed.
 
 In a terminal that has the kitty graphics protocol (kitty, Ghostty, WezTerm,
 and multiplexers that pass it on), an image the file shows is drawn in
@@ -580,7 +580,8 @@ folder, or from the repository's root with a leading `/`. PNG, JPEG and GIF
 up to 8 MiB and 4096×4096 pixels are drawn. An image on another server is
 never fetched, since loading it would tell that server who reviews the
 change and when: it shows as `▣ alt · host, not loaded`. Without the
-protocol, an image shows as its alt text.
+protocol, an image shows as its alt text, and the corner says once that the
+terminal doesn't show images.
 
 ### Ask AI
 
@@ -704,8 +705,8 @@ only what is left.
 
 ## Diagrams
 
-A `mermaid` block in a discussion, a description, a thread, a comment or an
-AI answer is drawn as an image in the theme's colours, in a terminal that has
+A `mermaid` block in a discussion, a description, a thread, a comment, an AI
+answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
 the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
 Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
 nothing to install. `▣ diagram · drawing` stands in its place for a moment.

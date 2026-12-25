@@ -25,6 +25,9 @@ type diagrams struct {
 	sources map[uint32]string
 	wanted  []diagramKey
 	wake    chan struct{}
+	// drawn counts the diagrams that have arrived, so rendered files are
+	// laid out again with them.
+	drawn int
 	// missed says a view had an image to draw and no way to, and warned that
 	// the reviewer was told.
 	missed, warned bool
@@ -64,9 +67,9 @@ func newDiagrams(ctx context.Context, opts Options) *diagrams {
 // dragging a window's edge doesn't draw it again at every one.
 const diagramStep = 8
 
-// rows are a mermaid block as an image at most w cells wide, or none and
-// why.
-func (d *diagrams) rows(s styles, src string, w int) ([]string, string) {
+// rows are a mermaid block as an image at most w cells wide, on base's
+// background, or none and why.
+func (d *diagrams) rows(s styles, base lipgloss.Style, src string, w int) ([]string, string) {
 	if d.draw == nil {
 		d.miss()
 		return nil, ""
@@ -80,14 +83,15 @@ func (d *diagrams) rows(s styles, src string, w int) ([]string, string) {
 		d.signal()
 		fallthrough
 	case p.id == 0 && p.why == "":
-		return []string{s.muted.Render(ansi.Truncate("▣ diagram · drawing", w, "…"))}, ""
+		return []string{base.Foreground(s.p.Muted).Render(ansi.Truncate("▣ diagram · drawing", w, "…"))}, ""
 	case p.why != "":
 		return nil, p.why
 	}
+	cells := bake(base)
 	rows := placeholders(p.id, p.cols, p.rows)
 	for i, row := range rows {
 		// A picture is see-through, and shows its cells' background.
-		rows[i] = s.bodyAnsi.render(row)
+		rows[i] = cells.render(row)
 	}
 	return rows, ""
 }
@@ -168,6 +172,7 @@ func (a *App) gotDiagram(msg diagramMsg) {
 		p.id = d.out.send(msg.pic.PNG, p.cols, p.rows)
 		d.sources[p.id] = msg.key.src
 	}
+	d.drawn++
 	clear(a.styles.mdCache)
 }
 
