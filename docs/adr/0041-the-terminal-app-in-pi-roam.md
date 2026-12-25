@@ -5,6 +5,7 @@
 - RFC PR: [gefersonhess/trail#253](https://github.com/gefersonhess/trail/pull/253)
 - Tracking Issue: [#244](https://github.com/gefersonhess/trail/issues/244) to [#250](https://github.com/gefersonhess/trail/issues/250)
 - Supersedes: the screens, the process and the messages of [ADR 0040](0040-trail-in-pi-roam.md). Its rules on who may see what still hold.
+- Amended by: [ADR 0042](0042-discussing-a-review-in-a-roam-session.md), which lets the app send a message to a session's agent.
 
 ## Summary
 [summary]: #summary

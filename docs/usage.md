@@ -865,6 +865,18 @@ browser and on a phone. Everyone has the same app with a GitHub token and
 settings of their own. [`roam/README.md`](../roam/README.md) says how to install
 it and what differs from the terminal.
 
+Trail also opens beside a session's chat. There `i` sends what the cursor is on
+to that session's agent, with what you type, and the agent answers in the chat:
+
+- in the diff, the cursor's line or the `V` selection
+- in the rail, the path, function or thread under the cursor
+- in the threads pane, the thread
+- after `tab`, the whole change
+
+Turn on **ai allowed** for the host in settings first. If other people can open
+the session, trail tells you before it sends anything, and `⏎` sends it anyway.
+On Home there is no agent, so `i` does nothing but say so.
+
 ## Layout
 
 Every screen sizes its boxes the same way. A sidebar is about a quarter of

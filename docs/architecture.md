@@ -142,6 +142,10 @@ internal/server    a session per screen, and one set of language servers
   taken only for the hosts `-hosts` lists, and is kept in memory.
 - **Files** are in `$XDG_STATE_HOME/trail/team`: `people/<person>/` has each
   one's `config.toml` and `trail.db`, and `clones/` what they share.
+- **Beside a session's chat** a screen starts with `discuss`, and `discuss.go`
+  passes what the person says about the review to the plugin, which gives it to
+  the session's agent
+  ([ADR 0042](adr/0042-discussing-a-review-in-a-roam-session.md)).
 
 ## Decisions
 
