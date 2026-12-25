@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -51,6 +52,8 @@ type PullRef struct {
 
 type Options struct {
 	Theme Theme
+	// ThemeFiles holds the reviewer's own themes as <name>.toml; nil for none.
+	ThemeFiles fs.FS
 	// Version is the app's own version, sent to the server.
 	Version string
 	// Review opens on the review screen; nil opens on the inbox.
@@ -162,6 +165,11 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			return msg
 		}
 	}
+	names, err := listThemes(opts.ThemeFiles)
+	if err != nil {
+		a.fail("list the themes", err)
+	}
+	a.settings.themes = names
 	if opts.Review != nil {
 		a.screen = screenReview
 		a.review = newReview(*opts.Review, opts.Config.GraphLimit())

@@ -1,0 +1,4 @@
+extends = "night"
+
+[colors]
+acent = "#FF79C6"
