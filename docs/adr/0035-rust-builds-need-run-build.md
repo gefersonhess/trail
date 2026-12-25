@@ -2,7 +2,7 @@
 
 - Feature Name: `rust_run_build`
 - Start Date: 2026-12-25
-- RFC PR: RFCPR
+- RFC PR: [gefersonhess/trail#228](https://github.com/gefersonhess/trail/pull/228)
 - Tracking Issue: none
 - Amends: [ADR 0034](0034-run-a-repositorys-build.md)
 
