@@ -56,8 +56,10 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("creating the store: %w", err)
 	}
 	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": {
-		"journal_mode(wal)",
+		// First, so that the others wait too: switching to WAL needs a lock that
+		// a program closing the store may hold.
 		fmt.Sprintf("busy_timeout(%d)", busyTimeout.Milliseconds()),
+		"journal_mode(wal)",
 		"foreign_keys(1)",
 	}}.Encode()}).String()
 	db, err := sql.Open("sqlite3", dsn)

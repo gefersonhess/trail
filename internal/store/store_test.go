@@ -248,3 +248,24 @@ func TestSetSize_OutlivesAPoll(t *testing.T) {
 	assert.Equal(t, size, *after.Size)
 	assert.ErrorIs(t, s.SetSize(ctx, "h", "o/r", 99, size), store.ErrNotFound)
 }
+
+// The app opens the store while trail watch, or another screen of the same
+// person, closes it.
+func TestOpen_WhileAnotherCloses(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "trail.db")
+	db, err := store.Open(ctx, path)
+	require.NoError(t, err)
+	for i := range 200 {
+		require.NoError(t, db.PutPulls(ctx, "h", "o/r", []store.Pull{{Number: i, Title: "x"}}))
+		closed := make(chan error, 1)
+		closing := db
+		go func() { closed <- closing.Close() }()
+		time.Sleep(time.Duration(i%20) * 50 * time.Microsecond)
+		db, err = store.Open(ctx, path)
+		require.NoError(t, err)
+		require.NoError(t, <-closed)
+	}
+	require.NoError(t, db.Close())
+}
