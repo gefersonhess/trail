@@ -1,0 +1,144 @@
+//go:build integration
+
+package tui_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail/internal/tui"
+)
+
+// editorRun is what the reviewer's editor was asked to open.
+type editorRun struct {
+	line, path, mode, text string
+}
+
+// recordingEditor sets $EDITOR to a script that writes down what it opens,
+// and returns a function that waits for it to run.
+func recordingEditor(t *testing.T) func() editorRun {
+	t.Helper()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "editor")
+	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
+cp "$2" "`+dir+`/text"
+ls -l "$2" | cut -c1-10 > "`+dir+`/mode"
+printf '%s\n%s\n' "$1" "$2" > "`+dir+`/args.new"
+mv "`+dir+`/args.new" "`+dir+`/args"
+`), 0o700))
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", script)
+	read := func(name string) string {
+		out, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return ""
+		}
+		return string(out)
+	}
+	return func() editorRun {
+		t.Helper()
+		require.Eventually(t, func() bool { return read("args") != "" }, waitFor, 10*time.Millisecond, "the editor never ran")
+		args := strings.Split(strings.TrimSpace(read("args")), "\n")
+		require.Len(t, args, 2)
+		return editorRun{line: args[0], path: args[1], mode: strings.TrimSpace(read("mode")), text: read("text")}
+	}
+}
+
+func TestReview_EditorOpensTheVersionUnderReview(t *testing.T) {
+	const (
+		added   = "sum + sum/10"
+		removed = "items up."
+	)
+	tests := []struct {
+		name string
+		// place returns the folder to review from, given a checkout of the
+		// change's head.
+		place  func(t *testing.T, repo string) string
+		search string
+		// checkout is true when the reviewer's own file should open.
+		checkout bool
+		line     string
+		text     string
+	}{
+		{
+			name:  "a checkout at the change's head opens its own file",
+			place: func(_ *testing.T, repo string) string { return repo }, search: added,
+			checkout: true, line: "+14", text: "return sum + sum/10",
+		},
+		{
+			name: "a folder inside the checkout finds the file from the root",
+			place: func(t *testing.T, repo string) string {
+				dir := filepath.Join(repo, "docs")
+				require.NoError(t, os.Mkdir(dir, 0o700))
+				return dir
+			},
+			search: added, checkout: true, line: "+14", text: "return sum + sum/10",
+		},
+		{
+			name: "a checkout at another commit opens a copy",
+			place: func(t *testing.T, repo string) string {
+				out, err := exec.Command("git", "-C", repo, "checkout", "-q", "main").CombinedOutput()
+				require.NoError(t, err, "%s", out)
+				return repo
+			},
+			search: added, line: "+14", text: "return sum + sum/10",
+		},
+		{
+			name: "trail watch's bare clone opens a copy",
+			place: func(t *testing.T, repo string) string {
+				bare := filepath.Join(t.TempDir(), "shop.git")
+				out, err := exec.Command("git", "clone", "-q", "--bare", repo, bare).CombinedOutput()
+				require.NoError(t, err, "%s", out)
+				return bare
+			},
+			search: added, line: "+14", text: "return sum + sum/10",
+		},
+		{
+			name:  "a removed line opens the old version",
+			place: func(_ *testing.T, repo string) string { return repo }, search: removed,
+			line: "+8", text: "items up.\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ran := recordingEditor(t)
+			repo := shopRepo(t)
+			tm := run(t, tui.Options{
+				Theme: themeNamed(t, "solarized-dark"), Version: "test",
+				Review: &tui.Review{Repo: tt.place(t, repo), Base: "main", Head: "feature"},
+			})
+			waitForText(t, tm, "1 path through the change")
+			tm.Send(runes("1"))
+			waitForText(t, tm, "return sum + sum/10")
+			tm.Send(runes("/"))
+			tm.Type(tt.search)
+			tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+
+			tm.Send(runes("e"))
+			got := ran()
+
+			assert.Equal(t, tt.line, got.line)
+			assert.Contains(t, got.text, tt.text)
+			if tt.checkout {
+				own, err := filepath.EvalSymlinks(filepath.Join(repo, "shop.go"))
+				require.NoError(t, err)
+				assert.Equal(t, own, got.path)
+			} else {
+				assert.NotContains(t, got.path, repo)
+				assert.Equal(t, "shop.go", filepath.Base(got.path), "the editor needs the name to know the language")
+				assert.Equal(t, "-r--------", got.mode)
+				assert.Eventually(t, func() bool { _, err := os.Stat(got.path); return os.IsNotExist(err) },
+					waitFor, 10*time.Millisecond, "the copy is gone once the editor closes")
+			}
+			quit(t, tm)
+		})
+	}
+}
