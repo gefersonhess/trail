@@ -156,19 +156,14 @@ func (e *floatingEditor) name() string { return filepath.Base(e.file.path) }
 // editor never gets.
 const hideKey = "ctrl+z"
 
-const (
-	// editorShare is how much of the screen the floating editor takes, in
-	// percent: the diff stays in view around it.
-	editorShare = 90
-	// editorEdges are the cells its box takes: a border on each side, and a
-	// space inside it left and right.
-	editorEdgesX, editorEdgesY = 4, 2
-)
+// editorEdges are the cells its box takes: a border on each side, and a
+// space inside it left and right.
+const editorEdgesX, editorEdgesY = 4, 2
 
 // editorRegion is where on screen the floating editor's box is.
 func (a *App) editorRegion() region {
-	body := max(a.height-2, 0)
-	w, h := a.width*editorShare/100, body*editorShare/100
+	body, size := max(a.height-2, 0), a.opts.Config.EditorSize()
+	w, h := a.width*size/100, body*size/100
 	return region{x: (a.width - w) / 2, y: 1 + (body-h)/2, w: w, h: h}
 }
 
