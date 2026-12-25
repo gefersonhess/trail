@@ -2,7 +2,7 @@
 
 - Feature Name: `theme_files`
 - Start Date: 2026-12-24
-- RFC PR: [gefersonhess/trail#205](https://github.com/gefersonhess/trail/pull/205)
+- RFC PR: [gefersonhess/trail#214](https://github.com/gefersonhess/trail/pull/214)
 - Tracking Issue: none
 
 ## Summary
