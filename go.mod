@@ -21,6 +21,7 @@ require (
 	github.com/tetratelabs/wazero v1.9.0
 	github.com/tree-sitter/go-tree-sitter v0.25.0
 	github.com/tree-sitter/tree-sitter-go v0.25.0
+	github.com/tree-sitter/tree-sitter-java v0.23.5
 	github.com/tree-sitter/tree-sitter-rust v0.24.0
 	github.com/yuin/goldmark v1.8.8
 	go.uber.org/goleak v1.3.0

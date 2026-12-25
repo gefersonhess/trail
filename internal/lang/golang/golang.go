@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"go/token"
-	"math"
 	"path"
 	"strings"
 
@@ -100,9 +99,9 @@ func declarations(file string, src []byte) ([]core.Function, error) {
 				inits++
 				name = fmt.Sprintf("init@%s#%d", path.Base(file), inits)
 			}
-			start, startOK := line(d.node.StartPosition().Row)
-			end, endOK := line(d.node.EndPosition().Row)
-			nameAt, nameOK := position(d.name.StartPosition())
+			start, startOK := core.LineAt(d.node.StartPosition().Row)
+			end, endOK := core.LineAt(d.node.EndPosition().Row)
+			nameAt, nameOK := core.PositionAt(d.name.StartPosition().Row, d.name.StartPosition().Column)
 			if !startOK || !endOK || !nameOK {
 				return nil, errParse
 			}
@@ -231,19 +230,4 @@ func packageName(root *sitter.Node, src []byte) string {
 		}
 	}
 	return ""
-}
-
-func line(row uint) (core.Line, bool) {
-	if row >= math.MaxInt32 {
-		return 0, false
-	}
-	return core.Line(row) + 1, true
-}
-
-func position(p sitter.Point) (core.Position, bool) {
-	at, ok := line(p.Row)
-	if !ok || p.Column >= math.MaxInt32 {
-		return core.Position{}, false
-	}
-	return core.Position{Line: at, Column: int(p.Column)}, true
 }
