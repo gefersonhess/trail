@@ -30,6 +30,14 @@ type diffLine struct {
 	dim     bool
 	// folded is how many lines a lineFold stands for.
 	folded int
+	// md is a rendered Markdown row, drawn in place of text. Its rows share
+	// a source line: cont marks every row but the first, which alone shows
+	// the line numbers, and more every row but the last, under which the
+	// line's comments go. hunks are the hunks the row's block touches.
+	md    *mdRow
+	cont  bool
+	more  bool
+	hunks []string
 }
 
 // diffDoc is a file's diff as the app draws it.
@@ -46,6 +54,9 @@ type diffDoc struct {
 	newText  []string
 	oldSpans map[int][]protocol.ByteRange
 	newSpans map[int][]protocol.ByteRange
+	// noteAt is the line each note's text was found on, by the note's id, or
+	// 0 when the file no longer has it: looked up once, not on every draw.
+	noteAt map[string]int
 }
 
 // newDiffDoc turns the server's two lined-up versions into unified lines,
@@ -59,6 +70,7 @@ func newDiffDoc(path string, fd protocol.FileDiffResult) *diffDoc {
 		path: path, engine: fd.Engine, rows: fd.Rows, oldText: fd.OldLines, newText: fd.NewLines,
 		oldRow: map[int]int{}, newRow: map[int]int{},
 		oldSpans: spansByLine(fd.OldChanges), newSpans: spansByLine(fd.NewChanges),
+		noteAt: map[string]int{},
 	}
 	for i, r := range fd.Rows {
 		if r.Old != 0 {

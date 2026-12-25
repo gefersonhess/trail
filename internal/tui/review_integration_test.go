@@ -122,6 +122,35 @@ func TestReview_CommentAndSend(t *testing.T) {
 	assert.NotEmpty(t, st.Seen, "the change was on screen, so its hunk is seen")
 }
 
+func TestReview_ZaFoldsCommentsToTheGutter(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(runes("c"))
+	tm.Send(runes("q"))
+	waitForText(t, tm, "question comment")
+	tm.Type("does the tax round down")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● your question · line")
+	tm.Send(runes("j"))
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "comments folded")
+	view := ansi.Strip(quit(t, tm))
+
+	assert.NotContains(t, view, "does the tax round down", "off the cursor's line, the comment is folded")
+	assert.Regexp(t, regexp.MustCompile(`●▎\s+return sum\s+┃`), view, "the commented line keeps its ●")
+}
+
 // ⏎ in the inbox reviews the pull request in trail watch's bare clone.
 func TestInbox_OpensAPullRequestInTheClone(t *testing.T) {
 	t.Parallel()
@@ -467,8 +496,8 @@ func TestReview_AskAIFromPathWithContext(t *testing.T) {
 	assert.Equal(t, "shop.go:14 · Total", st.AI.Asked[0].Context)
 }
 
-// An AI error stays visible in the ai pane after subsequent keypresses clear
-// the one-line top-bar notice.
+// An AI error stays visible in the ai pane after it is hidden from the
+// corner.
 func TestReview_AIErrorStaysInPane(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -483,10 +512,11 @@ func TestReview_AIErrorStaysInPane(t *testing.T) {
 	waitForText(t, tm, "1 path through the change")
 
 	tm.Send(runes("a"))
-	waitForText(t, tm, "error: asking the agent: pi: rate limit exceeded")
-	tm.Send(runes("k"))
+	waitForText(t, tm, "couldn't finish the AI review")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
 	screen := ansi.Strip(quit(t, tm))
-	assert.Contains(t, screen, "error: asking the agent: pi: rate limit exceeded")
+	assert.NotContains(t, screen, "couldn't finish the AI review")
+	assert.Contains(t, screen, "✗ asking the agent: pi: rate limit exceeded")
 }
 
 // s measures a pull request only when asked, and the inbox line keeps the
@@ -1419,7 +1449,8 @@ func TestReview_PathDoneOpensTheNext(t *testing.T) {
 	waitForAll(t, tm, "✓ path 1 reviewed", "all paths reviewed")
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2 · ✓ all paths reviewed")
+	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2")
+	assert.Contains(t, view, "all paths reviewed · S to send")
 	assert.Contains(t, view, "Return › Refund", "the last path stays open")
 }
 

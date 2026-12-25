@@ -74,7 +74,8 @@ type pathsBatch struct {
 		ID     string `json:"id"`
 		Status string `json:"status"`
 	} `json:"nodes"`
-	Paths []struct {
+	NotInBuild []string `json:"notInBuild"`
+	Paths      []struct {
 		ID      string   `json:"id"`
 		Entries []string `json:"entries"`
 		Changes []string `json:"changes"`

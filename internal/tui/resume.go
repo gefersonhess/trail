@@ -146,9 +146,12 @@ func addedEdges(p protocol.Path) map[[2]string]bool {
 	return added
 }
 
-func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]string]bool, breaking map[string]bool, indent string, route map[int]bool, active, cursor bool) string {
+// drawRow draws a row of a path's tree: one line, or for a caller chain one
+// line per function, the rest under the first.
+func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]bool, breaking map[string]bool, indent string, inner int, route map[int]bool, active, cursor bool) []string {
 	s := a.styles
-	row := rows[at]
+	c := rows[at]
+	row := c.row
 	n := r.nodes[row.Node]
 	faded := s.body.Foreground(s.p.DimText)
 	onRoute := s.body.Foreground(s.p.Info)
@@ -156,17 +159,20 @@ func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]strin
 	if indent != "" {
 		line = s.body.Render(indent)
 	}
+	gutter := func(d int) string {
+		next := nextSibling(rows, at, d)
+		switch {
+		case next >= 0 && route[next]:
+			return onRoute.Render("│")
+		case next >= 0:
+			return s.muted.Render("│")
+		default:
+			return s.body.Render(" ")
+		}
+	}
 	if row.Depth > 0 {
 		for d := 1; d < row.Depth; d++ {
-			next := nextSibling(rows, at, d)
-			switch {
-			case next >= 0 && route[next]:
-				line += onRoute.Render("│")
-			case next >= 0:
-				line += s.muted.Render("│")
-			default:
-				line += s.body.Render(" ")
-			}
+			line += gutter(d)
 		}
 		branch := "├"
 		if nextSibling(rows, at, row.Depth) < 0 {
@@ -179,59 +185,132 @@ func (r *review) drawRow(a *App, rows []protocol.Row, at int, added map[[2]strin
 		switch {
 		case route[at]:
 			edgeStyle = onRoute
-		case added[[2]string{parentNode(rows, at), row.Node}]:
+		case c.kind == callRowNode && isAddedEdge(rows, at, added):
 			edgeStyle = s.ok
-		case n.Status == protocol.NodeContext:
+		case c.kind != callRowNode || n.Status == protocol.NodeContext:
 			edgeStyle = faded
 		}
 		line += edgeStyle.Render(branch)
 	}
+	avail := max(inner-lipgloss.Width(indent)-row.Depth-2, 6)
 	mark, markStyle := "◇", faded
-	if n.Status != protocol.NodeContext {
-		if r.seen(n) {
-			mark, markStyle = "●", s.ok
-		} else {
-			mark, markStyle = "○", s.muted
-		}
-	}
-	if active {
-		mark = "▶"
-	}
 	nameStyle := faded
-	switch n.Status {
-	case protocol.NodeAdded:
-		nameStyle = s.ok
-	case protocol.NodeChanged:
-		nameStyle = s.body
-	case protocol.NodeDeleted:
-		nameStyle = s.danger
-	case protocol.NodeContext:
+	label := n.Short
+	if n.Condition != "" {
+		label += " (" + n.Condition + ")"
 	}
-	if breaking[n.Path+":"+n.Short] {
-		nameStyle = s.danger
+	showSince := false
+	finding := c.kind == callRowNode && hasFinding(n, r.openFindings())
+	if finding {
+		label = clip(label, avail-4)
+	}
+	switch c.kind {
+	case callRowGroup:
+		label = fmt.Sprintf("%d callers → %s", c.count, n.Short)
+	case callRowChain:
+		label = ""
+		if len(c.chain) > 0 {
+			label = clipLeft(r.nodes[c.chain[0]].Short, avail)
+		}
+		nameStyle = s.body
+		if active {
+			mark = "▶"
+		}
+	case callRowNode:
+		if n.Status != protocol.NodeContext {
+			if r.seen(n) {
+				mark, markStyle = "●", s.ok
+			} else {
+				mark, markStyle = "○", s.muted
+			}
+		}
+		if active {
+			mark = "▶"
+		}
+		switch n.Status {
+		case protocol.NodeAdded:
+			nameStyle = s.ok
+		case protocol.NodeChanged:
+			nameStyle = s.body
+		case protocol.NodeDeleted:
+			nameStyle = s.danger
+		case protocol.NodeContext:
+		}
+		if breaking[n.Path+":"+n.Short] {
+			nameStyle = s.danger
+		}
+		showSince = newSince(n.Since)
+	case callRowUnset:
 	}
 	switch {
 	case cursor:
-		line += s.cursor.Render(mark + " " + n.Short)
+		line += s.cursor.Render(mark + " " + label)
 	case active:
-		line += s.activeRow.Render(mark + " " + n.Short)
+		line += s.activeRow.Render(mark + " " + label)
 	default:
-		line += markStyle.Render(mark) + s.body.Render(" ") + nameStyle.Render(n.Short)
+		line += markStyle.Render(mark) + s.body.Render(" ") + nameStyle.Render(label)
 	}
-	if newSince(n.Since) {
+	if showSince {
 		line += s.accentBold.Render(" ●")
 	}
-	return line
+	if finding {
+		line += s.body.Foreground(s.p.AIAccent).Render(" ◆")
+	}
+	lines := []string{line}
+	if c.kind != callRowChain || len(c.chain) < 2 {
+		return lines
+	}
+	prefix := ""
+	if indent != "" {
+		prefix = s.body.Render(indent)
+	}
+	for d := 1; d <= row.Depth; d++ {
+		prefix += gutter(d)
+	}
+	for _, id := range c.chain[1:] {
+		label := "  " + clipLeft(r.nodes[id].Short, avail)
+		switch {
+		case cursor:
+			lines = append(lines, prefix+s.cursor.Render(label))
+		case active:
+			lines = append(lines, prefix+s.activeRow.Render(label))
+		default:
+			lines = append(lines, prefix+faded.Render(label))
+		}
+	}
+	return lines
+}
+
+func isAddedEdge(rows []callRow, at int, added map[[2]string]bool) bool {
+	if len(added) == 0 {
+		return false
+	}
+	row := rows[at].row
+	want := row.Depth - 1
+	for i := at - 1; i >= 0; i-- {
+		if rows[i].row.Depth == want {
+			if rows[i].kind == callRowGroup {
+				for j := i + 1; j < at; j++ {
+					if rows[j].kind == callRowChain && added[[2]string{rows[j].row.Node, row.Node}] {
+						return true
+					}
+				}
+				return false
+			}
+			return added[[2]string{rows[i].row.Node, row.Node}]
+		}
+	}
+	return false
 }
 
 // nextSibling is the next row at depth under the same parent as the row at
 // from, or -1 when it is the last.
-func nextSibling(rows []protocol.Row, from, depth int) int {
+func nextSibling(rows []callRow, from, depth int) int {
 	for i := from + 1; i < len(rows); i++ {
-		if rows[i].Depth < depth {
+		if rows[i].row.Depth < depth {
 			return -1
 		}
-		if rows[i].Depth == depth {
+		if rows[i].row.Depth == depth {
 			return i
 		}
 	}
@@ -240,30 +319,20 @@ func nextSibling(rows []protocol.Row, from, depth int) int {
 
 // route are the rows from a tree's root down to the row at, at included: the
 // branches the graph draws in the info colour.
-func route(rows []protocol.Row, at int) map[int]bool {
+func route(rows []callRow, at int) map[int]bool {
 	out := map[int]bool{}
 	if at < 0 || at >= len(rows) {
 		return out
 	}
 	out[at] = true
-	depth := rows[at].Depth
+	depth := rows[at].row.Depth
 	for i := at - 1; i >= 0 && depth > 0; i-- {
-		if rows[i].Depth < depth {
+		if rows[i].row.Depth < depth {
 			out[i] = true
-			depth = rows[i].Depth
+			depth = rows[i].row.Depth
 		}
 	}
 	return out
-}
-
-func parentNode(rows []protocol.Row, at int) string {
-	want := rows[at].Depth - 1
-	for i := at - 1; i >= 0; i-- {
-		if rows[i].Depth == want {
-			return rows[i].Node
-		}
-	}
-	return ""
 }
 
 // sinceLines are the commits after the head the reviewer last reviewed,

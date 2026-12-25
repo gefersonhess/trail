@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -55,7 +54,7 @@ type (
 var sectionNames = map[store.Section]string{
 	store.SectionWaiting:   "waiting on you",
 	store.SectionRequested: "review requested",
-	store.SectionYours:     "your pull requests",
+	store.SectionYours:     "yours",
 	store.SectionWatching:  "watching",
 	store.SectionDone:      "done",
 }
@@ -114,14 +113,31 @@ func (a *App) updateInbox(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 	case inboxDataMsg:
 		if msg.err != nil {
+			if in.err == nil {
+				a.fail("read the inbox", msg.err)
+			}
 			in.err = msg.err
 			return nil, true
 		}
+		a.failedPolls(msg.polls)
 		in.pulls, in.polls, in.loaded, in.err = msg.pulls, msg.polls, true, nil
 		in.cursor = max(0, min(in.cursor, len(a.sectionPulls())-1))
 		return nil, true
 	}
 	return nil, false
+}
+
+// failedPolls shows the hosts whose polls started to fail. One that keeps
+// failing stays marked in the sidebar without interrupting at every poll.
+func (a *App) failedPolls(polls []store.Poll) {
+	for _, p := range polls {
+		failing := slices.ContainsFunc(a.inbox.polls, func(was store.Poll) bool {
+			return was.Host == p.Host && was.Error != ""
+		})
+		if p.Error != "" && !failing {
+			a.fail("poll "+p.Host, errors.New(p.Error))
+		}
+	}
 }
 
 // sectionOf is where a pull request shows: done ones under done.
@@ -206,12 +222,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 		in.section = min(n, len(store.Sections)) - 1
 		in.cursor = 0
 	case "/":
-		in := textinput.New()
-		in.Prompt = "/"
-		in.SetValue(a.inbox.filter)
-		in.Focus()
-		in.Cursor.SetMode(cursor.CursorStatic)
-		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", input: in}
+		a.inboxSearch = &popup{kind: popupSearch, title: "filter the inbox", text: newTextLine(a.inbox.filter)}
 	case "enter":
 		if in.cursor < len(pulls) {
 			return a.openPull(pulls[in.cursor]), true
@@ -229,7 +240,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 			p := pulls[in.cursor]
 			return a.do(func(ctx context.Context) tea.Msg {
 				if err := a.opts.Store.MarkDone(ctx, p.Host, p.Repo, p.Number, !p.Done); err != nil {
-					return failedMsg{err: err}
+					return failedMsg{what: fmt.Sprintf("mark #%d done", p.Number), err: err}
 				}
 				return tickMsg{}
 			}), true
@@ -239,7 +250,7 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 			p := pulls[in.cursor]
 			return a.do(func(ctx context.Context) tea.Msg {
 				if err := a.opts.Store.Mute(ctx, p.Host, p.Repo, p.Number, !p.Muted); err != nil {
-					return failedMsg{err: err}
+					return failedMsg{what: fmt.Sprintf("mute #%d", p.Number), err: err}
 				}
 				return noticeMsg(map[bool]string{true: "muted", false: "unmuted"}[!p.Muted])
 			}), true
@@ -253,12 +264,21 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 // openPull opens a pull request's review in trail watch's clone of its
 // repository, and records its head as seen.
 func (a *App) openPull(p store.Pull) tea.Cmd {
+	if p.IsDiscussion() {
+		return tea.Batch(a.startReview(Review{Discussion: &DiscussionRef{Host: p.Host, Repo: p.Repo, Number: p.Number}}),
+			a.do(func(ctx context.Context) tea.Msg {
+				if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.Latest); err != nil {
+					return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
+				}
+				return nil
+			}))
+	}
 	if a.opts.ClonePath == nil {
 		return nil
 	}
 	dir := a.opts.ClonePath(p.Host, p.Repo)
 	if _, err := os.Stat(dir); err != nil {
-		a.notice = "no clone of " + p.Repo + " yet: trail watch makes it on its next poll"
+		a.refuse(fmt.Sprintf("open #%d", p.Number), noClone(p.Repo))
 		return nil
 	}
 	target := Review{
@@ -267,7 +287,7 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {
 		if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.HeadSHA); err != nil {
-			return failedMsg{err: err}
+			return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
 		}
 		return nil
 	}))
@@ -297,7 +317,7 @@ func (a *App) startReview(target Review) tea.Cmd {
 			return nil
 		})
 	}
-	a.review = newReview(target)
+	a.review = newReview(target, a.opts.Config.GraphLimit())
 	a.switchScreen(screenReview)
 	a.entering = false
 	return tea.Batch(closing, a.openReview())
@@ -336,12 +356,16 @@ func (a *App) inboxLines(height int) []string {
 		} else {
 			sections = append(sections, s.body.Render(text))
 		}
+		a.mark(target{pane: "inbox", row: i}, sections[i:])
 	}
 	side := a.render(box{title: "inbox", tone: toneContext, rows: sections, keys: inboxPanes[1].keys,
 		hint: [][2]string{{"[ ]", "section"}}}, sideW, a.state("inbox", inboxPanes, "inbox"))
-	side = append(side, a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys,
+	a.mark(target{pane: "inbox", row: -1}, side)
+	repos := a.render(box{title: "repositories", tone: toneContext, rows: a.repoRows(sideW - 4), keys: inboxPanes[2].keys,
 		hint: [][2]string{{"J K", "repository"}}},
-		sideW, a.state("inbox", inboxPanes, "repositories"))...)
+		sideW, a.state("inbox", inboxPanes, "repositories"))
+	a.mark(target{pane: "repositories", row: -1}, repos)
+	side = append(side, repos...)
 
 	mainW := a.width - sideW - 1
 	if a.width < narrowBelow {
@@ -363,7 +387,7 @@ func (a *App) inboxLines(height int) []string {
 	pulls := a.sectionPulls()
 	switch {
 	case in.err != nil:
-		rows = append(rows, s.danger.Render(errorText(in.err)))
+		rows = append(rows, s.failed(errorText(in.err)))
 	case !in.loaded:
 		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
@@ -379,13 +403,15 @@ func (a *App) inboxLines(height int) []string {
 	}
 	for i, p := range pulls {
 		rows = append(rows, a.pullLine(p, i == in.cursor, layout, mainW-4))
+		a.mark(target{pane: "pull requests", row: i}, rows[len(rows)-1:])
 	}
-	rows = append(header, scrollTo(rows, in.cursor, height-2-len(header))...)
+	rows = append(header, a.scrollList("pull requests", rows, in.cursor, height-2-len(header))...)
 	for len(rows) < height-2 {
 		rows = append(rows, "")
 	}
 	main := a.render(box{title: sectionNames[sec], tag: tag, tone: toneStructure, rows: rows, keys: inboxPanes[0].keys},
 		mainW, a.state("inbox", inboxPanes, "pull requests"))
+	a.mark(target{pane: "pull requests", row: -1}, main)
 	if a.width < narrowBelow {
 		switch focus, _ := a.focusOf("inbox", inboxPanes); focus.name {
 		case "inbox", "repositories":
@@ -584,7 +610,8 @@ func (a *App) repoRows(w int) []string {
 		errs[p.Host] = p.Error
 	}
 	var rows []string
-	for _, c := range a.repoChoices() {
+	for i, c := range a.repoChoices() {
+		from := len(rows)
 		on := c == a.inbox.repo
 		n := fmt.Sprint(open[c])
 		style := s.body
@@ -607,7 +634,7 @@ func (a *App) repoRows(w int) []string {
 				rows = append(rows, "", dot.Render("● ")+s.title.Render(sideRow(false, "", c.host, n, w)[2:]))
 			}
 			if e := errs[c.host]; e != "" {
-				rows = append(rows, s.danger.Render("  "+clip(e, w-2)))
+				rows = append(rows, s.failed(clip(e, w-2)))
 			}
 		case c.repo == "":
 			arrow := "▾ "
@@ -622,6 +649,7 @@ func (a *App) repoRows(w int) []string {
 			}
 			rows = append(rows, style.Render(sideRow(on, "    ", name, n, w)))
 		}
+		a.mark(target{pane: "repositories", row: i}, rows[from:])
 	}
 	return rows
 }
@@ -809,7 +837,11 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	}
 	tail += style.Foreground(tone).Render(check) + gap +
 		style.Foreground(s.p.Muted).Render(cell(ago(p.UpdatedAt), l.ageW, true))
-	line += style.Bold(true).Render(cell(p.Title, r.title, false)) + gap + tail
+	if p.IsDiscussion() {
+		line += style.Foreground(s.p.Accent).Bold(true).Render("¶ ") + style.Bold(true).Render(cell(p.Title, max(r.title-2, 1), false)) + gap + tail
+	} else {
+		line += style.Bold(true).Render(cell(p.Title, r.title, false)) + gap + tail
+	}
 	if pad := w - lipgloss.Width(line); pad > 0 {
 		line += style.Render(spaces(pad))
 	}
@@ -818,19 +850,16 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 
 func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 	p := a.inboxSearch
-	switch msg.String() {
-	case "esc":
-		a.inboxSearch = nil
-		return nil
-	case "enter":
-		a.inbox.filter = p.input.Value()
+	if msg.String() == "enter" {
+		a.inbox.filter = p.text.Value()
 		a.inbox.cursor = 0
 		a.inboxSearch = nil
 		return nil
 	}
-	var cmd tea.Cmd
-	p.input, cmd = p.input.Update(msg)
-	return cmd
+	if p.text.key(a, msg) == textClosed {
+		a.inboxSearch = nil
+	}
+	return nil
 }
 
 // joinColumns lays a sidebar and a main column side by side.
@@ -839,7 +868,7 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 func openURL(a *App, url string) tea.Cmd {
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
-			return noticeMsg("not a web page: " + url)
+			return failedMsg{what: "open the link", err: errors.New("not a web page: " + url)}
 		}
 		name := "xdg-open"
 		if runtime.GOOS == "darwin" {
@@ -847,7 +876,7 @@ func openURL(a *App, url string) tea.Cmd {
 		}
 		//nolint:gosec // G204: the program is xdg-open or open, with one argument checked above to be a web address; no shell runs.
 		if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
-			return noticeMsg("opening " + url + ": " + err.Error())
+			return failedMsg{what: "open " + url, err: err}
 		}
 		return nil
 	})

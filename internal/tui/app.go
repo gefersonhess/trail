@@ -7,7 +7,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -38,6 +37,9 @@ type Review struct {
 	// Fetch names a remote to fetch Base and Head from first.
 	Fetch string
 	Pull  *PullRef
+	// Discussion opens a discussion instead of a code review; the other
+	// fields are unused then.
+	Discussion *DiscussionRef
 }
 
 // PullRef is a pull request on a host.
@@ -66,6 +68,10 @@ type Options struct {
 	// Agent runs the AI agent on a prompt and returns its answer; nil means
 	// no agent (ADR 0020).
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
+	// Graphics draws a Markdown file's images; nil draws their alt text.
+	Graphics *Graphics
+	// Clipboard copies text; nil uses the system's clipboard tool.
+	Clipboard func(ctx context.Context, text string) error
 }
 
 type screen int
@@ -91,9 +97,15 @@ type App struct {
 	screen        screen
 	width, height int
 	// help is the keys overlay while it is open.
-	help   *help
-	notice string
-	keys   keyseq
+	help *help
+	// notice is the last thing said, until the next key, and errors are the
+	// ones the corner shows until the reviewer hides them. log keeps the
+	// errors and warnings, for the messages box.
+	notice   message
+	errors   []message
+	log      []message
+	messages *messages
+	keys     keyseq
 
 	review      *review
 	inbox       inbox
@@ -101,7 +113,8 @@ type App struct {
 	settings    settings
 	sizes       sizer
 	// focus is the focused box of each layout, by the layout's name.
-	focus map[string]int
+	focus   map[string]int
+	pointer pointer
 	// gHeld is true right after a g that started no command, so a t or T
 	// next switches screens.
 	gHeld    bool
@@ -144,15 +157,14 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			defer a.wg.Done()
 			msg, err := guard.Call(func() (tea.Msg, error) { return work(ctx), nil })
 			if err != nil {
-				a.logErr("app.crashed", err)
-				return failedMsg{err: err}
+				return failedMsg{what: "finish that: trail crashed", err: err}
 			}
 			return msg
 		}
 	}
 	if opts.Review != nil {
 		a.screen = screenReview
-		a.review = newReview(*opts.Review)
+		a.review = newReview(*opts.Review, opts.Config.GraphLimit())
 	}
 	return a
 }
@@ -174,13 +186,18 @@ func (a *App) request(ctx context.Context, method string, params, out any) error
 }
 
 type (
-	readyMsg   struct{}
-	failedMsg  struct{ err error }
+	readyMsg struct{}
+	// failedMsg shows an error; what is as in fail.
+	failedMsg struct {
+		what string
+		err  error
+	}
 	noteMsg    notification
 	stoppedMsg struct{}
-	// noticeMsg shows a banner atop the pane the reviewer reads, until the
-	// next key.
-	noticeMsg string
+	// noticeMsg says what was done, and warningMsg that a key had nothing to
+	// do.
+	noticeMsg  string
+	warningMsg string
 )
 
 func (a *App) Init() tea.Cmd {
@@ -193,7 +210,7 @@ func (a *App) start(ctx context.Context) tea.Msg {
 		Client:          protocol.Peer{Name: "trail", Version: a.opts.Version},
 	}, nil)
 	if err != nil {
-		return failedMsg{err: fmt.Errorf("starting the server session: %w", err)}
+		return failedMsg{what: "start the server session", err: err}
 	}
 	return readyMsg{}
 }
@@ -217,19 +234,24 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case tea.KeyMsg:
 		return a, a.key(msg)
+	case tea.MouseMsg:
+		return a, a.mouse(msg)
 	case readyMsg:
 		if a.review != nil {
 			return a, a.openReview()
 		}
 		return a, nil
 	case failedMsg:
-		a.notice = errorText(msg.err)
+		a.fail(msg.what, msg.err)
 		if a.review != nil && a.review.opened == nil {
 			a.review.err = msg.err
 		}
 		return a, nil
 	case noticeMsg:
-		a.notice = string(msg)
+		a.done(string(msg))
+		return a, nil
+	case warningMsg:
+		a.warn(string(msg))
 		return a, nil
 	case noteMsg:
 		cmd, sizing := a.sizeNote(notification(msg))
@@ -241,7 +263,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case pollsMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("read the last polls", msg.err)
 			return a, nil
 		}
 		a.settings.polls = map[string]store.Poll{}
@@ -267,13 +289,26 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if k == "ctrl+c" {
 		return tea.Quit
 	}
-	a.notice = ""
+	a.notice = message{}
+	a.pointer.held = ""
+	if a.messages != nil {
+		return a.messagesKey(msg)
+	}
+	if k == "esc" && len(a.errors) > 0 && a.textBox() == nil {
+		a.errors = nil
+		return nil
+	}
 	if a.help != nil {
 		a.helpKey(msg)
 		return nil
 	}
 	held := a.gHeld
 	a.gHeld = k == "g" && a.keys.pending() == ""
+	if held && k == "m" && !a.typing() {
+		a.keys.reset()
+		a.openMessages()
+		return nil
+	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
 		if k == "t" {
@@ -366,6 +401,25 @@ func (a *App) typing() bool {
 		a.screen == screenReview && r != nil && r.popup != nil
 }
 
+// textBox is the box being typed in on screen, or nil.
+func (a *App) textBox() *textBox {
+	switch {
+	case a.messages != nil:
+		return nil
+	case a.help != nil:
+		return a.help.filter
+	case a.screen == screenInbox && a.inboxSearch != nil:
+		return a.inboxSearch.text
+	case a.screen == screenSettings && a.settings.area != nil:
+		return a.settings.area
+	case a.screen == screenSettings:
+		return a.settings.input
+	case a.screen == screenReview && a.review != nil && a.review.popup != nil:
+		return a.review.popup.text
+	}
+	return nil
+}
+
 // layout names the boxes of what's on screen, for moving the focus.
 func (a *App) layout() (string, []pane) {
 	if a.screen == screenInbox && a.opts.Store != nil {
@@ -394,14 +448,4 @@ func decode(n notification, out any) error {
 		return fmt.Errorf("decoding %s: %w", n.method, err)
 	}
 	return nil
-}
-
-// errorText is what the reviewer reads for err: the server's own message for
-// an error answer, the whole chain otherwise.
-func errorText(err error) string {
-	var answer protocol.ErrorObject
-	if errors.As(err, &answer) {
-		return answer.Message
-	}
-	return err.Error()
 }

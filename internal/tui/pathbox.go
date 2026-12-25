@@ -20,7 +20,7 @@ func (r *review) cursorLines(a *App) []diffLine {
 		return nil
 	}
 	l := dl[pv.cursor]
-	if !pv.side || (l.kind != lineDel && l.kind != lineAdd) {
+	if !pv.side || l.md != nil || (l.kind != lineDel && l.kind != lineAdd) {
 		return []diffLine{l}
 	}
 	doc := r.diffs[pv.current().file]
@@ -173,7 +173,11 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 		return nil, false
 	}
 	from, to := pv.selection()
-	if pv.side {
+	pv.drawnW = w
+	if r.rendered(a) {
+		pv.mdWidth = w - mdGutter
+	}
+	if pv.side && !r.rendered(a) {
 		rows, drawn := r.sideBySide(a, dl, w, h, from, to, lineFocused, chips)
 		pv.shown = drawn
 		return rows, w >= 16
@@ -187,9 +191,11 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 			break
 		}
 		line := r.renderLine(a, st.file, dl[i], i == pv.cursor, i >= from && i <= to && pv.visual >= 0, false, w, chips[i])
-		inline := r.inlineBoxes(a, st.file, dl[i], w, lineFocused && i == pv.cursor)
+		inline := r.inlineBoxes(a, st.file, dl[i], w, i == pv.cursor, lineFocused)
 		entry := make([]string, 0, 1+len(inline))
 		entry = append(entry, line)
+		a.mark(target{pane: "diff", row: i}, entry)
+		a.mark(target{pane: "diff", row: i, inline: true}, inline)
 		entry = append(entry, inline...)
 		entries = append(entries, entry)
 		total += len(entry)
@@ -222,14 +228,19 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 }
 
 // inlineBoxes are the boxes under a line: the reviewer's comments, the
-// pull request's threads and the AI's findings.
-func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused bool) []string {
+// pull request's threads and the AI's findings. Folded comments and threads
+// still show under the cursor's line, so landing on a ● reads it.
+func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lineFocused bool) []string {
 	s := a.styles
 	bw := min(w-8, proseMax)
 	state := boxDimmed
-	if focused {
+	if cursor && lineFocused {
 		state = boxFocused
 	}
+	if l.more {
+		return nil
+	}
+	showComments := cursor || !r.foldComments
 	var out []string
 	prefix := s.bodyAnsi.render("        ")
 	pad := ""
@@ -242,24 +253,42 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, focused boo
 		}
 	}
 	_, line := sideOf(l)
-	for _, i := range r.lineComments(file, l) {
+	var comments []int
+	if showComments {
+		comments = r.lineComments(file, l)
+	}
+	for _, i := range comments {
 		c := r.state.Comments[i]
 		title := fmt.Sprintf("● your %s · line %d · not sent", c.Kind, line)
 		if c.ReplyTo != "" {
 			title = fmt.Sprintf("● your reply · line %d · not sent", line)
 		}
-		indent(a.render(box{title: title, tone: toneAttention, rows: wrapIn(s.body, c.Body, bw-4),
+		if r.adrift[c.ID] {
+			title += " · its line changed"
+		}
+		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
-	if l.kind != lineDel {
+	if showComments {
+		for _, n := range r.notesOn(file, l) {
+			if line == n.last() {
+				indent(a.render(box{title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
+					rows: s.markdown(n.Body, bw-4), keys: [][2]string{{"gn", "edit"}}}, bw, state))
+			}
+		}
+	}
+	if l.kind != lineDel && showComments {
 		for _, t := range r.threadsAt(file, l.new) {
 			status := "open"
 			if t.Resolved {
 				status = "resolved"
 			}
 			var rows []string
-			for _, c := range t.Comments {
-				rows = append(rows, wrapIn(s.body, c.Author+": "+c.Body, bw-4)...)
+			for i, c := range t.Comments {
+				if i > 0 {
+					rows = append(rows, "")
+				}
+				rows = append(rows, commentRows(s, c, bw-4, false)...)
 			}
 			indent(a.render(box{title: "thread · " + status, tone: toneNeutral, rows: rows,
 				keys: [][2]string{{"r", "reply"}, {"x", "resolve"}}}, bw, state))
@@ -297,6 +326,9 @@ func (r *review) diffTag(a *App, placed bool) string {
 		if doc.engine == protocol.EngineLine {
 			tag = file + " · line diff"
 		}
+		if r.rendered(a) {
+			tag = file + " · rendered"
+		}
 	}
 	if len(pv.steps) > 0 {
 		tag += fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
@@ -313,6 +345,9 @@ func (r *review) diffTag(a *App, placed bool) string {
 		} else if slices.Contains(pv.path.Untested, cur.node.ID) {
 			tag += " · untested"
 		}
+	}
+	if r.foldComments {
+		tag += " · comments folded"
 	}
 	if next := r.nextStepTag(a, placed); next != "" {
 		tag += " · " + next

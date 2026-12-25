@@ -146,7 +146,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 		case r.aiRun != aiIdle:
 			msg = r.aiStatus(a)
 		case r.aiErr != "":
-			msg = "error: " + r.aiErr
+			return a.messageBox(b, w, height, state, a.styles.failed(r.aiErr))
 		case r.aiBlocked(a) != "":
 			msg = r.aiBlocked(a)
 		}
@@ -174,6 +174,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 				}
 			}
 			body = append(body, r.findingRow(a, fs[i], i == r.aiPane.at, inner))
+			a.mark(target{pane: "ai", row: i}, body[len(body)-1:])
 		}
 		sec.add(icon, title, fmt.Sprint(to-from), body)
 	}
@@ -204,11 +205,13 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	if len(fs) == 0 {
 		listRoom = room
 	}
-	b.rows = slicePreview(scrollTo(sec.rows, cursorRow, listRoom), 0, listRoom)
+	b.rows = slicePreview(a.scrollList("ai", sec.rows, cursorRow, listRoom), 0, listRoom)
 	if len(fs) > 0 {
 		f := fs[r.aiPane.at]
 		b.rows = append(b.rows, a.rule(findingWhere(f), inner))
-		b.rows = append(b.rows, slicePreview(r.findingPreview(a, f, inner, room-listRoom-1, r.aiPane.top), 0, room-listRoom-1)...)
+		code := slicePreview(r.findingPreview(a, f, inner, room-listRoom-1, &r.aiPane.top), 0, room-listRoom-1)
+		a.mark(target{pane: onFinding, row: -1}, code)
+		b.rows = append(b.rows, code...)
 	}
 	return a.render(b, w, state)
 }

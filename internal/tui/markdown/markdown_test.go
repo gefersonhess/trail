@@ -103,6 +103,12 @@ func TestRender_Layout(t *testing.T) {
 			want: "äää\näää\nä\n日\n本\n語",
 		},
 		{
+			name: "a suggestion says it is one",
+			src:  "why not\n\n```suggestion\n\tx := 1\n```",
+			w:    14,
+			want: "why not\n\nsuggestion\n      x := 1  ",
+		},
+		{
 			name: "empty input has no rows",
 			src:  "  \n\n",
 			w:    10,
@@ -207,4 +213,85 @@ func TestRender_Golden(t *testing.T) {
 			golden.RequireEqual(t, []byte(strings.Join(rows, "\n")))
 		})
 	}
+}
+
+func TestBlocks(t *testing.T) {
+	t.Parallel()
+	src := "# Title\n\nSome *text*\nhere.\n\n- one\n- two\n\n```go\nfunc a() {}\nb()\n```\n\n---\n\n![logo](img/a.png)\n"
+	picture := func(dest, alt string, _ int) ([]string, bool) { return []string{"<" + alt + " " + dest + ">"}, true }
+	blocks := markdown.Blocks(src, 40, testStyles(), markdown.Options{Image: picture})
+
+	type block struct {
+		From, To int
+		Lines    []int
+		Text     string
+		Gap      bool
+	}
+	got := make([]block, len(blocks))
+	for i, b := range blocks {
+		got[i] = block{From: b.From, To: b.To, Lines: b.Lines, Text: plain(b.Rows), Gap: b.Gap}
+	}
+	assert.Equal(t, []block{
+		{From: 1, To: 1, Lines: []int{1, 1}, Text: "Title\n" + strings.Repeat("─", 40)},
+		{From: 3, To: 4, Lines: []int{3, 3}, Text: "Some text\nhere.", Gap: true},
+		{From: 6, To: 6, Lines: []int{6}, Text: "• one", Gap: true},
+		{From: 7, To: 7, Lines: []int{7}, Text: "• two"},
+		{From: 9, To: 12, Lines: []int{10, 11}, Text: "  func a() {}" + strings.Repeat(" ", 27) + "\n  b()" + strings.Repeat(" ", 35), Gap: true},
+		{From: 14, To: 14, Lines: []int{14}, Text: strings.Repeat("─", 40), Gap: true},
+		{From: 16, To: 16, Lines: []int{16}, Text: "<logo img/a.png>", Gap: true},
+	}, got)
+}
+
+func TestBlocks_LooseListItemsKeepTheirGap(t *testing.T) {
+	t.Parallel()
+	blocks := markdown.Blocks("- one\n\n- two\n", 40, testStyles(), markdown.Options{})
+	require.Len(t, blocks, 2)
+	assert.True(t, blocks[1].Gap)
+}
+
+func TestRender_Mermaid(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "a flowchart is drawn as boxes",
+			src:  "```mermaid\ngraph LR\nOrder --> Ship\n```\n",
+			want: []string{"│ Order ├", "►│ Ship │"},
+		},
+		{
+			name: "a sequence diagram is drawn",
+			src:  "```mermaid\nsequenceDiagram\nAlice->>Bob: hi\n```\n",
+			want: []string{"Alice", "Bob", "hi"},
+		},
+		{
+			name: "a diagram it can't draw shows its code and why",
+			src:  "```mermaid\npie title Pets\n\"Dogs\" : 3\n```\n",
+			want: []string{"pie title Pets", "mermaid not drawn:"},
+		},
+		{
+			name: "an unknown direction shows its code instead of crashing",
+			src:  "```mermaid\ngraph XY\nA --> B\n```\n",
+			want: []string{"graph XY", "mermaid not drawn:"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			out := plain(markdown.Render(tt.src, 60, testStyles()))
+			for _, w := range tt.want {
+				assert.Contains(t, out, w)
+			}
+			for _, row := range strings.Split(out, "\n") {
+				assert.LessOrEqual(t, ansi.StringWidth(row), 60, row)
+			}
+		})
+	}
+}
+
+func TestRender_ImagesWithoutOptionsAreAltText(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "[logo]", plain(markdown.Render("![logo](a.png)", 40, testStyles())))
 }

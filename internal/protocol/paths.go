@@ -51,6 +51,9 @@ type Paths struct {
 	Final  bool     `json:"final"`
 	Nodes  []Node   `json:"nodes"`
 	Paths  []Path   `json:"paths"`
+	// NotInBuild are the changed nodes in no path because the build the
+	// language server reads leaves them out.
+	NotInBuild []string `json:"notInBuild"`
 }
 
 type Path struct {

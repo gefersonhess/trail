@@ -67,15 +67,27 @@ type Thread struct {
 	Line     int
 	Resolved bool
 	Outdated bool
+	// Answer marks a discussion thread whose first comment is the accepted
+	// answer of a Q&A discussion.
+	Answer   bool
 	Comments []Comment
 }
 
 type Comment struct {
 	// ID is the comment's REST id, which a reply names.
-	ID        int64
+	ID int64
+	// URL is the comment's own page on GitHub, which a link to it copies.
+	URL string
+	// NodeID is the comment's GraphQL id, which a discussion reply names.
+	NodeID    string
 	Author    string
 	Body      string
 	CreatedAt time.Time
+	// Edited, Minimized and Deleted are what GitHub says of a discussion
+	// comment; a deleted one stays so its replies keep their parent.
+	Edited    bool
+	Minimized bool
+	Deleted   bool
 }
 
 type Commit struct {
@@ -98,7 +110,7 @@ const pullFields = `
 	reviews(last: %[3]d) { nodes { author { login } state submittedAt commit { oid } } }
 	reviewThreads(first: %[1]d) { nodes {
 		id isResolved isOutdated path line
-		comments(first: %[2]d) { nodes { databaseId author { login } body createdAt } }
+		comments(first: %[2]d) { nodes { databaseId url author { login } body createdAt } }
 	} }
 	commits(last: %[4]d) { nodes { commit { oid messageHeadline } } }
 	headCommit: commits(last: 1) { nodes { commit { statusCheckRollup {
@@ -179,6 +191,7 @@ type wirePull struct {
 			Comments   struct {
 				Nodes []struct {
 					DatabaseID int64     `json:"databaseId"`
+					URL        string    `json:"url"`
 					Author     *login    `json:"author"`
 					Body       string    `json:"body"`
 					CreatedAt  time.Time `json:"createdAt"`
@@ -293,7 +306,7 @@ func (c *Client) Pull(ctx context.Context, repo string, number int) (PullRequest
 
 func (w wirePull) pull() PullRequest {
 	p := PullRequest{
-		Number: w.Number, Title: w.Title, Body: w.Body, URL: w.URL, Author: w.Author.name(),
+		Number: w.Number, Title: w.Title, Body: lf(w.Body), URL: w.URL, Author: w.Author.name(),
 		BaseRef: w.BaseRef, HeadRef: w.HeadRef, BaseSHA: w.BaseOid, HeadSHA: w.HeadOid,
 		Draft: w.IsDraft, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
@@ -322,7 +335,7 @@ func (w wirePull) pull() PullRequest {
 			thread.Line = *t.Line
 		}
 		for _, c := range t.Comments.Nodes {
-			thread.Comments = append(thread.Comments, Comment{ID: c.DatabaseID, Author: c.Author.name(), Body: c.Body, CreatedAt: c.CreatedAt})
+			thread.Comments = append(thread.Comments, Comment{ID: c.DatabaseID, URL: c.URL, Author: c.Author.name(), Body: lf(c.Body), CreatedAt: c.CreatedAt})
 		}
 		p.Threads = append(p.Threads, thread)
 	}
@@ -387,4 +400,10 @@ func (r *wireRollup) failing() []Check {
 		}
 	}
 	return out
+}
+
+// lf ends text's lines with "\n" alone: GitHub keeps the "\r\n" its web form
+// sends, and a "\r" drawn in a terminal moves the cursor back to column 0.
+func lf(text string) string {
+	return strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(text)
 }

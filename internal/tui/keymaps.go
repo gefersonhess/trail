@@ -36,11 +36,38 @@ var settingsMap = join(keymap{
 	{keys: []string{"N"}, label: "N", long: "on a repository: what notifies you"},
 }, moveKeys)
 
+// messagesMap is the messages box's keys (ADR 0029).
+var messagesMap = keymap{
+	{keys: []string{"j", "k", "down", "up"}, label: "j k", short: "pick", long: "move"},
+	{keys: []string{"gg", "G"}, label: "gg G", long: "the newest and the oldest"},
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll a long message"},
+	{keys: []string{"y"}, label: "y", short: "copy", long: "copy the message"},
+	{keys: []string{"esc", "q", "-", "gm"}, label: "esc", short: "close", long: "close the box"},
+}
+
 // widthKeys hide the rail and size the sidebar, in every pane of the review.
 var widthKeys = keymap{
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail"},
 	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or fit the sidebar"},
 }
+
+// discussionMap is a discussion's keys (ADR 0026): the rail picks a thread,
+// and inside one the threads pane's conversation keys work.
+var discussionMap = join(keymap{
+	{keys: []string{"]n"}, label: "]n", long: "the next thread with comments you haven't read"},
+	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread, or on the overview the body; on send, post the drafts"},
+	{keys: []string{"h", "left"}, label: "h", long: "from the thread back to the rail"},
+	{keys: []string{"r", "c"}, label: "r c", long: "reply to the thread, or to the comment under the cursor; a new comment"},
+	{keys: []string{"V", "y"}, label: "V y", long: "in the body or a thread: select lines; copy them; c and r quote them"},
+	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the link of the discussion, or of the comment under the cursor; as Markdown"},
+	{keys: []string{"S"}, label: "S", long: "post the drafts, in order"},
+	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the body; in a thread, move ten lines"},
+	{keys: []string{"o", "R"}, label: "o R", long: "open the discussion on GitHub; read it again"},
+	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail; its threads move under the body"},
+	{keys: []string{"|"}, label: "|", long: "hide or show the thread beside the body; l brings it back"},
+	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or reset the body beside the thread"},
+	{keys: []string{"tab", "shift+tab"}, label: "tab", long: "the next box: rail, body, thread"},
+}, moveKeys)
 
 // paneMap opens the review group's panes and leaves them for the rail.
 var paneMap = join(keymap{
@@ -75,14 +102,17 @@ var diffMap = join(keymap{
 	{keys: []string{"]s", "[s"}, label: "]s [s", long: "next and previous step"},
 	{keys: []string{"]c", "[c"}, label: "]c [c", long: "next and previous change, across steps"},
 	{keys: []string{"]h", "[h"}, label: "]h [h", long: "next and previous hunk"},
-	{keys: []string{"]t", "[t"}, label: "]t [t", long: "next and previous thread or comment"},
+	{keys: []string{"]t", "[t"}, label: "]t [t", long: "next and previous thread, comment or note"},
 	{keys: []string{"]]", "[["}, label: "]] [[", long: "enter the function the line's call goes into (2]] the second); back"},
 	{keys: []string{"K", "gd"}, label: "K gd", long: "the step's whole function; peek a definition"},
 	{keys: []string{"e"}, label: "e", long: "open the file in $EDITOR at this line"},
 	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
+	{keys: []string{"p"}, label: "p", long: "a Markdown file rendered or as source"},
 	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},
 	{keys: []string{"cc", "cb", "cq", "cn"}, label: "cc cb cq cn", long: "comment: your default kind, blocking, question, nit"},
+	{keys: []string{"gn"}, label: "gn", long: "write a note only you see, or edit the line's; saving it empty deletes it"},
 	{keys: []string{"ce", "cd"}, label: "ce cd", long: "edit or delete your comment"},
+	{keys: []string{"za"}, label: "za", long: "fold comments, threads and notes to the gutter, or unfold them"},
 	{keys: []string{"enter", "r", "x"}, label: "⏎ r x", long: "open the line's thread, reply, resolve"},
 	{keys: []string{"mh", "mr"}, label: "mh mr", long: "mark the hunk seen, mark the path reviewed"},
 	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},
@@ -107,6 +137,10 @@ var threadsMap = join(keymap{
 	{keys: []string{"f"}, label: "f", long: "open, outdated, resolved or all threads"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, outdated, resolved"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
+	{keys: []string{"l", "right"}, label: "l", long: "move into the conversation: j k move a line, esc comes back"},
+	{keys: []string{"V"}, label: "V", long: "in the conversation: select lines; y copies them, r quotes them"},
+	{keys: []string{"y"}, label: "y", long: "in the conversation: copy the selected lines, or the comment"},
+	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the comment's link; as a Markdown link"},
 }, moveKeys, paneMap)
 
 var aiMap = join(keymap{

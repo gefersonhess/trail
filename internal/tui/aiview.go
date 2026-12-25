@@ -23,7 +23,7 @@ type aiView struct {
 	pendingContext  string
 }
 
-func (r *review) findingPreview(a *App, f store.Finding, w, room, scroll int) []string {
+func (r *review) findingPreview(a *App, f store.Finding, w, room int, scroll *int) []string {
 	s := a.styles
 	kind := r.shownKind(f)
 	mark, sevStyle := findingStyle(s, kind)
@@ -38,7 +38,10 @@ func (r *review) findingPreview(a *App, f store.Finding, w, room, scroll int) []
 	rows = append(rows, s.border.Render(strings.Repeat("─", max(w, 4))))
 
 	codeRoom := max(room-len(rows), 4)
-	rows = append(rows, r.findingDiffLines(a, f, w, codeRoom, scroll)...)
+	if doc := r.diffs[f.Path]; doc != nil {
+		*scroll = min(*scroll, max(len(doc.lines)-codeRoom-max(findingLineIndex(doc.lines, f.Line)-codeRoom/2, 0), 0))
+	}
+	rows = append(rows, r.findingDiffLines(a, f, w, codeRoom, *scroll)...)
 	return rows
 }
 

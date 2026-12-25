@@ -20,6 +20,12 @@ func PullKey(host, repo string, number int) Key {
 	return Key("pull:" + host + "/" + repo + "#" + strconv.Itoa(number))
 }
 
+// DiscussionKey names a discussion's review state. Discussions share their
+// numbers with pull requests, so the key says which it is.
+func DiscussionKey(host, repo string, number int) Key {
+	return Key("discussion:" + host + "/" + repo + "#" + strconv.Itoa(number))
+}
+
 func LocalKey(repoPath, base, head string) Key {
 	return Key("local:" + repoPath + ":" + base + ".." + head)
 }
@@ -69,6 +75,8 @@ type ReviewState struct {
 	Body string `json:"body,omitempty"`
 	// Note is the reviewer's own note on why they are reviewing this.
 	Note string `json:"note,omitempty"`
+	// Notes are the reviewer's own notes on lines (ADR 0027).
+	Notes []Note `json:"notes,omitempty"`
 	// ReviewedHead is the head commit the reviewer last sent a review at.
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// LastHead is the head commit the reviewer last had open.
@@ -77,6 +85,9 @@ type ReviewState struct {
 	Findings map[string]FindingState `json:"findings,omitempty"`
 	// AI is the agent's last answer about the review (ADR 0020).
 	AI *AIAnswer `json:"ai,omitempty"`
+	// Read is, for each thread of a discussion, the last comment the
+	// reviewer has read (ADR 0026).
+	Read map[string]string `json:"read,omitempty"`
 }
 
 // AIAnswer is what the agent said about a review at one head.
@@ -124,6 +135,9 @@ type Comment struct {
 	Anchor  string      `json:"anchor,omitempty"`
 	Kind    CommentKind `json:"kind"`
 	Body    string      `json:"body"`
+	// Replaces are the lines a code suggestion in Body was written for, as
+	// they were.
+	Replaces []string `json:"replaces,omitempty"`
 	// ReplyTo is the review thread a reply answers.
 	ReplyTo string `json:"replyTo,omitempty"`
 	// Finding is the AI finding the comment was kept from.
@@ -132,6 +146,20 @@ type Comment struct {
 	Unselected bool      `json:"unselected,omitempty"`
 	Sent       bool      `json:"sent,omitempty"`
 	Created    time.Time `json:"created"`
+}
+
+// Note is one the reviewer wrote on a line for themselves. It is not a kind
+// of Comment, so nothing that sends comments can send it (ADR 0027). Anchor
+// is the text of its last line.
+type Note struct {
+	ID      string    `json:"id"`
+	Path    string    `json:"path"`
+	Side    Side      `json:"side"`
+	Line    int       `json:"line"`
+	EndLine int       `json:"endLine,omitempty"`
+	Anchor  string    `json:"anchor,omitempty"`
+	Body    string    `json:"body"`
+	Created time.Time `json:"created"`
 }
 
 // ReviewState returns the state saved under key, or an empty one.

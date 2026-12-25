@@ -112,6 +112,13 @@ func openLongFileAt(b testing.TB, path string, keys ...tea.KeyMsg) tea.Model {
 
 func openLongFileWith(b testing.TB, opts tui.Options, keys ...tea.KeyMsg) tea.Model {
 	b.Helper()
+	return openLongFileUntil(b, opts, "", keys...)
+}
+
+// openLongFileUntil is openLongFileWith that waits for until on screen after
+// the keys, for what the server answers after they're sent.
+func openLongFileUntil(b testing.TB, opts tui.Options, until string, keys ...tea.KeyMsg) tea.Model {
+	b.Helper()
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
 	var wg sync.WaitGroup
@@ -133,6 +140,9 @@ func openLongFileWith(b testing.TB, opts tui.Options, keys ...tea.KeyMsg) tea.Mo
 	waitForText(b, tm, "F  big.go · difftastic")
 	for _, k := range keys {
 		tm.Send(k)
+	}
+	if until != "" {
+		waitForText(b, tm, until)
 	}
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 	return tm.FinalModel(b, teatest.WithFinalTimeout(waitFor))
@@ -492,7 +502,7 @@ func TestPathView_KeysOverlayFilter(t *testing.T) {
 	assert.NotContains(t, view, "next and previous step")
 }
 
-// esc closes every popup, and each one is a box with its keys in its bottom
+// esc closes every popup, from normal mode when it has a text box, and each one is a box with its keys in its bottom
 // edge.
 func TestPathView_Popups(t *testing.T) {
 	t.Parallel()
@@ -502,20 +512,25 @@ func TestPathView_Popups(t *testing.T) {
 		open  []tea.KeyMsg
 		title string
 		keys  string
-		// async popups open after the server answers, too late for an esc
-		// sent at once; TestReview_CommentAndSend closes one with esc.
+		// async popups open after the server answers, so the test waits for
+		// them, and they come too late for an esc sent at once;
+		// TestReview_CommentAndSend closes one with esc.
 		async bool
 	}{
 		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ F · big.go ━", keys: "j k scroll · esc close", async: true},
-		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc close"},
-		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc close"},
-		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc cancel"},
+		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc normal"},
+		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc normal"},
+		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc normal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			open := ansi.Strip(openLongFile(t, config.Review{}, tt.open...).View())
-			closed := ansi.Strip(openLongFile(t, config.Review{}, append(tt.open, esc)...).View())
+			until := ""
+			if tt.async {
+				until = tt.keys
+			}
+			open := ansi.Strip(openLongFileUntil(t, tui.Options{}, until, tt.open...).View())
+			closed := ansi.Strip(openLongFile(t, config.Review{}, append(tt.open, esc, esc)...).View())
 
 			assert.Contains(t, open, tt.title)
 			assert.Contains(t, open, tt.keys+" ━")

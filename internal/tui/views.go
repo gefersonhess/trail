@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
@@ -34,6 +35,9 @@ type commitList struct {
 // key routes a key to the popup or the current view. It reports false for
 // keys the review leaves to the app.
 func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
+	if r.target.Discussion != nil {
+		return r.discussionKey(a, msg)
+	}
 	var handled bool
 	cmd := r.holdRail(func() tea.Cmd {
 		var cmd tea.Cmd
@@ -84,6 +88,10 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 		return r.pathKey(a, cmd, n), true
 	case list != "":
+		if list == "threads" && (cmd == "h" || cmd == "left") && r.threads.talk.on {
+			r.threads.talk = talkCursor{}
+			return nil, true
+		}
 		if cmd, ok := r.paneKey(a, cmd); ok {
 			return cmd, true
 		}
@@ -144,7 +152,11 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 }
 
 func firstLine(s string) string {
-	first, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	first, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	if hasSuggestion(first) {
+		code, _, _ := strings.Cut(rest, "\n")
+		return "suggestion: " + strings.TrimSpace(code)
+	}
 	return first
 }
 
@@ -227,7 +239,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		r.send.asking = nil
 		if cmd == "y" {
 			r.removeComments(ids)
-			a.notice = "removed " + count(len(ids), "comment") + " · u brings them back"
+			a.done("removed " + count(len(ids), "comment") + " · u brings them back")
 			return a.save()
 		}
 		return nil
@@ -250,6 +262,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		return a.save()
 	case "b":
 		r.openCompose("the review's overall comment", store.Comment{}, -1, r.state.Body)
+		r.popup.text.Edit()
 		r.popup.into = &r.state.Body
 	case "s", " ":
 		if r.send.at < len(unsent) {
@@ -282,20 +295,20 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			}
 		}
 		if len(ids) == 0 {
-			a.notice = "no comment is left out: space leaves one out"
+			a.warn("no comment is left out: space leaves one out")
 			return nil
 		}
 		r.send.asking = ids
 	case "u":
 		if len(r.send.removed) == 0 {
-			a.notice = "nothing to bring back"
+			a.warn("nothing to bring back")
 			return nil
 		}
 		for _, rc := range r.send.removed {
 			at := min(rc.at, len(r.state.Comments))
 			r.state.Comments = slices.Insert(r.state.Comments, at, rc.comment)
 		}
-		a.notice = "brought back " + count(len(r.send.removed), "comment")
+		a.done("brought back " + count(len(r.send.removed), "comment"))
 		r.send.removed = nil
 		return a.save()
 	case "enter":
@@ -306,7 +319,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			return cmd
 		}
 	case "y":
-		return copyText(a, r.markdown())
+		return copyText(a, r.markdown(), "the review as markdown")
 	case "S":
 		return r.submit(a)
 	}
@@ -323,15 +336,20 @@ func (r *review) selected() []store.Comment {
 	return out
 }
 
-// submit sends the review: inline comments and the body as one review, then
-// each reply to its thread.
+// submit sends each reply to its thread, then the inline comments and the
+// body as one review. The review goes last: once it is out, nothing is left
+// that could fail and have it sent again.
 func (r *review) submit(a *App) tea.Cmd {
 	gh := r.forge(a)
 	if gh == nil || r.opened == nil {
-		a.notice = "sending needs a pull request; y copies the review as markdown"
+		a.warn("sending needs a pull request; y copies the review as markdown")
 		return nil
 	}
 	if r.sending {
+		return nil
+	}
+	if r.placing(r.selected()) {
+		a.warn("still finding your comments' lines: try again in a moment")
 		return nil
 	}
 	r.sending = true
@@ -342,29 +360,38 @@ func (r *review) submit(a *App) tea.Cmd {
 	}[r.verdict()]
 	review := forge.NewReview{Commit: head, Body: r.state.Body, Event: event}
 	var replies []store.Comment
+	var inReview []string
 	for _, c := range r.selected() {
 		if c.ReplyTo != "" {
 			replies = append(replies, c)
 			continue
 		}
+		inReview = append(inReview, c.ID)
+		if r.adrift[c.ID] {
+			// GitHub would put it on whatever is on that line now.
+			review.Body = strings.TrimSpace(review.Body + "\n\n" + after(fmt.Sprintf("`%s:%d`", c.Path, max(c.Line, c.EndLine)), commentBody(c)))
+			continue
+		}
 		review.Comments = append(review.Comments, newComment(c))
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
-		url, err := gh.SubmitReview(ctx, ref.Repo, ref.Number, review)
-		if err != nil {
-			return sentMsg{err: err}
-		}
+		var sent []string
 		for _, c := range replies {
 			_, id, _ := strings.Cut(c.ReplyTo, ":")
 			n, err := strconv.ParseInt(id, 10, 64)
 			if err != nil {
-				return sentMsg{err: fmt.Errorf("reading the thread's comment id: %w", err)}
+				return sentMsg{sent: sent, err: fmt.Errorf("reading the thread's comment id: %w", err)}
 			}
 			if err := gh.Reply(ctx, ref.Repo, ref.Number, n, c.Body); err != nil {
-				return sentMsg{err: err}
+				return sentMsg{sent: sent, err: err}
 			}
+			sent = append(sent, c.ID)
 		}
-		return sentMsg{url: url}
+		url, err := gh.SubmitReview(ctx, ref.Repo, ref.Number, review)
+		if err != nil {
+			return sentMsg{sent: sent, err: err}
+		}
+		return sentMsg{url: url, sent: append(sent, inReview...)}
 	})
 }
 
@@ -380,33 +407,45 @@ func (r *review) markdown() string {
 		if c.EndLine > c.Line {
 			line += "-" + strconv.Itoa(c.EndLine)
 		}
-		fmt.Fprintf(&b, "- `%s:%s` %s\n", c.Path, line, commentBody(c))
+		b.WriteString(after(fmt.Sprintf("- `%s:%s`", c.Path, line), commentBody(c)) + "\n")
 	}
 	return b.String()
 }
 
 // copyText puts text on the clipboard with the platform's tool.
-func copyText(a *App, text string) tea.Cmd {
+// copyText copies text to the clipboard; the notice says it copied what.
+func copyText(a *App, text, what string) tea.Cmd {
+	clip := a.opts.Clipboard
+	if clip == nil {
+		clip = systemClipboard
+	}
 	return a.do(func(ctx context.Context) tea.Msg {
-		var tools [][]string
-		if runtime.GOOS == "darwin" {
-			tools = [][]string{{"pbcopy"}}
-		} else {
-			tools = [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
+		if err := clip(ctx, text); err != nil {
+			return failedMsg{what: "copy " + what, err: err}
 		}
-		for _, t := range tools {
-			if _, err := exec.LookPath(t[0]); err != nil {
-				continue
-			}
-			cmd := exec.CommandContext(ctx, t[0], t[1:]...) //nolint:gosec // G204: a fixed list of clipboard tools.
-			cmd.Stdin = strings.NewReader(text)
-			if err := cmd.Run(); err != nil {
-				return noticeMsg("copying: " + err.Error())
-			}
-			return noticeMsg("review copied as markdown")
-		}
-		return noticeMsg("no clipboard tool found (pbcopy, wl-copy, xclip or xsel)")
+		return noticeMsg("copied " + what)
 	})
+}
+
+var errNoClipboard = errors.New("no clipboard tool found (pbcopy, wl-copy, xclip or xsel)")
+
+func systemClipboard(ctx context.Context, text string) error {
+	tools := [][]string{{"wl-copy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
+	if runtime.GOOS == "darwin" {
+		tools = [][]string{{"pbcopy"}}
+	}
+	for _, t := range tools {
+		if _, err := exec.LookPath(t[0]); err != nil {
+			continue
+		}
+		cmd := exec.CommandContext(ctx, t[0], t[1:]...) //nolint:gosec // G204: a fixed list of clipboard tools.
+		cmd.Stdin = strings.NewReader(text)
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("copying: %w", err)
+		}
+		return nil
+	}
+	return errNoClipboard
 }
 
 // renderSendPane is the send pane: the verdict and the overall comment as
@@ -451,7 +490,11 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		if c.ReplyTo != "" {
 			what = "reply"
 		}
-		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), firstLine(c.Body)})
+		text := firstLine(c.Body)
+		if r.adrift[c.ID] {
+			text = "its line changed · " + text
+		}
+		cells = append(cells, []string{box, what, fmt.Sprintf("%s:%d", c.Path, c.Line), text})
 	}
 	widths := columns(cells, inner-2, 3, 2)
 	cursorRow := 0
@@ -480,6 +523,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
 		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
+		a.mark(target{pane: "send", row: i}, rows[len(rows)-1:])
 	}
 	switch {
 	case r.sending:
@@ -497,10 +541,10 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		}
 		ask := a.callout("remove "+what+"? y removes, any other key keeps", nil, inner)
 		room = max(room-len(ask), 1)
-		b.rows = append(ask, slicePreview(scrollTo(rows, cursorRow, room), 0, room)...)
+		b.rows = append(ask, slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)...)
 		return a.render(b, w, state)
 	}
-	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
+	b.rows = slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
 }
 
@@ -560,7 +604,7 @@ func (a *App) reopen(base, head, label string) tea.Cmd {
 	old := a.review
 	target := old.target
 	target.Base, target.Head, target.Fetch = base, head, ""
-	next := newReview(target)
+	next := newReview(target, a.opts.Config.GraphLimit())
 	next.stateKey = old.stateKey
 	next.pull, next.viewer = old.pull, old.viewer
 	next.reopened = label
@@ -625,8 +669,9 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 		}
 		text := mark + cell(c[0], widths[0], false) + "  " + cell(c[1], widths[1], false) + "  " + clip(c[2], widths[2])
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
+		a.mark(target{pane: "commits", row: i}, rows[len(rows)-1:])
 	}
-	b.rows = slicePreview(scrollTo(rows, cursorRow, room), 0, room)
+	b.rows = slicePreview(a.scrollList("commits", rows, cursorRow, room), 0, room)
 	return a.render(b, w, state)
 }
 

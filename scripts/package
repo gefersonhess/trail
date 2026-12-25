@@ -1,0 +1,27 @@
+#!/bin/sh
+# Builds trail and trail-server for this machine and packs them for a release:
+# dist/trail_<version>_<os>_<arch>.tar.gz. tree-sitter's grammars are C, so
+# each platform builds natively; there is no cross-compiling.
+set -eu
+
+version=${1:?usage: scripts/package <version, such as v0.3.0>}
+os=$(go env GOOS)
+arch=$(go env GOARCH)
+name="trail_${version#v}_${os}_${arch}"
+work="dist/$name"
+
+# The oldest macOS that Go supports. Without it the C code needs the macOS of
+# the machine that builds it.
+export MACOSX_DEPLOYMENT_TARGET=13.0
+
+rm -rf "$work"
+mkdir -p "$work"
+for cmd in trail trail-server; do
+	CGO_ENABLED=1 go build -trimpath \
+		-ldflags "-s -w -X main.version=$version" \
+		-o "$work/$cmd" "./cmd/$cmd"
+done
+cp LICENSE README.md "$work/"
+tar -C dist -czf "dist/$name.tar.gz" "$name"
+rm -rf "$work"
+echo "dist/$name.tar.gz"

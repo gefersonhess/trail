@@ -167,13 +167,16 @@ type Span struct {
 }
 
 type Node struct {
-	ID      string     `json:"id"`
-	Short   string     `json:"short"`
-	Package string     `json:"package"`
-	Kind    NodeKind   `json:"kind"`
-	Status  NodeStatus `json:"status"`
-	Path    string     `json:"path"`
-	Lines   [2]int     `json:"lines"`
+	ID      string `json:"id"`
+	Short   string `json:"short"`
+	Package string `json:"package"`
+	// Condition is what a build needs to have the node, when not every
+	// build has it.
+	Condition string     `json:"condition,omitempty"`
+	Kind      NodeKind   `json:"kind"`
+	Status    NodeStatus `json:"status"`
+	Path      string     `json:"path"`
+	Lines     [2]int     `json:"lines"`
 	// BaseLines are where a changed or deleted node was in the merge base.
 	BaseLines *[2]int  `json:"baseLines,omitempty"`
 	Hunks     []string `json:"hunks"`

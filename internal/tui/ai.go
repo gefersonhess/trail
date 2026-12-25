@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -69,7 +67,7 @@ func (r *review) aiBlocked(a *App) string {
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("run the AI", why)
 		return nil
 	}
 	if r.aiRun != aiIdle {
@@ -106,11 +104,11 @@ type askContext struct {
 
 func (r *review) ask(a *App, ctx askContext, question string) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("ask the AI", why)
 		return nil
 	}
 	if r.aiRun != aiIdle {
-		a.notice = "wait for the current AI run to finish"
+		a.warn("wait for the current AI run to finish")
 		return nil
 	}
 	r.aiRun = aiAsking
@@ -147,9 +145,8 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case aiMsg:
 		if msg.err != nil {
-			a.logErr("ai.review", msg.err)
 			r.aiErr = errorText(msg.err)
-			a.notice = r.aiErr
+			a.fail("finish the AI review", msg.err)
 			return nil
 		}
 		r.aiErr = ""
@@ -161,9 +158,8 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 		return tea.Batch(a.save(), r.syncPreview(a))
 	case askedMsg:
 		if msg.err != nil {
-			a.logErr("ai.ask", msg.err)
 			r.aiErr = errorText(msg.err)
-			a.notice = r.aiErr
+			a.fail("get the AI's answer", msg.err)
 			return nil
 		}
 		r.aiErr = ""
@@ -374,6 +370,7 @@ func (r *review) keep(a *App, f store.Finding) tea.Cmd {
 		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
 	}
 	r.openCompose(commentTitle(c), c, -1, f.Text)
+	r.popup.text.Edit()
 	return a.save()
 }
 
@@ -405,7 +402,7 @@ func (r *review) markFinding(f store.Finding, st store.FindingState) {
 // undoFinding reverses the last keep or dismiss action on an AI finding.
 func (r *review) undoFinding(a *App) tea.Cmd {
 	if len(r.ai.undo) == 0 {
-		a.notice = "nothing to undo"
+		a.warn("nothing to undo")
 		return nil
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
@@ -425,7 +422,7 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 			break
 		}
 	}
-	a.notice = "undid triage on " + last.where
+	a.done("undid triage on " + last.where)
 	return tea.Batch(a.save(), r.syncPreview(a))
 }
 
@@ -508,19 +505,14 @@ func (r *review) currentAskContext(a *App) askContext {
 
 func (r *review) openAsk(a *App) tea.Cmd {
 	if why := r.aiBlocked(a); why != "" {
-		a.notice = why
+		a.refuse("ask the AI", why)
 		return nil
 	}
 	ctx := r.currentAskContext(a)
-	in := textinput.New()
-	in.Prompt = "> "
-	in.Placeholder = "ask about this change"
-	in.Focus()
-	in.Cursor.SetMode(cursor.CursorStatic)
 	r.popup = &popup{
 		kind:      popupAsk,
 		title:     "ask ai",
-		input:     in,
+		text:      newAskLine(),
 		askCtx:    ctx,
 		askScoped: ctx.extra != "",
 		follow:    true,
@@ -531,9 +523,6 @@ func (r *review) openAsk(a *App) tea.Cmd {
 func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	p := r.popup
 	switch msg.String() {
-	case "esc":
-		r.popup = nil
-		return nil
 	case "tab":
 		if p.askCtx.extra != "" {
 			p.askScoped = !p.askScoped
@@ -556,26 +545,43 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		p.top += 8
 		return nil
 	case "enter":
-		q := strings.TrimSpace(p.input.Value())
+		q := strings.TrimSpace(p.text.Value())
 		if q == "" {
 			return nil
 		}
 		if r.aiRun != aiIdle {
-			a.notice = "wait for the current AI run to finish"
+			a.warn("wait for the current AI run to finish")
 			return nil
 		}
 		ctx := askContext{label: "whole change"}
 		if p.askScoped {
 			ctx = p.askCtx
 		}
-		p.input.SetValue("")
+		p.text = newAskLine()
 		p.follow = true
 		return r.ask(a, ctx, q)
-	default:
-		var cmd tea.Cmd
-		p.input, cmd = p.input.Update(msg)
-		return cmd
 	}
+	switch p.text.key(a, msg) {
+	case textClosed:
+		r.popup = nil
+	case textLeft:
+		switch msg.String() {
+		case "j":
+			p.follow = false
+			p.top++
+		case "k":
+			p.follow = false
+			p.top = max(p.top-1, 0)
+		}
+	case textUsed:
+	}
+	return nil
+}
+
+func newAskLine() *textBox {
+	t := newTextLine("")
+	t.Placeholder = "ask about this change"
+	return t
 }
 
 func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]string) {
@@ -620,7 +626,7 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 		if len(history) > 0 {
 			history = append(history, "")
 		}
-		history = append(history, wrapIn(s.danger, "error: "+r.aiErr, innerW)...)
+		history = append(history, wrapIn(s.danger, "✗ "+r.aiErr, innerW)...)
 	}
 	if len(history) == 0 {
 		history = []string{
@@ -647,11 +653,11 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 	}
 	ctxLine := s.muted.Render("ctx  ") + s.accentBold.Render(clip(ctxLabel, max(innerW-6, 16)))
 
-	p.input.Width = max(innerW-4, 16)
 	body := []string{ctxLine, s.border.Render(strings.Repeat("─", innerW))}
 	body = append(body, history...)
-	body = append(body, s.border.Render(strings.Repeat("─", innerW)), p.input.View(), "")
-	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}, {"esc", "close"}}
+	body = append(body, s.border.Render(strings.Repeat("─", innerW)), s.body.Render("> ")+p.text.line(s, innerW-2), "")
+	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}}
+	keys = append(keys, p.text.keys("close")...)
 	if p.askCtx.extra != "" {
 		keys = slices.Insert(keys, 1, [2]string{"tab", "context"})
 	}
@@ -681,7 +687,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		lines = append(lines, s.muted.Render(r.aiStatus(a)))
 	}
 	if r.aiErr != "" {
-		lines = append(lines, wrapIn(s.danger, "error: "+r.aiErr, w)...)
+		lines = append(lines, wrapIn(s.danger, "✗ "+r.aiErr, w)...)
 	}
 	if ai == nil {
 		if r.aiRun != aiIdle {

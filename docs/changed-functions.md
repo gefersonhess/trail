@@ -210,6 +210,13 @@ progress on it.
 - **The file name isn't part of it.** `Open` keeps the id
   `go:internal/store.Open` across the rename from `sql.go` to `db.go`, which is
   why it comes back changed rather than deleted and added.
+- **Except behind a build condition.** Two files can define `set` for different
+  builds, one with `//go:build legacy` and one with `!legacy`, or one per
+  system. In such a file the id ends in the file's name: `go:dup.set@b.go`, and
+  `Condition` holds what the build needs. A function whose file gained, lost or
+  changed its condition is matched to its old self by `Name`, the id without
+  the file (`go:dup.set`), so it still comes back changed. Any language whose
+  ids tell functions of one name apart sets `Name` the same way.
 - **Methods include their type:** `Stack.Push`. The receiver is unwrapped
   through pointers, parentheses and type parameters, so `(s *Stack[T]) Push`
   is the same method in every version, whatever the receiver is called.

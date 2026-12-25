@@ -83,13 +83,22 @@ type Position struct {
 // function or method, or a top-level type, constant or variable. NameAt is where its name is, which is where a language server is
 // asked about it.
 type Function struct {
-	ID      NodeID
+	ID NodeID
+	// Name is the id without what only tells functions of one name apart: a
+	// build condition, or an overload's parameters. It is empty when the id
+	// has nothing of the kind.
+	Name    NodeID
 	Short   string
 	Package string
 	Kind    Kind
 	Start   Line
 	End     Line
 	NameAt  Position
+	// Condition is what the build needs for the function to be in it, as its
+	// language writes it: a Go file's build tags, a Rust item's cfg. It is
+	// empty for one every build has. An id says which of several conditional
+	// functions of one name it is.
+	Condition string
 	// Test is true for a test, or code only tests build, as its language
 	// tells them apart: a Go _test.go file, a Rust #[test] function.
 	Test bool
@@ -107,7 +116,9 @@ type Node struct {
 	Start   Line
 	End     Line
 	NameAt  Position
-	Status  NodeStatus
+	// Condition is the declaration's, as in Function.
+	Condition string
+	Status    NodeStatus
 	// Hunks are the hunks that touch the node, in diff order: what a reviewer
 	// must see before the node counts as reviewed.
 	Hunks []HunkID
@@ -124,6 +135,8 @@ type Node struct {
 type ServerSpec struct {
 	Command string
 	Args    []string
+	// NotInBuild is in the server's error for a file its build leaves out.
+	NotInBuild string
 }
 
 // PathChange is a file that changed in a directory holding an export, as a
@@ -148,6 +161,7 @@ const (
 // changed if it exists in both versions, added if only in the head, deleted if
 // only in the base. Nodes come in head order, deleted ones last in base order.
 func ChangedNodes(file File, base, head []Function) []Node {
+	base = followVariants(base, head)
 	touched := map[NodeID][]HunkID{}
 	touch := func(id NodeID, hunk HunkID) {
 		if !slices.Contains(touched[id], hunk) {
@@ -210,6 +224,37 @@ func ChangedNodes(file File, base, head []Function) []Node {
 	return append(nodes, deleted...)
 }
 
+// followVariants gives a base function the id it has in the head when only
+// what tells it from others of its name is different there. Without this it
+// would be deleted and added.
+func followVariants(base, head []Function) []Function {
+	gone, added := onlyIn(base, head), onlyIn(head, base)
+	out := slices.Clone(base)
+	for i, f := range out {
+		name := cmp.Or(f.Name, f.ID)
+		if len(gone[name]) == 1 && len(added[name]) == 1 && gone[name][0] == f.ID {
+			out[i].ID = added[name][0]
+		}
+	}
+	return out
+}
+
+// onlyIn maps each name to the ids in fns that others doesn't have.
+func onlyIn(fns, others []Function) map[NodeID][]NodeID {
+	ids := map[NodeID]bool{}
+	for _, f := range others {
+		ids[f.ID] = true
+	}
+	out := map[NodeID][]NodeID{}
+	for _, f := range fns {
+		name := cmp.Or(f.Name, f.ID)
+		if !ids[f.ID] && !slices.Contains(out[name], f.ID) {
+			out[name] = append(out[name], f.ID)
+		}
+	}
+	return out
+}
+
 func overlaps(f Function, s Span) bool {
 	if s.Count == 0 {
 		return false
@@ -220,15 +265,16 @@ func overlaps(f Function, s Span) bool {
 
 func nodeOf(f Function, path string, status NodeStatus) Node {
 	return Node{
-		ID:      f.ID,
-		Short:   f.Short,
-		Package: f.Package,
-		Kind:    f.Kind,
-		Path:    path,
-		Start:   f.Start,
-		End:     f.End,
-		NameAt:  f.NameAt,
-		Status:  status,
-		Test:    f.Test,
+		ID:        f.ID,
+		Short:     f.Short,
+		Package:   f.Package,
+		Kind:      f.Kind,
+		Path:      path,
+		Start:     f.Start,
+		End:       f.End,
+		NameAt:    f.NameAt,
+		Condition: f.Condition,
+		Status:    status,
+		Test:      f.Test,
 	}
 }

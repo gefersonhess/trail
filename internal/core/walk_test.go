@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -408,6 +409,23 @@ func TestWalk_Errors(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Empty(t, g.asked)
 	})
+}
+
+func TestWalk_NotInBuild(t *testing.T) {
+	t.Parallel()
+	g := newGraph()
+	built, unbuilt := g.node("set@a.go", "a.go", 1), g.node("set@b.go", "b.go", 1)
+	g.node("Use", "use.go", 1)
+	g.call("Use", "set@a.go", 2)
+	g.fail[unbuilt.ID] = fmt.Errorf("asking: %w", core.ErrNotInBuild)
+
+	impact, err := core.Walk(context.Background(), []core.Node{changed(built), changed(unbuilt)}, g, core.WalkOptions{})
+
+	require.NoError(t, err)
+	assert.Equal(t, []core.NodeID{"set@b.go"}, impact.NotInBuild)
+	require.Len(t, impact.Paths, 1)
+	assert.Equal(t, []core.NodeID{"Use"}, impact.Paths[0].Entries)
+	assert.Equal(t, []core.NodeID{"set@a.go"}, impact.Paths[0].Changes)
 }
 
 func TestWalk_UsesClimbLikeCalls(t *testing.T) {

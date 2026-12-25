@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -40,6 +41,10 @@ type Call struct {
 	At     Line
 	Kind   EdgeKind
 }
+
+// ErrNotInBuild is a CallFinder's answer for a node the build it reads
+// leaves out, whose callers it can't know.
+var ErrNotInBuild = errors.New("not in this build")
 
 // CallFinder finds what reaches a node: the calls into a function, or the
 // functions that use a type or value.
@@ -93,6 +98,9 @@ type Impact struct {
 	// Context are the unchanged nodes the paths name, entry points included,
 	// in the order they first appear.
 	Context []Node
+	// NotInBuild are the changed nodes no path has because the build leaves
+	// them out.
+	NotInBuild []NodeID
 }
 
 // Limits bound a walk so one change to a hub function can't make it ask for
@@ -151,6 +159,7 @@ type walker struct {
 	hasCaller map[NodeID]bool
 	children  map[NodeID][]child
 	cut       bool
+	excluded  []NodeID
 	// tests are the test functions that call walked nodes, and testCalls
 	// their calls, by the node called.
 	tests     map[NodeID]Node
@@ -191,6 +200,10 @@ func (w *walker) climb(ctx context.Context, finder CallFinder) error {
 		}
 		callee := w.queue[i]
 		calls, err := finder.Callers(ctx, w.nodes[callee])
+		if errors.Is(err, ErrNotInBuild) {
+			w.exclude(callee)
+			calls, err = nil, nil
+		}
 		if err != nil {
 			return fmt.Errorf("finding callers: %w", err)
 		}
@@ -202,6 +215,17 @@ func (w *walker) climb(ctx context.Context, finder CallFinder) error {
 		}
 	}
 	return nil
+}
+
+// exclude takes a change the build leaves out off the walk. One already
+// found calling something stays: some build has it.
+func (w *walker) exclude(id NodeID) {
+	if !w.changed[id] || len(w.children[id]) > 0 {
+		return
+	}
+	delete(w.changed, id)
+	delete(w.nodes, id)
+	w.excluded = append(w.excluded, id)
 }
 
 func (w *walker) addCall(callee NodeID, call Call) {
@@ -296,7 +320,7 @@ func (w *walker) layOut() Impact {
 	})
 
 	w.addTests(paths)
-	return Impact{Paths: paths, Context: w.context(paths)}
+	return Impact{Paths: paths, Context: w.context(paths), NotInBuild: w.excluded}
 }
 
 // entries are the walked functions nothing calls, in file and line order,

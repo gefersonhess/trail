@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,9 +42,14 @@ type railItem struct {
 	storedThr *store.Thread
 	findingID string
 	path      int
-	row       int
-	group     string
-	file      string
+	// row is the p.Rows index for a normal/chain step, or -1 for a group header.
+	row int
+	// targetRow is the target node's p.Rows index for a group header, or -1.
+	targetRow int
+	// stepAt is the index in the path's trimmed visible callRows.
+	stepAt int
+	group  string
+	file   string
 }
 
 type workbench struct {
@@ -155,6 +161,13 @@ func (r *review) railPaneKeys() [][2]string {
 
 func (r *review) rightPaneKeys() [][2]string {
 	if r.showsDiff() {
+		st := r.pv.current()
+		switch {
+		case st.node == nil && isMarkdown(st.file) && r.pv.mdShown:
+			return [][2]string{{"]c", "change"}, {"cc", "comment"}, {"p", "source"}, {"esc", "rail"}}
+		case st.node == nil && isMarkdown(st.file):
+			return [][2]string{{"]c", "change"}, {"cc", "comment"}, {"p", "rendered"}, {"esc", "rail"}}
+		}
 		return [][2]string{{"]c", "change"}, {"]]", "follow"}, {"cc", "comment"}, {"t", "split"}, {"esc", "rail"}}
 	}
 	cur := r.currentRailItem()
@@ -166,7 +179,7 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railSince:
 		return [][2]string{{"⏎", "review changes since"}, {"ctrl+d/u", "scroll"}}
 	case railThreads:
-		return threadBoxKeys
+		return r.threadsBoxKeys()
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
 	case railAI:
@@ -209,7 +222,32 @@ func (r *review) focusFirstFinding(a *App) tea.Cmd {
 	return r.openPane(a, railAI)
 }
 
+func (r *review) visiblePathRows() (map[int][]callRow, int) {
+	byPath := map[int][]callRow{}
+	drawn := map[string]bool{}
+	skipped := map[string]bool{}
+	limit := r.limit()
+	for i, p := range r.pathList() {
+		if r.sinceOnly && !r.pathSince(p) {
+			continue
+		}
+		if !r.wb.unfolded[p.ID] {
+			continue
+		}
+		byPath[i] = trimCallRows(r.callRows(p), limit, drawn, skipped)
+	}
+	for id := range drawn {
+		delete(skipped, id)
+	}
+	return byPath, len(skipped)
+}
+
 func (r *review) railItems() []railItem {
+	byPath, _ := r.visiblePathRows()
+	return r.railItemsWith(byPath)
+}
+
+func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 	items := []railItem{{kind: railOverview}}
 	items = append(items, r.needsYouItems()...)
 	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
@@ -220,23 +258,23 @@ func (r *review) railItems() []railItem {
 		}
 		items = append(items, railItem{kind: railPath, path: i})
 		if r.wb.unfolded[p.ID] {
-			for _, c := range r.callRows(p) {
-				items = append(items, railItem{kind: railStep, path: i, row: c.at})
+			for k, c := range byPath[i] {
+				items = append(items, railItem{kind: railStep, path: i, row: c.at, targetRow: c.targetAt, stepAt: k})
 			}
 		}
 	}
 
-	tests, unpathed := r.fileGroups()
+	files := r.fileGroups()
 	groups := []struct {
 		name  string
 		files []string
-	}{{"tests", tests}, {"unpathed", unpathed}, {"hidden", r.hidden()}}
+	}{{"tests", files["tests"]}, {"unpathed", files["unpathed"]}, {"unbuilt", files["unbuilt"]}, {"hidden", r.hidden()}}
 	for _, g := range groups {
 		if len(g.files) == 0 {
 			continue
 		}
 		items = append(items, railItem{kind: railFiles, group: g.name})
-		if r.wb.unfolded[g.name] {
+		if r.groupOpen(g.name) {
 			for _, f := range g.files {
 				items = append(items, railItem{kind: railFile, group: g.name, file: f})
 			}
@@ -375,13 +413,16 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 	case railPath:
 		return r.previewPath(a, it.path, -1)
 	case railStep:
-		return r.previewPath(a, it.path, it.row)
+		target := it.row
+		if target < 0 {
+			target = it.targetRow
+		}
+		return r.previewPath(a, it.path, target)
 	case railFiles:
 		if it.group == "hidden" {
 			return nil
 		}
-		tests, unpathed := r.fileGroups()
-		files := map[string][]string{"tests": tests, "unpathed": unpathed}[it.group]
+		files := r.fileGroups()[it.group]
 		if len(files) == 0 {
 			return nil
 		}
@@ -452,11 +493,13 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 	case "N":
 		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
 		r.popup.into = &r.state.Note
+		r.popup.text.Edit()
 		return nil
 	case "e":
 		if cur.kind == railOverview {
 			r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
 			r.popup.into = &r.state.Note
+			r.popup.text.Edit()
 		}
 		return nil
 	case "o":
@@ -476,10 +519,10 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "Y":
 		if r.pull != nil && r.pull.URL != "" {
-			return copyText(a, r.pull.URL)
+			return copyText(a, r.pull.URL, "the pull request's link")
 		}
 		if r.stored != nil && r.stored.URL != "" {
-			return copyText(a, r.stored.URL)
+			return copyText(a, r.stored.URL, "the pull request's link")
 		}
 		return nil
 	case "a":
@@ -526,7 +569,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		switch cmd {
 		case "r":
 			if t, ok := r.threadByID(cur.threadID); ok {
-				return r.reply(t)
+				return r.reply(t, "")
 			}
 		case "x":
 			if t, ok := r.threadByID(cur.threadID); ok {
@@ -538,12 +581,12 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				return nil
 			}
 			if why := r.gone(path); why != "" {
-				a.notice = path + " was " + why + ": o opens the pull request on GitHub"
+				a.warn(path + " was " + why + ": o opens the pull request on GitHub")
 				return nil
 			}
 			if line == 0 {
 				return tea.Sequence(r.openAtLine(a, path, 1), func() tea.Msg {
-					return noticeMsg("the thread is outdated: its line is gone, so the file opens at the top")
+					return warningMsg("the thread is outdated: its line is gone, so the file opens at the top")
 				})
 			}
 			return r.openAtLine(a, path, line)
@@ -587,7 +630,11 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 	case railStep:
 		switch cmd {
 		case "enter", "l", "right":
-			return r.openPath(a, cur.path, cur.row)
+			target := cur.row
+			if target < 0 {
+				target = cur.targetRow
+			}
+			return r.openPath(a, cur.path, target)
 		case "r":
 			return r.resume(a)
 		}
@@ -665,7 +712,7 @@ func (r *review) railOut(cur railItem) {
 			r.toggleFold(cur)
 		}
 	case railFiles:
-		if r.wb.unfolded[cur.group] {
+		if r.groupOpen(cur.group) {
 			r.toggleFold(cur)
 		}
 	case railOverview, railThread, railSince, railFinding, railThreads, railCommits, railSend, railAI, railUnset:
@@ -704,7 +751,7 @@ func (r *review) toggleFold(cur railItem) {
 			}
 		}
 	case railFiles, railFile:
-		r.wb.unfolded[cur.group] = !r.wb.unfolded[cur.group]
+		r.wb.unfolded[cur.group] = !r.groupOpen(cur.group)
 		if cur.kind == railFile && !r.wb.unfolded[cur.group] {
 			for i, it := range r.railItems() {
 				if it.kind == railFiles && it.group == cur.group {
@@ -748,7 +795,7 @@ func (r *review) workbenchLines(a *App, height int) []string {
 	r.wb.diffExact = false
 	if r.opened == nil {
 		if r.err != nil {
-			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.danger.Render(errorText(r.err)))
+			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.failed(errorText(r.err)))
 		}
 		return a.emptyBox(r.title(), toneStructure, a.width, height, boxPlain, nil, "opening")
 	}
@@ -795,27 +842,25 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	inner := max(w-4, 8)
 	room := max(height-2, 4)
 
-	items := r.railItems()
+	r.graphLimit = a.opts.Config.GraphLimit()
+	byPath, skippedCount := r.visiblePathRows()
+	items := r.railItemsWith(byPath)
 	r.wb.cursor = max(0, min(r.wb.cursor, max(len(items)-1, 0)))
 
-	var rows []string
+	rows := []string{}
 	cursorRow := 0
 	needsHeaderDrawn := false
 	pathsHeaderDrawn := false
+	var lastDir []string
 	groupDrawn := false
 	needsCount := len(r.needsYouItems())
 	breaking := r.breakingNodes()
-	drawnNodes := map[string]bool{}
-	skippedNodes := map[string]bool{}
-	limit := a.opts.Config.GraphLimit()
 
 	for i, it := range items {
 		isCur := i == r.wb.cursor && state != boxDimmed
+		first := len(rows)
 		switch it.kind {
 		case railOverview:
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
 			badge := ""
 			if fc := r.failingChecks(); len(fc) > 0 {
 				badge = s.danger.Bold(true).Render(fmt.Sprintf(" ✗%d", len(fc)))
@@ -838,9 +883,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				needsHeaderDrawn = true
 				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
 
 		case railThreads, railCommits, railSend, railAI:
@@ -848,9 +891,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				groupDrawn = true
 				rows = append(rows, "", s.accentBold.Render("review"))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			name, info := r.paneRow(it.kind)
 			style := s.body
 			if isCur {
@@ -863,9 +904,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				pathsHeaderDrawn = true
 				rows = append(rows, "", r.pathsHeaderLine(a, inner))
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
+			first = len(rows)
 			p := r.pathList()[it.path]
 			done, all := r.pathProgress(p)
 			fold := "▸"
@@ -883,47 +922,30 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			}
 			avail := max(inner-lipgloss.Width(info), 4)
 			rows = append(rows, style.Render(cell(label, avail, false))+s.muted.Render(info))
-			if r.wb.unfolded[p.ID] {
-				if types := r.changedTypes(p); len(types) > 0 {
-					rows = append(rows, s.muted.Render(clip("  changed types: "+strings.Join(types, ", "), inner)))
-				}
-			}
 
 		case railStep:
 			p := r.pathList()[it.path]
-			calls := r.callRows(p)
-			kept := make([]protocol.Row, 0, len(calls))
-			at := -1
-			for _, c := range calls {
-				if len(drawnNodes) >= limit && !drawnNodes[c.row.Node] {
-					skippedNodes[c.row.Node] = true
-					continue
-				}
-				drawnNodes[c.row.Node] = true
-				if c.at == it.row {
-					at = len(kept)
-				}
-				kept = append(kept, c.row)
-			}
+			kept := byPath[it.path]
+			at := it.stepAt
 			if at < 0 || at >= len(kept) {
 				continue
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
+			if r.isChangedType(kept[at]) && (at == 0 || !r.isChangedType(kept[at-1])) {
+				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
+			first = len(rows)
 			currentAt := -1
 			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
 				curRow := r.pv.steps[r.pv.at].row
-				for k, c := range calls {
-					if k < len(kept) && c.at == curRow {
+				for k, c := range kept {
+					if c.at >= 0 && c.at == curRow {
 						currentAt = k
 						break
 					}
 				}
 			}
 			onRoute := route(kept, currentAt)
-			line := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", onRoute, at == currentAt, isCur)
-			rows = append(rows, line)
+			rows = append(rows, r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)...)
 
 		case railFiles:
 			if !pathsHeaderDrawn {
@@ -933,20 +955,18 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 					rows = append(rows, r.emptyPathsLine(a, inner))
 				}
 			}
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
+			first = len(rows)
+			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "unbuilt": "not in this build", "hidden": "hidden files"}
+			if len(r.pathList()) == 0 {
+				names["unpathed"] = "files"
 			}
-			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "hidden": "hidden files"}
-			tests, unpathed := r.fileGroups()
-			n := len(r.hidden())
-			switch it.group {
-			case "tests":
-				n = len(tests)
-			case "unpathed":
-				n = len(unpathed)
+			lastDir = nil
+			n := len(r.fileGroups()[it.group])
+			if it.group == "hidden" {
+				n = len(r.hidden())
 			}
 			fold := "▸"
-			if r.wb.unfolded[it.group] {
+			if r.groupOpen(it.group) {
 				fold = "▾"
 			}
 			style := s.body
@@ -958,30 +978,28 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			rows = append(rows, style.Render(cell(fold+" "+names[it.group], avail, false))+s.muted.Render(info))
 
 		case railFile:
-			if i == r.wb.cursor {
-				cursorRow = len(rows)
-			}
-			style := s.body
-			if isCur {
-				style = s.cursor
-			}
-			rows = append(rows, style.Render(cell("   "+clipLeft(it.file, max(inner-3, 4)), inner, false)))
+			var dirRows []string
+			dirRows, lastDir = r.treeDirs(a, it.file, lastDir, inner)
+			rows = append(rows, dirRows...)
+			first = len(rows)
+			rows = append(rows, r.treeFile(a, it, isCur, inner))
 
 		case railUnset:
 		}
+		if i == r.wb.cursor {
+			cursorRow = first
+		}
+		a.mark(target{pane: "review", row: i}, rows[first:])
 	}
 
 	if !pathsHeaderDrawn {
 		rows = append(rows, "", r.pathsHeaderLine(a, inner), r.emptyPathsLine(a, inner))
 	}
-	for id := range drawnNodes {
-		delete(skippedNodes, id)
-	}
-	if len(skippedNodes) > 0 {
-		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", len(skippedNodes))))
+	if skippedCount > 0 {
+		rows = append(rows, s.muted.Render(fmt.Sprintf("  +%d more functions", skippedCount)))
 	}
 
-	rows = scrollTo(rows, cursorRow, room)
+	rows = a.scrollList("review", rows, cursorRow, room)
 	for len(rows) < room {
 		rows = append(rows, "")
 	}
@@ -994,7 +1012,9 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	if state == boxFocused {
 		keys = r.railPaneKeys()
 	}
-	return a.render(box{title: "review", tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	out := a.render(box{title: "review", tag: tag, tone: toneContext, rows: rows, keys: keys}, w, state)
+	a.mark(target{pane: "review", row: -1}, out)
+	return out
 }
 
 // paneRow is a review group row's name and what it counts.
@@ -1048,28 +1068,24 @@ func (r *review) pathsHeaderLine(a *App, inner int) string {
 func (r *review) emptyPathsLine(a *App, inner int) string {
 	s := a.styles
 	if r.failed != nil {
-		return s.danger.Render(clip("  no paths: "+r.failed.Error.Message, inner))
+		return s.body.Render("  ") + s.failed(clip("no paths: "+r.failed.Error.Message, inner-4))
 	}
 	return s.muted.Render(clip("  "+a.pathsLine(), inner))
 }
 
 func (r *review) pathHasFinding(p protocol.Path) bool {
 	open := r.openFindings()
-	if len(open) == 0 {
-		return false
-	}
-	for _, row := range p.Rows {
-		n := r.nodes[row.Node]
-		if n.Status == protocol.NodeContext {
-			continue
-		}
-		for _, f := range open {
-			if f.Path == n.Path && f.Line >= n.Lines[0] && f.Line <= n.Lines[1] {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(p.Rows, func(row protocol.Row) bool {
+		return hasFinding(r.nodes[row.Node], open)
+	})
+}
+
+// hasFinding reports whether one of findings is on n, a function the change
+// touches.
+func hasFinding(n protocol.Node, findings []store.Finding) bool {
+	return n.Status != protocol.NodeContext && slices.ContainsFunc(findings, func(f store.Finding) bool {
+		return f.Path == n.Path && f.Line >= n.Lines[0] && f.Line <= n.Lines[1]
+	})
 }
 
 func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) string {
@@ -1141,6 +1157,12 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 }
 
 func (r *review) renderRightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
+	out := r.rightBox(a, w, height, state, lineFocused)
+	a.mark(target{pane: r.rightName(), row: -1}, out)
+	return out
+}
+
+func (r *review) rightBox(a *App, w, height int, state boxState, lineFocused bool) []string {
 	r.wb.sections = nil
 	var keys [][2]string
 	if state == boxFocused {
@@ -1229,6 +1251,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
 	b.add("⚑", "why you're here", "", why)
+	b.add("✎", "notes", strconv.Itoa(len(r.state.Notes)), r.noteLines(a, proseW))
 
 	api := r.projectionLines(a, "api", inner)
 	b.add("⇄", "public api", count(len(r.entries("api")), "change"), api)
@@ -1295,6 +1318,7 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 		}
 		talk := r.conversation(a, t, min(inner, proseMax))
 		rows = append(rows, talk...)
+		r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 		rows = slicePreview(rows, r.wb.previewTop, room)
 		return a.render(box{
 			title: threadTitle(t),
@@ -1317,11 +1341,12 @@ func (r *review) renderThreadPreviewBox(a *App, it railItem, w, height int, stat
 			rows = append(rows, "", s.muted.Render("started with: ")+s.body.Render(st.First))
 		}
 		if r.pullErr != nil {
-			rows = append(rows, "", s.danger.Render("GitHub: "+errorText(r.pullErr)))
+			rows = append(rows, "", s.failed("GitHub: "+errorText(r.pullErr)))
 		} else {
 			rows = append(rows, "", s.muted.Render("reading full conversation from GitHub…"))
 		}
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{title: title, tone: toneAttention, rows: rows, keys: keys, hint: previewHint}, w, state)
 }
@@ -1354,6 +1379,7 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 	if len(rows) == 0 {
 		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.state.ReviewedHead)))
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{
 		title: "since " + short(r.state.ReviewedHead),
@@ -1371,7 +1397,7 @@ func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, sta
 	if !ok {
 		return a.render(box{title: "ai finding", tone: toneAI, rows: make([]string, room), keys: keys}, w, state)
 	}
-	rows := r.findingPreview(a, f, inner, room, r.wb.previewTop)
+	rows := r.findingPreview(a, f, inner, room, &r.wb.previewTop)
 	for len(rows) < room {
 		rows = append(rows, "")
 	}
@@ -1393,6 +1419,7 @@ func (r *review) renderHiddenFilesBox(a *App, w, height int, state boxState, key
 	for _, f := range r.hidden() {
 		rows = append(rows, s.body.Render("  "+clipLeft(f, inner-2)))
 	}
+	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{title: "hidden files", tone: toneNeutral, rows: rows, keys: keys, hint: previewHint}, w, state)
 }

@@ -22,6 +22,39 @@ func TestLanguage(t *testing.T) {
 	assert.Equal(t, "gopls", lang.Server().Command)
 }
 
+func TestFunctions_BuildConditions(t *testing.T) {
+	t.Parallel()
+	const plain = "package dup\n\nfunc set() {}\n"
+	tests := []struct {
+		name      string
+		file      string
+		src       string
+		id        core.NodeID
+		condition string
+	}{
+		{name: "a file every build has", file: "dup/a.go", src: plain, id: "go:dup.set"},
+		{name: "a build line", file: "dup/a.go", src: "// Copyright.\n\n//go:build !legacy\n\n" + plain, id: "go:dup.set@a.go", condition: "!legacy"},
+		{name: "a system in the name", file: "dup/set_windows.go", src: plain, id: "go:dup.set@set_windows.go", condition: "windows"},
+		{name: "a system and an architecture", file: "dup/set_linux_arm64.go", src: plain, id: "go:dup.set@set_linux_arm64.go", condition: "linux && arm64"},
+		{name: "a system in a test's name", file: "dup/set_linux_test.go", src: plain, id: "go:dup.set@set_linux_test.go", condition: "linux"},
+		{name: "a build line and a system", file: "dup/set_linux.go", src: "//go:build cgo || race\n\n" + plain, id: "go:dup.set@set_linux.go", condition: "(cgo || race) && linux"},
+		{name: "a name that only looks like one", file: "dup/linux.go", src: plain, id: "go:dup.set"},
+		{name: "a last word that is no system", file: "dup/set_all.go", src: plain, id: "go:dup.set"},
+		{name: "a build line below the package clause", file: "dup/a.go", src: "package dup\n\n//go:build legacy\n\nfunc set() {}\n", id: "go:dup.set"},
+		{name: "init already has its file", file: "dup/a.go", src: "//go:build legacy\n\npackage dup\n\nfunc init() {}\n", id: "go:dup.init@a.go#1", condition: "legacy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := golang.Language{}.Functions(tt.file, []byte(tt.src))
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.id, got[0].ID)
+			assert.Equal(t, tt.condition, got[0].Condition)
+		})
+	}
+}
+
 func TestFunctions(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

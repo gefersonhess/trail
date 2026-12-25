@@ -188,6 +188,54 @@ fn real() {}
 	}
 }
 
+func TestFunctions_BuildConditions(t *testing.T) {
+	t.Parallel()
+	src := `#[cfg(unix)]
+fn set() {}
+
+#[cfg(windows)]
+fn set() {}
+
+#[cfg(feature = "fast")]
+mod quick {
+    #[cfg(unix)]
+    fn go() {}
+}
+
+#[cfg(windows)]
+impl Store {
+    fn open() {}
+}
+
+#[cfg(not(test))]
+fn real() {}
+
+fn plain() {}
+
+#[cfg(all(test, windows))]
+mod checks {
+    fn helper() {}
+}
+`
+	got, err := rust.Language{}.Functions("src/lib.rs", []byte(src))
+	require.NoError(t, err)
+	conditions := map[core.NodeID]string{}
+	for _, f := range got {
+		conditions[f.ID] = f.Condition
+		assert.Equal(t, f.Short == "checks.helper", f.Test, f.Short)
+	}
+
+	assert.Equal(t, map[core.NodeID]string{
+		"rust:src/lib.set@cfg(unix)":                            "unix",
+		"rust:src/lib.set@cfg(windows)":                         "windows",
+		`rust:src/lib.quick.go@cfg(feature = "fast")@cfg(unix)`: `feature = "fast" && unix`,
+		"rust:src/lib.Store.open@cfg(windows)":                  "windows",
+		"rust:src/lib.real":                                     "",
+		"rust:src/lib.plain":                                    "",
+		"rust:src/lib.checks.helper@cfg(all(test, windows))":    "all(test, windows)",
+	}, conditions)
+}
+
 func TestFunctions_NameAt(t *testing.T) {
 	t.Parallel()
 	src := "struct Café;\n\nimpl Café {\n    fn brew(&self) {}\n}\n"

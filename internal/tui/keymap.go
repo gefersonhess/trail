@@ -53,11 +53,28 @@ func (m keymap) edge() [][2]string {
 var globalKeys = keymap{
 	{keys: []string{"alt+1", "alt+2", "alt+3"}, label: "alt+1 2 3", long: "inbox, review, settings"},
 	{keys: []string{"gt", "gT"}, label: "gt  gT", long: "next and previous screen"},
+	{keys: []string{"gm"}, label: "gm", long: "the errors and warnings so far, to read and copy"},
 	{keys: []string{"tab", "shift+tab"}, label: "tab  shift+tab", chip: "tab", short: "box", long: "next and previous box"},
 	{keys: []string{"ctrl+h", "ctrl+j", "ctrl+k", "ctrl+l"}, label: "ctrl+h j k l", long: "the box to the left, below, above, to the right"},
 	{keys: backKeys, label: "esc  -  q", long: "back one level; at the top of a screen, q quits"},
 	{keys: []string{"?"}, label: "?", short: "keys", long: "show or hide these keys"},
 	{keys: []string{"ctrl+c"}, label: "ctrl+c", long: "quit from anywhere"},
+	{label: "mouse", long: "click selects, double click opens, drag selects lines, the wheel scrolls"},
+}
+
+// typingKeys are what the text boxes answer. The boxes read their keys
+// themselves; this only lists them in the keys overlay.
+var typingKeys = keymap{
+	{label: "esc", long: "from typing to normal mode; there, close a box with nothing to lose"},
+	{label: "q", long: "in normal mode, close the box; twice to drop text you haven't saved"},
+	{label: "i a I A o O", long: "type: here, after, at the line's start or end, on a new line"},
+	{label: "h j k l w b e 0 ^ $ gg G", long: "move, with a count: 3w"},
+	{label: "d c y", long: "delete, change or copy with a move: dw, c$, yG; dd cc yy take the line"},
+	{label: "x D C p P", long: "delete a character, to the line's end; change to it; paste"},
+	{label: "v V", long: "select characters or lines; then y d c"},
+	{label: "u ctrl+r", long: "undo, redo"},
+	{label: "ctrl+t", long: "while typing, indent the line"},
+	{label: "ctrl+g", long: "in a comment on the diff: suggest other code for its lines"},
 }
 
 // backKeys go back one level on every screen.

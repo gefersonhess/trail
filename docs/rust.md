@@ -25,6 +25,7 @@ dots, as in Go's `Service.Create`, so peek's ranking works unchanged:
 | `fn hunk` in `mod parse { }` in `engine/src/review/mod.rs` | `rust:engine/src/review.parse.hunk` | `parse.hunk` | `function` |
 | `fn fmt` in `impl fmt::Display for Store` in `src/lib.rs` | `rust:src/lib.Store<fmt::Display>.fmt` | `Store.fmt` | `method` |
 | `fn greet` with a body in `trait Named` | `rust:src/lib.Named.greet` | `Named.greet` | `method` |
+| `fn set` under `#[cfg(windows)]` in `src/lib.rs` | `rust:src/lib.set@cfg(windows)` | `set` | `function` |
 | `const LIMIT`, `static NAME` | `...store.LIMIT`, `...store.NAME` | | `const`, `var` |
 
 A method in a trait impl has the trait in its id, as written, so one type's
@@ -33,6 +34,11 @@ A method in a trait impl has the trait in its id, as written, so one type's
 isn't listed. An impl's type is found through references, pointers, generics
 and paths: `impl Debug for &Store` and `impl<T> crate::store::Store<T>` are
 both `Store`.
+
+A file can declare one name several times, each under its own `#[cfg(...)]`, so
+the `cfg` is part of the id, along with any on the module or impl around it. A
+`cfg` about nothing but `test` isn't: `#[cfg(test)]` marks tests, and
+`#[cfg(not(test))]` is in every build that ships.
 
 `package` is the file's module name (`store`, `review`), or for `lib.rs` and
 `main.rs` the crate's folder above `src/`, `crate` at the repository root.

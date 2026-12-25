@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
@@ -51,7 +52,11 @@ type review struct {
 	// why it's there, when GitHub isn't answering.
 	stored      *store.Pull
 	projections *protocol.ProjectionsResult
-	projErr     error
+	// stateUnread is true when the saved state couldn't be read. Saving would
+	// replace it, so nothing is.
+	stateUnread bool
+	// unsaved is true while saving fails, so only the first one interrupts.
+	unsaved bool
 	// sinceOnly limits the overview to what changed since the last review.
 	sinceOnly bool
 	// aiRun tracks a background AI run; aiErr keeps the last error visible.
@@ -62,41 +67,76 @@ type review struct {
 	sentURL  string
 	reopened string
 
-	wb      workbench
-	pv      pathView
-	popup   *popup
-	threads threadList
-	aiPane  aiList
+	graphLimit int
+
+	wb workbench
+	pv pathView
+	// foldComments hides the comment and thread boxes under every line but
+	// the cursor's, leaving the gutter's ● to mark them; it lasts the
+	// whole review, across paths.
+	foldComments bool
+	// mdSource shows Markdown files as source for the rest of the review,
+	// or rendered when review.render_markdown is off; p switches it.
+	mdSource bool
+	// imagesLoaded counts the Markdown images that have arrived, so
+	// rendered lines are laid out again with them.
+	imagesLoaded int
+	pictures     map[pictureKey]*picture
+	popup        *popup
+	threads      threadList
+	aiPane       aiList
 	// jumped is set when a path just completed opened the next, so the next
 	// path completing as it opens doesn't jump again before a key.
 	jumped bool
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
 	send         sendList
-	cl           commitList
+	// adrift are the drafts whose line's text is no longer in their file,
+	// by id.
+	adrift map[string]bool
+	cl     commitList
+
+	// disc is the discussion this review reads, when it is one (ADR 0026).
+	disc       *forge.Discussion
+	discErr    error
+	discLoaded bool
+	dv         discussionView
 
 	nextSave  uint64
 	saveMu    sync.Mutex
 	lastSaved uint64
 }
 
-func newReview(target Review) *review {
+func newReview(target Review, graphLimit int) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
 	}
+	if d := target.Discussion; d != nil {
+		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
+	}
 	return &review{
-		target: target, stateKey: key,
+		target: target, stateKey: key, graphLimit: graphLimit,
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
+		adrift: map[string]bool{},
 	}
+}
+
+func (r *review) limit() int {
+	if r.graphLimit > 0 {
+		return r.graphLimit
+	}
+	return config.DefaultGraphLimit
 }
 
 type (
 	openedMsg struct {
-		result protocol.OpenResult
-		state  store.ReviewState
-		stored *store.Pull
+		// stateErr is why the saved review state is missing.
+		stateErr error
+		result   protocol.OpenResult
+		state    store.ReviewState
+		stored   *store.Pull
 	}
 	diffMsg struct {
 		path   string
@@ -117,14 +157,18 @@ type (
 
 func (a *App) openReview() tea.Cmd {
 	r := a.review
+	if r.target.Discussion != nil {
+		return a.openDiscussion()
+	}
 	open := a.do(func(ctx context.Context) tea.Msg {
 		var state store.ReviewState
 		var stored *store.Pull
+		var stateErr error
 		if a.opts.Store != nil {
 			var err error
 			state, err = a.opts.Store.ReviewState(ctx, r.stateKey)
 			if err != nil {
-				a.logErr("review.state", err)
+				stateErr = err
 			}
 			if p := r.target.Pull; p != nil {
 				pull, err := a.opts.Store.Pull(ctx, p.Host, p.Repo, p.Number)
@@ -139,9 +183,9 @@ func (a *App) openReview() tea.Cmd {
 			Ignore: a.opts.Config.Review.Ignore, Previous: state.ReviewedHead,
 		}, &result)
 		if err != nil {
-			return failedMsg{err: fmt.Errorf("opening the review: %w", err)}
+			return failedMsg{what: "open the review", err: err}
 		}
-		return openedMsg{result: result, state: state, stored: stored}
+		return openedMsg{result: result, state: state, stateErr: stateErr, stored: stored}
 	})
 	return tea.Batch(open, a.loadPull())
 }
@@ -172,6 +216,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		r.opened = &msg.result
 		r.state = msg.state
+		if msg.stateErr != nil {
+			r.leaveUnread(a, msg.stateErr)
+		}
 		r.stored = msg.stored
 		r.index(msg.result.Nodes)
 		for _, h := range msg.result.Hunks {
@@ -185,16 +232,17 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.early = nil
 		r.state.LastHead = msg.result.Commits.Head
-		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits())
+		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
 		delete(r.loading, msg.path)
 		var answer protocol.ErrorObject
 		if errors.As(msg.err, &answer) && answer.Code == protocol.FileNotFound {
 			r.missing[msg.path] = true
+			r.placeComments(msg.path, nil)
 			return nil
 		}
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("load a diff", msg.err)
 			return nil
 		}
 		r.diffs[msg.path] = newDiffDoc(msg.path, msg.result)
@@ -202,11 +250,17 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.pv.firstChange(a, r)
 		}
 		r.pv.clamp(a)
-		return r.markSeen(a)
+		var saved tea.Cmd
+		if r.placeComments(msg.path, r.diffs[msg.path]) {
+			saved = a.save()
+		}
+		return tea.Batch(saved, r.markSeen(a), r.loadPictures(a, msg.path))
+	case pictureMsg:
+		return r.gotPicture(a, msg)
 	case pullMsg:
 		if msg.err != nil {
 			r.pullErr = msg.err
-			a.notice = "GitHub: " + errorText(msg.err)
+			a.fail("read the pull request from GitHub", msg.err)
 			return nil
 		}
 		r.pull = &msg.pull
@@ -216,25 +270,30 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return r.updateAI(a, msg)
 	case projectionsMsg:
 		if msg.err != nil {
-			r.projErr = msg.err
+			a.fail("load the projections", msg.err)
 			return nil
 		}
 		r.projections = &msg.result
 		return nil
 	case savedMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			if !r.unsaved {
+				a.fail("save your review", msg.err)
+			}
 		}
+		r.unsaved = msg.err != nil
 		return nil
 	case commitsMsg:
 		if msg.err != nil {
-			a.notice = errorText(msg.err)
+			a.fail("load the commits", msg.err)
 			return nil
 		}
 		r.commits = msg.commits
 		return nil
 	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editorMsg:
 		return r.updatePopups(a, msg)
+	case discussionMsg, discussionSentMsg:
+		return r.updateDiscussion(a, msg)
 	}
 	return nil
 }
@@ -254,28 +313,41 @@ func (r *review) note(a *App, n notification) {
 	switch n.method {
 	case protocol.NotifyProgress:
 		var p protocol.Progress
-		if err := decode(n, &p); err == nil && p.Review == id {
+		if err := decode(n, &p); err != nil {
+			a.fail("read the server's answer", err)
+		} else if p.Review == id {
 			r.progress = &p
 		}
 	case protocol.NotifyPaths:
 		var p protocol.Paths
-		if err := decode(n, &p); err == nil && p.Review == id {
+		if err := decode(n, &p); err != nil {
+			a.fail("read the server's answer", err)
+		} else if p.Review == id {
 			r.paths = &p
 			r.index(p.Nodes)
 		}
 	case protocol.NotifyFailed:
 		var f protocol.Failed
-		if err := decode(n, &f); err == nil && f.Review == id {
+		if err := decode(n, &f); err != nil {
+			a.fail("read the server's answer", err)
+		} else if f.Review == id {
 			r.failed = &f
+			a.fail("find the paths", f.Error)
 		}
 	}
+}
+
+// leaveUnread opens the review without its saved state, which it keeps as is.
+func (r *review) leaveUnread(a *App, err error) {
+	r.stateUnread = true
+	a.fail("load your saved drafts and progress, so nothing in this review will be saved", err)
 }
 
 // save writes the review state to the store, skipping snapshots superseded by
 // a newer save.
 func (a *App) save() tea.Cmd {
 	r := a.review
-	if a.opts.Store == nil || r == nil {
+	if a.opts.Store == nil || r == nil || r.stateUnread {
 		return nil
 	}
 	r.nextSave++
@@ -301,6 +373,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 	out.Positions = maps.Clone(s.Positions)
 	out.Comments = slices.Clone(s.Comments)
 	out.Findings = maps.Clone(s.Findings)
+	out.Read = maps.Clone(s.Read)
 	if s.AI != nil {
 		ai := *s.AI
 		ai.Findings = slices.Clone(s.AI.Findings)

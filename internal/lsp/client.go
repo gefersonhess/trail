@@ -32,9 +32,11 @@ const (
 	// take minutes on large work repositories, and a review that waits is
 	// better than one that guesses by name.
 	loadTimeout = 5 * time.Minute
-	// settle is how long a server must have no work in progress before its
-	// workspace counts as loaded. Servers announce loading with progress
-	// notifications, but not always the moment initialize returns.
+	// settle is how long a server must have no work in progress before it
+	// counts as done loading its workspace or changed files. Servers announce
+	// loading with progress notifications, but not always at once, and
+	// rust-analyzer reloads changed files without any: 2000 of them took it
+	// 34 ms.
 	settle = time.Second
 	// stopTimeout bounds a polite shutdown before the process is killed.
 	stopTimeout = 5 * time.Second
@@ -46,7 +48,6 @@ const (
 var (
 	errStopped       = errors.New("language server stopped")
 	errNoHierarchy   = errors.New("language server can't find callers")
-	errNoFunction    = errors.New("no function at that position")
 	errOutsideOfRoot = errors.New("file outside the workspace")
 )
 
@@ -55,6 +56,7 @@ var (
 // channel, so callers on any goroutine can use a Client.
 type Client struct {
 	root      string
+	spec      core.ServerSpec
 	utf16     bool
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
@@ -62,7 +64,7 @@ type Client struct {
 	outbox    chan outgoing
 	quit      chan struct{}
 	stopped   chan struct{}
-	loaded    chan struct{}
+	waiters   chan chan<- struct{}
 	workers   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -82,6 +84,12 @@ type response struct {
 	result json.RawMessage
 	err    error
 }
+
+// ErrNoFunction is the answer for a position the server finds no function at.
+var ErrNoFunction = errors.New("no function at that position")
+
+// ErrNotInBuild is the answer for a file the server's build leaves out.
+var ErrNotInBuild = errors.New("file not in the build")
 
 // Position is a place in a file: a line, and a column counted in bytes from
 // the start of the line, as tree-sitter and Go count them.
@@ -138,13 +146,14 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 
 	c := &Client{
 		root:    root,
+		spec:    spec,
 		cmd:     cmd,
 		stdin:   stdin,
 		stderr:  stderr,
 		outbox:  make(chan outgoing),
 		quit:    make(chan struct{}),
 		stopped: make(chan struct{}),
-		loaded:  make(chan struct{}),
+		waiters: make(chan chan<- struct{}),
 	}
 	background := context.WithoutCancel(ctx)
 	incoming := make(chan message)
@@ -154,7 +163,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err := c.handshake(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("initializing language server: %w", err), c.abandon(background))
 	}
-	if err := c.awaitLoad(ctx); err != nil {
+	if err := c.awaitSettled(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("loading workspace: %w", err), c.abandon(background))
 	}
 	return c, nil
@@ -203,11 +212,21 @@ func (c *Client) handshake(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) awaitLoad(ctx context.Context) error {
+// awaitSettled returns once the server has had no work in progress for
+// settle, counted from the call.
+func (c *Client) awaitSettled(ctx context.Context) error {
 	timer := time.NewTimer(loadTimeout)
 	defer timer.Stop()
+	settled := make(chan struct{})
 	select {
-	case <-c.loaded:
+	case c.waiters <- settled:
+	case <-c.stopped:
+		return c.exitError()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for workspace: %w", ctx.Err())
+	}
+	select {
+	case <-settled:
 		return nil
 	case <-c.stopped:
 		return c.exitError()
@@ -233,10 +252,10 @@ func (c *Client) IncomingCalls(ctx context.Context, file string, at Position) ([
 		"position":     map[string]int{"line": int(at.Line) - 1, "character": column},
 	}
 	if err := c.request(ctx, "textDocument/prepareCallHierarchy", prepare, &items); err != nil {
-		return nil, fmt.Errorf("preparing call hierarchy: %w", err)
+		return nil, fmt.Errorf("preparing call hierarchy: %w", c.explain(err))
 	}
 	if len(items) == 0 {
-		return nil, errNoFunction
+		return nil, ErrNoFunction
 	}
 	var calls []struct {
 		From struct {
@@ -293,7 +312,7 @@ func (c *Client) References(ctx context.Context, file string, at Position) ([]Re
 		Range lspRange `json:"range"`
 	}
 	if err := c.request(ctx, "textDocument/references", params, &locations); err != nil {
-		return nil, fmt.Errorf("asking for references: %w", err)
+		return nil, fmt.Errorf("asking for references: %w", c.explain(err))
 	}
 	refs := make([]Reference, 0, len(locations))
 	for _, l := range locations {
@@ -312,8 +331,45 @@ func (c *Client) References(ctx context.Context, file string, at Position) ([]Re
 	return slices.Compact(refs), nil
 }
 
+// explain names a server's error for a file outside its build.
+func (c *Client) explain(err error) error {
+	var answer *ResponseError
+	if c.spec.NotInBuild != "" && errors.As(err, &answer) && strings.Contains(answer.Message, c.spec.NotInBuild) {
+		return fmt.Errorf("%w: %w", ErrNotInBuild, err)
+	}
+	return err
+}
+
+// Open shows the server a file as an editor would, which has gopls load the
+// build of the system a file is for. Pair it with CloseFile: while a file is
+// open, the server ignores what changes on disk.
+func (c *Client) Open(ctx context.Context, file, language string) error {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	src, err := c.readFile(file)
+	if err != nil {
+		return fmt.Errorf("reading file to open: %w", err)
+	}
+	params := map[string]any{"textDocument": map[string]any{
+		"uri": fileURI(path), "languageId": language, "version": 1, "text": string(src),
+	}}
+	if err := c.notify(ctx, "textDocument/didOpen", params); err != nil {
+		return fmt.Errorf("opening file: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) CloseFile(ctx context.Context, file string) error {
+	path := filepath.Join(c.root, filepath.FromSlash(file))
+	params := map[string]any{"textDocument": map[string]any{"uri": fileURI(path)}}
+	if err := c.notify(ctx, "textDocument/didClose", params); err != nil {
+		return fmt.Errorf("closing file: %w", err)
+	}
+	return nil
+}
+
 // FilesChanged tells the server that files in its workspace changed on disk,
-// so it reloads them before answering the next request.
+// and returns once it has reloaded them: a server may do that in the
+// background and answer the next request from the old files.
 func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) error {
 	events := make([]map[string]any, 0, len(changes))
 	for _, change := range changes {
@@ -329,6 +385,9 @@ func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) er
 	}
 	if err := c.notify(ctx, "workspace/didChangeWatchedFiles", map[string]any{"changes": events}); err != nil {
 		return fmt.Errorf("reporting changed files: %w", err)
+	}
+	if err := c.awaitSettled(ctx); err != nil {
+		return fmt.Errorf("reloading changed files: %w", err)
 	}
 	return nil
 }
@@ -465,8 +524,8 @@ func (c *Client) read(r *bufio.Reader, incoming chan<- message) {
 
 // serve is the actor: the only goroutine that writes to the server. It
 // matches answers to the requests waiting for them, answers the server's own
-// requests, and tracks the server's work in progress to tell when the
-// workspace has loaded.
+// requests, and tracks the server's work in progress to tell waiters when it
+// has settled.
 func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 	defer close(c.stopped)
 	log := logging.From(ctx)
@@ -476,7 +535,7 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 	quiet := time.NewTimer(settle)
 	quiet.Stop()
 	defer quiet.Stop()
-	loaded := false
+	var waiting []chan<- struct{}
 	failAll := func(err error) {
 		for id, reply := range pending {
 			reply <- response{err: err}
@@ -501,7 +560,7 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 			case msg.Method == "$/progress":
 				if progressing(msg, working) {
 					quiet.Stop()
-				} else if len(working) == 0 && !loaded {
+				} else if len(waiting) > 0 {
 					quiet.Reset(settle)
 				}
 			case msg.Method != "":
@@ -520,6 +579,11 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 					continue
 				}
 				reply <- response{result: msg.Result}
+			}
+		case waiter := <-c.waiters:
+			waiting = append(waiting, waiter)
+			if len(working) == 0 {
+				quiet.Reset(settle)
 			}
 		case out := <-c.outbox:
 			msg := message{Method: out.method}
@@ -549,15 +613,12 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 			if out.written != nil {
 				out.written <- nil
 			}
-			if out.method == "initialized" {
-				quiet.Reset(settle)
-			}
 		case <-quiet.C:
-			if len(working) == 0 && !loaded {
-				loaded = true
-				close(c.loaded)
-				log.Debug("lsp.loaded")
+			for _, waiter := range waiting {
+				close(waiter)
 			}
+			waiting = nil
+			log.Debug("lsp.settled")
 		}
 	}
 }
@@ -643,11 +704,11 @@ func (c *Client) column(file string, at Position) (int, error) {
 	lines := bytes.Split(src, []byte("\n"))
 	index := int(at.Line) - 1
 	if index < 0 || index >= len(lines) {
-		return 0, errNoFunction
+		return 0, ErrNoFunction
 	}
 	line := lines[index]
 	if at.Column > len(line) {
-		return 0, errNoFunction
+		return 0, ErrNoFunction
 	}
 	units := 0
 	for prefix := line[:at.Column]; len(prefix) > 0; {

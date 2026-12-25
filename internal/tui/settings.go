@@ -7,9 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/cursor"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -39,6 +36,7 @@ const (
 	rowFold
 	rowSeen
 	rowTint
+	rowMarkdown
 	rowHints
 	rowCommentKind
 	rowIgnore
@@ -95,11 +93,11 @@ type settings struct {
 	polls  map[string]store.Poll
 	// input is open while a host, a repository or the ignore patterns are
 	// typed; done takes what was typed.
-	input *textinput.Model
+	input *textBox
 	label string
 	done  func(a *App, text string) tea.Cmd
 	// area is open while the AI's instructions are written.
-	area *textarea.Model
+	area *textBox
 }
 
 type pollsMsg struct {
@@ -211,7 +209,7 @@ func (a *App) settingRows() []settingRow {
 	case categoryAppearance:
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
 	case categoryReview:
-		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
+		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
 		return []settingRow{{kind: rowAgent}, {kind: rowAIModel}, {kind: rowAIThinking}, {kind: rowInstructions}}
 	}
@@ -245,20 +243,17 @@ func (a *App) settingsKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return a.instructionsKey(msg), true
 	}
 	if st.input != nil {
-		switch msg.String() {
-		case "esc":
-			st.input = nil
-		case "enter":
+		if msg.String() == "enter" {
 			text := strings.TrimSpace(st.input.Value())
 			done := st.done
 			st.input = nil
 			if text != "" || st.label == "ignore" {
 				return done(a, text), true
 			}
-		default:
-			in, cmd := st.input.Update(msg)
-			st.input = &in
-			return cmd, true
+			return nil, true
+		}
+		if st.input.key(a, msg) == textClosed {
+			st.input = nil
 		}
 		return nil, true
 	}
@@ -438,7 +433,7 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		}
 		all, err := loadThemes()
 		if err != nil {
-			a.notice = errorText(err)
+			a.fail("load the themes", err)
 			return nil
 		}
 		name := next(sortedKeys(all), a.opts.Theme.name)
@@ -509,6 +504,11 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.Review.LineTint = toggled(a.lineTint())
+	case rowMarkdown:
+		if !activate {
+			return nil
+		}
+		cfg.Review.RenderMarkdown = toggled(a.renderMarkdown())
 	case rowHints:
 		if !activate {
 			return nil
@@ -547,7 +547,7 @@ func (a *App) askRepo(host int) tea.Cmd {
 			return nil
 		}
 		if strings.Count(name, "/") != 1 {
-			a.notice = "a repository is owner/name"
+			a.refuse("add "+name, "a repository is owner/name")
 			return nil
 		}
 		cfg.Hosts[host].Repos = append(slices.Clone(cfg.Hosts[host].Repos), config.Repo{Name: name})
@@ -556,12 +556,7 @@ func (a *App) askRepo(host int) tea.Cmd {
 }
 
 func (a *App) ask(label, value string, done func(a *App, text string) tea.Cmd) tea.Cmd {
-	in := textinput.New()
-	in.Prompt = ""
-	in.SetValue(value)
-	in.Focus()
-	in.Cursor.SetMode(cursor.CursorStatic)
-	a.settings.input, a.settings.label, a.settings.done = &in, label, done
+	a.settings.input, a.settings.label, a.settings.done = newTextLine(value), label, done
 	return nil
 }
 
@@ -572,13 +567,8 @@ func (a *App) writeInstructions() tea.Cmd {
 	if text == "" {
 		text = defaultInstructions
 	}
-	area := textarea.New()
-	area.ShowLineNumbers = false
-	area.CharLimit = 0
-	area.SetValue(text)
-	area.Focus()
-	area.Cursor.SetMode(cursor.CursorStatic)
-	a.settings.area = &area
+	a.settings.area = newText(text)
+	a.settings.area.Edit()
 	return nil
 }
 
@@ -586,11 +576,7 @@ func (a *App) writeInstructions() tea.Cmd {
 // unless it is trail's own or empty, which both mean the default.
 func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 	st := &a.settings
-	switch msg.String() {
-	case "esc":
-		st.area = nil
-		return nil
-	case "ctrl+s":
+	if msg.String() == "ctrl+s" {
 		text := strings.TrimSpace(st.area.Value())
 		st.area = nil
 		if text == defaultInstructions {
@@ -600,25 +586,32 @@ func (a *App) instructionsKey(msg tea.KeyMsg) tea.Cmd {
 		cfg.AI.Instructions = text
 		return a.saveConfig(cfg)
 	}
-	area, cmd := st.area.Update(msg)
-	st.area = &area
-	return cmd
+	if st.area.key(a, msg) == textClosed {
+		st.area = nil
+	}
+	return nil
 }
 
 // saveConfig keeps cfg when it is valid and writes it, where trail watch
 // reads it on its next poll.
 func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 	if a.opts.ConfigPath == "" {
-		a.notice = "no config file: the change lasts until you quit"
+		a.warn("no config file: the change lasts until you quit")
 		a.opts.Config = cfg
+		if a.review != nil {
+			a.review.graphLimit = cfg.GraphLimit()
+		}
 		return nil
 	}
 	if err := config.Save(a.opts.ConfigPath, cfg); err != nil {
-		a.notice = errorText(err)
+		a.fail("save the settings", err)
 		return nil
 	}
 	a.opts.Config = cfg
-	a.notice = "saved"
+	if a.review != nil {
+		a.review.graphLimit = cfg.GraphLimit()
+	}
+	a.done("saved")
 	return nil
 }
 
@@ -685,17 +678,19 @@ func (a *App) settingsLines(height int) []string {
 		default:
 			side = append(side, s.body.Render(text))
 		}
+		a.mark(target{pane: "categories", row: i}, side[len(side)-1:])
 	}
 	for len(side) < boxH-2 {
 		side = append(side, "")
 	}
 	sideBox := a.render(box{title: "settings", tone: toneContext, rows: side, keys: settingsPanes[1].keys,
 		hint: [][2]string{{"[ ]", "category"}}}, sideW, state("categories"))
+	a.mark(target{pane: "categories", row: -1}, sideBox)
 
 	rows := a.settingRows()
 	at := a.rowCursor()
 	lines, cursorLine := a.settingsTable(rows, at, focus.name == "settings", mainW-4)
-	lines = scrollTo(lines, cursorLine, boxH-2)
+	lines = a.scrollList("settings", lines, cursorLine, boxH-2)
 	for len(lines) < boxH-2 {
 		lines = append(lines, "")
 	}
@@ -704,6 +699,7 @@ func (a *App) settingsLines(height int) []string {
 		tag += " · " + a.hostStatus(cfg.Hosts[cat.host].Name)
 	}
 	mainBox := a.render(box{title: cat.name(cfg), tag: tag, tone: toneStructure, rows: lines, keys: a.settingsBoxKeys(rows, at)}, mainW, state("settings"))
+	a.mark(target{pane: "settings", row: -1}, mainBox)
 
 	var out []string
 	switch {
@@ -762,6 +758,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			valueStyle = style
 		}
 		lines = append(lines, a.fillTo(style.Render(mark+text)+valueStyle.Render(value), style, w))
+		a.mark(target{pane: "settings", row: i}, lines[len(lines)-1:])
 	}
 	heading := false
 	for i, row := range rows {
@@ -779,7 +776,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			}
 			put(i, label, "", s.muted, s.muted)
 		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
-			rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
+			rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
 	}
@@ -859,7 +856,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "change"}, {"d", "default"}}
 	case rowInstructions:
 		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
-	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowHints, rowCommentKind, rowIgnore:
+	case rowUnset, rowHost, rowTheme, rowGraph, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
 }
@@ -871,15 +868,16 @@ func (a *App) settingsFooter(w int) []string {
 	s := a.styles
 	st := &a.settings
 	if st.area != nil {
-		st.area.SetWidth(max(w-4, 10))
-		st.area.SetHeight(8)
-		return append(strings.Split(st.area.View(), "\n"),
-			s.muted.Render("  ctrl+s save · esc cancel · empty keeps trail's own"))
+		out := st.area.rows(s, max(w-4, 10), 8)
+		for i := range out {
+			out[i] = s.body.Render("  ") + out[i]
+		}
+		return append(out, s.muted.Render("  ctrl+s save · "+st.area.hint("cancel")+" · empty keeps trail's own"))
 	}
 	if st.input != nil {
 		return []string{
-			s.accentBold.Render("  "+st.label+"  ") + st.input.View(),
-			s.muted.Render("  ⏎ save · esc cancel"),
+			s.accentBold.Render("  "+st.label+"  ") + st.input.line(s, max(w-lipgloss.Width(st.label)-6, 10)),
+			s.muted.Render("  ⏎ save · " + st.input.hint("cancel")),
 		}
 	}
 	where := a.opts.ConfigPath
@@ -999,6 +997,8 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		return onOffChoices(a.seenOnScroll(), "a hunk counts as seen once its last line has been on screen")
 	case rowTint:
 		return onOffChoices(a.lineTint(), "changed lines sit on a red or green background, not only their changed tokens")
+	case rowMarkdown:
+		return onOffChoices(a.renderMarkdown(), "a Markdown file opens rendered, its changed blocks marked; p switches to its source")
 	case rowHints:
 		return onOffChoices(a.jumpHints(), "marks where ]c [c ]s [s ]] [[ land")
 	case rowCommentKind:
@@ -1090,6 +1090,8 @@ func (a *App) settingText(row settingRow) (label, value string) {
 		return "seen on scroll", onOff(a.seenOnScroll())
 	case rowTint:
 		return "tint changed lines", onOff(a.lineTint())
+	case rowMarkdown:
+		return "render Markdown", onOff(a.renderMarkdown())
 	case rowHints:
 		return "jump hints", onOff(a.jumpHints())
 	case rowCommentKind:
