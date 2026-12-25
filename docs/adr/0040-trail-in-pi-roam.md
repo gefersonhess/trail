@@ -2,8 +2,8 @@
 
 - Feature Name: `trail_in_pi_roam`
 - Start Date: 2026-12-25
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
-- Tracking Issue: ISSUES
+- RFC PR: [gefersonhess/trail#240](https://github.com/gefersonhess/trail/pull/240)
+- Tracking Issue: [#241](https://github.com/gefersonhess/trail/issues/241) to [#250](https://github.com/gefersonhess/trail/issues/250), one per pull request
 
 ## Summary
 [summary]: #summary
