@@ -254,7 +254,11 @@ func (s *session) describeLanguages() []protocol.Language {
 	described := make([]protocol.Language, 0, len(s.languages))
 	for _, lang := range s.languages {
 		state := protocol.LanguageServerState{State: protocol.ServerReady}
-		if _, err := exec.LookPath(lang.Server().Command); err != nil {
+		spec := lang.Server()
+		if spec.Command == "" && spec.RunBuild != nil {
+			spec = *spec.RunBuild
+		}
+		if _, err := exec.LookPath(spec.Command); err != nil {
 			state = protocol.LanguageServerState{State: protocol.ServerMissing}
 		}
 		described = append(described, protocol.Language{ID: lang.ID(), LanguageServer: state})
