@@ -33,7 +33,7 @@ func (Language) Matches(file string) bool {
 }
 
 // Server is jdtls. Importing a Gradle project runs its build script, which a
-// pull request can change, so only the RunBuild server does (ADR 0033).
+// pull request can change, so only the RunBuild server does (ADR 0034).
 func (Language) Server() core.ServerSpec {
 	spec := jdtls(map[string]any{"enabled": false})
 	spec.BuildFiles = []string{manifest}

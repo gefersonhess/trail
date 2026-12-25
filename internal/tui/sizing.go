@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -150,6 +151,9 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 		if !paths.Final {
 			return nil, true
 		}
+		if len(paths.Failed) > 0 {
+			return a.unmeasured(id, p, errors.New(noPaths(paths.Failed[0]))), true
+		}
 		size = measure(paths, w.changes, p.HeadSHA)
 	case protocol.NotifyFailed:
 		var f protocol.Failed
@@ -157,10 +161,7 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 			a.fail(fmt.Sprintf("measure #%d", p.Number), err)
 			return nil, true
 		}
-		delete(sz.walking, id)
-		delete(sz.busy, pullID(p))
-		a.fail(fmt.Sprintf("measure #%d", p.Number), f.Error)
-		return a.closeReview(id), true
+		return a.unmeasured(id, p, f.Error), true
 	default:
 		return nil, true
 	}
@@ -183,6 +184,13 @@ func reviewOf(n notification) protocol.ReviewID {
 		return ""
 	}
 	return about.Review
+}
+
+func (a *App) unmeasured(id protocol.ReviewID, p store.Pull, err error) tea.Cmd {
+	delete(a.sizes.walking, id)
+	delete(a.sizes.busy, pullID(p))
+	a.fail(fmt.Sprintf("measure #%d", p.Number), err)
+	return a.closeReview(id)
 }
 
 // measure counts what the inbox line shows: paths, changed functions, and

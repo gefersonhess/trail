@@ -30,7 +30,7 @@ type OpenParams struct {
 	// and files say what changed since (ADR 0018).
 	Previous string
 	// RunBuild lets the server run the repository's own build where a language
-	// needs it to find callers. The build is code from Head (ADR 0033).
+	// needs it to find callers. The build is code from Head (ADR 0034).
 	RunBuild bool
 }
 

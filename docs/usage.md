@@ -143,10 +143,11 @@ go install github.com/gefersonhess/trail/cmd/trail@latest
 Outside Homebrew, put the tools a review needs on `PATH` yourself: `git`, a
 language server for the change's language (`gopls` for Go, `rust-analyzer` for
 Rust, `jdtls` for Java) and difftastic's `difft`. Without
-`difft`, diffs fall back to plain line diffs. Without the language server
-there are no paths: the review says why and still lists the files
-([ADR 0014](adr/0014-always-a-language-server.md)). `trail --version` prints
-the version you have.
+`difft`, diffs fall back to plain line diffs. Without a language's server,
+that language has no paths: the review says why above the paths it did find,
+and still lists the files
+([ADR 0014](adr/0014-always-a-language-server.md)). Its size can't be measured
+from the inbox either. `trail --version` prints the version you have.
 
 Java paths need a Maven or Gradle project, and `jdtls`, which trail's formula doesn't
 install: `brew install jdtls`, or any copy with Java 25 to run it. Reading a
@@ -302,7 +303,7 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 With `run_build = true`, reviews of that repository may run its build. Java
 changes in a Gradle project need this to get paths, since jdtls learns the
 project by running `build.gradle`
-([ADR 0033](adr/0033-run-a-repositorys-build.md)). It is off by default.
+([ADR 0034](adr/0034-run-a-repositorys-build.md)). It is off by default.
 
 **Opening or measuring a pull request then runs code its author wrote, before
 you have read it.** It runs as you: it can read your files, use your network

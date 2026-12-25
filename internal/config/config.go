@@ -175,7 +175,7 @@ type Repo struct {
 	// unless the config says so (ADR 0026).
 	Discussions *bool `toml:"discussions,omitempty"`
 	// RunBuild lets a review run the repository's own build, which is code
-	// from the pull request. Off unless the config says so (ADR 0033).
+	// from the pull request. Off unless the config says so (ADR 0034).
 	RunBuild *bool `toml:"run_build,omitempty"`
 	Ignore
 }

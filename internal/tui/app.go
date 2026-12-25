@@ -39,7 +39,7 @@ type Review struct {
 	// Fetch names a remote to fetch Base and Head from first.
 	Fetch string
 	Pull  *PullRef
-	// RunBuild lets the review run the repository's own build (ADR 0033).
+	// RunBuild lets the review run the repository's own build (ADR 0034).
 	RunBuild bool
 	// Discussion opens a discussion instead of a code review; the other
 	// fields are unused then.

@@ -44,9 +44,9 @@ A server gets five minutes (`loadTimeout`) to get there, for every language,
 as decided for the first engine: gopls and rust-analyzer take minutes on large
 work repositories, and a review that waits is better than one that guesses by
 name. If it isn't there by then, or
-the command isn't installed, or it exits, `Start` returns an error. The walk
-fails with `review/failed`, code 1012, and the reason
-([ADR 0014](adr/0014-always-a-language-server.md)).
+the command isn't installed, or it exits, `Start` returns an error. The
+language gets no paths, and the review says why
+([ADR 0033](adr/0033-a-language-fails-alone.md)).
 
 A server that never got ready is killed at once, since one that didn't answer
 `initialize` won't answer `shutdown`. `Close` on a working server is polite:
@@ -167,7 +167,7 @@ Java, is the one that needs these
   `Projects()` runs it, since jdtls reports no error for a project it couldn't
   get a Gradle for.
 - `RunBuild` is the server to use instead where the reviewer lets trail run
-  the repository's build ([ADR 0033](adr/0033-run-a-repositorys-build.md)).
+  the repository's build ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 
 A server with `BuildFiles` that finds no function at a position is asked once
 more after it settles. jdtls has given that answer for a function it knew, twice,

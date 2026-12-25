@@ -325,6 +325,9 @@ func (r *review) note(a *App, n notification) {
 		} else if p.Review == id {
 			r.paths = &p
 			r.index(p.Nodes)
+			for _, f := range p.Failed {
+				a.refuse("find the "+f.Language+" paths", f.Reason)
+			}
 			if n := len(p.Incomplete); n > 0 {
 				why := p.Incomplete[0].Reason
 				if n > 1 {

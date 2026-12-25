@@ -5,6 +5,11 @@ package main_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,10 +117,13 @@ func javaRepo(t *testing.T, base, feature map[string]string) *repo {
 
 type javaBatch struct {
 	pathsBatch
-	Incomplete []struct {
-		Language string `json:"language"`
-		Reason   string `json:"reason"`
-	} `json:"incomplete"`
+	Incomplete []languageReason `json:"incomplete"`
+	Failed     []languageReason `json:"failed"`
+}
+
+type languageReason struct {
+	Language string `json:"language"`
+	Reason   string `json:"reason"`
 }
 
 func (b javaBatch) reasons() string {
@@ -265,4 +273,87 @@ func TestReviewPaths_JavaAfterAModuleIsAdded(t *testing.T) {
 
 	assert.Empty(t, second.NotInBuild)
 	assert.Contains(t, javaEdges(second), "java:other/src/main/java/other.Other.send()>java:other/src/main/java/other.Other.total()[5]")
+}
+
+// pathWith is a PATH with only these programs.
+func pathWith(t *testing.T, programs ...string) string {
+	t.Helper()
+	bin := t.TempDir()
+	for _, name := range programs {
+		file, err := exec.LookPath(name)
+		require.NoError(t, err)
+		require.NoError(t, os.Symlink(file, filepath.Join(bin, name)))
+	}
+	return "PATH=" + bin
+}
+
+// goAndJavaRepo changes shop's Go service and a Java one beside it.
+func goAndJavaRepo(t *testing.T) *repo {
+	t.Helper()
+	base := javaFiles()
+	maps.Copy(base, map[string]string{"go.mod": shopMod, "api/users.go": shopAPI, "svc/svc.go": shopSvc, "svc/svc_test.go": shopTest})
+	return javaRepo(t, base, map[string]string{
+		"svc/svc.go":               shopSvcChanged,
+		javaMain + "SqlStore.java": strings.Replace(javaSQL, "write(name);", "write(name.trim());", 1),
+	})
+}
+
+func TestReviewPaths_OneLanguageFails(t *testing.T) {
+	t.Parallel()
+	r := goAndJavaRepo(t)
+	c := startClient(t, pathWith(t, "git", "go", "gopls"))
+
+	batch, sent := openJava(t, c, 1, r)
+
+	assert.Equal(t, []string{"review/progress", "review/paths"}, sent)
+	assertShopPaths(t, batch.pathsBatch)
+	require.Len(t, batch.Failed, 1)
+	assert.Equal(t, "java", batch.Failed[0].Language)
+	assert.Contains(t, batch.Failed[0].Reason, `"jdtls": executable file not found`)
+	assert.Empty(t, batch.Incomplete, "the Go paths have every caller")
+
+	again, _ := openJava(t, c, 2, r)
+
+	assert.Len(t, again.Paths, 1)
+	assert.Len(t, again.Failed, 1)
+	assert.Equal(t, []string{"java"}, walkedLanguages(t, c.notes), "only the one that failed is tried again")
+}
+
+func TestReviewPaths_EveryLanguageFails(t *testing.T) {
+	t.Parallel()
+	r := goAndJavaRepo(t)
+	c := startClient(t, pathWith(t, "git"))
+
+	openShop(t, c, r)
+	notes := c.until("review/failed")
+
+	assert.Equal(t, []string{"review/progress", "review/failed"}, methods(notes))
+	var failed struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(notes[len(notes)-1].Params, &failed))
+	assert.Equal(t, 1012, failed.Error.Code)
+	assert.Contains(t, failed.Error.Message, "gopls")
+	assert.Contains(t, failed.Error.Message, "jdtls")
+}
+
+func walkedLanguages(t *testing.T, notes []notification) []string {
+	t.Helper()
+	var out []string
+	for _, n := range notes {
+		if n.Method != "review/progress" {
+			continue
+		}
+		var p struct {
+			Language string `json:"language"`
+		}
+		require.NoError(t, json.Unmarshal(n.Params, &p))
+		if !slices.Contains(out, p.Language) {
+			out = append(out, p.Language)
+		}
+	}
+	return out
 }
