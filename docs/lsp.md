@@ -149,9 +149,9 @@ deleted caller is still reported.
 
 ## Servers that need more
 
-A language can say more about its server in `core.ServerSpec`. jdtls, for
-Java, is the one that needs these
-([ADR 0031](adr/0031-java-through-jdtls.md)):
+A language can say more about its server in `core.ServerSpec`. jdtls
+([ADR 0031](adr/0031-java-through-jdtls.md)) and rust-analyzer
+([ADR 0035](adr/0035-rust-builds-need-run-build.md)) need these:
 
 - `InitOptions` is sent as `initializationOptions`.
 - `DataFlag` is the flag that takes a folder for the server's own data. The
@@ -166,6 +166,10 @@ Java, is the one that needs these
 - `ListProjects` is the command that lists the projects the server read.
   `Projects()` runs it, since jdtls reports no error for a project it couldn't
   get a Gradle for.
+- `LeaveOut` are names of files and folders the workspace is exported without,
+  such as `.cargo`, whose config can name a program to start.
+- `Unseen` says what the server misses in any repository, for the review to
+  show.
 - `RunBuild` is the server to use instead where the reviewer lets trail run
   the repository's build ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 

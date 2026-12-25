@@ -151,7 +151,7 @@ Ask these before writing anything:
 5. **May each host's code go to an AI agent?** Default no.
 6. **Is any repository public, or open to pull requests from people they don't
    trust?** Set `run_build = false` on it. Otherwise, opening a pull request of
-   a Gradle project runs the build script it brings, as them
+   a Gradle or Rust project runs the build scripts it brings, as them
    ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 
 A good guess from the current repository's remote is one place to start:

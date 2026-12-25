@@ -5,6 +5,7 @@
 - RFC PR: [gefersonhess/trail#224](https://github.com/gefersonhess/trail/pull/224)
 - Tracking Issue: [#219](https://github.com/gefersonhess/trail/issues/219)
 - Amends: [ADR 0031](0031-java-through-jdtls.md)
+- Amended by: [ADR 0035](0035-rust-builds-need-run-build.md), which covers Rust
 
 ## Summary
 [summary]: #summary
@@ -116,9 +117,6 @@ Where a build may not run, a review of a Gradle project says
 ## Unresolved questions
 [unresolved-questions]: #unresolved-questions
 
-- rust-analyzer runs build scripts and procedural macros in every Rust review
-  (ADR 0031's drawbacks). Whether `run_build` should decide that too is a
-  separate change, since it would take paths away from reviews that have them.
 - How long a large Gradle build takes. Only small ones were tried.
 
 ## Future possibilities

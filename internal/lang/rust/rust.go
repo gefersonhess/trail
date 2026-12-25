@@ -44,8 +44,25 @@ func (Language) IsTest(file string) bool {
 	return base == "tests.rs" || strings.HasSuffix(base, "_test.rs") || strings.HasSuffix(base, "_tests.rs")
 }
 
+// Server is rust-analyzer without what runs the repository's own code: build
+// scripts, macros, cargo check, and the files that name a program to start.
+// The RunBuild server has it all (ADR 0035).
 func (Language) Server() core.ServerSpec {
-	return core.ServerSpec{Command: "rust-analyzer"}
+	off := map[string]any{"enable": false}
+	return core.ServerSpec{
+		Command: "rust-analyzer",
+		InitOptions: map[string]any{
+			"cargo":       map[string]any{"buildScripts": off},
+			"procMacro":   off,
+			"checkOnSave": false,
+		},
+		LeaveOut: []string{
+			".cargo", "rust-toolchain", "rust-toolchain.toml",
+			"rust-project.json", ".rust-project.json", "rust-analyzer.toml",
+		},
+		Unseen:   "macros, build scripts and .cargo/config.toml need run_build on",
+		RunBuild: &core.ServerSpec{Command: "rust-analyzer"},
+	}
 }
 
 // Functions lists the functions, methods, and the structs, enums, unions,
