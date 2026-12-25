@@ -97,7 +97,9 @@ func (a *App) render(b box, w int, state boxState) []string {
 	out = append(out, top)
 	pipe := edge.Render(e[5])
 	space := s.bodyAnsi.render(" ")
-	leftEdge := pipe + space
+	// The left edge leaves the body's colours on, for a row that starts with
+	// plain spaces.
+	leftEdge := pipe + s.bodyAnsi.open + " "
 	rightEdge := space + pipe
 	for _, r := range b.rows {
 		if b.exact {

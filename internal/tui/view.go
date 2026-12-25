@@ -204,11 +204,11 @@ func (a *App) View() string {
 	a.pointer.marks = a.pointer.marks[:0]
 	lines := a.scan(a.screenLines(height))
 	if a.screen == screenReview && a.review != nil && a.review.popup != nil {
-		lines = a.scan(overlay(lines, a.review.popupView(a, a.width, height), height))
+		lines = a.scan(a.styles.overlay(lines, a.review.popupView(a, a.width, height), height))
 	}
 	if a.screen == screenInbox && a.inboxSearch != nil {
 		r := &review{popup: a.inboxSearch}
-		lines = overlay(lines, r.popupView(a, a.width, height), height)
+		lines = a.styles.overlay(lines, r.popupView(a, a.width, height), height)
 	}
 	if a.help != nil {
 		lines = a.helpOverlay(lines, height)
@@ -240,14 +240,14 @@ func (a *App) View() string {
 }
 
 // overlay draws box over the lower part of lines.
-func overlay(lines []string, box string, height int) []string {
+func (s styles) overlay(lines []string, box string, height int) []string {
 	boxLines := strings.Split(box, "\n")
 	out := make([]string, height)
 	copy(out, lines)
 	top := max(0, height-len(boxLines)-1)
 	for i, l := range boxLines {
 		if top+i < height {
-			out[top+i] = "    " + l
+			out[top+i] = s.bodyAnsi.render("    ") + l
 		}
 	}
 	return out
