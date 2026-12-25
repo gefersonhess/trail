@@ -17,6 +17,7 @@ import (
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -68,8 +69,10 @@ type Options struct {
 	// Agent runs the AI agent on a prompt and returns its answer; nil means
 	// no agent (ADR 0020).
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
-	// Graphics draws a Markdown file's images; nil draws their alt text.
+	// Graphics draws images; nil draws their alt text, and diagrams as text.
 	Graphics *Graphics
+	// Diagrams draws Mermaid diagrams for Graphics to show.
+	Diagrams *mermaid.Renderer
 	// Clipboard copies text; nil uses the system's clipboard tool.
 	Clipboard func(ctx context.Context, text string) error
 }
@@ -93,6 +96,8 @@ type App struct {
 	logErr func(msg string, err error)
 	styles styles
 	opts   Options
+	// diagrams draws the mermaid blocks of everything rendered as Markdown.
+	diagrams *diagrams
 
 	screen        screen
 	width, height int
@@ -134,12 +139,14 @@ var _ tea.Model = (*App)(nil)
 // on r. Close ends the session.
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
 	c := newClient(ctx, r, w)
+	d := newDiagrams(ctx, opts)
 	a := &App{
-		client: c,
+		diagrams: d,
+		client:   c,
 		logErr: func(msg string, err error) {
 			logging.From(ctx).Error(msg, "error", err)
 		},
-		styles: newStyles(opts.Theme),
+		styles: newStyles(opts.Theme, d),
 		opts:   opts,
 		screen: screenInbox,
 		width:  designWidth,
@@ -201,7 +208,7 @@ type (
 )
 
 func (a *App) Init() tea.Cmd {
-	return tea.Batch(a.do(a.start), a.listen(), a.loadInbox(), a.tick())
+	return tea.Batch(a.do(a.start), a.listen(), a.awaitDiagrams(), a.loadInbox(), a.tick())
 }
 
 func (a *App) start(ctx context.Context) tea.Msg {
@@ -260,6 +267,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, tea.Batch(cmd, a.listen())
 	case stoppedMsg:
+		return a, nil
+	case diagramsWantedMsg:
+		return a, tea.Batch(a.drawDiagrams(), a.awaitDiagrams())
+	case diagramMsg:
+		a.gotDiagram(msg)
 		return a, nil
 	case pollsMsg:
 		if msg.err != nil {

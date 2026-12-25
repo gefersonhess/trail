@@ -29,11 +29,11 @@ var parser = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 const linkShown = 40
 
 // Render lays out GitHub-flavoured markdown as rows at most w cells wide.
-func Render(src string, w int, st Styles) []string {
+func Render(src string, w int, st Styles, opt Options) []string {
 	w = max(w, 1)
 	source := []byte(src)
 	doc := parser.Parse(text.NewReader(source))
-	r := renderer{src: source, st: st}
+	r := renderer{src: source, st: st, opt: opt}
 	return r.blocks(doc, w)
 }
 
@@ -42,6 +42,9 @@ type Options struct {
 	// Image lays out an image that stands alone in a paragraph as rows w
 	// cells wide. ok false draws its alt text instead.
 	Image func(dest, alt string, w int) (rows []string, ok bool)
+	// Diagram lays out a mermaid block's source as rows. No rows draws it as
+	// text instead, or, where text can't, shows its code and why.
+	Diagram func(src string, w int) (rows []string, why string)
 }
 
 // Block is a top-level block, or one item of a top-level list, as rows. From
@@ -61,7 +64,7 @@ func Blocks(src string, w int, st Styles, opt Options) []Block {
 	w = max(w, 1)
 	source := []byte(src)
 	doc := parser.Parse(text.NewReader(source))
-	r := renderer{src: source, st: st, image: opt.Image, starts: lineStarts(source)}
+	r := renderer{src: source, st: st, opt: opt, starts: lineStarts(source)}
 	out := []Block{}
 	prevTo := 0
 	add := func(n ast.Node, rows []string, gap bool) {
@@ -94,7 +97,7 @@ func Blocks(src string, w int, st Styles, opt Options) []Block {
 type renderer struct {
 	src    []byte
 	st     Styles
-	image  func(dest, alt string, w int) ([]string, bool)
+	opt    Options
 	starts []int
 }
 
@@ -393,7 +396,7 @@ func (r *renderer) list(l *ast.List, w int) []string {
 // picture lays out a paragraph that is only an image through the caller's
 // Image, when it has one.
 func (r *renderer) picture(p *ast.Paragraph, w int) ([]string, bool) {
-	if r.image == nil {
+	if r.opt.Image == nil {
 		return nil, false
 	}
 	var img *ast.Image
@@ -415,7 +418,7 @@ func (r *renderer) picture(p *ast.Paragraph, w int) ([]string, bool) {
 	if img == nil {
 		return nil, false
 	}
-	return r.image(string(img.Destination), plainText(img, r.src), w)
+	return r.opt.Image(string(img.Destination), plainText(img, r.src), w)
 }
 
 // listItems lays out each item of a list behind its marker, with wrapped

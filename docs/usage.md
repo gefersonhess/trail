@@ -175,6 +175,9 @@ Files trail keeps:
 - `$XDG_STATE_HOME/trail/trail.log`: the app's log.
 - `$XDG_DATA_HOME/trail/repos/<host>/<owner>/<repo>.git`: `trail watch`'s bare
   clones, which the inbox opens reviews in.
+- `trail` in the user's cache directory (`$XDG_CACHE_HOME`, or
+  `~/Library/Caches` on macOS): the compiled diagram renderer, about 10 MB.
+  Deleting it only makes the next first diagram take a few seconds.
 
 ## Signing in
 
@@ -224,7 +227,7 @@ fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
 render_markdown = true     # open Markdown files rendered; p switches to the source
-images = true              # draw a Markdown file's images where the terminal can
+images = true              # draw diagrams and a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
@@ -698,6 +701,25 @@ only what is left.
 | `y` | Copy the review as markdown |
 | `S` | Send it to GitHub: the replies, then the rest as one review |
 | `esc` `-` `q` `h` | Back to the rail |
+
+## Diagrams
+
+A `mermaid` block in a discussion, a description, a thread, a comment or an
+AI answer is drawn as an image in the theme's colours, in a terminal that has
+the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
+Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
+nothing to install. `▣ diagram · drawing` stands in its place for a moment.
+Selecting its rows with `V` copies or quotes the Mermaid source.
+
+In any other terminal, or with `images = false`, flowcharts, sequence
+diagrams and entity relationships are drawn as text, and other types show
+their code. The first diagram also puts a warning in the corner, unless
+`images = false`. If diagrams are blank instead, the terminal or a
+multiplexer says it shows images but doesn't: set `images = false`.
+
+A diagram with a mistake shows its code and where the mistake is. So does one
+with Chinese, Japanese, Korean or Arabic text, which the diagram font lacks,
+unless it can be drawn as text.
 
 ## Settings
 

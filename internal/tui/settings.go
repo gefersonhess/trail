@@ -439,7 +439,7 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		name := next(sortedKeys(all), a.opts.Theme.name)
 		cfg.Theme = name
 		a.opts.Theme = Theme{name: name, palette: all[name]}
-		a.styles = newStyles(a.opts.Theme)
+		a.styles = newStyles(a.opts.Theme, a.diagrams)
 	case rowGraph:
 		if !activate {
 			return nil

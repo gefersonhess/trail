@@ -73,7 +73,7 @@ func TestRender_Inline(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			out := strings.Join(markdown.Render(tt.src, 80, st), "\n")
+			out := strings.Join(markdown.Render(tt.src, 80, st, markdown.Options{}), "\n")
 			for _, w := range tt.want {
 				assert.Contains(t, out, w)
 			}
@@ -190,7 +190,7 @@ func TestRender_Layout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			rows := markdown.Render(tt.src, tt.w, testStyles())
+			rows := markdown.Render(tt.src, tt.w, testStyles(), markdown.Options{})
 			assert.Equal(t, tt.want, plain(rows))
 			for _, r := range rows {
 				assert.LessOrEqual(t, ansi.StringWidth(r), tt.w, "row %q", ansi.Strip(r))
@@ -206,7 +206,7 @@ func TestRender_Golden(t *testing.T) {
 	for _, w := range []int{80, 36} {
 		t.Run(strconv.Itoa(w), func(t *testing.T) {
 			t.Parallel()
-			rows := markdown.Render(string(src), w, testStyles())
+			rows := markdown.Render(string(src), w, testStyles(), markdown.Options{})
 			for _, r := range rows {
 				assert.LessOrEqual(t, ansi.StringWidth(r), w, "row %q", ansi.Strip(r))
 			}
@@ -269,7 +269,7 @@ func TestRender_Mermaid(t *testing.T) {
 		{
 			name: "a diagram it can't draw shows its code and why",
 			src:  "```mermaid\npie title Pets\n\"Dogs\" : 3\n```\n",
-			want: []string{"pie title Pets", "mermaid not drawn:"},
+			want: []string{"pie title Pets", "mermaid not drawn: this type needs images"},
 		},
 		{
 			name: "an unknown direction shows its code instead of crashing",
@@ -280,7 +280,7 @@ func TestRender_Mermaid(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			out := plain(markdown.Render(tt.src, 60, testStyles()))
+			out := plain(markdown.Render(tt.src, 60, testStyles(), markdown.Options{}))
 			for _, w := range tt.want {
 				assert.Contains(t, out, w)
 			}
@@ -293,5 +293,41 @@ func TestRender_Mermaid(t *testing.T) {
 
 func TestRender_ImagesWithoutOptionsAreAltText(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "[logo]", plain(markdown.Render("![logo](a.png)", 40, testStyles())))
+	assert.Equal(t, "[logo]", plain(markdown.Render("![logo](a.png)", 40, testStyles(), markdown.Options{})))
+}
+
+// TestRender_DiagramOption checks that a caller's drawing takes a diagram's
+// place, and that its reason shows only when text can't draw it either.
+func TestRender_DiagramOption(t *testing.T) {
+	t.Parallel()
+	const pie, chart = "```mermaid\npie\n\"Dogs\" : 3\n```\n", "```mermaid\ngraph LR\nOrder --> Ship\n```\n"
+	tests := []struct {
+		name, src string
+		rows      []string
+		why       string
+		want      []string
+		absent    []string
+	}{
+		{name: "drawn", src: pie, rows: []string{"PICTURE"}, want: []string{"PICTURE"}, absent: []string{"Dogs"}},
+		{name: "refused, and text can't", src: pie, why: "it is too big", want: []string{"Dogs", "mermaid not drawn: it is too big"}},
+		{name: "refused, but text can", src: chart, why: "it is too big", want: []string{"│ Order ├"}, absent: []string{"too big"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var asked string
+			out := plain(markdown.Render(tt.src, 60, testStyles(), markdown.Options{Diagram: func(src string, w int) ([]string, string) {
+				asked = src
+				assert.Equal(t, 60, w)
+				return tt.rows, tt.why
+			}}))
+			assert.Equal(t, strings.TrimSuffix(strings.TrimPrefix(tt.src, "```mermaid\n"), "```\n"), asked)
+			for _, w := range tt.want {
+				assert.Contains(t, out, w)
+			}
+			for _, a := range tt.absent {
+				assert.NotContains(t, out, a)
+			}
+		})
+	}
 }

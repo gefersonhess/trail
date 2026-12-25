@@ -342,10 +342,12 @@ func (r *review) mdImage(a *App, file string, side protocol.Side, base lipgloss.
 	}
 }
 
-// pictureMaxCols is the most columns an image takes, and cellAspect the
-// ratio of a cell's height to its width, which the terminal doesn't say.
+// pictureMaxCols is the most columns an image takes. cellWidth is a cell's
+// width in pixels and cellAspect the ratio of its height to it, which the
+// terminal doesn't say.
 const (
 	pictureMaxCols = 80
+	cellWidth      = 8
 	cellAspect     = 2
 )
 
@@ -394,8 +396,7 @@ func (r *review) loadPictures(a *App, file string) tea.Cmd {
 }
 
 // fitPicture makes an image a PNG, as the protocol takes it, and sizes it
-// to at most avail columns and maxImageRows rows, never stretched past one
-// cell per 8 pixels.
+// to fit avail columns.
 func fitPicture(res protocol.ImageResult, avail int) ([]byte, int, int, error) {
 	if res.Width <= 0 || res.Height <= 0 {
 		return nil, 0, 0, errors.New("an image with no pixels")
@@ -412,13 +413,20 @@ func fitPicture(res protocol.ImageResult, avail int) ([]byte, int, int, error) {
 		}
 		data = buf.Bytes()
 	}
-	cols := max(min(avail, (res.Width+7)/8), 1)
-	rows := max((cols*res.Height+res.Width*cellAspect/2)/(res.Width*cellAspect), 1)
-	if rows > maxImageRows {
-		rows = maxImageRows
-		cols = max(min(avail, rows*cellAspect*res.Width/res.Height), 1)
-	}
+	cols, rows := fit(res.Width, res.Height, avail, maxImageRows)
 	return data, cols, rows, nil
+}
+
+// fit sizes a picture of width×height pixels to at most avail columns and
+// maxRows rows, never stretched past one cell per cellWidth pixels.
+func fit(width, height, avail, maxRows int) (cols, rows int) {
+	cols = max(min(avail, (width+cellWidth-1)/cellWidth), 1)
+	rows = max((cols*height+width*cellAspect/2)/(width*cellAspect), 1)
+	if rows > maxRows {
+		rows = maxRows
+		cols = max(min(avail, rows*cellAspect*width/height), 1)
+	}
+	return cols, rows
 }
 
 func (r *review) gotPicture(a *App, msg pictureMsg) tea.Cmd {
