@@ -183,7 +183,7 @@ func TestChangedNodes_KeepWhereEachNodeWasInTheBase(t *testing.T) {
 func TestChangedNodes_FollowAChangedCondition(t *testing.T) {
 	t.Parallel()
 	under := func(condition string) core.Function {
-		f := core.Function{ID: "set", Short: "set", Start: 3, End: 5, Condition: condition}
+		f := core.Function{ID: "set", Name: "set", Short: "set", Start: 3, End: 5, Condition: condition}
 		if condition != "" {
 			f.ID = core.NodeID("set@" + condition)
 		}
@@ -197,7 +197,7 @@ func TestChangedNodes_FollowAChangedCondition(t *testing.T) {
 	}{
 		{name: "gained", base: []core.Function{under("")}, head: []core.Function{under("linux")}, want: []nodeShape{{ID: "set@linux", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
 		{name: "lost", base: []core.Function{under("linux")}, head: []core.Function{under("")}, want: []nodeShape{{ID: "set", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
-		{name: "same condition in a renamed file", base: []core.Function{{ID: "set@old_linux.go", Short: "set", Start: 3, End: 5, Condition: "linux"}}, head: []core.Function{{ID: "set@new_linux.go", Short: "set", Start: 3, End: 5, Condition: "linux"}}, want: []nodeShape{{ID: "set@new_linux.go", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
+		{name: "same condition in a renamed file", base: []core.Function{{ID: "set@old_linux.go", Name: "set", Short: "set", Start: 3, End: 5, Condition: "linux"}}, head: []core.Function{{ID: "set@new_linux.go", Name: "set", Short: "set", Start: 3, End: 5, Condition: "linux"}}, want: []nodeShape{{ID: "set@new_linux.go", Path: "a.go", Start: 3, Status: core.NodeChanged}}},
 		{name: "two in one file are two changes", base: []core.Function{under("unix"), under("windows")}, head: []core.Function{under("unix"), under("windows")}, want: []nodeShape{
 			{ID: "set@unix", Path: "a.go", Start: 3, Status: core.NodeChanged},
 			{ID: "set@windows", Path: "a.go", Start: 3, Status: core.NodeChanged},
@@ -207,6 +207,44 @@ func TestChangedNodes_FollowAChangedCondition(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			file := core.File{Path: "a.go", OldPath: "a.go", Status: core.FileModified, Hunks: []core.Hunk{hunk(4, 1, 4, 1)}}
+			assert.Equal(t, tt.want, nodeShapes(core.ChangedNodes(file, tt.base, tt.head)))
+		})
+	}
+}
+
+func TestChangedNodes_FollowChangedParameters(t *testing.T) {
+	t.Parallel()
+	save := func(params string) core.Function {
+		return core.Function{ID: core.NodeID("Store.save" + params), Name: "Store.save", Short: "Store.save", Start: 3, End: 5}
+	}
+	tests := []struct {
+		name string
+		base []core.Function
+		head []core.Function
+		want []nodeShape
+	}{
+		{name: "a parameter added", base: []core.Function{save("(User)")}, head: []core.Function{save("(User,boolean)")}, want: []nodeShape{
+			{ID: "Store.save(User,boolean)", Path: "Store.java", Start: 3, Status: core.NodeChanged},
+		}},
+		{name: "an overload that stays is not the one that changed", base: []core.Function{save("(User)"), save("(Id)")}, head: []core.Function{save("(User,boolean)"), save("(Id)")}, want: []nodeShape{
+			{ID: "Store.save(User,boolean)", Path: "Store.java", Start: 3, Status: core.NodeChanged},
+			{ID: "Store.save(Id)", Path: "Store.java", Start: 3, Status: core.NodeChanged},
+		}},
+		{name: "an overload added", base: []core.Function{save("(User)")}, head: []core.Function{save("(User)"), save("(Id)")}, want: []nodeShape{
+			{ID: "Store.save(User)", Path: "Store.java", Start: 3, Status: core.NodeChanged},
+			{ID: "Store.save(Id)", Path: "Store.java", Start: 3, Status: core.NodeAdded},
+		}},
+		{name: "two changed at once can't be told apart", base: []core.Function{save("(A)"), save("(B)")}, head: []core.Function{save("(C)"), save("(D)")}, want: []nodeShape{
+			{ID: "Store.save(C)", Path: "Store.java", Start: 3, Status: core.NodeAdded},
+			{ID: "Store.save(D)", Path: "Store.java", Start: 3, Status: core.NodeAdded},
+			{ID: "Store.save(A)", Path: "Store.java", Start: 3, Status: core.NodeDeleted},
+			{ID: "Store.save(B)", Path: "Store.java", Start: 3, Status: core.NodeDeleted},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			file := core.File{Path: "Store.java", OldPath: "Store.java", Status: core.FileModified, Hunks: []core.Hunk{hunk(4, 1, 4, 1)}}
 			assert.Equal(t, tt.want, nodeShapes(core.ChangedNodes(file, tt.base, tt.head)))
 		})
 	}

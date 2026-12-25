@@ -34,7 +34,7 @@ func (r *review) findingPreview(a *App, f store.Finding, w, room int, scroll *in
 	rows := []string{
 		sevStyle.Bold(true).Render(mark+" "+string(kind)) + s.muted.Render("  "+where),
 	}
-	rows = append(rows, s.markdown(f.Text, min(w, proseMax))...)
+	rows = append(rows, s.markdown(f.Text, w)...)
 	rows = append(rows, s.border.Render(strings.Repeat("─", max(w, 4))))
 
 	codeRoom := max(room-len(rows), 4)

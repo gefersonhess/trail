@@ -438,7 +438,7 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		}
 		cfg.Theme = theme.name
 		a.opts.Theme = theme
-		a.styles = newStyles(theme)
+		a.styles = newStyles(theme, a.diagrams)
 	case rowGraph:
 		if !activate {
 			return nil

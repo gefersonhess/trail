@@ -10,6 +10,10 @@ arch=$(go env GOARCH)
 name="trail_${version#v}_${os}_${arch}"
 work="dist/$name"
 
+# The oldest macOS that Go supports. Without it the C code needs the macOS of
+# the machine that builds it.
+export MACOSX_DEPLOYMENT_TARGET=13.0
+
 rm -rf "$work"
 mkdir -p "$work"
 for cmd in trail trail-server; do
@@ -18,6 +22,8 @@ for cmd in trail trail-server; do
 		-o "$work/$cmd" "./cmd/$cmd"
 done
 cp LICENSE README.md "$work/"
+mkdir "$work/licenses"
+cp internal/mermaid/assets/*.LICENSE "$work/licenses/"
 tar -C dist -czf "dist/$name.tar.gz" "$name"
 rm -rf "$work"
 echo "dist/$name.tar.gz"

@@ -112,15 +112,41 @@ you, violet is only ever the AI, and cyan is why and where.
 
 ## Install
 
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install gefersonhess/tap/trail
+```
+
+That installs `trail`, `trail-server` and everything a review needs: `git`,
+difftastic, `gopls` and `rust-analyzer`. `brew services start trail` runs
+`trail watch` in the background; `trail watch install` does the same without
+Homebrew. Reviewing Rust also needs the standard library's source:
+`rustup component add rust-src`. If brew reports no formula, nothing has been
+released yet: build from source, below.
+
+Without Homebrew, download the archive for your platform from the
+[releases](https://github.com/gefersonhess/trail/releases), check it against
+`checksums.txt`, and put `trail` and `trail-server` on `PATH`:
+
+```sh
+tar -xzf trail_*_linux_amd64.tar.gz
+sudo install trail_*_linux_amd64/trail* /usr/local/bin/
+```
+
+Or build from source, which needs Go and a C compiler:
+
 ```sh
 go install github.com/gefersonhess/trail/cmd/trail@latest
 ```
 
-A review needs `git`, a language server for the change's language (`gopls`
-for Go, `rust-analyzer` for Rust) and difftastic's `difft` on `PATH`. Without
+Outside Homebrew, put the tools a review needs on `PATH` yourself: `git`, a
+language server for the change's language (`gopls` for Go, `rust-analyzer` for
+Rust) and difftastic's `difft`. Without
 `difft`, diffs fall back to plain line diffs. Without the language server
 there are no paths: the review says why and still lists the files
-([ADR 0014](adr/0014-always-a-language-server.md)).
+([ADR 0014](adr/0014-always-a-language-server.md)). `trail --version` prints
+the version you have.
 
 ## Start
 
@@ -149,6 +175,9 @@ Files trail keeps:
 - `$XDG_STATE_HOME/trail/trail.log`: the app's log.
 - `$XDG_DATA_HOME/trail/repos/<host>/<owner>/<repo>.git`: `trail watch`'s bare
   clones, which the inbox opens reviews in.
+- `trail` in the user's cache directory (`$XDG_CACHE_HOME`, or
+  `~/Library/Caches` on macOS): the compiled diagram renderer, about 10 MB.
+  Deleting it only makes the next first diagram take a few seconds.
 
 ## Signing in
 
@@ -198,7 +227,7 @@ fold_unchanged = true
 seen_on_scroll = true
 line_tint = false          # true puts changed lines on a red or green background
 render_markdown = true     # open Markdown files rendered; p switches to the source
-images = true              # draw a Markdown file's images where the terminal can
+images = true              # draw diagrams and a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
@@ -586,9 +615,9 @@ seen marks work as they do on source. A code block's rows are its own lines;
 any other block's rows are its first changed line, or its first line when it
 didn't change, so a comment on a paragraph lands where GitHub can show it.
 
-A `mermaid` code block is drawn as boxes and arrows: flowcharts, sequence
-diagrams and entity relationships. One it can't draw shows its code, with
-the reason under it.
+A `mermaid` code block is drawn as a [diagram](#diagrams); a changed one
+shows its old version over its new one, and a comment on either lands on the
+first line of its source that changed.
 
 In a terminal that has the kitty graphics protocol (kitty, Ghostty, WezTerm,
 and multiplexers that pass it on), an image the file shows is drawn in
@@ -599,7 +628,8 @@ folder, or from the repository's root with a leading `/`. PNG, JPEG and GIF
 up to 8 MiB and 4096×4096 pixels are drawn. An image on another server is
 never fetched, since loading it would tell that server who reviews the
 change and when: it shows as `▣ alt · host, not loaded`. Without the
-protocol, an image shows as its alt text.
+protocol, an image shows as its alt text, and the corner says once that the
+terminal doesn't show images.
 
 ### Ask AI
 
@@ -720,6 +750,25 @@ only what is left.
 | `y` | Copy the review as markdown |
 | `S` | Send it to GitHub: the replies, then the rest as one review |
 | `esc` `-` `q` `h` | Back to the rail |
+
+## Diagrams
+
+A `mermaid` block in a discussion, a description, a thread, a comment, an AI
+answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
+the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
+Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
+nothing to install. `▣ diagram · drawing` stands in its place for a moment.
+Selecting its rows with `V` copies or quotes the Mermaid source.
+
+In any other terminal, or with `images = false`, flowcharts, sequence
+diagrams and entity relationships are drawn as text, and other types show
+their code. The first diagram also puts a warning in the corner, unless
+`images = false`. If diagrams are blank instead, the terminal or a
+multiplexer says it shows images but doesn't: set `images = false`.
+
+A diagram with a mistake shows its code and where the mistake is. So does one
+with Chinese, Japanese, Korean or Arabic text, which the diagram font lacks,
+unless it can be drawn as text.
 
 ## Settings
 
