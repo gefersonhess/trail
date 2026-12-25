@@ -226,12 +226,12 @@ func detect(languages []language, file core.File) language {
 
 func (s *session) pick(ids []string) ([]language, error) {
 	if len(ids) == 0 {
-		return s.languages, nil
+		return s.server.languages, nil
 	}
 	var picked []language
 	for _, id := range ids {
 		found := false
-		for _, lang := range s.languages {
+		for _, lang := range s.server.languages {
 			if lang.ID() == id {
 				picked = append(picked, lang)
 				found = true
