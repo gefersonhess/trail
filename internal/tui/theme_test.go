@@ -2,10 +2,13 @@ package tui_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 	"testing/fstest"
@@ -46,12 +49,9 @@ var hexColor = regexp.MustCompile(`^#[0-9A-F]{6}$`)
 
 func TestThemes_TextIsReadable(t *testing.T) {
 	t.Parallel()
-	themes := readThemes(t)
-	for _, name := range []string{"solarized-dark", "solarized-light", "night"} {
+	for name, colors := range ownColorThemes(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			colors, ok := themes[name]
-			require.True(t, ok, "theme %s is missing", name)
 			for token, c := range colors {
 				assert.Regexp(t, hexColor, c, "token %s", token)
 			}
@@ -67,16 +67,25 @@ func TestThemes_TextIsReadable(t *testing.T) {
 
 func TestThemes_FadedCodeRecedes(t *testing.T) {
 	t.Parallel()
-	themes := readThemes(t)
-	for _, name := range []string{"solarized-dark", "solarized-light", "night"} {
+	for name, colors := range ownColorThemes(t) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			colors := themes[name]
 			for _, token := range fadedTokens {
 				require.Regexp(t, hexColor, colors[token], "token %s", token)
 				assert.LessOrEqual(t, contrast(t, colors[token], colors["bg"]), maxFadedContrast, "%s on bg", token)
 			}
 		})
+	}
+}
+
+// A color missing from a theme would be drawn in the terminal's own, and
+// themes extending it couldn't set it.
+func TestThemes_SetEveryColor(t *testing.T) {
+	t.Parallel()
+	themes := readThemes(t)
+	want := slices.Sorted(maps.Keys(themes[tui.DefaultTheme]))
+	for name, colors := range themes {
+		assert.Equal(t, want, slices.Sorted(maps.Keys(colors)), "theme %s", name)
 	}
 }
 
@@ -90,6 +99,9 @@ func TestThemeNamed(t *testing.T) {
 		{name: "solarized dark", theme: "solarized-dark"},
 		{name: "solarized light", theme: "solarized-light"},
 		{name: "night", theme: "night"},
+		{name: "tokyo night", theme: "tokyonight-moon"},
+		{name: "catppuccin", theme: "catppuccin-mocha"},
+		{name: "gruvbox", theme: "gruvbox-dark"},
 		{name: "the terminal's colors", theme: "terminal"},
 		{name: "the default", theme: tui.DefaultTheme},
 		{name: "unknown", theme: "dracula", wantErr: true},
@@ -158,7 +170,7 @@ func TestThemeNamed_ListsOwnFiles(t *testing.T) {
 
 	_, err := tui.ThemeNamed("dracula", files)
 
-	require.ErrorContains(t, err, "want one of mine, night, solarized-dark, solarized-light, terminal")
+	require.ErrorContains(t, err, "want one of catppuccin-mocha, gruvbox-dark, mine, night, ")
 }
 
 const (
@@ -206,7 +218,7 @@ func TestSettings_CyclesOwnThemes(t *testing.T) {
 	tm.Send(alt("3"))
 	waitForText(t, tm, "no hosts yet")
 	tm.Send(runes("1"))
-	waitForText(t, tm, "theme: night · [solarized-dark] · solarized-dim · solarized-ease · solarized-light · terminal")
+	waitForText(t, tm, "[solarized-dark] · solarized-dim · solarized-ease")
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "[solarized-ease]")
@@ -217,6 +229,36 @@ func TestSettings_CyclesOwnThemes(t *testing.T) {
 	got, err := config.Load(path)
 	require.NoError(t, err)
 	assert.Equal(t, "solarized-ease", got.Theme)
+}
+
+// The line under the boxes always shows the current theme, however many come
+// before it.
+func TestSettings_ShowsTheCurrentThemeInALongList(t *testing.T) {
+	t.Parallel()
+	files := fstest.MapFS{}
+	for i := range 20 {
+		files[fmt.Sprintf("theme-%02d.toml", i)] = &fstest.MapFile{}
+	}
+	theme, err := tui.ThemeNamed("theme-19", files)
+	require.NoError(t, err)
+	tm := run(t, tui.Options{Theme: theme, Version: "test", ThemeFiles: files})
+	tm.Send(alt("3"))
+	waitForText(t, tm, "no hosts yet")
+
+	tm.Send(runes("1"))
+
+	waitForText(t, tm, "theme: … · theme-")
+	assert.Contains(t, ansi.Strip(quit(t, tm)), " · theme-18 · [theme-19] · tokyonight-moon")
+}
+
+// ownColorThemes are the built-in themes but terminal, whose colors only the
+// reviewer's terminal knows.
+func ownColorThemes(t *testing.T) map[string]map[string]string {
+	t.Helper()
+	themes := readThemes(t)
+	delete(themes, "terminal")
+	require.NotEmpty(t, themes)
+	return themes
 }
 
 func readThemes(t *testing.T) map[string]map[string]string {

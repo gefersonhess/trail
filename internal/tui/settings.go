@@ -925,7 +925,15 @@ func (a *App) settingsFooter(w int) []string {
 				parts[i] = s.muted.Render(c)
 			}
 		}
-		line = s.body.Render("  "+strings.TrimSpace(label)+": ") + strings.Join(parts, s.muted.Render(" · "))
+		choose := func() string {
+			return s.body.Render("  "+strings.TrimSpace(label)+": ") + strings.Join(parts, s.muted.Render(" · "))
+		}
+		// The first choices give way, so the line shows the current one.
+		for ; current > 2 && lipgloss.Width(choose()) > a.width; current-- {
+			parts = parts[1:]
+			parts[0] = s.muted.Render("…")
+		}
+		line = choose()
 		if about != "" {
 			line += s.muted.Render("  " + about)
 		}

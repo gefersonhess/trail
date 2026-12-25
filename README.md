@@ -19,10 +19,9 @@ go run ./cmd/trail-server          # the server alone: JSON-RPC on stdin and std
 scripts/check                      # format, lint, nilaway, race tests, govulncheck: the gate CI runs
 ```
 
-The app picks its colors from `TRAIL_THEME`: `solarized-dark` (the default),
-`solarized-light`, `night`, or `terminal` for the terminal's own 16 colors, or
-[a theme of your own](docs/usage.md#themes). It logs to `trail.log` under
-`$XDG_STATE_HOME/trail`, or `~/.local/state/trail`.
+The app starts in `solarized-dark`. `TRAIL_THEME` picks another
+[built-in theme or one of your own](docs/usage.md#themes). It logs to
+`trail.log` under `$XDG_STATE_HOME/trail`, or `~/.local/state/trail`.
 
 ## Configuration
 
