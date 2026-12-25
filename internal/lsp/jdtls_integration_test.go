@@ -159,6 +159,17 @@ func TestClient_WithJdtls(t *testing.T) {
 	assert.Empty(t, client.BuildErrors())
 }
 
+// macOS keeps temporary folders behind a symbolic link, and jdtls answers with
+// the path it leads to.
+func TestClient_WorkspaceBehindASymlink(t *testing.T) {
+	t.Parallel()
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(mavenProject(t, pom, map[string]string{"Service.java": serviceJava, "Store.java": storeJava}), link))
+	client := startJdtls(t, link)
+
+	assert.Equal(t, []javaCall{{"Service.java", 11}}, javaCalls(t, client, "Store.java", storeJava, "void save("))
+}
+
 func TestFilesChanged_WithJdtls(t *testing.T) {
 	t.Parallel()
 	dir := mavenProject(t, pom, map[string]string{"Service.java": serviceJava, "Store.java": storeJava, "Handler.java": handlerJava})
