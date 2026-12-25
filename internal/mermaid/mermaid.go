@@ -96,7 +96,7 @@ func (r *Renderer) draw(ctx context.Context, d Diagram) (Picture, error) {
 	if ctx.Err() != nil {
 		return Picture{}, fmt.Errorf("drawing the diagram: %w", context.Cause(ctx))
 	}
-	png, err := r.resvg.rasterise(ctx, svg, d.Canvas, zoom(laid.width, laid.height))
+	png, err := r.resvg.rasterise(ctx, blankPictographs(svg), d.Canvas, zoom(laid.width, laid.height))
 	if err != nil {
 		return Picture{}, fmt.Errorf("rasterising the diagram: %w", err)
 	}
