@@ -13,7 +13,7 @@ scripts/check
 It runs `go mod tidy -diff`, gofmt and goimports, golangci-lint, nilaway, a
 check that every goroutine starts through `guard.Go`, the tests with `-race`
 and `-tags=integration`, and govulncheck. The integration tests run `git`,
-`gopls`, `rust-analyzer` and difftastic's `difft`, so all four must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
+`gopls`, `rust-analyzer`, `jdtls` and difftastic's `difft`, so all five must be on `PATH`. CI runs the same script. Never weaken a lint to make it pass: fix
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 

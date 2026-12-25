@@ -147,11 +147,25 @@ notifications instead of a watcher that might still be catching up. Without
 the notification, gopls goes on answering from the files it read before: a
 deleted caller is still reported.
 
+## Servers that need more
+
+A language can say more about its server in `core.ServerSpec`. jdtls, for
+Java, is the one that needs these
+([ADR 0030](adr/0030-java-through-jdtls.md)):
+
+- `InitOptions` is sent as `initializationOptions`.
+- `DataFlag` is the flag that takes a folder for the server's own data. The
+  client makes a temporary one and removes it when the server stops.
+- `BuildFiles` are the names of the files the server learns a project from.
+  `BuildErrors()` lists the errors it has published for them, such as
+  `pom.xml: Missing artifact com.acme:client:jar:1`. With any, an answer can
+  leave callers out without saying so.
+
 ## Testing it
 
-The tests run a real gopls, so they're integration tests
-(`client_integration_test.go`). CI installs gopls v0.24.0; locally, gopls must
-be on `PATH`. They cover:
+The tests run real servers, so they're integration tests. CI installs gopls
+v0.24.0, rust-analyzer and jdtls 1.64; locally, all three must be on `PATH`.
+With gopls (`client_integration_test.go`) they cover:
 
 - callers across packages, tests included
 - two calls from one caller
@@ -165,5 +179,10 @@ be on `PATH`. They cover:
 - a command that isn't installed (`no-such-language-server`), one that exits
   at once (`false`), and one that never answers (`sleep`)
 - a polite close, logged without any failed write, and closing twice
+
+With rust-analyzer, callers right after files change. With jdtls
+(`jdtls_integration_test.go`), callers through an interface, overloads,
+lambdas and method references, files that change, a dependency that is
+missing, and the data folder being removed.
 
 goleak checks that every goroutine the client started has ended.

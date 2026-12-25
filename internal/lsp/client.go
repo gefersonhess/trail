@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -61,6 +62,8 @@ type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	stderr    *tail
+	data      string
+	build     *buildErrors
 	outbox    chan outgoing
 	quit      chan struct{}
 	stopped   chan struct{}
@@ -140,8 +143,16 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	if err != nil {
 		return nil, fmt.Errorf("connecting to language server: %w", err)
 	}
+	data := ""
+	if spec.DataFlag != "" {
+		data, err = os.MkdirTemp("", "trail-language-server-")
+		if err != nil {
+			return nil, fmt.Errorf("making the server's data folder: %w", err)
+		}
+		cmd.Args = append(cmd.Args, spec.DataFlag, data)
+	}
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("starting language server: %w", err)
+		return nil, errors.Join(fmt.Errorf("starting language server: %w", err), os.RemoveAll(data))
 	}
 
 	c := &Client{
@@ -150,6 +161,8 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 		cmd:     cmd,
 		stdin:   stdin,
 		stderr:  stderr,
+		data:    data,
+		build:   &buildErrors{byFile: map[string][]string{}},
 		outbox:  make(chan outgoing),
 		quit:    make(chan struct{}),
 		stopped: make(chan struct{}),
@@ -191,6 +204,9 @@ func (c *Client) handshake(ctx context.Context) error {
 				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
 			},
 		},
+	}
+	if c.spec.InitOptions != nil {
+		params["initializationOptions"] = c.spec.InitOptions
 	}
 	var result struct {
 		Capabilities struct {
@@ -392,6 +408,38 @@ func (c *Client) FilesChanged(ctx context.Context, changes []core.PathChange) er
 	return nil
 }
 
+// BuildErrors lists the errors the server found in the workspace's build
+// files, each after its file's path. With any, such as a dependency it
+// couldn't download, its answers can leave callers out without saying so.
+func (c *Client) BuildErrors() []string {
+	return c.build.list()
+}
+
+func (c *Client) recordBuildErrors(raw json.RawMessage) {
+	const severityError = 1
+	var params struct {
+		URI         string `json:"uri"`
+		Diagnostics []struct {
+			Severity int    `json:"severity"`
+			Message  string `json:"message"`
+		} `json:"diagnostics"`
+	}
+	if json.Unmarshal(raw, &params) != nil {
+		return
+	}
+	file, err := c.relative(params.URI)
+	if err != nil || !slices.Contains(c.spec.BuildFiles, filepath.Base(file)) {
+		return
+	}
+	var found []string
+	for _, d := range params.Diagnostics {
+		if d.Severity == severityError && !slices.Contains(found, d.Message) {
+			found = append(found, d.Message)
+		}
+	}
+	c.build.set(file, found)
+}
+
 // fileChangeType is LSP's FileChangeType for a change.
 func fileChangeType(kind core.PathChangeKind) (int, bool) {
 	switch kind {
@@ -449,6 +497,9 @@ func (c *Client) stop(ctx context.Context, polite bool) error {
 	}
 	waiter.Wait()
 	c.workers.Wait()
+	if err := os.RemoveAll(c.data); err != nil {
+		logging.From(ctx).Warn("lsp.data_not_removed", "dir", c.data, "error", err)
+	}
 	if closeErr != nil && !errors.Is(closeErr, os.ErrClosed) {
 		return fmt.Errorf("closing language server: %w", closeErr)
 	}
@@ -563,6 +614,8 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 				} else if len(waiting) > 0 {
 					quiet.Reset(settle)
 				}
+			case msg.Method == "textDocument/publishDiagnostics":
+				c.recordBuildErrors(msg.Params)
 			case msg.Method != "":
 			default:
 				var id int64
@@ -811,4 +864,28 @@ func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// buildErrors holds the latest errors reported in each build file.
+type buildErrors struct {
+	mu     sync.Mutex
+	byFile map[string][]string
+}
+
+func (b *buildErrors) set(file string, found []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.byFile[file] = found
+}
+
+func (b *buildErrors) list() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, file := range slices.Sorted(maps.Keys(b.byFile)) {
+		for _, text := range b.byFile[file] {
+			out = append(out, file+": "+text)
+		}
+	}
+	return out
 }

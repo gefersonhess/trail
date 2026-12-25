@@ -147,6 +147,15 @@ type ServerSpec struct {
 	Args    []string
 	// NotInBuild is in the server's error for a file its build leaves out.
 	NotInBuild string
+	// InitOptions is what initialize sends as initializationOptions.
+	InitOptions map[string]any
+	// DataFlag is the flag that gives the server a folder for its own data,
+	// for one that otherwise keeps some for every workspace it ever saw.
+	DataFlag string
+	// BuildFiles are the names of the files a server learns a project from,
+	// such as pom.xml, for one that finds nothing in a project it couldn't
+	// read. It reports what is wrong with them as diagnostics.
+	BuildFiles []string
 }
 
 // PathChange is a file that changed in a directory holding an export, as a
