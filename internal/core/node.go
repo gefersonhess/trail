@@ -3,6 +3,7 @@ package core
 import (
 	"cmp"
 	"math"
+	"regexp"
 	"slices"
 )
 
@@ -183,6 +184,9 @@ type ServerSpec struct {
 	// ListProjects is the command that lists the folders of the projects the
 	// server has read, for one that doesn't say when it couldn't read one.
 	ListProjects string
+	// Exit explains why the server stopped, or is nil for one that says so on
+	// stderr.
+	Exit *ServerExit
 	// LeaveOut are names of files and folders the server never gets, in any
 	// folder: ones that would have it start a program from the repository.
 	LeaveOut []string
@@ -192,6 +196,16 @@ type ServerSpec struct {
 	// RunBuild is the server to use instead where the reviewer lets trail run
 	// the repository's own build, or nil where that changes nothing.
 	RunBuild *ServerSpec
+}
+
+// ServerExit finds the reason in the log of a server that keeps it there. Log
+// matches what the server prints as it stops, with the log's path as its
+// group. When Cause matches the log, Reason is why, with Cause's groups as $1,
+// $2 and so on.
+type ServerExit struct {
+	Log    *regexp.Regexp
+	Cause  *regexp.Regexp
+	Reason string
 }
 
 // PathChange is a file that changed in a directory holding an export, as a

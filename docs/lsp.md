@@ -170,6 +170,8 @@ A language can say more about its server in `core.ServerSpec`. jdtls
   such as `.cargo`, whose config can name a program to start.
 - `Unseen` says what the server misses in any repository, for the review to
   show.
+- `Exit` finds why the server stopped in the log it names, for one that doesn't
+  say so on stderr.
 - `RunBuild` is the server to use instead where the reviewer lets trail run
   the repository's build ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 

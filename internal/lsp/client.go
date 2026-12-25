@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -45,6 +46,8 @@ const (
 	// stderrTail is how much of the server's stderr is kept to explain why
 	// it stopped.
 	stderrTail = 4 << 10
+	// stdoutHead is how much of its stdout is.
+	stdoutHead = 4 << 10
 )
 
 var (
@@ -66,6 +69,7 @@ type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
 	stderr    *tail
+	stdout    *head
 	data      string
 	build     *buildErrors
 	outbox    chan outgoing
@@ -144,7 +148,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	}
 	cmd := exec.Command(program, spec.Args...) //nolint:gosec // G204: the command is the language's own spec, compiled in.
 	cmd.Dir = root
-	stderr := &tail{}
+	stderr, printed := &tail{}, &head{}
 	cmd.Stderr = stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -172,6 +176,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 		cmd:     cmd,
 		stdin:   stdin,
 		stderr:  stderr,
+		stdout:  printed,
 		data:    data,
 		build:   &buildErrors{byFile: map[string][]string{}, byFolder: map[string][]string{}},
 		outbox:  make(chan outgoing),
@@ -182,7 +187,7 @@ func Start(ctx context.Context, spec core.ServerSpec, root string) (*Client, err
 	}
 	background := context.WithoutCancel(ctx)
 	incoming := make(chan message)
-	guard.Go(background, &c.workers, func() { c.read(bufio.NewReader(stdout), incoming) })
+	guard.Go(background, &c.workers, func() { c.read(bufio.NewReader(io.TeeReader(stdout, printed)), incoming) })
 	guard.Go(background, &c.workers, func() { c.serve(background, incoming) })
 
 	if err := c.handshake(ctx); err != nil {
@@ -744,6 +749,11 @@ func (c *Client) serve(ctx context.Context, incoming <-chan message) {
 			}
 			if err := writeMessage(c.stdin, msg); err != nil {
 				log.Warn("lsp.write_failed", "method", out.method, "error", err)
+				// A server that is gone has said why, or is about to: the request
+				// fails with that once its output ends.
+				if out.reply != nil && errors.Is(err, syscall.EPIPE) {
+					continue
+				}
 				if out.reply != nil {
 					delete(pending, next)
 				}
@@ -825,10 +835,33 @@ func (c *Client) answer(ctx context.Context, msg message) {
 }
 
 func (c *Client) exitError() error {
+	if reason := c.exitReason(); reason != "" {
+		return fmt.Errorf("%w: %s", errStopped, reason)
+	}
 	if text := strings.TrimSpace(c.stderr.String()); text != "" {
 		return fmt.Errorf("%w: %s", errStopped, lastLine(text))
 	}
 	return errStopped
+}
+
+// exitReason is why a server that keeps it in a log stopped: what its spec
+// recognises there, or else what it printed, which names the log.
+func (c *Client) exitReason() string {
+	exit := c.spec.Exit
+	if exit == nil {
+		return ""
+	}
+	printed := c.stdout.String()
+	named := exit.Log.FindStringSubmatchIndex(printed)
+	if named == nil {
+		return ""
+	}
+	if text, err := os.ReadFile(printed[named[2]:named[3]]); err == nil {
+		if cause := exit.Cause.FindSubmatchIndex(text); cause != nil {
+			return string(exit.Cause.Expand(nil, []byte(exit.Reason), text, cause))
+		}
+	}
+	return strings.Join(strings.Fields(printed), " ")
 }
 
 // column converts at's byte column to the unit the server counts in. Most
@@ -952,6 +985,26 @@ func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// head keeps the start of what a server writes to stdout, which is protocol
+// messages unless it failed to start.
+type head struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (h *head) Write(p []byte) (int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.buf = append(h.buf, p[:min(len(p), stdoutHead-len(h.buf))]...)
+	return len(p), nil
+}
+
+func (h *head) String() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return string(h.buf)
 }
 
 // buildErrors holds the latest errors reported on each build file, and on the

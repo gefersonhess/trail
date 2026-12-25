@@ -70,6 +70,14 @@ real Gradle (`gradle_integration_test.go`): modules, a failing build script, a G
 can't be downloaded, a missing library, an added module, and a build script
 that must not run unless allowed.
 
+## When jdtls doesn't start
+
+jdtls 1.64 needs Java 25. A `JAVA_HOME` set to an older one, for the projects'
+sake, stops it, and it says why only in a log it names on stdout. The client
+reads that log (`ServerSpec.Exit`), so the review says
+`jdtls needs Java 25 to run and got Java 21: set JAVA_HOME to a newer one`. For
+any other reason it shows what jdtls printed, which names the log.
+
 ## Known gaps
 
 - A call in a field's initial value or a `static { }` block has no method

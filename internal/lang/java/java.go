@@ -41,6 +41,7 @@ func (Language) Server() core.ServerSpec {
 		Command:      "jdtls",
 		DataFlag:     "-data",
 		ListProjects: "java.project.getAll",
+		Exit:         &oldJava,
 		InitOptions: map[string]any{"settings": map[string]any{"java": map[string]any{
 			"import": map[string]any{"gradle": map[string]any{
 				"enabled": true,
@@ -51,6 +52,14 @@ func (Language) Server() core.ServerSpec {
 		BuildFiles:  []string{manifest, "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"},
 		ReloadFiles: []string{"*.gradle", "*.gradle.kts", "gradle.properties", "gradle-wrapper.properties", "*.versions.toml"},
 	}}
+}
+
+// oldJava is jdtls started by a Java it's too new for. It asks for the version
+// it needs as an OSGi requirement.
+var oldJava = core.ServerExit{
+	Log:    regexp.MustCompile(`See the log file\s+(\S.*\.log)`),
+	Cause:  regexp.MustCompile(`(?s)java\.version=(\d+).*?Unresolved requirement[^\n]*osgi\.ee=JavaSE\)\(version=(\d+)\)`),
+	Reason: "jdtls needs Java $2 to run and got Java $1: set JAVA_HOME to a newer one",
 }
 
 // sourceSet finds a file's folder of sources: main in src/main/java.
