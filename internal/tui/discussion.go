@@ -411,13 +411,13 @@ func (r *review) bodyKey(a *App, cmd string) (tea.Cmd, bool) {
 		if !c.selecting {
 			return copyText(a, r.disc.Body, "the discussion's body"), true
 		}
-		lines := bodySelection(rows, *c)
+		lines := a.diagrams.bodySelection(rows, *c)
 		c.selecting = false
 		return copyText(a, strings.Join(lines, "\n"), count(len(lines), "line")), true
 	case "c":
 		quote := ""
 		if c.selecting {
-			quote = quoted(bodySelection(rows, *c))
+			quote = quoted(a.diagrams.bodySelection(rows, *c))
 			c.selecting = false
 		}
 		return r.discussionComment(a, quote), true
@@ -457,12 +457,12 @@ func (r *review) bodyWidth() int {
 }
 
 // bodySelection is the plain text of the body's selected rows.
-func bodySelection(rows []string, c talkCursor) []string {
+func (d *diagrams) bodySelection(rows []string, c talkCursor) []string {
 	talk := make([]talkRow, len(rows))
 	for i, row := range rows {
 		talk[i] = talkRow{text: row, comment: -1}
 	}
-	return selectedText(talk, c)
+	return d.selectedText(talk, c)
 }
 
 // nextNew moves to the next thread with comments still unread, after the
@@ -793,13 +793,13 @@ func (r *review) bodyRows(a *App, w int) []string {
 		rows = append(rows, s.warn.Render("locked: GitHub takes no new comments"))
 	}
 	rows = append(rows, "")
-	rows = append(rows, s.markdown(d.Body, min(w, proseMax))...)
+	rows = append(rows, s.markdown(d.Body, w)...)
 	for _, c := range r.state.Comments {
 		if c.Sent || c.ReplyTo != "" {
 			continue
 		}
 		rows = append(rows, "", s.warn.Render("● you · comment · not sent: S sends it"))
-		rows = append(rows, s.markdown(c.Body, min(w, proseMax))...)
+		rows = append(rows, s.markdown(c.Body, w)...)
 	}
 	return rows
 }

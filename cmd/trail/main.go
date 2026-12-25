@@ -25,6 +25,7 @@ import (
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
@@ -240,6 +241,7 @@ func serveAndRun(ctx context.Context, version, token string, opts tui.Options) e
 	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
 	if g := graphics(ctx, opts.Config); g != nil {
 		opts.Graphics = g
+		opts.Diagrams = mermaid.New(cacheDir(ctx))
 		progOpts = append(progOpts, tea.WithOutput(g))
 	}
 	app := tui.New(ctx, toApp, fromApp, opts)
@@ -283,6 +285,17 @@ func graphics(ctx context.Context, cfg config.Config) *tui.Graphics {
 		return nil
 	}
 	return tui.NewGraphics(os.Stdout)
+}
+
+// cacheDir is where trail keeps what it can make again, or empty to keep it
+// in memory.
+func cacheDir(ctx context.Context) string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		logging.From(ctx).Warn("cache.dir", "error", err)
+		return ""
+	}
+	return filepath.Join(dir, "trail")
 }
 
 // githubToken reads TRAIL_GITHUB_TOKEN and removes it from the environment,

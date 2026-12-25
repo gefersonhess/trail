@@ -83,6 +83,7 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 }
 
 type styles struct {
+	theme                             string
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
 	notice, key                       lipgloss.Style
@@ -93,6 +94,8 @@ type styles struct {
 
 	md      markdown.Styles
 	mdCache map[mdKey][]string
+	// diagrams draws the mermaid blocks of rendered markdown.
+	diagrams *diagrams
 
 	bodyAnsi   ansiStyle
 	chipAnsi   ansiStyle
@@ -103,13 +106,14 @@ type styles struct {
 	lineDelBg  linePalette
 }
 
-func newStyles(t Theme) styles {
+func newStyles(t Theme, d *diagrams) styles {
 	p := t.palette
 	body := lipgloss.NewStyle().Background(p.Bg).Foreground(p.Text)
 	bar := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Muted)
 	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
 	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
+		theme:      t.name,
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
 		tab:        bar,
@@ -142,6 +146,8 @@ func newStyles(t Theme) styles {
 
 		md:      mdStylesOn(body, p, false),
 		mdCache: map[mdKey][]string{},
+
+		diagrams: d,
 	}
 }
 
@@ -174,14 +180,18 @@ type mdKey struct {
 const mdCacheMax = 256
 
 // markdown lays out GitHub-flavoured markdown as rows, wrapped as wrapIn
-// wraps plain text. View runs
-// every frame, so the rows are kept until the theme changes.
+// wraps plain text, at proseMax at most. A diagram drawn as an image takes
+// all of w. View runs every frame, so the rows are kept until the theme
+// changes or a diagram arrives.
 func (s styles) markdown(src string, w int) []string {
 	k := mdKey{src, w}
 	if rows, ok := s.mdCache[k]; ok {
 		return rows
 	}
-	rows := markdown.Render(src, max(w-1, 10), s.md)
+	prose := max(min(w, proseMax)-1, 10)
+	rows := markdown.Render(src, prose, s.md, markdown.Options{Diagram: func(src string, avail int) ([]string, string) {
+		return s.diagrams.rows(s, src, avail+max(w-1-prose, 0))
+	}})
 	if len(s.mdCache) >= mdCacheMax {
 		clear(s.mdCache)
 	}

@@ -680,6 +680,7 @@ func (r *review) aiStatus(a *App) string {
 // aiOverviewLines renders the AI summary section inside the overview pane.
 func (r *review) aiOverviewLines(a *App, w int) []string {
 	s := a.styles
+	full := w
 	w = max(min(w, proseMax), 24)
 	var lines []string
 	ai := r.state.AI
@@ -705,7 +706,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		return []string{s.muted.Render("a runs an ai review · i asks a question")}
 	}
 	if ai.Overview != "" {
-		lines = append(lines, s.markdown(ai.Overview, w)...)
+		lines = append(lines, s.markdown(ai.Overview, full)...)
 	}
 	open := r.openFindings()
 	var parts []string
