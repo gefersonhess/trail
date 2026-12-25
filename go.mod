@@ -25,6 +25,7 @@ require (
 	github.com/tree-sitter/tree-sitter-rust v0.24.0
 	github.com/yuin/goldmark v1.8.8
 	go.uber.org/goleak v1.3.0
+	golang.org/x/text v0.39.0
 )
 
 require (
@@ -53,5 +54,4 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/sys v0.38.0 // indirect
-	golang.org/x/text v0.39.0 // indirect
 )

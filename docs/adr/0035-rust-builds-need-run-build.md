@@ -56,8 +56,9 @@ Measured on a crate where four functions call the changed one:
   | `rust-project.json`, `.rust-project.json` | the `rustc` under its `sysroot` |
 
   `rust-analyzer.toml` is left out too. It started nothing when tried, but its
-  purpose is to change rust-analyzer's settings. Names match in any folder and
-  any case, since some file systems ignore case.
+  purpose is to change rust-analyzer's settings. Names match in any folder, and
+  in every spelling a file system may take for the same name: another case, or
+  on macOS a character such as `\ufb06`, which it treats as `st`.
 - **`ServerSpec.Unseen`** is the reason that goes in `incomplete`, or beside
   the error when the server can't answer at all.
 
