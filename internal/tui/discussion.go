@@ -152,11 +152,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		return r.markShownRead(a)
 	case discussionSentMsg:
 		r.sending = false
-		for i, c := range r.state.Comments {
-			if slices.Contains(msg.sent, c.ID) {
-				r.state.Comments[i].Sent = true
-			}
-		}
+		r.markSent(msg.sent...)
 		switch {
 		case msg.err != nil:
 			what := "post the comment"
@@ -590,7 +586,8 @@ func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 	if r.locked(a) {
 		return nil
 	}
-	r.state.Comments = append(r.state.Comments, c)
+	r.draft(c, -1)
+	r.sending = true
 	id := r.disc.ID
 	return a.do(func(ctx context.Context) tea.Msg {
 		if _, err := gh.AddDiscussionComment(ctx, id, parentOf(c), c.Body); err != nil {

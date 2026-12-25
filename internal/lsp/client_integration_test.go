@@ -320,3 +320,57 @@ func TestFilesChanged_ReloadsWhatChangedOnDisk(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{"CreateUser", "AdminCreateUser", "New"}, callers())
 }
+
+// rust-analyzer applies changed files in the background, so a request sent
+// too early only sometimes fails. Moving back and forth several times makes an
+// early one all but certain to show.
+func TestFilesChanged_WaitsForAServerThatReloadsInTheBackground(t *testing.T) {
+	t.Parallel()
+	const jobs, moves = 40, 6
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "src"), 0o755))
+	write := func(file, content string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, filepath.FromSlash(file)), []byte(content), 0o644))
+	}
+	jobFile := func(i int) string { return fmt.Sprintf("src/job%d.rs", i) }
+	// At each move create is one line lower, and the other half of the jobs
+	// call it.
+	moveTo := func(move int) (changes []core.PathChange, callers []string) {
+		t.Helper()
+		var lib strings.Builder
+		lib.WriteString(strings.Repeat("// moved\n", move) + "pub fn create() {}\n")
+		for i := range jobs {
+			fmt.Fprintf(&lib, "mod job%d;\n", i)
+			body := ""
+			if i%2 == move%2 {
+				body = "crate::create()"
+				callers = append(callers, jobFile(i))
+			}
+			write(jobFile(i), "pub fn run() { "+body+" }\n")
+			changes = append(changes, core.PathChange{Path: jobFile(i), Kind: core.PathChanged})
+		}
+		write("src/lib.rs", lib.String())
+		return append(changes, core.PathChange{Path: "src/lib.rs", Kind: core.PathChanged}), callers
+	}
+	write("Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+	moveTo(0)
+	ctx := context.Background()
+	client, err := lsp.Start(ctx, core.ServerSpec{Command: "rust-analyzer"}, dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, client.Close(context.Background())) })
+
+	for move := 1; move <= moves; move++ {
+		changes, want := moveTo(move)
+		require.NoError(t, client.FilesChanged(ctx, changes))
+
+		found, err := client.IncomingCalls(ctx, "src/lib.rs", lsp.Position{Line: core.Line(move + 1), Column: len("pub fn ")})
+
+		require.NoError(t, err, "move %d", move)
+		got := []string{}
+		for _, c := range found {
+			got = append(got, c.File)
+		}
+		require.ElementsMatch(t, want, got, "move %d", move)
+	}
+}
