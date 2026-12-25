@@ -4,9 +4,7 @@
 - Start Date: 2026-12-25
 - RFC PR: [gefersonhess/trail#253](https://github.com/gefersonhess/trail/pull/253)
 - Tracking Issue: [#244](https://github.com/gefersonhess/trail/issues/244) to [#250](https://github.com/gefersonhess/trail/issues/250)
-
-Supersedes the screens, the process and the messages of
-[ADR 0040](0040-trail-in-pi-roam.md). Its rules on who may see what still hold.
+- Supersedes: the screens, the process and the messages of [ADR 0040](0040-trail-in-pi-roam.md). Its rules on who may see what still hold.
 
 ## Summary
 [summary]: #summary
