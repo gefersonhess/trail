@@ -2,7 +2,7 @@
 
 - Feature Name: `floating_editor`
 - Start Date: 2026-12-25
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#227](https://github.com/gefersonhess/trail/pull/227)
 - Tracking Issue: none
 
 ## Summary
