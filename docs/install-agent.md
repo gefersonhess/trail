@@ -151,9 +151,8 @@ Ask these before writing anything:
 5. **May each host's code go to an AI agent?** Default no.
 6. **Is any repository public, or open to pull requests from people they don't
    trust?** Set `run_build = false` on it. Otherwise, opening a pull request of
-   a Gradle or Rust project runs the build scripts it brings, as them
-   ([ADR 0034](adr/0034-run-a-repositorys-build.md)). It doesn't cover Maven:
-   tell them so if one of these is a Maven project.
+   a Java or Rust project runs the build code it brings, as them
+   ([ADR 0034](adr/0034-run-a-repositorys-build.md)).
 
 A good guess from the current repository's remote is one place to start:
 `git remote get-url origin` gives the host and `owner/repo`. Confirm it with

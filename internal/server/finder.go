@@ -21,6 +21,7 @@ import (
 type lspFinder struct {
 	client    *lsp.Client
 	lang      language
+	spec      core.ServerSpec
 	head      *os.Root
 	functions map[string][]core.Function
 	opened    []string
@@ -46,7 +47,7 @@ func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, erro
 	}
 	// jdtls finds nothing in a file outside its project's source folders. The
 	// client asks twice before it says so, so the file isn't asked about again.
-	if errors.Is(err, lsp.ErrNoFunction) && len(f.lang.Server().BuildFiles) > 0 {
+	if errors.Is(err, lsp.ErrNoFunction) && len(f.spec.BuildFiles) > 0 {
 		f.outside = append(f.outside, n.Path)
 		return nil, fmt.Errorf("%w: %w", core.ErrNotInBuild, err)
 	}

@@ -151,10 +151,10 @@ from the inbox either. `trail --version` prints the version you have.
 
 Java paths need a Maven or Gradle project, and `jdtls`, which trail's formula
 doesn't install: `brew install jdtls`, or any copy with Java 25 to run it.
-Reading a Gradle project runs its build, so trail does that only for the
+Reading either can run the project's own code, so trail does that only for the
 repositories in `config.toml` that don't
-[turn it off](#run-a-repositorys-build). In any other, Java files in a Gradle
-project are listed under *not in this build*. When some callers may be missing,
+[turn it off](#run-a-repositorys-build). In any other, Java files are listed
+under *not in this build*. When some callers may be missing,
 such as after a dependency couldn't be downloaded, the review says why in the
 corner ([ADR 0031](adr/0031-java-through-jdtls.md)).
 
@@ -305,24 +305,21 @@ Unknown keys are errors, so a typo is reported rather than ignored.
 ### Run a repository's build
 
 Reviews of a repository listed in `config.toml` may run its build. Java changes
-in a Gradle project need this to get paths, since jdtls learns the project by
-running `build.gradle` ([ADR 0034](adr/0034-run-a-repositorys-build.md)). Rust
+need this to get paths: jdtls runs a Gradle project's `build.gradle`
+([ADR 0034](adr/0034-run-a-repositorys-build.md)), and loads what a Maven
+project's `pom.xml` names ([ADR 0038](adr/0038-maven-needs-run-build.md)). Rust
 changes get paths either way, but callers inside macros and generated code are
 only found by running the crate's macros and build scripts
 ([ADR 0035](adr/0035-rust-builds-need-run-build.md)).
 
-**Opening or measuring a pull request of a Gradle or Rust project runs code its author
-wrote, before you have read it.** It runs as you: it can read your files, use
+**Opening or measuring a pull request of a Java or Rust project runs code its
+author wrote, before you have read it.** It runs as you: it can read your files, use
 your network and change what you can change. Set `run_build = false` on every
 repository where you don't trust everyone who can open a pull request, which
 means every public one.
 
 A repository that isn't in `config.toml` never runs its build, such as one you
 open by its pull request's URL. List it to change that.
-
-**The setting doesn't cover Maven yet.** jdtls reads a Maven project either way,
-and its `pom.xml` can name build extensions and annotation processors for jdtls
-to load. Don't open a Maven pull request from someone you don't trust.
 
 `trail watch` doesn't run builds. A local range such as `main..feature` uses
 the setting of the repository its `origin` names.

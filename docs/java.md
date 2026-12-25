@@ -58,12 +58,15 @@ in the same file's `<properties>` is looked up.
 
 ## Maven and Gradle
 
-jdtls reads a Maven project from its `pom.xml`. It reads a Gradle project by
-running its build, so `Server()` leaves Gradle out and its `RunBuild` server,
-used when a review is opened with `runBuild`, takes it in. The app sends that
-for the repositories in `config.toml`, except with `run_build = false`
-([ADR 0034](adr/0034-run-a-repositorys-build.md)). The tests run a real Gradle
-(`gradle_integration_test.go`): modules, a failing build script, a Gradle that
+jdtls reads a Gradle project by running its build, and loads the annotation
+processors and extensions a Maven project's `pom.xml` names. Both can be code
+from the pull request, so `Server()` has only a `RunBuild` server, used when a
+review is opened with `runBuild`. The app sends that for the repositories in
+`config.toml`, except with `run_build = false`
+([ADR 0034](adr/0034-run-a-repositorys-build.md),
+[ADR 0038](adr/0038-maven-needs-run-build.md)). `maven_integration_test.go`
+opens a pull request that brings a jar for jdtls to load. The other tests run a
+real Gradle (`gradle_integration_test.go`): modules, a failing build script, a Gradle that
 can't be downloaded, a missing library, an added module, and a build script
 that must not run unless allowed.
 

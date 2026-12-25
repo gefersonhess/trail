@@ -126,7 +126,7 @@ also mean it started.
   `changed` if it still existed at the previous head. An unknown previous head
   is error 1003. Without `previous`, no `since` appears.
 - **`runBuild`**, optional and false when absent, lets a language server run
-  the repository's own build, which jdtls needs to read a Gradle project and
+  the repository's own build, which jdtls needs to read a project and
   rust-analyzer needs to see into macros and generated code. The
   build is code from `head` and runs as the server's user, so a client sends
   `true` only for a repository its reader trusts
@@ -440,7 +440,7 @@ What the server sends today:
   which loads that system's build too. Rust types, constants and statics under
   a `cfg` that is off aren't listed either: rust-analyzer answers that nothing
   uses them. A Java file in no project jdtls reads is one of them: with
-  no `pom.xml` above it, or in a Gradle project without `runBuild`.
+  no build file above it, or in a review without `runBuild`.
   `incomplete` lists why callers may be missing from the paths, each a
   `language` and a `reason` to show the reader, such as
   `pom.xml: Missing artifact com.acme:client:jar:1`
