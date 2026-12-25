@@ -29,33 +29,9 @@ func serveForgetful() {
 	in := bufio.NewReader(os.Stdin)
 	asked := map[int]bool{}
 	for {
-		length := 0
-		for {
-			header, err := in.ReadString('\n')
-			if err != nil {
-				return
-			}
-			header = strings.TrimSpace(header)
-			if header == "" {
-				break
-			}
-			_, _ = fmt.Sscanf(header, "Content-Length: %d", &length)
-		}
-		body := make([]byte, length)
-		if _, err := io.ReadFull(in, body); err != nil {
+		req, ok := readRequest(in)
+		if !ok {
 			return
-		}
-		var req struct {
-			ID     *int   `json:"id"`
-			Method string `json:"method"`
-			Params struct {
-				Position struct {
-					Line int `json:"line"`
-				} `json:"position"`
-			} `json:"params"`
-		}
-		if json.Unmarshal(body, &req) != nil || req.ID == nil {
-			continue
 		}
 		result := "null"
 		switch req.Method {
@@ -70,9 +46,49 @@ func serveForgetful() {
 		case "callHierarchy/incomingCalls":
 			result = "[]"
 		}
-		answer := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, *req.ID, result)
-		fmt.Printf("Content-Length: %d\r\n\r\n%s", len(answer), answer)
+		answerRequest(req, result)
 	}
+}
+
+type fakeRequest struct {
+	ID     *int   `json:"id"`
+	Method string `json:"method"`
+	Params struct {
+		Position struct {
+			Line int `json:"line"`
+		} `json:"position"`
+	} `json:"params"`
+}
+
+// readRequest skips notifications, and is false once the client has gone.
+func readRequest(in *bufio.Reader) (fakeRequest, bool) {
+	for {
+		length := 0
+		for {
+			header, err := in.ReadString('\n')
+			if err != nil {
+				return fakeRequest{}, false
+			}
+			header = strings.TrimSpace(header)
+			if header == "" {
+				break
+			}
+			_, _ = fmt.Sscanf(header, "Content-Length: %d", &length)
+		}
+		body := make([]byte, length)
+		if _, err := io.ReadFull(in, body); err != nil {
+			return fakeRequest{}, false
+		}
+		var req fakeRequest
+		if json.Unmarshal(body, &req) == nil && req.ID != nil {
+			return req, true
+		}
+	}
+}
+
+func answerRequest(req fakeRequest, result string) {
+	answer := fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, *req.ID, result)
+	fmt.Printf("Content-Length: %d\r\n\r\n%s", len(answer), answer)
 }
 
 // jdtls has answered, once and on a busy machine, that it knows no function
