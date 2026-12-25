@@ -2,7 +2,7 @@
 
 - Feature Name: `maven_run_build`
 - Start Date: 2026-12-25
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#234](https://github.com/gefersonhess/trail/pull/234)
 - Tracking Issue: none
 - Amends: [ADR 0031](0031-java-through-jdtls.md), [ADR 0034](0034-run-a-repositorys-build.md)
 
