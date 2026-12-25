@@ -37,6 +37,11 @@ jobs:
         run: |
           tar -xzf "${{ steps.package.outputs.file }}" -C "$RUNNER_TEMP"
           test "$("$RUNNER_TEMP"/trail_*/trail --version)" = "trail $TAG"
+          if [ "$RUNNER_OS" = macOS ]; then
+            for f in "$RUNNER_TEMP"/trail_*/trail*; do
+              otool -l "$f" | grep "minos 13.0"
+            done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.runner }}
