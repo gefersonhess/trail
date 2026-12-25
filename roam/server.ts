@@ -1,54 +1,143 @@
-import { defineFacet, invalid } from "@earendil-works/pi-roam/v1";
-import { admitOwner } from "@earendil-works/pi-roam/v1/server";
+import { join } from "node:path";
+import {
+	allow,
+	arr,
+	type Context,
+	checkValue,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	forbidden,
+	invalid,
+	map,
+	method,
+	obj,
+	type PiRoamPrincipal,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { ConfigFiles, configFile, Http, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { messages } from "./messages.ts";
-import { type ChangedFile, type FileDiff, Reviewer, TrailProcess } from "./own.ts";
-import { TrailError, TrailServer } from "./trail-server.ts";
+import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
+import { MyTrail, TabId } from "./own.ts";
+import { trailPlugin } from "./plugin.ts";
+import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
+import { Screens } from "./screens.ts";
+import { Tokens } from "./tokens.ts";
 
-export default defineFacet((host) => {
-	host.serve(TrailProcess, (_params, self) => {
-		const trail = self.open(
-			async () => new TrailServer(),
-			(server) => server.close(),
-		);
-		return {
-			open: async (range) => {
-				const { review, files } = await refusing(trail.value.open(range));
-				return {
-					review,
-					files: files.map(({ path, oldPath, status, binary = false }) => ({
-						path,
-						...(oldPath === undefined ? {} : { oldPath }),
-						status: status as ChangedFile["status"],
-						binary,
-					})),
-				};
+const SCREENS = trailPlugin.route(SCREEN_PATH);
+
+/** The one place that holds the tokens and runs trail, for every person's `MyTrail`. */
+const Everyone = trailPlugin.local("everyone", {
+	version: 1,
+	params: {},
+	members: {
+		hosts: arr(str()),
+		/** The hosts each person has a token for, never the tokens. */
+		saved: map(arr(str())),
+		saveToken: method(obj({ person: str(), host: str(), token: str() })),
+		removeToken: method(obj({ person: str(), host: str() })),
+	},
+});
+
+export default defineFacet((host, self) => {
+	self.contribute(ConfigFiles, [TrailFile]);
+	contribute(host, trailPlugin.id("running"), (own) => void own.get(Everyone, {}));
+	host.serve(Everyone, (_params, own) => {
+		const runtime = own.registry(ServerRuntime);
+		const secrets = own.get(Secrets, {});
+		const file = configFile(own, TrailFile);
+		const state = own.follow(file.attach);
+		own.on(state, ({ value }) => {
+			file.report({ generation: value.generation, reporter: SETTINGS_REPORTER, entries: [] });
+		});
+		const tokens = new Tokens<Context>(join(runtime.value.stateDir, "gefersonhess.trail.tokens.json"), {
+			seal: (value, ctx) => secrets.seal({ value }, ctx),
+			unseal: async (sealed, ctx) => {
+				try {
+					return await secrets.unseal({ sealed }, ctx);
+				} catch (error) {
+					if (valueUnavailable(error)) return undefined;
+					throw error;
+				}
 			},
-			fileDiff: async ({ review, path }) => {
-				const { oldLines, newLines, rows, oldChanges, newChanges } = (await refusing(
-					trail.value.fileDiff(review, path),
-				)) as FileDiff;
-				return { oldLines, newLines, rows, oldChanges, newChanges };
+		});
+		const saved = own.writable<Record<string, string[]>>({});
+		const read = async () => saved.set(await tokens.saved());
+		own.open(read, () => {});
+		const screens = own.open(
+			async () =>
+				new Screens<Context>(
+					() => programOf(settingsOf(state.value)),
+					async (person, ctx) => {
+						const theirs = await tokens.of(person, ctx);
+						await read();
+						return theirs;
+					},
+				),
+			(running) => running.close(),
+		);
+		own.contribute(Http, {
+			sockets: {
+				[`${SCREENS}/:tab`]: async (socket, { params: { tab } }, ctx) => {
+					const caller = ctx.principal as PiRoamPrincipal | undefined;
+					if (caller?.kind !== "person" || tab === undefined || checkValue(TabId, tab) !== undefined) {
+						socket.close(CLOSE_REFUSED, "refused");
+						return;
+					}
+					screens.value.attach(socket, caller.person, tab, ctx);
+				},
+			},
+		});
+		return {
+			hosts: own.derive([state], ([now]) => [...hostsOf(settingsOf(now))]),
+			saved: own.derive([saved], ([now]) => now),
+			saveToken: async ({ person, host: name, token }, ctx) => {
+				if (!hostsOf(settingsOf(state.value)).includes(name)) {
+					throw invalid("args", `trail: ${name} isn't a host of this Pi`, {
+						message: messages.message("unknownHost", name),
+					});
+				}
+				await tokens.save(person, name, token.trim(), ctx);
+				await read();
+				screens.value.restart(person);
+				return null;
+			},
+			removeToken: async ({ person, host: name }) => {
+				await tokens.remove(person, name);
+				await read();
+				screens.value.restart(person);
+				return null;
 			},
 		};
 	});
 	host.serve(
-		Reviewer,
-		(_params, _principal, _admitted, self) => {
-			const trail = self.get(TrailProcess, {});
+		MyTrail,
+		(_params, _principal, { person }, own) => {
+			const everyone = own.get(Everyone, {});
+			const signIns = own.get(SignIns, {});
 			return {
-				open: (range, ctx) => trail.open(range, ctx),
-				fileDiff: (file, ctx) => trail.fileDiff(file, ctx),
+				hosts: own.derive([everyone.hosts, everyone.saved], ([hosts, saved]) =>
+					hosts.map((name) => ({ host: name, saved: saved[person]?.includes(name) ?? false })),
+				),
+				screen: async ({ tab }, ctx) => {
+					const caller = ctx.principal;
+					if (caller?.kind !== "person" || caller.signIn === undefined) {
+						throw forbidden("trail: a screen needs a sign-in", { message: messages.message("noSignIn") });
+					}
+					return signIns.urlToken({ signIn: caller.signIn, path: `${SCREENS}/${tab}` }, ctx);
+				},
+				saveToken: (given, ctx) => everyone.saveToken({ person, ...given }, ctx),
+				removeToken: (given, ctx) => everyone.removeToken({ person, ...given }, ctx),
 			};
 		},
-		{ admit: admitOwner },
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "person" ? allow({ person: principal.person }) : NOT_A_PERSON),
+		},
 	);
 });
 
-async function refusing<T>(call: Promise<T>): Promise<T> {
-	try {
-		return await call;
-	} catch (error) {
-		if (!(error instanceof TrailError)) throw error;
-		throw invalid("args", `trail: ${error.message}`, { message: messages.message("trailSays", error.message) });
-	}
-}
+const NOT_A_PERSON = deny("trail: only a person has a screen");

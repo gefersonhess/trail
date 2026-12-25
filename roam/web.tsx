@@ -1,12 +1,12 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { appView, CodeIcon, homePath, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
+import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useLayoutEffect } from "react";
 import { messages } from "./messages.ts";
 import { TrailApp } from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
-import { trailRoute } from "./route.ts";
-import { TrailAppView } from "./trail-app.tsx";
+import { TokensSection, TrailAppView } from "./trail-app.tsx";
 
 export default defineFacet((_host, self) => {
 	appView(self, {
@@ -14,9 +14,14 @@ export default defineFacet((_host, self) => {
 		title: messages.message("app"),
 		icon: CodeIcon,
 		component: TrailAppView,
-		route: trailRoute,
 	});
 	homePart(self, { slot: "tile", part: trailPlugin.id("tile"), component: TrailTile });
+	preferenceSection(self, {
+		name: "trail",
+		title: messages.message("tokensTitle"),
+		icon: CodeIcon,
+		component: TokensSection,
+	});
 	self.contribute(Translations, messages.translations);
 });
 

@@ -1,0 +1,101 @@
+import { type ChildProcess, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+const STDERR_LINES = 5;
+const STOP_TIMEOUT_MS = 5_000;
+
+export type Token = { readonly host: string; readonly token: string };
+export type Begin = {
+	readonly person: string;
+	readonly cols: number;
+	readonly rows: number;
+	readonly tokens: readonly Token[];
+};
+export type Line = { readonly screen: string; readonly end?: true; readonly error?: string };
+
+export type ProcessEvents = {
+	/** One line of a screen, and the text it came as. */
+	readonly onLine: (line: Line, text: string) => void;
+	/** The process is gone, with every screen it ran. */
+	readonly onEnd: (reason: string) => void;
+};
+
+/** One `trail sessions`: a line of JSON at a time in both directions (docs/adr/0041). */
+export class TrailProcess {
+	#ended = false;
+	readonly #child: ChildProcess;
+	readonly #events: ProcessEvents;
+	readonly #exited: Promise<unknown>;
+	#stderr: string[] = [];
+
+	constructor(command: string, args: readonly string[], events: ProcessEvents) {
+		this.#events = events;
+		const child = spawn(command, ["sessions", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+		this.#child = child;
+		child.on("error", (error: NodeJS.ErrnoException) =>
+			this.#end(
+				error.code === "ENOENT"
+					? `${command} isn't on the PATH of the Pi Roam server.`
+					: `${command} didn't start: ${error.message}`,
+			),
+		);
+		this.#exited = new Promise((resolve) => {
+			child.once("close", (code, signal) => {
+				this.#end([`trail stopped (${signal ?? `exit code ${code}`}).`, ...this.#stderr].join("\n"));
+				resolve(undefined);
+			});
+		});
+		// A write to a process that is gone fails here too; its "close" already says why.
+		child.stdin.on("error", () => {});
+		createInterface({ input: child.stdout }).on("line", (text) => this.#receive(text));
+		createInterface({ input: child.stderr }).on("line", (line) => {
+			this.#stderr = [...this.#stderr, line].slice(-STDERR_LINES);
+		});
+	}
+
+	get ended(): boolean {
+		return this.#ended;
+	}
+
+	start(screen: string, begin: Begin): void {
+		this.#send({ screen, start: begin });
+	}
+
+	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {
+		this.#send({ screen, ...message });
+	}
+
+	endScreen(screen: string): void {
+		this.#send({ screen, end: true });
+	}
+
+	async stop(): Promise<void> {
+		if (this.#ended) return;
+		this.#child.stdin?.end();
+		const timer = setTimeout(() => this.#child.kill("SIGKILL"), STOP_TIMEOUT_MS);
+		await this.#exited;
+		clearTimeout(timer);
+	}
+
+	#send(message: object): void {
+		if (!this.#ended) this.#child.stdin?.write(`${JSON.stringify(message)}\n`);
+	}
+
+	#receive(text: string): void {
+		let line: Line;
+		try {
+			line = JSON.parse(text) as Line;
+		} catch {
+			this.#end(`trail said something that isn't JSON: ${text.slice(0, 200)}`);
+			this.#child.kill("SIGKILL");
+			return;
+		}
+		this.#events.onLine(line, text);
+	}
+
+	#end(reason: string): void {
+		if (this.#ended) return;
+		this.#ended = true;
+		this.#events.onEnd(reason);
+	}
+}

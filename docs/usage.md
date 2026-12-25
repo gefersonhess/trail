@@ -858,6 +858,13 @@ findings still parse. Questions asked with `i` keep their own prompt.
 Below 80 columns one box shows at a time: `⏎` opens a category and `esc`,
 `-`, `q` or `h` comes back.
 
+## In Pi Roam
+
+A [Pi Roam](https://pi.dev/roam) server can run trail for a team, in the
+browser and on a phone. Everyone has the same app with a GitHub token and
+settings of their own. [`roam/README.md`](../roam/README.md) says how to install
+it and what differs from the terminal.
+
 ## Layout
 
 Every screen sizes its boxes the same way. A sidebar is about a quarter of
