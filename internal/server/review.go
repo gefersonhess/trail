@@ -27,6 +27,8 @@ type review struct {
 	ignore    ignore
 	// runBuild lets a language server run the repository's own build.
 	runBuild bool
+	// access is nil for a review whose session isn't a person's.
+	access *access
 	// cancel stops the review's impact walk when the review is closed.
 	cancel context.CancelFunc
 	// diffs keeps each file's answer to review/fileDiff: the review's

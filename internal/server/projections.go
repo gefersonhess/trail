@@ -17,9 +17,9 @@ func (s *session) projections(ctx context.Context, raw json.RawMessage) (any, er
 	if err != nil {
 		return nil, protocol.NewError(protocol.InvalidParams, err.Error())
 	}
-	rv, ok := s.reviews.get(params.Review)
-	if !ok {
-		return nil, protocol.NewError(protocol.ReviewNotFound, "no open review "+string(params.Review))
+	rv, err := s.review(ctx, params.Review)
+	if err != nil {
+		return nil, err
 	}
 	deps, err := dependencyChanges(ctx, rv)
 	if err != nil {

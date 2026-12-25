@@ -127,4 +127,7 @@ const (
 	// NotAnImage is a review/image whose file isn't a PNG, JPEG or GIF, or
 	// is larger than an image a client may draw.
 	NotAnImage ErrorCode = 1013
+	// NoAccess is a pull request the host doesn't show to the session's
+	// person: no token for the host, a refused one, or nothing there.
+	NoAccess ErrorCode = 1014
 )

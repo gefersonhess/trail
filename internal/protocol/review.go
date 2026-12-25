@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 )
 
 const (
@@ -11,13 +13,40 @@ const (
 	MethodReviewClose = "review/close"
 )
 
+// PullRequest names a pull request on a GitHub host.
+type PullRequest struct {
+	Host   string
+	Repo   string
+	Number int
+}
+
+var errBadPull = errors.New("a pull request needs repo.host, repo.name as owner/name, and pull above 0")
+
+// These are also what a host and a repository may look like as folder names.
+var (
+	hostName  = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
+	ownerName = regexp.MustCompile(`^[A-Za-z0-9-_]+/[A-Za-z0-9._-]+$`)
+)
+
+func (p PullRequest) check() error {
+	_, name, _ := strings.Cut(p.Repo, "/")
+	if !hostName.MatchString(p.Host) || strings.Contains(p.Host, "..") ||
+		!ownerName.MatchString(p.Repo) || name == "." || name == ".." || p.Number <= 0 {
+		return errBadPull
+	}
+	return nil
+}
+
 // ErrRepoKind is a repo object this protocol version doesn't know, such as a
 // URL; the server answers it with RepoKindUnsupported.
-var ErrRepoKind = errors.New("repo must be {\"path\": ...}")
+var ErrRepoKind = errors.New("repo must be {\"path\": ...} or {\"host\": ..., \"name\": ...}")
 
 type ReviewID string
 
 type OpenParams struct {
+	// Pull opens a pull request, whose commits its host names, in place of
+	// RepoPath, Fetch, Base and Head.
+	Pull     *PullRequest
 	RepoPath string
 	// Fetch names a remote to fetch Base and Head from before resolving
 	// them, or is empty to resolve them as the repository has them.
@@ -44,16 +73,21 @@ func (p OpenParams) MarshalJSON() ([]byte, error) {
 	if p.Previous != "" {
 		prev = &previous{Head: p.Previous}
 	}
+	repo, number := map[string]string{"path": p.RepoPath}, 0
+	if p.Pull != nil {
+		repo, number = map[string]string{"host": p.Pull.Host, "name": p.Pull.Repo}, p.Pull.Number
+	}
 	data, err := json.Marshal(struct {
 		Repo      map[string]string `json:"repo"`
+		Pull      int               `json:"pull,omitempty"`
 		Fetch     string            `json:"fetch,omitempty"`
-		Base      string            `json:"base"`
-		Head      string            `json:"head"`
+		Base      string            `json:"base,omitempty"`
+		Head      string            `json:"head,omitempty"`
 		Languages []string          `json:"languages,omitempty"`
 		Ignore    []string          `json:"ignore,omitempty"`
 		Previous  *previous         `json:"previous,omitempty"`
 		RunBuild  bool              `json:"runBuild,omitempty"`
-	}{map[string]string{"path": p.RepoPath}, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore, prev, p.RunBuild})
+	}{repo, number, p.Fetch, p.Base, p.Head, p.Languages, p.Ignore, prev, p.RunBuild})
 	if err != nil {
 		return nil, fmt.Errorf("encoding review/open params: %w", err)
 	}
@@ -63,6 +97,7 @@ func (p OpenParams) MarshalJSON() ([]byte, error) {
 func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	var wire struct {
 		Repo      *map[string]json.RawMessage `json:"repo"`
+		Pull      int                         `json:"pull"`
 		Fetch     string                      `json:"fetch"`
 		Base      *string                     `json:"base"`
 		Head      *string                     `json:"head"`
@@ -78,30 +113,36 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 			return OpenParams{}, fmt.Errorf("decoding review/open params: %w", err)
 		}
 	}
-	switch {
-	case wire.Repo == nil:
+	if wire.Repo == nil {
 		return OpenParams{}, fmt.Errorf("%w: repo", errMissingField)
-	case wire.Base == nil:
-		return OpenParams{}, fmt.Errorf("%w: base", errMissingField)
-	case wire.Head == nil:
-		return OpenParams{}, fmt.Errorf("%w: head", errMissingField)
 	}
-	rawPath, ok := (*wire.Repo)["path"]
-	if !ok {
-		return OpenParams{}, ErrRepoKind
-	}
-	var path string
-	if err := json.Unmarshal(rawPath, &path); err != nil || path == "" {
-		return OpenParams{}, errors.New("repo.path must be a non-empty string")
-	}
-	params := OpenParams{
-		RepoPath:  path,
-		Fetch:     wire.Fetch,
-		Base:      *wire.Base,
-		Head:      *wire.Head,
-		Languages: wire.Languages,
-		Ignore:    wire.Ignore,
-		RunBuild:  wire.RunBuild,
+	params := OpenParams{Languages: wire.Languages, Ignore: wire.Ignore, RunBuild: wire.RunBuild}
+	if rawHost, ok := (*wire.Repo)["host"]; ok {
+		if wire.Base != nil || wire.Head != nil || wire.Fetch != "" {
+			return OpenParams{}, errors.New("a pull request takes no base, head or fetch: its host names the commits")
+		}
+		pull := PullRequest{Number: wire.Pull}
+		if json.Unmarshal(rawHost, &pull.Host) != nil || json.Unmarshal((*wire.Repo)["name"], &pull.Repo) != nil {
+			return OpenParams{}, errBadPull
+		}
+		if err := pull.check(); err != nil {
+			return OpenParams{}, err
+		}
+		params.Pull = &pull
+	} else {
+		rawPath, ok := (*wire.Repo)["path"]
+		switch {
+		case wire.Base == nil:
+			return OpenParams{}, fmt.Errorf("%w: base", errMissingField)
+		case wire.Head == nil:
+			return OpenParams{}, fmt.Errorf("%w: head", errMissingField)
+		case !ok:
+			return OpenParams{}, ErrRepoKind
+		}
+		if err := json.Unmarshal(rawPath, &params.RepoPath); err != nil || params.RepoPath == "" {
+			return OpenParams{}, errors.New("repo.path must be a non-empty string")
+		}
+		params.Fetch, params.Base, params.Head = wire.Fetch, *wire.Base, *wire.Head
 	}
 	if wire.Previous != nil {
 		if wire.Previous.Head == "" {
