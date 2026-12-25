@@ -290,7 +290,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.commits = msg.commits
 		return nil
-	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editorMsg:
+	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editMsg, editorMsg:
 		return r.updatePopups(a, msg)
 	case discussionMsg, discussionSentMsg:
 		return r.updateDiscussion(a, msg)
