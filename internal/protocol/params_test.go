@@ -47,6 +47,13 @@ func TestOpenParams_RoundTrip(t *testing.T) {
 			wire: `{"repo": {"path": "/src/api"}, "fetch": "origin", "base": "main", "head": "refs/pull/7/head",
 				"languages": ["go"], "ignore": ["*.pb.go"], "previous": {"head": "a41c9e2"}, "runBuild": true}`,
 		},
+		{
+			name: "a pull request",
+			params: protocol.OpenParams{
+				Pull: &protocol.PullRequest{Host: "github.com", Repo: "acme/api.go", Number: 412}, Previous: "a41c9e2",
+			},
+			wire: `{"repo": {"host": "github.com", "name": "acme/api.go"}, "pull": 412, "previous": {"head": "a41c9e2"}}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -59,6 +66,31 @@ func TestOpenParams_RoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.params, got)
 			assert.JSONEq(t, tt.wire, string(raw))
+		})
+	}
+}
+
+func TestParseOpenParams_RefusesAPullRequest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		wire string
+	}{
+		{name: "without a number", wire: `{"repo": {"host": "github.com", "name": "acme/api"}}`},
+		{name: "without a name", wire: `{"repo": {"host": "github.com"}, "pull": 1}`},
+		{name: "with commits of the client's choosing", wire: `{"repo": {"host": "github.com", "name": "acme/api"}, "pull": 1, "head": "main"}`},
+		{name: "with a host that leaves the folder", wire: `{"repo": {"host": "..", "name": "acme/api"}, "pull": 1}`},
+		{name: "with dots inside the host", wire: `{"repo": {"host": "a..b", "name": "acme/api"}, "pull": 1}`},
+		{name: "with a port", wire: `{"repo": {"host": "github.com:22", "name": "acme/api"}, "pull": 1}`},
+		{name: "with an owner that leaves the folder", wire: `{"repo": {"host": "github.com", "name": "../api"}, "pull": 1}`},
+		{name: "with a repository that leaves the folder", wire: `{"repo": {"host": "github.com", "name": "acme/.."}, "pull": 1}`},
+		{name: "with a longer path", wire: `{"repo": {"host": "github.com", "name": "acme/api/../../x"}, "pull": 1}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := protocol.ParseOpenParams(json.RawMessage(tt.wire))
+			assert.Error(t, err)
 		})
 	}
 }

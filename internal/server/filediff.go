@@ -17,9 +17,9 @@ func (s *session) fileDiff(ctx context.Context, raw json.RawMessage) (any, error
 	if err != nil {
 		return nil, protocol.NewError(protocol.InvalidParams, err.Error())
 	}
-	rv, ok := s.reviews.get(params.Review)
-	if !ok {
-		return nil, protocol.NewError(protocol.ReviewNotFound, "no open review "+string(params.Review))
+	rv, err := s.review(ctx, params.Review)
+	if err != nil {
+		return nil, err
 	}
 	i := slices.IndexFunc(rv.files, func(f core.File) bool { return f.Path == params.Path })
 	if i < 0 {

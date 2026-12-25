@@ -58,7 +58,7 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, or a pull request (`{"host": "...", "name": "..."}` and `pull`); optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -104,6 +104,19 @@ also mean it started.
   directory (or one inside it), such as the clones trail watch keeps
   ([ADR 0016](adr/0016-trail-watch.md)). Everything is read from commits, so
   a work tree is never needed.
+- **`repo.host`, `repo.name` and `pull`** open a pull request in place of
+  `repo.path`, `base`, `head` and `fetch`:
+  `"repo": {"host": "github.com", "name": "acme/api"}, "pull": 412`. Only a
+  server that several people share takes this form, and it takes no other: a
+  folder is error 1002, and so is a pull request on a server that opens folders.
+  The host names the two commits, asked with the person's own token before
+  anything on disk is looked at. When it doesn't show them the pull request the
+  answer is error 1014, and error 1011 when it can't be reached. `runBuild` is
+  error -32602 there.
+  The host is asked again on the first request about the review more than 15
+  minutes later. A refusal closes the review and answers 1014. When the host
+  can't be reached the request is error 1011 and the review stays open
+  ([ADR 0041](adr/0041-the-terminal-app-in-pi-roam.md)).
 - **The diff runs from the merge base to the head**, so the review shows what
   the head adds, not what the base gained since they forked.
 - **`fetch`**, optional, names a remote of the repository, such as `origin`.
@@ -570,6 +583,7 @@ Every error has a message a client can show, and details in `data`.
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
 | 1012 | Language server failed | In `review/failed`: the language server of every changed language didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
 | 1013 | Not an image | `review/image` names a file that isn't a PNG, JPEG or GIF, or one over 4096×4096 pixels |
+| 1014 | No access | The host doesn't show the pull request to this session's person: no token for it, a refused one, or nothing there |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

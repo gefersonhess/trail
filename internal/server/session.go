@@ -9,6 +9,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,8 @@ import (
 	"io"
 	"os/exec"
 	"sync"
+	"time"
 
-	"github.com/gefersonhess/trail/internal/git"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -36,6 +37,18 @@ type Config struct {
 	// MaxLanguageServers is how many language servers may run at once;
 	// past it, the least recently used idle one stops. 0 means 4.
 	MaxLanguageServers int
+	// Recheck is how long after GitHub showed a pull request to a person
+	// their open review of it is checked again; 0 means 15 minutes.
+	Recheck time.Duration
+}
+
+// Client is who a session is for.
+type Client struct {
+	// GitHubToken is as in Config.
+	GitHubToken string
+	// Pulls makes the session one person's on a server they share: it opens
+	// pull requests through Pulls, never a folder, and runs no build.
+	Pulls Pulls
 }
 
 // Server is what every session of a process shares: the language servers and
@@ -44,6 +57,7 @@ type Config struct {
 type Server struct {
 	version    string
 	maxReviews int
+	recheck    time.Duration
 	languages  []language
 	walkCache  *walkCache
 	servers    *pool
@@ -57,6 +71,7 @@ func New(ctx context.Context, cfg Config) *Server {
 	s := &Server{
 		version:    cfg.Version,
 		maxReviews: cfg.MaxReviews,
+		recheck:    cmp.Or(cfg.Recheck, defaultRecheck),
 		languages:  builtinLanguages(),
 		walkCache:  newWalkCache(),
 		servers:    newPool(cfg.MaxLanguageServers),
@@ -77,23 +92,23 @@ func (s *Server) Close(ctx context.Context) {
 func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 	s := New(ctx, cfg)
 	defer s.Close(ctx)
-	return s.Session(ctx, in, out, cfg.GitHubToken)
+	return s.Session(ctx, in, out, Client{GitHubToken: cfg.GitHubToken})
 }
 
 // Session runs one session until in ends or ctx is cancelled. Either way it
 // cancels the requests still running, writes their answers and returns; after
-// a cancellation the error wraps ctx.Err(). gitHubToken is as in Config.
+// a cancellation the error wraps ctx.Err().
 //
 // Reading in can't be interrupted, so after a cancellation the goroutine
 // reading it ends only at the next line or at EOF. Session doesn't wait for it.
-func (s *Server) Session(ctx context.Context, in io.Reader, out io.Writer, gitHubToken string) error {
+func (s *Server) Session(ctx context.Context, in io.Reader, out io.Writer, client Client) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	ss := &session{
 		server:     s,
 		reviews:    newReviews(s.maxReviews),
-		fetchAs:    credentials(gitHubToken),
+		client:     client,
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
 		writerDone: make(chan struct{}),
@@ -139,7 +154,7 @@ const (
 type session struct {
 	server     *Server
 	reviews    *reviews
-	fetchAs    git.Credentials
+	client     Client
 	phase      phase
 	outbox     chan []byte
 	writerDone chan struct{}

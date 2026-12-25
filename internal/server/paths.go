@@ -163,6 +163,10 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 		}
 		l.release(ctx, broken)
 	}()
+	if cached, ok := s.server.walkCache.get(newWalkKey(rv, lang.ID())); ok {
+		logging.From(ctx).Info("walk.cached", "language", lang.ID())
+		return cached, nil
+	}
 	nodes, unread, err := readByServer(ctx, l.client, nodes)
 	if err != nil {
 		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
