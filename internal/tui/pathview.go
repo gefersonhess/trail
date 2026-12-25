@@ -738,8 +738,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return r.showFunction(a)
 	case "gd":
 		return r.peekOnLine(a, lines)
-	case "e":
-		return r.edit(a, lines)
+	case "e", "E":
+		return r.edit(a, lines, cmd == "E")
 	case "cc", "cb", "cq", "cn":
 		kind := map[string]store.CommentKind{"cc": a.defaultKind(), "cb": store.KindBlocking, "cq": store.KindQuestion, "cn": store.KindNit}[cmd]
 		return r.compose(a, lines, kind)

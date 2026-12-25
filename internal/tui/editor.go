@@ -14,6 +14,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/tui/terminal"
 )
 
 type (
@@ -21,8 +22,16 @@ type (
 	editMsg struct {
 		file editFile
 		line int
+		// full is true to give the editor the whole screen.
+		full bool
 		err  error
 	}
+	floatingMsg struct {
+		editor *floatingEditor
+		err    error
+	}
+	// drawnMsg says the floating editor has something new to show.
+	drawnMsg  struct{}
 	editorMsg struct {
 		file editFile
 		err  error
@@ -34,6 +43,7 @@ type editFile struct {
 	path string
 	// copied is the folder made for the copy, empty for their own file.
 	copied string
+	side   protocol.Side
 }
 
 func (f editFile) remove() error {
@@ -53,14 +63,15 @@ func reviewerEditor() []string {
 // edit opens the reviewer's editor at the cursor's line, on the version of the
 // file that line is in: their own file when their checkout is at the head
 // under review, or else a copy.
-func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
+func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 	if len(reviewerEditor()) == 0 {
 		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
 	}
-	if r.opened == nil {
+	if r.opened == nil || a.editing {
 		return nil
 	}
+	a.editing = true
 	path, side, line := r.pv.current().file, protocol.SideHead, 1
 	if r.pv.cursor < len(lines) {
 		if l := lines[r.pv.cursor]; l.kind == lineDel {
@@ -74,7 +85,7 @@ func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
 	return a.do(func(ctx context.Context) tea.Msg {
 		if side == protocol.SideHead {
 			if root, ok := checkoutAt(ctx, repo, head); ok {
-				return editMsg{file: editFile{path: filepath.Join(root, path)}, line: line}
+				return editMsg{file: editFile{path: filepath.Join(root, path)}, line: line, full: full}
 			}
 		}
 		var res protocol.FileResult
@@ -82,7 +93,8 @@ func (r *review) edit(a *App, lines []diffLine) tea.Cmd {
 			return editMsg{err: err}
 		}
 		file, err := copyToRead(filepath.Base(path), res.Lines)
-		return editMsg{file: file, line: line, err: err}
+		file.side = side
+		return editMsg{file: file, line: line, full: full, err: err}
 	})
 }
 
@@ -112,8 +124,130 @@ func copyToRead(name string, lines []string) (editFile, error) {
 	return file, nil
 }
 
-func runEditor(file editFile, line int) tea.Cmd {
-	editor := append(reviewerEditor(), "+"+strconv.Itoa(line), file.path)
-	cmd := exec.Command(editor[0], editor[1:]...) //nolint:gosec // G204: the reviewer's own editor, from their environment.
+func editorArgs(file editFile, line int) []string {
+	return append(reviewerEditor(), "+"+strconv.Itoa(line), file.path)
+}
+
+// editFull gives the editor the whole screen until it closes.
+func editFull(file editFile, line int) tea.Cmd {
+	args := editorArgs(file, line)
+	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // G204: the reviewer's own editor, from their environment.
 	return tea.ExecProcess(cmd, func(err error) tea.Msg { return editorMsg{file: file, err: err} })
+}
+
+// floatingEditor is the reviewer's editor in a box over the review.
+type floatingEditor struct {
+	term *terminal.Terminal
+	file editFile
+}
+
+const (
+	// editorShare is how much of the screen the floating editor takes, in
+	// percent: the diff stays in view around it.
+	editorShare = 90
+	// editorEdges are the cells its box takes: a border on each side, and a
+	// space inside it left and right.
+	editorEdgesX, editorEdgesY = 4, 2
+)
+
+// editorRegion is where on screen the floating editor's box is.
+func (a *App) editorRegion() region {
+	body := max(a.height-2, 0)
+	w, h := a.width*editorShare/100, body*editorShare/100
+	return region{x: (a.width - w) / 2, y: 1 + (body-h)/2, w: w, h: h}
+}
+
+func (a *App) editFloating(file editFile, line int) tea.Cmd {
+	at, p := a.editorRegion(), a.styles.p
+	opts := terminal.Options{Width: at.w - editorEdgesX, Height: at.h - editorEdgesY}
+	if p.Text != "" && p.Bg != "" {
+		opts.Foreground, opts.Background = p.Text, p.Bg
+	}
+	args := editorArgs(file, line)
+	return a.do(func(context.Context) tea.Msg {
+		term, err := a.startTerminal(args, opts)
+		if err != nil {
+			return floatingMsg{err: errors.Join(err, file.remove())}
+		}
+		return floatingMsg{editor: &floatingEditor{term: term, file: file}}
+	})
+}
+
+// watchEditor waits for the floating editor to draw or close.
+func (a *App) watchEditor() tea.Cmd {
+	e := a.editor
+	return a.do(func(ctx context.Context) tea.Msg {
+		if ended, err := e.term.Next(ctx); ended || err != nil {
+			return editorMsg{file: e.file, err: err}
+		}
+		return drawnMsg{}
+	})
+}
+
+// updateEditor answers what the floating editor has first call on: while it
+// is open, that is every key and the mouse.
+func (a *App) updateEditor(msg tea.Msg) (tea.Cmd, bool) {
+	switch msg := msg.(type) {
+	case floatingMsg:
+		if msg.err != nil {
+			a.editing = false
+			a.fail("run your editor", msg.err)
+			return nil, true
+		}
+		a.editor = msg.editor
+		a.resizeEditor()
+		return a.watchEditor(), true
+	case drawnMsg:
+		return a.watchEditor(), true
+	case editorMsg:
+		a.editor, a.editing = nil, false
+		return nil, false
+	}
+	if a.editor == nil {
+		return nil, false
+	}
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		a.editor.term.Key(msg)
+		return nil, true
+	case tea.MouseMsg:
+		at := a.editorRegion()
+		msg.X -= at.x + editorEdgesX/2
+		msg.Y -= at.y + editorEdgesY/2
+		if (region{w: at.w - editorEdgesX, h: at.h - editorEdgesY}).has(msg.X, msg.Y) {
+			a.editor.term.Mouse(msg)
+		}
+		return nil, true
+	}
+	return nil, false
+}
+
+// resizeEditor fits the floating editor to the window.
+func (a *App) resizeEditor() {
+	if a.editor == nil {
+		return
+	}
+	at := a.editorRegion()
+	if err := a.editor.term.Resize(at.w-editorEdgesX, at.h-editorEdgesY); err != nil {
+		a.fail("resize your editor", err)
+	}
+}
+
+// overEditor draws the floating editor over lines, the screen's body.
+func (a *App) overEditor(lines []string, height int) []string {
+	at := a.editorRegion()
+	b := box{
+		title: filepath.Base(a.editor.file.path), tone: toneContext, exact: true,
+		rows: a.editor.term.Rows(a.styles.bodyAnsi.open),
+		keys: [][2]string{{"quit", "your editor to come back"}},
+	}
+	switch f := a.editor.file; {
+	case f.copied == "":
+		b.tag = "your file"
+	case f.side == protocol.SideBase:
+		b.tag = "the old version, read-only"
+	default:
+		b.tag = "the version under review, read-only"
+	}
+	return placeAt(lines, a.render(b, at.w, boxFocused), at.w, height, a.width, at.y-1, at.x)
 }
