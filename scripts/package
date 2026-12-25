@@ -22,6 +22,8 @@ for cmd in trail trail-server; do
 		-o "$work/$cmd" "./cmd/$cmd"
 done
 cp LICENSE README.md "$work/"
+mkdir "$work/licenses"
+cp internal/mermaid/assets/*.LICENSE "$work/licenses/"
 tar -C dist -czf "dist/$name.tar.gz" "$name"
 rm -rf "$work"
 echo "dist/$name.tar.gz"

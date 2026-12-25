@@ -1,0 +1,13 @@
+swimlane-beta LR
+  subgraph you[You]
+    a[Comment] --> d[Read answer]
+  end
+  subgraph them[alice]
+    b[Reply]
+  end
+  subgraph t[trail]
+    c[Notify]
+  end
+  a --> b
+  b --> c
+  c --> d

@@ -1,0 +1,8 @@
+flowchart LR
+  P[Poll GitHub] --> Q{Changed?}
+  Q -->|no| Z[Sleep]
+  Q -->|yes| R[Read threads]
+  R --> C{Who wrote last?}
+  C -->|someone else| W[Waiting on you]
+  C -->|you| V[Watching]
+  W --> N((Notify))
