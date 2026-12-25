@@ -195,3 +195,17 @@
 .quiet {
 	opacity: 0.75;
 }
+
+.discussed p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.discussed .about {
+	opacity: 0.7;
+}
+
+.discussed pre {
+	max-block-size: 20rem;
+	overflow: auto;
+}

@@ -10,8 +10,31 @@ export type Begin = {
 	readonly cols: number;
 	readonly rows: number;
 	readonly tokens: readonly Token[];
+	/** The screen is beside a session's chat, so it may send `Discuss` lines. */
+	readonly discuss?: true;
 };
-export type Line = { readonly screen: string; readonly end?: true; readonly error?: string };
+/** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
+export type Discuss = {
+	readonly id: number;
+	readonly host: string;
+	readonly repo: string;
+	readonly number: number;
+	readonly title: string;
+	readonly url?: string;
+	readonly head: string;
+	readonly about: string;
+	readonly material: string;
+	readonly text: string;
+	/** They know that others can open the session. */
+	readonly othersMayRead?: true;
+};
+export type DiscussAnswer = { readonly othersCanRead?: boolean; readonly error?: string };
+export type Line = {
+	readonly screen: string;
+	readonly end?: true;
+	readonly error?: string;
+	readonly discuss?: Discuss;
+};
 
 export type ProcessEvents = {
 	/** One line of a screen, and the text it came as. */
@@ -63,6 +86,10 @@ export class TrailProcess {
 
 	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {
 		this.#send({ screen, ...message });
+	}
+
+	answer(screen: string, id: number, answer: DiscussAnswer): void {
+		this.#send({ screen, discussed: { id, ...answer } });
 	}
 
 	endScreen(screen: string): void {

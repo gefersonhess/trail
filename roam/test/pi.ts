@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type Context,
 	BACKGROUND_CONTEXT as context,
 	type PiRoamPrincipal,
 	type Reference,
+	type SessionId,
 	until,
 } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
@@ -20,6 +21,14 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const folder = (name: string) => mkdtemp(join(tmpdir(), `trail-roam-${name}-`));
 
+/** Puts a stand-in `trail` first on the PATH, for its test to take off again. */
+export async function fakeTrail(program: string): Promise<void> {
+	const dir = await folder("fake");
+	await writeFile(join(dir, "trail"), program);
+	await chmod(join(dir, "trail"), 0o755);
+	process.env.PATH = `${dir}${delimiter}${process.env.PATH}`;
+}
+
 export type Pi = {
 	readonly server: TestServer;
 	/** Where trail keeps its files. */
@@ -29,14 +38,17 @@ export type Pi = {
 };
 
 /** A real Pi Roam server with this plugin, installed as people do: without its own copy of Pi Roam. */
-export async function piWithTrail(options: Partial<Parameters<typeof testServer>[0]> = {}): Promise<Pi> {
+export async function piWithTrail({
+	plugins = [],
+	...options
+}: Partial<Parameters<typeof testServer>[0]> = {}): Promise<Pi> {
 	const [plugin, state] = [await folder("plugin"), await folder("state")];
 	for (const name of await readdir(ROOT)) {
 		if (name === "node_modules" || name === "test") continue;
 		await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	}
 	process.env.XDG_STATE_HOME = state;
-	const server = await testServer({ plugins: [plugin], ...options }, context);
+	const server = await testServer({ plugins: [plugin, ...plugins], ...options }, context);
 	// The vault's key comes a moment after a Pi's first start, and a token needs it.
 	await server.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
@@ -61,15 +73,19 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 	const client = await server.client(principal, context);
 	const call = <T>(run: (mine: Reference<typeof MyTrail>, ctx: Context) => Promise<T>): Promise<T> =>
 		client.root(async (ctx) => run(await ctx.get(MyTrail, {}), ctx), context);
-	const address = async (tab: string) => (await call((mine, ctx) => mine.screen({ tab }, ctx))).url;
+	const address = async (tab: string, session?: SessionId) =>
+		(await call((mine, ctx) => mine.screen({ tab, ...(session === undefined ? {} : { session }) }, ctx))).url;
 	return {
+		client,
+		principal,
+		discussedIn: () => call(async (mine) => mine.discussedIn.value),
 		address,
 		hosts: () => call(async (mine) => mine.hosts.value),
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
 		removeToken: (host: string) => call((mine, ctx) => mine.removeToken({ host }, ctx)),
-		open: async (tab: string) => {
+		open: async (tab: string, session?: SessionId) => {
 			// A test's sign-in is a header: only a real one can be put in an address.
-			const { pathname } = new URL(await address(tab), "http://pi");
+			const { pathname } = new URL(await address(tab, session), "http://pi");
 			const screen = new Screen(`ws://127.0.0.1:${server.port}${pathname}`, server.token(principal));
 			screens.push(screen);
 			await screen.opened;

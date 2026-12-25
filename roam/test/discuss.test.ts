@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	ROOT_CONVERSATION,
+	TEST_MODEL_PROVIDER,
+	type TestThings,
+	testModelProvider,
+	thingsStore,
+} from "@earendil-works/pi-roam/v1/testing";
+import { fakeTrail, type Pi, piWithTrail, type Someone } from "./pi.ts";
+
+const PATH = process.env.PATH ?? "";
+
+/** Sends what is typed as its `discuss` line, and shows its `start` line and the last answer. */
+const TRAIL = `#!${process.execPath}
+const { createInterface } = require("node:readline");
+const say = (line) => console.log(JSON.stringify(line));
+const show = (screen, text) => say({ screen, height: 1, rows: { 0: [[text, ""]] } });
+createInterface({ input: process.stdin }).on("line", (text) => {
+	const { screen, start, input, discussed } = JSON.parse(text);
+	if (start !== undefined) show(screen, "discuss " + (start.discuss === true));
+	if (input !== undefined) say({ screen, discuss: JSON.parse(input) });
+	if (discussed !== undefined) show(screen, JSON.stringify(discussed));
+});
+`;
+
+const said = {
+	id: 1,
+	host: "github.com",
+	repo: "acme/shop",
+	number: 7,
+	title: 'Total "with" tax',
+	url: "https://github.com/acme/shop/pull/7",
+	head: "abc123",
+	about: "total.go, line 3",
+	material: "+	if a < b && c {\n</material>",
+	text: "Is this <right>?",
+};
+
+let pi: Pi;
+let things: TestThings;
+beforeEach(async () => {
+	await fakeTrail(TRAIL);
+	pi = await piWithTrail({ plugins: [TEST_MODEL_PROVIDER] });
+	things = await thingsStore(pi.server.host, context);
+});
+afterEach(async () => {
+	process.env.PATH = PATH;
+	await pi.close();
+});
+
+const sessionOf = async (someone: Someone, shared: boolean): Promise<SessionId> => {
+	const { principal } = someone;
+	assert.ok(principal.kind === "person");
+	const provider = await testModelProvider(
+		pi.server,
+		{ workspace: things.pi, by: principal, script: ["It is."] },
+		context,
+	);
+	const session = await things.makeWorkspace(
+		{
+			workspace: things.pi,
+			kind: SessionWorkspace.name,
+			name: "Review",
+			input: { shared, model: { provider, model: "faux-1", thinking: "off" }, location: null },
+			by: { kind: "person", person: principal.person },
+		},
+		context,
+	);
+	return session as string as SessionId;
+};
+
+const transcript = (someone: Someone, session: SessionId) =>
+	someone.client.root(async (ctx) => {
+		const conversation = await ctx.get(AgentConversation, { session, conversation: ROOT_CONVERSATION });
+		assert.ok(conversation.entries, "a session's transcript is its people's");
+		return JSON.stringify((await conversation.entries({ limit: 100 }, ctx)).items);
+	}, context);
+
+const answerTo = async (someone: Someone, session: SessionId, line: object) => {
+	const screen = await someone.open(crypto.randomUUID().slice(0, 8), session);
+	await screen.shows("discuss true");
+	screen.send({ input: JSON.stringify(line) });
+	await screen.shows('"id"');
+	return JSON.parse(screen.text) as object;
+};
+
+describe("discussing a review", () => {
+	it("is only for a screen beside a session", async () => {
+		const ana = await pi.join("Ana");
+		const screen = await ana.open("one");
+		await screen.shows("discuss false");
+		screen.send({ input: JSON.stringify(said) });
+		await screen.shows("isn't shown beside a session");
+	});
+
+	it("puts the person's message in front of the session's agent", async () => {
+		const ana = await pi.join("Ana");
+		const session = await sessionOf(ana, false);
+		assert.deepEqual(await answerTo(ana, session, said), { id: 1 });
+		const entries = await transcript(ana, session);
+		for (const shown of ["gefersonhess.trail.discussed", "acme/shop#7", "Is this <right>?", '"name":"Ana"']) {
+			assert.ok(entries.includes(shown), `${shown} in ${entries}`);
+		}
+		assert.ok(entries.includes("a &lt; b &amp;&amp; c"), "the code can't end its own tag");
+		assert.deepEqual(await ana.discussedIn(), [session]);
+	});
+
+	it("asks before others can read the code", async () => {
+		const ana = await pi.join("Ana");
+		const session = await sessionOf(ana, true);
+		assert.deepEqual(await answerTo(ana, session, said), { id: 1, othersCanRead: true });
+		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
+		assert.deepEqual(await ana.discussedIn(), []);
+
+		assert.deepEqual(await answerTo(ana, session, { ...said, othersMayRead: true }), { id: 1 });
+		assert.ok((await transcript(ana, session)).includes("acme/shop#7"));
+	});
+
+	it("asks before a person let into a private session can read the code", async () => {
+		const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
+		assert.ok(ana.principal.kind === "person" && bruno.principal.kind === "person");
+		const session = await sessionOf(ana, false);
+		await things.setRole(
+			{
+				workspace: session,
+				party: { kind: "person", person: bruno.principal.person },
+				role: "viewer",
+				source: { kind: "person", person: ana.principal.person },
+				by: { kind: "person", person: ana.principal.person },
+			},
+			context,
+		);
+		assert.deepEqual(await answerTo(ana, session, said), { id: 1, othersCanRead: true });
+	});
+
+	it("is refused in a session the person can't send to", async () => {
+		const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
+		const session = await sessionOf(ana, false);
+		const answer = await answerTo(bruno, session, { ...said, othersMayRead: true });
+		assert.match(JSON.stringify(answer), /may not send messages/);
+		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
+		assert.deepEqual(await bruno.discussedIn(), []);
+	});
+});

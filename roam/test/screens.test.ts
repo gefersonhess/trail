@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, isChordError } from "@earendil-works/pi-roam/v1";
 import { MyTrail } from "../own.ts";
 import { CLOSE_MOVED, CLOSE_REFUSED } from "../screen-messages.ts";
-import { type Pi, piWithTrail, running, Screen } from "./pi.ts";
+import { fakeTrail, type Pi, piWithTrail, running, Screen } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 const EMPTY = "Nothing yet. Add the repositories you review in settings.";
@@ -155,13 +154,6 @@ describe("a token", () => {
 });
 
 describe("trail failing", () => {
-	const fakeTrail = async (script: string) => {
-		const dir = await mkdtemp(join(tmpdir(), "trail-fake-"));
-		await writeFile(join(dir, "trail"), `#!/bin/sh\n${script}\n`);
-		await chmod(join(dir, "trail"), 0o755);
-		process.env.PATH = `${dir}${delimiter}${PATH}`;
-	};
-
 	it("says it isn't on the PATH", async () => {
 		const ana = await pi.join("Ana");
 		process.env.PATH = "/nowhere";
@@ -169,13 +161,13 @@ describe("trail failing", () => {
 	});
 
 	it("says why it stopped, with its last words", async () => {
-		await fakeTrail('echo "usage: trail" >&2; exit 2');
+		await fakeTrail('#!/bin/sh\necho "usage: trail" >&2; exit 2');
 		const ana = await pi.join("Ana");
 		assert.match((await (await ana.open("one")).ended()) ?? "", /exit code 2[\s\S]*usage: trail/);
 	});
 
 	it("says when it answers something that isn't JSON", async () => {
-		await fakeTrail("echo oops; exec sleep 60");
+		await fakeTrail("#!/bin/sh\necho oops; exec sleep 60");
 		const ana = await pi.join("Ana");
 		assert.match((await (await ana.open("one")).ended()) ?? "", /isn't JSON: oops/);
 	});

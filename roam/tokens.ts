@@ -1,6 +1,5 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import type { Sealed } from "@earendil-works/pi-roam/v1/server/secrets";
+import { KeptFile } from "./kept.ts";
 import type { Token } from "./trail-process.ts";
 
 type Kept = Record<string, Record<string, Sealed>>;
@@ -14,26 +13,24 @@ export type TokenVault<Ctx> = {
 
 /** Each person's GitHub tokens, sealed by the vault in a file that no backup of the Pi holds. */
 export class Tokens<Ctx> {
-	readonly #path: string;
+	readonly #file: KeptFile<Kept>;
 	readonly #vault: TokenVault<Ctx>;
-	#kept: Promise<Kept> | undefined;
-	#writing: Promise<unknown> = Promise.resolve();
 
 	constructor(path: string, vault: TokenVault<Ctx>) {
-		this.#path = path;
+		this.#file = new KeptFile(path);
 		this.#vault = vault;
 	}
 
 	/** The hosts each person has a token for. */
 	async saved(): Promise<Record<string, string[]>> {
 		return Object.fromEntries(
-			Object.entries(await this.#read()).map(([person, sealed]) => [person, Object.keys(sealed)]),
+			Object.entries(await this.#file.read()).map(([person, sealed]) => [person, Object.keys(sealed ?? {})]),
 		);
 	}
 
 	async of(person: string, ctx: Ctx): Promise<readonly Token[]> {
 		const tokens: Token[] = [];
-		for (const [host, sealed] of Object.entries((await this.#read())[person] ?? {})) {
+		for (const [host, sealed] of Object.entries((await this.#file.read())[person] ?? {})) {
 			const value = await this.#vault.unseal(sealed, ctx);
 			if (value === undefined) {
 				await this.remove(person, host);
@@ -47,37 +44,13 @@ export class Tokens<Ctx> {
 
 	async save(person: string, host: string, token: string, ctx: Ctx): Promise<void> {
 		const sealed = await this.#vault.seal(new TextEncoder().encode(token), ctx);
-		await this.#change((kept) => ({ ...kept, [person]: { ...kept[person], [host]: sealed } }));
+		await this.#file.change((kept) => ({ ...kept, [person]: { ...kept[person], [host]: sealed } }));
 	}
 
 	remove(person: string, host: string): Promise<void> {
-		return this.#change((kept) => {
+		return this.#file.change((kept) => {
 			const { [host]: _, ...rest } = kept[person] ?? {};
 			return { ...kept, [person]: rest };
 		});
-	}
-
-	#read(): Promise<Kept> {
-		this.#kept ??= readFile(this.#path, "utf8").then(
-			(text) => JSON.parse(text) as Kept,
-			(error: NodeJS.ErrnoException) => {
-				if (error.code === "ENOENT") return {};
-				this.#kept = undefined;
-				throw error;
-			},
-		);
-		return this.#kept;
-	}
-
-	#change(change: (kept: Kept) => Kept): Promise<void> {
-		const written = this.#writing.then(async () => {
-			const next = change(await this.#read());
-			await mkdir(dirname(this.#path), { recursive: true, mode: 0o700 });
-			await writeFile(`${this.#path}.new`, JSON.stringify(next), { mode: 0o600 });
-			await rename(`${this.#path}.new`, this.#path);
-			this.#kept = Promise.resolve(next);
-		});
-		this.#writing = written.catch(() => {});
-		return written;
 	}
 }

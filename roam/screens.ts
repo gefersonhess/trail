@@ -1,7 +1,7 @@
-import { checkValue } from "@earendil-works/pi-roam/v1";
+import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED, FromPage, type ToPage } from "./screen-messages.ts";
-import { type Line, type Token, TrailProcess } from "./trail-process.ts";
+import { type Discuss, type DiscussAnswer, type Line, type Token, TrailProcess } from "./trail-process.ts";
 
 /** How long a screen goes on without a page: over a reload, or while a phone sleeps. */
 const DETACHED_MS = 10 * 60 * 1000;
@@ -12,32 +12,42 @@ const MAX_BACKLOG = 8 * 1024 * 1024;
 
 export type Program = { readonly command: string; readonly args: readonly string[] };
 
-type Screen = {
+/** Where a page shows a screen: its tab's own name, and the session it is beside, if any. */
+export type Place = { readonly tab: string; readonly session?: SessionId };
+
+export type ScreensHost<Ctx> = {
+	readonly program: () => Program;
+	readonly tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
+	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
+};
+
+type Screen<Ctx> = {
 	/** Its name to `trail sessions`: never the page's, so no page can name another person's. */
 	readonly id: string;
 	readonly key: string;
 	readonly person: string;
+	readonly session: SessionId | undefined;
+	/** The call its page is on, as the person. */
+	ctx: Ctx;
 	socket: WebSocketHandle | undefined;
 	timer?: ReturnType<typeof setTimeout>;
 };
 
 /** Every person's screens, each found by who Roam says is asking and the name their tab gave it. */
 export class Screens<Ctx> {
-	readonly #program: () => Program;
-	readonly #tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
-	readonly #byKey = new Map<string, Screen>();
-	readonly #byId = new Map<string, Screen>();
+	readonly #host: ScreensHost<Ctx>;
+	readonly #byKey = new Map<string, Screen<Ctx>>();
+	readonly #byId = new Map<string, Screen<Ctx>>();
 	#process: TrailProcess | undefined;
 	#closed = false;
 
-	constructor(program: () => Program, tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>) {
-		this.#program = program;
-		this.#tokensOf = tokensOf;
+	constructor(host: ScreensHost<Ctx>) {
+		this.#host = host;
 	}
 
-	/** Shows `person`'s screen `tab` on `socket`, starting it when there is none. */
-	attach(socket: WebSocketHandle, person: string, tab: string, ctx: Ctx): void {
-		let shown: Promise<Screen> | undefined;
+	/** Shows `person`'s screen at `place` on `socket`, starting it when there is none. */
+	attach(socket: WebSocketHandle, person: string, place: Place, ctx: Ctx): void {
+		let shown: Promise<Screen<Ctx>> | undefined;
 		socket.on("message", (data: unknown, binary: boolean) => {
 			const message = binary ? undefined : read(String(data));
 			if (message === undefined) {
@@ -46,7 +56,7 @@ export class Screens<Ctx> {
 			}
 			if (shown === undefined) {
 				// A page says its size first: a screen without one would draw rows nobody can see.
-				if (message.size !== undefined) shown = this.#show(socket, person, tab, message.size, ctx);
+				if (message.size !== undefined) shown = this.#show(socket, person, place, message.size, ctx);
 				return;
 			}
 			void shown.then((screen) => {
@@ -81,29 +91,31 @@ export class Screens<Ctx> {
 	async #show(
 		socket: WebSocketHandle,
 		person: string,
-		tab: string,
+		{ tab, session }: Place,
 		size: readonly [number, number],
 		ctx: Ctx,
-	): Promise<Screen> {
-		const key = JSON.stringify([person, tab]);
+	): Promise<Screen<Ctx>> {
+		const key = JSON.stringify([person, tab, session]);
 		const there = this.#byKey.get(key);
 		if (there !== undefined) {
 			clearTimeout(there.timer);
 			const before = there.socket;
 			there.socket = socket;
+			there.ctx = ctx;
 			before?.close(CLOSE_MOVED, "moved");
 			this.#process?.send(there.id, { size });
 			return there;
 		}
-		const screen: Screen = { id: crypto.randomUUID(), key, person, socket };
+		const screen: Screen<Ctx> = { id: crypto.randomUUID(), key, person, session, ctx, socket };
 		this.#byKey.set(key, screen);
 		this.#byId.set(screen.id, screen);
 		const theirs = [...this.#byKey.values()].filter((other) => other.person === person);
 		if (theirs.length > MAX_SCREENS) this.#process?.endScreen(theirs[0]!.id);
 		try {
-			const tokens = await this.#tokensOf(person, ctx);
+			const tokens = await this.#host.tokensOf(person, ctx);
 			if (this.#byId.get(screen.id) === screen) {
-				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], tokens });
+				const beside = session === undefined ? {} : ({ discuss: true } as const);
+				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], tokens, ...beside });
 			}
 		} catch (error) {
 			this.#end(screen, { end: true, error: `Your saved tokens can't be read now: ${(error as Error).message}` });
@@ -114,7 +126,7 @@ export class Screens<Ctx> {
 	#running(): TrailProcess | undefined {
 		if (this.#closed) return undefined;
 		if (this.#process === undefined || this.#process.ended) {
-			const { command, args } = this.#program();
+			const { command, args } = this.#host.program();
 			this.#process = new TrailProcess(command, args, {
 				onLine: (line, text) => this.#receive(line, text),
 				onEnd: (reason) => {
@@ -132,6 +144,10 @@ export class Screens<Ctx> {
 			this.#end(screen, { end: true, ...(line.error === undefined ? {} : { error: line.error }) });
 			return;
 		}
+		if (line.discuss !== undefined) {
+			void this.#discuss(screen, line.discuss);
+			return;
+		}
 		const { socket } = screen;
 		if (socket === undefined || socket.readyState !== socket.OPEN) return;
 		if (socket.bufferedAmount > MAX_BACKLOG) {
@@ -141,13 +157,27 @@ export class Screens<Ctx> {
 		socket.send(text);
 	}
 
-	#end(screen: Screen, last: ToPage): void {
+	async #discuss(screen: Screen<Ctx>, said: Discuss): Promise<void> {
+		const { session, socket, ctx, id } = screen;
+		let answer: DiscussAnswer;
+		try {
+			answer =
+				session === undefined || socket === undefined
+					? { error: "This screen isn't shown beside a session now." }
+					: await this.#host.discuss(session, said, `${id}:${said.id}`, ctx);
+		} catch (error) {
+			answer = { error: (error as Error).message };
+		}
+		this.#process?.answer(id, said.id, answer);
+	}
+
+	#end(screen: Screen<Ctx>, last: ToPage): void {
 		this.#forget(screen);
 		screen.socket?.send(JSON.stringify(last));
 		screen.socket?.close(CLOSE_ENDED, "ended");
 	}
 
-	#forget(screen: Screen): void {
+	#forget(screen: Screen<Ctx>): void {
 		clearTimeout(screen.timer);
 		this.#byId.delete(screen.id);
 		if (this.#byKey.get(screen.key) === screen) this.#byKey.delete(screen.key);

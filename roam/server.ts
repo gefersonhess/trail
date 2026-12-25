@@ -3,6 +3,7 @@ import {
 	allow,
 	arr,
 	type Context,
+	type Ctx,
 	checkValue,
 	constant,
 	contribute,
@@ -14,17 +15,27 @@ import {
 	method,
 	obj,
 	type PiRoamPrincipal,
+	SessionId,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { ConfigFiles, configFile, Http, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import {
+	ConfigFiles,
+	configFile,
+	Http,
+	type HttpRequest,
+	ServerRuntime,
+	type WebSocketHandle,
+} from "@earendil-works/pi-roam/v1/server";
 import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { discuss } from "./discuss.ts";
+import { KeptFile } from "./kept.ts";
 import { messages } from "./messages.ts";
 import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
-import { MyTrail, TabId } from "./own.ts";
+import { MyTrail, ScreenPlace } from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
-import { Screens } from "./screens.ts";
+import { type Place, Screens } from "./screens.ts";
 import { Tokens } from "./tokens.ts";
 
 const SCREENS = trailPlugin.route(SCREEN_PATH);
@@ -37,6 +48,8 @@ const Everyone = trailPlugin.local("everyone", {
 		hosts: arr(str()),
 		/** The hosts each person has a token for, never the tokens. */
 		saved: map(arr(str())),
+		/** The sessions each person sent code to. */
+		discussedIn: map(arr(SessionId)),
 		saveToken: method(obj({ person: str(), host: str(), token: str() })),
 		removeToken: method(obj({ person: str(), host: str() })),
 	},
@@ -65,35 +78,53 @@ export default defineFacet((host, self) => {
 			},
 		});
 		const saved = own.writable<Record<string, string[]>>({});
+		const discussions = new KeptFile<Record<string, SessionId[]>>(
+			join(runtime.value.stateDir, "gefersonhess.trail.sessions.json"),
+		);
+		const discussedIn = own.writable<Record<string, SessionId[]>>({});
+		const readDiscussions = async () => discussedIn.set((await discussions.read()) as Record<string, SessionId[]>);
+		own.open(readDiscussions, () => {});
 		const read = async () => saved.set(await tokens.saved());
 		own.open(read, () => {});
 		const screens = own.open(
 			async () =>
-				new Screens<Context>(
-					() => programOf(settingsOf(state.value)),
-					async (person, ctx) => {
+				new Screens<Ctx<PiRoamPrincipal>>({
+					program: () => programOf(settingsOf(state.value)),
+					tokensOf: async (person, ctx) => {
 						const theirs = await tokens.of(person, ctx);
 						await read();
 						return theirs;
 					},
-				),
+					discuss: async (session, said, requestId, ctx) => {
+						const answer = await discuss(runtime.value.host, session, said, requestId, ctx);
+						const { principal } = ctx;
+						if (answer.error !== undefined || answer.othersCanRead === true || principal?.kind !== "person")
+							return answer;
+						await discussions.change((kept) => ({
+							...kept,
+							[principal.person]: [...new Set([...(kept[principal.person] ?? []), session])],
+						}));
+						await readDiscussions();
+						return answer;
+					},
+				}),
 			(running) => running.close(),
 		);
-		own.contribute(Http, {
-			sockets: {
-				[`${SCREENS}/:tab`]: async (socket, { params: { tab } }, ctx) => {
-					const caller = ctx.principal as PiRoamPrincipal | undefined;
-					if (caller?.kind !== "person" || tab === undefined || checkValue(TabId, tab) !== undefined) {
-						socket.close(CLOSE_REFUSED, "refused");
-						return;
-					}
-					screens.value.attach(socket, caller.person, tab, ctx);
-				},
-			},
-		});
+		const attach = async (socket: WebSocketHandle, { params: { tab, session } }: HttpRequest, connection: Ctx) => {
+			const ctx = connection as Ctx<PiRoamPrincipal>;
+			const caller = ctx.principal;
+			const place = { tab, ...(session === undefined ? {} : { session }) };
+			if (caller?.kind !== "person" || checkValue(ScreenPlace, place) !== undefined) {
+				socket.close(CLOSE_REFUSED, "refused");
+				return;
+			}
+			screens.value.attach(socket, caller.person, place as Place, ctx);
+		};
+		own.contribute(Http, { sockets: { [`${SCREENS}/:tab`]: attach, [`${SCREENS}/:tab/:session`]: attach } });
 		return {
 			hosts: own.derive([state], ([now]) => [...hostsOf(settingsOf(now))]),
 			saved: own.derive([saved], ([now]) => now),
+			discussedIn: own.derive([discussedIn], ([now]) => now),
 			saveToken: async ({ person, host: name, token }, ctx) => {
 				if (!hostsOf(settingsOf(state.value)).includes(name)) {
 					throw invalid("args", `trail: ${name} isn't a host of this Pi`, {
@@ -122,12 +153,19 @@ export default defineFacet((host, self) => {
 				hosts: own.derive([everyone.hosts, everyone.saved], ([hosts, saved]) =>
 					hosts.map((name) => ({ host: name, saved: saved[person]?.includes(name) ?? false })),
 				),
-				screen: async ({ tab }, ctx) => {
+				discussedIn: own.derive([everyone.discussedIn], ([sessions]) => sessions[person] ?? []),
+				screen: async ({ tab, session }, ctx) => {
 					const caller = ctx.principal;
 					if (caller?.kind !== "person" || caller.signIn === undefined) {
 						throw forbidden("trail: a screen needs a sign-in", { message: messages.message("noSignIn") });
 					}
-					return signIns.urlToken({ signIn: caller.signIn, path: `${SCREENS}/${tab}` }, ctx);
+					return signIns.urlToken(
+						{
+							signIn: caller.signIn,
+							path: [SCREENS, tab, ...(session === undefined ? [] : [session])].join("/"),
+						},
+						ctx,
+					);
 				},
 				saveToken: (given, ctx) => everyone.saveToken({ person, ...given }, ctx),
 				removeToken: (given, ctx) => everyone.removeToken({ person, ...given }, ctx),

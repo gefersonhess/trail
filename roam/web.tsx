@@ -2,11 +2,14 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { appView, CodeIcon, homePath, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
+import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
+import { entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
 import { messages } from "./messages.ts";
-import { TrailApp } from "./own.ts";
+import { Discussed, TrailApp } from "./own.ts";
+import { TrailPane } from "./own.web.ts";
 import { trailPlugin } from "./plugin.ts";
-import { TokensSection, TrailAppView } from "./trail-app.tsx";
+import { DiscussedBody, SharedCodeNote, TokensSection, TrailAppView, TrailPaneView } from "./trail-app.tsx";
 
 export default defineFacet((_host, self) => {
 	appView(self, {
@@ -22,6 +25,14 @@ export default defineFacet((_host, self) => {
 		icon: CodeIcon,
 		component: TokensSection,
 	});
+	self.contribute(SessionParts, [
+		sidePart({ token: TrailPane, title: messages.message("app"), icon: CodeIcon, component: TrailPaneView }),
+	]);
+	self.contribute(ShareParts, [
+		{ slot: "share", part: trailPlugin.id("shared-code"), order: 20, component: SharedCodeNote },
+		{ slot: "invite", part: trailPlugin.id("invited-to-code"), order: 20, component: SharedCodeNote },
+	]);
+	entryRenderer(self, Discussed, DiscussedBody);
 	self.contribute(Translations, messages.translations);
 });
 

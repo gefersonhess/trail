@@ -23,6 +23,9 @@ export const messages = trailPlugin.messages({
 		remove: "Remove",
 		start: "Start without a token",
 		restarts: "Saving or removing a token restarts your open Trail screens.",
+		sharedCode:
+			"You sent code to this session's agent from Trail. Everyone you let in here can read it, whether or not their GitHub token allows it.",
+		sentCode: "What was sent",
 		keyEsc: "Esc",
 		keyTab: "Tab",
 		keyEnter: "Enter",

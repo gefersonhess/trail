@@ -4,8 +4,9 @@ import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
-import { MyTrail, TrailApp } from "../own.ts";
+import { Discussed, MyTrail, TrailApp } from "../own.ts";
 import type { ToPage } from "../screen-messages.ts";
+import { DiscussedBody, SharedCodeNote, TrailPaneView } from "../trail-app.tsx";
 import trailWeb from "../web.tsx";
 
 function Page() {
@@ -47,7 +48,9 @@ const RealSocket = globalThis.WebSocket;
 let page: PageStandIns;
 let calls: unknown[];
 
-const open = async (saved: boolean) => {
+const SESSION = ids.session("review");
+
+const open = async (saved: boolean, shown = <Page />) => {
 	calls = [];
 	FakeSocket.opened = [];
 	globalThis.WebSocket = window.WebSocket = FakeSocket as unknown as typeof WebSocket;
@@ -63,8 +66,9 @@ const open = async (saved: boolean) => {
 								const hosts = own.writable([{ host: "github.com", saved }]);
 								return {
 									hosts: own.derive([hosts], ([now]) => now),
-									screen: async ({ tab }) => ({
-										url: `/x/gefersonhess.trail/screen/${tab}?once=${calls.length}`,
+									discussedIn: constant([SESSION]),
+									screen: async ({ tab, session }) => ({
+										url: `/x/gefersonhess.trail/screen/${tab}${session === undefined ? "" : `/${session}`}?once=${calls.length}`,
 									}),
 									saveToken: async (given) => {
 										calls.push(given);
@@ -84,7 +88,7 @@ const open = async (saved: boolean) => {
 		},
 		context,
 	);
-	page.render(<Page />);
+	page.render(shown);
 };
 beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
@@ -149,4 +153,34 @@ it("says why trail ended, and starts it again when asked", async () => {
 	await page.user.click(page.screen.getByRole("button", { name: "Open trail" }));
 	while (FakeSocket.opened.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
 	assert.equal(new URL(FakeSocket.opened[1]!.url).pathname, new URL(FakeSocket.opened[0]!.url).pathname);
+});
+
+it("opens a screen of the session it is beside", async () => {
+	await open(true, <TrailPaneView session={SESSION} />);
+	assert.ok(new URL((await socket()).url).pathname.endsWith(`/${SESSION}`));
+});
+
+it("warns before a session with code in it is shared, and only then", async () => {
+	const warning = /Everyone you let in here can read it/;
+	await open(true, <SharedCodeNote workspace={ids.workspace("review")} />);
+	await page.screen.findByText(warning);
+	page.render(<SharedCodeNote workspace={ids.workspace("another")} />);
+	while (page.screen.queryByText(warning) !== null) await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+it("links a discussed pull request only to a web page", async () => {
+	const body = (url: string) => (
+		<DiscussedBody
+			entry={{
+				kind: Discussed.kind,
+				data: { pull: "acme/shop#7", title: "Tax", url, about: "total.go, line 3", material: "+tax", text: "Why?" },
+			}}
+		/>
+	);
+	await open(true, body("https://github.com/acme/shop/pull/7"));
+	const link = await page.screen.findByRole("link", { name: "acme/shop#7 Tax" });
+	assert.equal(link.getAttribute("href"), "https://github.com/acme/shop/pull/7");
+	page.screen.getByText("Why?");
+	page.render(body("javascript:alert(1)"));
+	while (page.screen.queryByRole("link") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
 });

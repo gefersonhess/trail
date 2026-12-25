@@ -20,6 +20,20 @@ pi-roam plugin install "$PWD"
 Each person then opens **Trail** from Home and adds a GitHub token. To follow a repository, open settings (`alt+3`, or
 `gt` until you're there) and press `a`.
 
+## Discuss a change with an agent
+
+In a session, press **+** next to Chat and pick **Trail**. Open a pull request there, put the cursor on a line, a
+function, a path or a review thread, and press `i`. What you type goes to the session's agent as your message, with the
+code you're on. The agent answers in the chat.
+
+- First allow it for the host: Trail's settings, the host, **ai allowed**.
+- Anyone who can open the session can read the code you send, whatever their own GitHub token allows. Trail asks before
+  it sends to a session others can open, and reminds you when you share one you sent code to.
+- The agent sees only what you send. It can't comment on GitHub: you do that in Trail.
+
+[ADR 0042](https://github.com/gefersonhess/trail/blob/main/docs/adr/0042-discussing-a-review-in-a-roam-session.md) has
+the details.
+
 ## Tokens
 
 Create a fine-grained token for the repositories you review:
@@ -49,7 +63,7 @@ People can add tokens only for these hosts. A change takes effect after `pi-roam
 
 ## What differs from the terminal
 
-- `e` and `E` don't open an editor, there's no AI agent, and trail never runs a repository's own build. All three would
+- `e` and `E` don't open an editor, Trail starts no AI agent of its own, and it never runs a repository's own build. All three would
   run commands on a machine you share. Without builds, Gradle and Maven projects have no paths, and Rust misses calls in
   macros and generated code.
 - Diagrams and pictures show as text.

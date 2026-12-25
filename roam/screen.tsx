@@ -1,3 +1,4 @@
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type Held, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import {
 	type KeyboardEvent,
@@ -29,12 +30,14 @@ type Status = { readonly kind: "connecting" | "live" | "moved" } | { readonly ki
 export type ScreenProps = {
 	readonly mine: Held<typeof MyTrail>;
 	readonly tab: string;
+	/** The session whose chat it is beside. */
+	readonly session?: SessionId | undefined;
 	/** Starts the screen anew, once the app has ended or moved to another tab. */
 	readonly onAgain: () => void;
 };
 
 /** Trail's terminal app, drawn as rows of text. Everything that knows it is a terminal is here. */
-export function Screen({ mine, tab, onAgain }: ScreenProps) {
+export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const { t } = useMessages(messages);
 	const action = useAction(mine);
 	const [rows, setRows] = useState<readonly (readonly Stretch[])[]>([]);
@@ -65,14 +68,18 @@ export function Screen({ mine, tab, onAgain }: ScreenProps) {
 	});
 	const connect = useEffectEvent(
 		() =>
-			new ScreenConnection((ctx) => mine.plain.screen({ tab }, ctx), action.overlap, {
-				onOpen: () => {
-					if (size.current !== undefined) send({ size: [...size.current] });
+			new ScreenConnection(
+				(ctx) => mine.plain.screen({ tab, ...(session === undefined ? {} : { session }) }, ctx),
+				action.overlap,
+				{
+					onOpen: () => {
+						if (size.current !== undefined) send({ size: [...size.current] });
+					},
+					onMessage: receive,
+					onMoved: () => setStatus({ kind: "moved" }),
+					onLost: () => setStatus({ kind: "connecting" }),
 				},
-				onMessage: receive,
-				onMoved: () => setStatus({ kind: "moved" }),
-				onLost: () => setStatus({ kind: "connecting" }),
-			}),
+			),
 	);
 	useEffect(() => {
 		const made = connect();
