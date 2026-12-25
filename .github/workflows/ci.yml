@@ -55,4 +55,11 @@ jobs:
           unzip -q "$PACKAGE"
           tar --zstd -xf pkg-*.tar.zst
           ln -s "$PWD/share/gradle-9.9.4/bin/gradle" "$HOME/.local/bin/gradle"
+      # Maven Central refuses a machine that asks too often, and jdtls then waits
+      # for it until the tests time out.
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ hashFiles('cmd/trail-server/*_test.go', 'internal/lsp/*_test.go') }}
+          restore-keys: maven-
       - run: scripts/check
