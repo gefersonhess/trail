@@ -11,6 +11,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/charmbracelet/x/exp/teatest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -138,7 +140,105 @@ func TestReview_EditorOpensTheVersionUnderReview(t *testing.T) {
 				assert.Eventually(t, func() bool { _, err := os.Stat(got.path); return os.IsNotExist(err) },
 					waitFor, 10*time.Millisecond, "the copy is gone once the editor closes")
 			}
-			quit(t, tm)
+			// ctrl+c would go to the editor while it is still closing.
+			tm.Send(tea.QuitMsg{})
+			tm.WaitFinished(t, teatest.WithFinalTimeout(waitFor))
 		})
 	}
+}
+
+// askingEditor sets $EDITOR to a script that shows it is open and the keys it
+// is given, until ctrl+x closes it. Off a terminal, where a test's full screen
+// is, it only leaves a file behind.
+func askingEditor(t *testing.T) (full string) {
+	t.Helper()
+	full = filepath.Join(t.TempDir(), "full")
+	script := filepath.Join(t.TempDir(), "editor")
+	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
+[ -t 1 ] || { touch "`+full+`"; exit; }
+stty raw -echo
+printf 'editing line %s\r\n' "$1"
+while key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); do
+	[ "$key" = 18 ] && exit "${EDITOR_STATUS:-0}"
+	printf '<%s>' "$key"
+done
+`), 0o700))
+	t.Setenv("VISUAL", "")
+	t.Setenv("EDITOR", script)
+	return full
+}
+
+func shopOnTheTotal(t *testing.T) *teatest.TestModel {
+	t.Helper()
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test",
+		Review: &tui.Review{Repo: shopRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(runes("1"))
+	waitForText(t, tm, "return sum + sum/10")
+	tm.Send(runes("/"))
+	tm.Type("sum/10")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	return tm
+}
+
+func TestReview_FloatingEditor(t *testing.T) {
+	askingEditor(t)
+	ctrlX := tea.KeyMsg{Type: tea.KeyCtrlX}
+
+	t.Run("floats over the diff and has every key", func(t *testing.T) {
+		tm := shopOnTheTotal(t)
+		tm.Send(runes("e"))
+		waitForText(t, tm, "editing line +14")
+
+		tm.Send(runes("q"))
+		tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
+		tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
+		waitForText(t, tm, "<71><1b><03>")
+		tm.Send(tea.WindowSizeMsg{Width: 100, Height: 30})
+		waitForAll(t, tm, "shop.go  your file", "╭─ review", "quit your editor to come back")
+		tm.Send(ctrlX)
+		waitForText(t, tm, "]c change")
+		view := ansi.Strip(quit(t, tm))
+
+		assert.NotContains(t, view, "editing line", "the float is gone")
+		assert.Contains(t, view, "return sum + sum/10")
+	})
+	t.Run("an editor that fails says so", func(t *testing.T) {
+		t.Setenv("EDITOR_STATUS", "3")
+		tm := shopOnTheTotal(t)
+		tm.Send(runes("e"))
+		waitForText(t, tm, "editing line +14")
+
+		tm.Send(ctrlX)
+		waitForAll(t, tm, "couldn't run your editor", "exit status 3")
+		quit(t, tm)
+	})
+	t.Run("an editor that isn't there says so", func(t *testing.T) {
+		t.Setenv("EDITOR", "trail-no-such-editor")
+		tm := shopOnTheTotal(t)
+		tm.Send(runes("e"))
+		waitForText(t, tm, "couldn't run your editor")
+		quit(t, tm)
+	})
+	t.Run("the app takes it along when it stops", func(t *testing.T) {
+		tm := shopOnTheTotal(t)
+		tm.Send(runes("e"))
+		waitForText(t, tm, "editing line +14")
+
+		tm.Send(tea.QuitMsg{})
+		tm.WaitFinished(t, teatest.WithFinalTimeout(waitFor))
+	})
+}
+
+func TestReview_EditorFullScreen(t *testing.T) {
+	full := askingEditor(t)
+	tm := shopOnTheTotal(t)
+
+	tm.Send(runes("E"))
+
+	require.Eventually(t, func() bool { _, err := os.Stat(full); return err == nil }, waitFor, 10*time.Millisecond)
+	view := ansi.Strip(quit(t, tm))
+	assert.NotContains(t, view, "has every key until you quit it")
 }

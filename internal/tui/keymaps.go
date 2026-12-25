@@ -105,7 +105,7 @@ var diffMap = join(keymap{
 	{keys: []string{"]t", "[t"}, label: "]t [t", long: "next and previous thread, comment or note"},
 	{keys: []string{"]]", "[["}, label: "]] [[", long: "enter the function the line's call goes into (2]] the second); back"},
 	{keys: []string{"K", "gd"}, label: "K gd", long: "the step's whole function; peek a definition"},
-	{keys: []string{"e"}, label: "e", long: "open the file in $EDITOR at this line"},
+	{keys: []string{"e", "E"}, label: "e E", long: "open the file in $EDITOR at this line; E gives it the whole screen"},
 	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
 	{keys: []string{"p"}, label: "p", long: "a Markdown file rendered or as source"},
 	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},

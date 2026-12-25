@@ -21,6 +21,7 @@ import (
 	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
+	"github.com/gefersonhess/trail/internal/tui/terminal"
 )
 
 // Until the terminal reports its size, the app lays itself out for the size
@@ -99,8 +100,17 @@ type App struct {
 	// do runs work with the app's context: requests, store and GitHub.
 	do     func(func(ctx context.Context) tea.Msg) tea.Cmd
 	logErr func(msg string, err error)
-	styles styles
-	opts   Options
+	// startTerminal runs a program in a terminal until Close, which hangs it
+	// up with hangUp.
+	startTerminal func(args []string, opts terminal.Options) (*terminal.Terminal, error)
+	hangUp        context.CancelFunc
+	// editor is the reviewer's editor while it floats over the review.
+	editor *floatingEditor
+	// editing is true from the key that opens an editor until it closes, so
+	// pressing the key twice doesn't open two.
+	editing bool
+	styles  styles
+	opts    Options
 	// diagrams draws the mermaid blocks of everything rendered as Markdown.
 	diagrams *diagrams
 
@@ -174,6 +184,11 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			return msg
 		}
 	}
+	terminals, hangUp := context.WithCancel(ctx)
+	a.hangUp = hangUp
+	a.startTerminal = func(args []string, opts terminal.Options) (*terminal.Terminal, error) {
+		return terminal.Start(terminals, &a.wg, args, opts)
+	}
 	names, err := listThemes(opts.ThemeFiles)
 	if err != nil {
 		a.fail("list the themes", err)
@@ -193,6 +208,7 @@ func (a *App) Close() error {
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
+	a.hangUp()
 	a.wg.Wait()
 	return err
 }
@@ -245,9 +261,13 @@ func (a *App) listen() tea.Cmd {
 }
 
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, ok := a.updateEditor(msg); ok {
+		return a, cmd
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.width, a.height = msg.Width, msg.Height
+		a.resizeEditor()
 		return a, nil
 	case tea.KeyMsg:
 		return a, a.key(msg)
