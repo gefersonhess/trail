@@ -125,6 +125,21 @@ func TestDraw_FitsTheWidth(t *testing.T) {
 	assert.Greater(t, narrow.Height, narrow.Width, "it turned to fit")
 }
 
+// An emoji's place is left blank: the picture is the one a label of the same
+// size without it would give, not one with an empty box.
+func TestDraw_BlanksEmoji(t *testing.T) {
+	t.Parallel()
+	text := color.NRGBA{R: 0xd6, G: 0xde, B: 0xd8, A: 255}
+	ink := func(label string) int {
+		pic, err := renderer.Draw(context.Background(), mermaid.Diagram{Source: "graph LR\n  A[" + label + "]", Width: 800, Palette: night()})
+		require.NoError(t, err)
+		return count(decode(t, pic), text)
+	}
+	assert.Positive(t, ink("Ship"))
+	assert.Zero(t, ink("🚀✅"))
+	assert.Positive(t, ink("♥"), "the font has this one")
+}
+
 func TestDraw_TransparentWithoutACanvas(t *testing.T) {
 	t.Parallel()
 	p := night()
