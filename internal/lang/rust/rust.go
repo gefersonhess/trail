@@ -5,7 +5,6 @@ package rust
 import (
 	"errors"
 	"fmt"
-	"math"
 	"path"
 	"slices"
 	"strings"
@@ -205,9 +204,9 @@ func (r *reader) add(item, name *sitter.Node, in scope, kind core.Kind, test boo
 		idShort += "@" + cfg
 		needs[i] = strings.TrimSuffix(strings.TrimPrefix(cfg, "cfg("), ")")
 	}
-	start, startOK := line(item.StartPosition().Row)
-	end, endOK := line(item.EndPosition().Row)
-	nameAt, nameOK := position(name.StartPosition())
+	start, startOK := core.LineAt(item.StartPosition().Row)
+	end, endOK := core.LineAt(item.EndPosition().Row)
+	nameAt, nameOK := core.PositionAt(name.StartPosition().Row, name.StartPosition().Column)
 	if !startOK || !endOK || !nameOK {
 		return errParse
 	}
@@ -301,19 +300,4 @@ func packageOf(module string) string {
 		return "crate"
 	}
 	return path.Base(dir)
-}
-
-func line(row uint) (core.Line, bool) {
-	if row >= math.MaxInt32 {
-		return 0, false
-	}
-	return core.Line(row) + 1, true
-}
-
-func position(p sitter.Point) (core.Position, bool) {
-	at, ok := line(p.Row)
-	if !ok || p.Column >= math.MaxInt32 {
-		return core.Position{}, false
-	}
-	return core.Position{Line: at, Column: int(p.Column)}, true
 }

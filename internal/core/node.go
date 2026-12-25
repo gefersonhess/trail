@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"math"
 	"slices"
 )
 
@@ -77,6 +78,24 @@ func (k Kind) Callable() bool {
 type Position struct {
 	Line   Line
 	Column int
+}
+
+// LineAt is the line of a parser's row, which counts from 0. It is false for
+// one no Line can hold.
+func LineAt(row uint) (Line, bool) {
+	if row >= math.MaxInt32 {
+		return 0, false
+	}
+	return Line(row) + 1, true
+}
+
+// PositionAt is the Position of a parser's row and column, which count from 0.
+func PositionAt(row, column uint) (Position, bool) {
+	line, ok := LineAt(row)
+	if !ok || column >= math.MaxInt32 {
+		return Position{}, false
+	}
+	return Position{Line: line, Column: int(column)}, true
 }
 
 // Function is a declaration a language found in one version of a file: a

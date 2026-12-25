@@ -26,7 +26,7 @@ wrong.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
   - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
-    `lsp`, `lang-go`, `lang-rust`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`), or `deps`, `repo`
+    `lsp`, `lang-go`, `lang-rust`, `lang-java`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -110,6 +110,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/review-file.md`](docs/review-file.md): `review/file` in one real session: the git commands it runs, ranges, the merge base, and every way it says no
 - [`docs/review-peek.md`](docs/review-peek.md): `review/peek` in one real session: the `git grep` and reads it runs, how definitions are ranked, the base side, and the 300-file limit
 - [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
+- [`docs/java.md`](docs/java.md): the Java language: declarations and their ids, overloads, tests, and what is public
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
 - [`docs/usage.md`](docs/usage.md): the app for its users: starting it, signing in, `config.toml`, every screen and its keys
 - [`docs/install-agent.md`](docs/install-agent.md): step-by-step local install for an AI agent: Homebrew, a release archive or source, dependencies, verification
