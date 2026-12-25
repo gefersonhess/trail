@@ -8,8 +8,8 @@ protocol are the same as for Go; this document is about what is Java-specific.
 ## Declarations and their ids
 
 `Functions(file, src)` lists classes, interfaces, enums, records and
-annotations, and their fields, constants, methods and constructors, nested
-types included. What a method declares in its own body, such as an anonymous
+annotations, and their fields, constants, methods, constructors and
+initializer blocks, nested types included. What a method declares in its own body, such as an anonymous
 class, belongs to the method.
 
 An id is qualified by the file's folder. A method's ends in its parameter
@@ -22,6 +22,7 @@ types as written, without spaces, since Java overloads methods:
 | `Store(String url)`, its constructor | `java:src/main/java/shop.Store.Store(String)` | `Store.Store` | `method` |
 | `static final int LIMIT` in it | `java:src/main/java/shop.Store.LIMIT` | `Store.LIMIT` | `const` |
 | `private String url` in it | `java:src/main/java/shop.Store.url` | `Store.url` | `var` |
+| `static { }` in it, and a second one | `java:src/main/java/shop.Store.static{}`, `…static{}2` | `Store.static {}` | `method` |
 | `void run()` in a class `Job` nested in it | `java:src/main/java/shop.Store.Job.run()` | `Store.Job.run` | `method` |
 
 - **A type ends where its body starts.** A Java class spans nearly its whole
@@ -35,6 +36,11 @@ types as written, without spaces, since Java overloads methods:
   added.
 - **Methods without a body are listed.** A change to an interface's method
   matters to everyone who calls it.
+
+- **Fields and blocks can call.** What uses a field that holds a lambda, a
+  method reference or an anonymous class is its caller. Any other field value,
+  and a block, runs on its own and starts a path
+  ([ADR 0039](adr/0039-code-outside-methods.md)).
 
 `package` is the last part of the file's `package` line, or its folder's name.
 
@@ -72,8 +78,8 @@ that must not run unless allowed.
 
 ## Known gaps
 
-- A call in a field's initial value or a `static { }` block has no method
-  around it, so it isn't a caller. A lambda kept in a field is the common case.
+- A field used only in another field's value starts a path, though something
+  may use the other one.
 - Gradle files aren't read for dependencies.
 - With a Gradle build at the repository's root, Maven projects below it aren't
   read.

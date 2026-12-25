@@ -4,6 +4,7 @@
 - Start Date: 2026-12-18
 - RFC PR: [gefersonhess/trail#178](https://github.com/gefersonhess/trail/pull/178)
 - Tracking Issue: none
+- Amended by: [ADR 0039](0039-code-outside-methods.md), which lets a field or a block call something
 
 ## Summary
 [summary]: #summary

@@ -8,6 +8,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -88,7 +89,7 @@ func (Language) Functions(file string, src []byte) ([]core.Function, error) {
 	if root == nil {
 		return nil, errParse
 	}
-	r := &reader{src: src, prefix: id + ":", pkg: path.Base(path.Dir(file)), test: Language{}.IsTest(file)}
+	r := &reader{src: src, prefix: id + ":", pkg: path.Base(path.Dir(file)), test: Language{}.IsTest(file), blocks: map[string]int{}}
 	if dir := path.Dir(file); dir != "." {
 		r.prefix += dir + "."
 	}
@@ -103,6 +104,7 @@ type reader struct {
 	prefix string
 	pkg    string
 	test   bool
+	blocks map[string]int
 	out    []core.Function
 }
 
@@ -146,7 +148,11 @@ func (r *reader) member(member *sitter.Node, in scope) error {
 	case "field_declaration", "constant_declaration":
 		return r.fields(member, in)
 	case "enum_constant":
-		return r.add(declaration{node: member, name: name, end: name, kind: core.KindConst, public: in.public}, in)
+		return r.add(declaration{node: member, name: name, end: name, kind: core.KindConst, public: in.public, runs: enumRuns(member)}, in)
+	case "static_initializer":
+		return r.block(member, "static {}", in)
+	case "block":
+		return r.block(member, "{}", in)
 	case "enum_body_declarations":
 		return r.members(member, in)
 	}
@@ -184,6 +190,51 @@ func (r *reader) method(node, name *sitter.Node, in scope) error {
 	}, in)
 }
 
+// block adds an initializer block. A type can have several, so an id has its
+// block's number from the second on.
+func (r *reader) block(node *sitter.Node, name string, in scope) error {
+	short := strings.Join(append(in.types[:len(in.types):len(in.types)], name), ".")
+	r.blocks[short]++
+	block := core.NodeID(r.prefix + strings.ReplaceAll(short, " ", ""))
+	f := core.Function{ID: block, Short: short, Package: r.pkg, Kind: core.KindMethod, Test: r.test, Runs: core.RunsOnItsOwn, Signature: strings.TrimSuffix(name, " {}")}
+	if n := r.blocks[short]; n > 1 {
+		f.ID, f.Name = block+core.NodeID(strconv.Itoa(n)), block
+	}
+	return r.place(f, node, node, node.EndPosition())
+}
+
+// valueRuns tells a value that holds code, which runs when the value is used,
+// from any other, which is worked out once.
+func valueRuns(value *sitter.Node) core.RunsWhen {
+	switch {
+	case value == nil:
+		return core.RunsWhenCalled
+	case holdsCode(value):
+		return core.RunsWhenUsed
+	}
+	return core.RunsOnItsOwn
+}
+
+func enumRuns(constant *sitter.Node) core.RunsWhen {
+	if constant.ChildByFieldName("body") != nil {
+		return core.RunsWhenUsed
+	}
+	return valueRuns(constant.ChildByFieldName("arguments"))
+}
+
+func holdsCode(node *sitter.Node) bool {
+	switch node.Kind() {
+	case "lambda_expression", "method_reference", "class_body":
+		return true
+	}
+	for i := range node.NamedChildCount() {
+		if child := node.NamedChild(i); child != nil && holdsCode(child) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r *reader) fields(node *sitter.Node, in scope) error {
 	kind := core.KindVar
 	if words := r.modifiers(node); in.implicit || slices.Contains(words, "static") && slices.Contains(words, "final") {
@@ -193,7 +244,10 @@ func (r *reader) fields(node *sitter.Node, in scope) error {
 	defer cursor.Close()
 	for _, declarator := range node.ChildrenByFieldName("declarator", cursor) {
 		name := declarator.ChildByFieldName("name")
-		if err := r.add(declaration{node: node, name: name, end: name, kind: kind, public: in.public && r.isPublic(node, in)}, in); err != nil {
+		if err := r.add(declaration{
+			node: node, name: name, end: name, kind: kind, public: in.public && r.isPublic(node, in),
+			runs: valueRuns(declarator.ChildByFieldName("value")),
+		}, in); err != nil {
 			return err
 		}
 	}
@@ -207,6 +261,7 @@ type declaration struct {
 	kind            core.Kind
 	public          bool
 	parameters      string
+	runs            core.RunsWhen
 }
 
 func (r *reader) add(d declaration, in scope) error {
@@ -214,24 +269,12 @@ func (r *reader) add(d declaration, in scope) error {
 		return nil
 	}
 	short := strings.Join(append(in.types[:len(in.types):len(in.types)], r.text(d.name)), ".")
-	last := d.node.EndPosition()
-	if d.kind == core.KindType {
-		last = d.end.StartPosition()
-	}
-	start, startOK := core.LineAt(d.node.StartPosition().Row)
-	end, endOK := core.LineAt(last.Row)
-	nameAt, nameOK := core.PositionAt(d.name.StartPosition().Row, d.name.StartPosition().Column)
-	if !startOK || !endOK || !nameOK {
-		return errParse
-	}
 	f := core.Function{
 		ID:        core.NodeID(r.prefix + short + d.parameters),
 		Short:     short,
 		Package:   r.pkg,
 		Kind:      d.kind,
-		Start:     start,
-		End:       end,
-		NameAt:    nameAt,
+		Runs:      d.runs,
 		Test:      r.test,
 		Public:    d.public,
 		Signature: r.signature(d),
@@ -239,6 +282,22 @@ func (r *reader) add(d declaration, in scope) error {
 	if d.parameters != "" {
 		f.Name = core.NodeID(r.prefix + short)
 	}
+	last := d.node.EndPosition()
+	if d.kind == core.KindType {
+		last = d.end.StartPosition()
+	}
+	return r.place(f, d.node, d.name, last)
+}
+
+// place adds f, which is from the start of node to last with its name at name.
+func (r *reader) place(f core.Function, node, name *sitter.Node, last sitter.Point) error {
+	start, startOK := core.LineAt(node.StartPosition().Row)
+	end, endOK := core.LineAt(last.Row)
+	nameAt, nameOK := core.PositionAt(name.StartPosition().Row, name.StartPosition().Column)
+	if !startOK || !endOK || !nameOK {
+		return errParse
+	}
+	f.Start, f.End, f.NameAt = start, end, nameAt
 	r.out = append(r.out, f)
 	return nil
 }

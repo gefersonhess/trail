@@ -161,6 +161,7 @@ type graphFixture struct {
 	context []protocol.Node
 	hunks   []protocol.Hunk
 	rows    []protocol.Row
+	edges   []protocol.Edge
 	changes []string
 	entry   string
 }
@@ -223,7 +224,7 @@ func serveGraphFixture(t testing.TB, f graphFixture, in io.Reader, out io.WriteC
 			Entries:  []string{f.entry},
 			Changes:  f.changes,
 			Rows:     f.rows,
-			Edges:    []protocol.Edge{},
+			Edges:    append([]protocol.Edge{}, f.edges...),
 			Tests:    []protocol.TestCall{},
 			Untested: []string{},
 		}},
@@ -416,6 +417,53 @@ func TestGraph_InTreeJoins(t *testing.T) {
 
 	assert.Equal(t, 1, strings.Count(rail, "backupKeyAAD"), "child under a ┆ join must not repeat")
 	assert.Equal(t, 2, strings.Count(rail, "resolveKey"))
+}
+
+// A field whose value calls code is part of the way to a change, and a changed
+// one is reviewed there. A field that calls nothing stays after the tree.
+func TestGraph_FieldsThatCallAreInTheTree(t *testing.T) {
+	t.Parallel()
+	field := func(id, short string, status protocol.NodeStatus, line int, hunk string) protocol.Node {
+		n := fnNode(id, short, status, line, hunk)
+		n.Kind = protocol.NodeVar
+		return n
+	}
+	f := graphFixture{
+		entry: "java:Wiring.save()",
+		changed: []protocol.Node{
+			field("java:Wiring.onSave", "Wiring.onSave", protocol.NodeChanged, 10, "h1"),
+			fnNode("java:Service.create()", "Service.create", protocol.NodeChanged, 20, "h2"),
+			field("java:Service.limit", "Service.limit", protocol.NodeChanged, 30, "h3"),
+		},
+		context: []protocol.Node{fnNode("java:Wiring.save()", "Wiring.save", protocol.NodeContext, 1, "")},
+		hunks:   []protocol.Hunk{fnHunk("h1", 10), fnHunk("h2", 20), fnHunk("h3", 30)},
+		changes: []string{"java:Wiring.onSave", "java:Service.create()", "java:Service.limit"},
+		rows: []protocol.Row{
+			{Node: "java:Wiring.save()", Depth: 0},
+			{Node: "java:Wiring.onSave", Depth: 1},
+			{Node: "java:Service.create()", Depth: 2},
+			{Node: "java:Service.limit", Depth: 3},
+		},
+		edges: []protocol.Edge{
+			{From: "java:Wiring.save()", To: "java:Wiring.onSave", Kind: protocol.EdgeUse},
+			{From: "java:Wiring.onSave", To: "java:Service.create()", Kind: protocol.EdgeCall},
+			{From: "java:Service.create()", To: "java:Service.limit", Kind: protocol.EdgeUse},
+		},
+	}
+	tm := startGraphApp(t, f, config.Config{})
+	for range 5 {
+		tm.Send(runes("j"))
+	}
+	tm.Send(runes("z"))
+	tm.Send(runes("a"))
+	waitForText(t, tm, "changed types")
+	rail := railText(ansi.Strip(quit(t, tm)))
+
+	tree, after, _ := strings.Cut(rail, "changed types")
+	assert.Contains(t, tree, "Wiring.onSave")
+	assert.Less(t, strings.Index(tree, "Wiring.onSave"), strings.LastIndex(tree, "Service.create"))
+	assert.NotContains(t, after, "Wiring.onSave")
+	assert.Contains(t, after, "Service.limit")
 }
 
 func convergingFixture() graphFixture {
