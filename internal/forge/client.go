@@ -24,6 +24,9 @@ const maxResponse = 32 << 20
 var (
 	ErrUnauthorized = errors.New("GitHub refused the credentials")
 	ErrNotFound     = errors.New("not found on GitHub")
+	// ErrForbidden is a token GitHub knows but won't let do this, such as one
+	// not approved for an organization.
+	ErrForbidden = errors.New("GitHub doesn't allow this token to")
 )
 
 // RateLimitError says the host's API budget is spent until Reset.
@@ -109,6 +112,8 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any) (Bud
 		return budget, ErrNotFound
 	case (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && budget.Remaining == 0:
 		return budget, &RateLimitError{Reset: budget.Reset}
+	case resp.StatusCode == http.StatusForbidden:
+		return budget, fmt.Errorf("%w: %s", ErrForbidden, message(data))
 	case resp.StatusCode >= 300:
 		return budget, fmt.Errorf("GitHub answered %d: %s", resp.StatusCode, message(data))
 	}
@@ -170,6 +175,9 @@ func (c *Client) graphql(ctx context.Context, query string, vars map[string]any,
 		}
 		if resp.Errors[0].Type == "RATE_LIMITED" {
 			return budget, &RateLimitError{Reset: budget.Reset}
+		}
+		if resp.Errors[0].Type == "FORBIDDEN" {
+			return budget, fmt.Errorf("%w: %s", ErrForbidden, resp.Errors[0].Message)
 		}
 		return budget, fmt.Errorf("GitHub's GraphQL API: %s", resp.Errors[0].Message)
 	}

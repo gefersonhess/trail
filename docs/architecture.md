@@ -41,6 +41,7 @@ Arrows point from a package to what it imports.
 | `internal/logging` | Carrying a logger in a `context.Context`. |
 | `internal/guard` | Recovering panics. The only package that starts goroutines. |
 | `internal/server` | Transports, sessions, review handles, the per-request goroutines, and wiring adapters into core. Maps errors to protocol codes. |
+| `internal/team` | Several people on one machine: each one's settings, store, tokens and inbox, and what GitHub lets them open. |
 | `cmd/trail-server` | Builds the server, sets up logging, and runs it on stdio. |
 
 Go rejects import cycles. golangci-lint's `depguard` stops `internal/core` and
@@ -112,10 +113,35 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
 
 Locally, next to the reviewer's repositories, but nothing assumes the client and
 server share a filesystem: repositories are named by a `repo` object, and every
-file a client shows comes through the protocol. The WebSocket transport listens
+file a client shows comes through the protocol. The exception is a session that
+belongs to a person ([ADR 0041](adr/0041-the-terminal-app-in-pi-roam.md)): it
+names pull requests, and the server clones them. The WebSocket transport listens
 on loopback only and checks the `Origin` header. A remote deployment would add
 authentication, isolation between users, and sandboxing for language servers,
 which run the build of the code under review when a client asks for `runBuild`.
+
+## Several people in one process
+
+`trail sessions` runs the terminal app for several people, for Pi Roam:
+
+```
+stdin, stdout      one JSON object per line, marked with its screen
+cmd/trail          sessions.go: an app per screen, its keys in and its rows out
+internal/tui       the app, with Shared set
+internal/team      Person: settings, store, tokens, inbox polling, access
+internal/server    a session per screen, and one set of language servers
+```
+
+- **A screen** is one app. A person can have several, and they share the
+  person's settings and store.
+- **Nothing under `cmd/trail` knows there is a terminal.** `Person.Serve` is a
+  protocol v1 session and `Person` hands out the settings, the store and
+  GitHub, so a web UI needs those and not the app.
+- **Access** is asked of GitHub with the person's own token by
+  `Person.Commits`, before a clone or a cached path is looked at. A token is
+  taken only for the hosts `-hosts` lists, and is kept in memory.
+- **Files** are in `$XDG_STATE_HOME/trail/team`: `people/<person>/` has each
+  one's `config.toml` and `trail.db`, and `clones/` what they share.
 
 ## Decisions
 

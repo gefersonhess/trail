@@ -124,6 +124,13 @@ linters:
               desc: trail watch is a client of the store and GitHub (ADR 0016)
             - pkg: github.com/gefersonhess/trail/internal/tui
               desc: trail watch is a client of the store and GitHub (ADR 0016)
+        team:
+          files:
+            - "**/internal/team/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail/internal/tui
+              desc: a person's settings, tokens and access don't know what draws their screen (ADR 0041)
         tui:
           files:
             - "**/internal/tui/**"

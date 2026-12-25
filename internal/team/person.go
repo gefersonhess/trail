@@ -1,0 +1,197 @@
+package team
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/git"
+	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/store"
+	"github.com/gefersonhess/trail/internal/watch"
+)
+
+var errNoToken = errors.New("no token of yours for this host")
+
+// Person is one person's part of trail.
+type Person struct {
+	team  *Team
+	name  string
+	dir   string
+	store *store.Store
+	// joined counts the Joins not yet matched by a Leave. The team's lock
+	// guards it.
+	joined  int
+	stop    context.CancelFunc
+	polled  sync.Once
+	polling sync.WaitGroup
+
+	mu     sync.Mutex
+	tokens map[string]string
+	forges map[string]*forge.Client
+}
+
+func (t *Team) open(ctx context.Context, name string) (*Person, error) {
+	p := &Person{
+		team: t, name: name, dir: filepath.Join(t.cfg.Dir, "people", name),
+		tokens: map[string]string{}, forges: map[string]*forge.Client{}, stop: func() {},
+	}
+	db, err := store.Open(ctx, filepath.Join(p.dir, "trail.db"))
+	if err != nil {
+		return nil, fmt.Errorf("opening a person's store: %w", err)
+	}
+	p.store = db
+	return p, nil
+}
+
+// Leave ends one Join, after its Serve has returned.
+func (p *Person) Leave() error { return p.team.leave(p) }
+
+func (p *Person) Store() *store.Store { return p.store }
+
+// ConfigPath is the person's config.toml.
+func (p *Person) ConfigPath() string { return filepath.Join(p.dir, "config.toml") }
+
+func (p *Person) Config() (config.Config, error) {
+	cfg, err := config.Load(p.ConfigPath())
+	if err != nil {
+		return config.Config{}, fmt.Errorf("reading a person's settings: %w", err)
+	}
+	return cfg, nil
+}
+
+// Forge is host's GitHub as the person. Without a token of theirs its calls
+// fail before they reach the network.
+func (p *Person) Forge(host string) *forge.Client {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.forges[host] == nil {
+		p.forges[host] = forge.New(p.team.cfg.Endpoints(host), p.token(host), p.team.http)
+	}
+	return p.forges[host]
+}
+
+// token reads the person's token when a request needs it, so a new one is
+// used at once. It never falls back to a sign-in of whoever runs the server.
+func (p *Person) token(host string) forge.Token {
+	return func(context.Context) (string, error) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		token := p.tokens[host]
+		if token == "" {
+			return "", fmt.Errorf("%w: %s", errNoToken, host)
+		}
+		return token, nil
+	}
+}
+
+func (p *Person) setTokens(tokens map[string]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tokens = tokens
+}
+
+// addHosts lists the hosts the person has a token for in their settings, where
+// they add the repositories to follow.
+func (p *Person) addHosts(tokens map[string]string) error {
+	cfg, err := p.Config()
+	if err != nil {
+		return err
+	}
+	added := false
+	for _, host := range p.team.cfg.Hosts {
+		if _, ok := cfg.Host(host); ok || tokens[host] == "" {
+			continue
+		}
+		cfg.Hosts = append(cfg.Hosts, config.Host{Name: host})
+		added = true
+	}
+	if !added {
+		return nil
+	}
+	if err := config.Save(p.ConfigPath(), cfg); err != nil {
+		return fmt.Errorf("writing a person's settings: %w", err)
+	}
+	return nil
+}
+
+// poll keeps the person's inbox current until they leave.
+func (p *Person) poll(ctx context.Context) {
+	ctx, p.stop = context.WithCancel(ctx)
+	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones}
+	guard.Go(ctx, &p.polling, func() {
+		if err := w.Run(ctx); err != nil && ctx.Err() == nil {
+			logging.From(ctx).Error("team.poll", "error", err)
+		}
+	})
+}
+
+// Serve runs a protocol v1 session as the person until in ends or ctx is
+// cancelled.
+func (p *Person) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
+	if err := p.team.server.Session(ctx, in, out, server.Client{Pulls: p}); err != nil {
+		return fmt.Errorf("serving a person: %w", err)
+	}
+	return nil
+}
+
+var _ server.Pulls = (*Person)(nil)
+
+// Commits asks GitHub for the pull request as the person.
+func (p *Person) Commits(ctx context.Context, pull protocol.PullRequest) (base, head string, err error) {
+	pr, _, err := p.Forge(pull.Host).Pull(ctx, pull.Repo, pull.Number)
+	switch {
+	case errors.Is(err, errNoToken):
+		return "", "", protocol.NewError(protocol.NoAccess, "you have no token for "+pull.Host+": add one in Pi Roam's settings")
+	case errors.Is(err, forge.ErrUnauthorized):
+		return "", "", protocol.NewError(protocol.NoAccess, pull.Host+" refuses your token: it may have expired")
+	case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrForbidden):
+		return "", "", protocol.NewError(protocol.NoAccess,
+			fmt.Sprintf("%s doesn't show you %s#%d: it may not exist, or your token doesn't cover it", pull.Host, pull.Repo, pull.Number))
+	case err != nil:
+		return "", "", fmt.Errorf("asking for the pull request: %w", err)
+	}
+	return pr.BaseSHA, pr.HeadSHA, nil
+}
+
+// Clone brings commits into the team's clone with the person's token. The
+// clone is whoever's fetched it first, so what it holds says nothing about
+// what the person may read.
+func (p *Person) Clone(ctx context.Context, pull protocol.PullRequest, commits ...string) (string, error) {
+	token, err := p.token(pull.Host)(ctx)
+	if err != nil {
+		return "", err
+	}
+	dir := p.team.clones.Path(pull.Host, pull.Repo)
+	if _, err := os.Stat(filepath.Join(dir, "HEAD")); errors.Is(err, fs.ErrNotExist) {
+		if err := p.team.clones.Update(ctx, pull.Host, pull.Repo, token); err != nil {
+			return "", fmt.Errorf("cloning: %w", err)
+		}
+	}
+	repo, err := git.Open(ctx, dir)
+	if err != nil {
+		return "", fmt.Errorf("opening the clone: %w", err)
+	}
+	missing := slices.ContainsFunc(commits, func(c string) bool {
+		_, err := repo.Resolve(ctx, c)
+		return err != nil
+	})
+	if !missing {
+		return dir, nil
+	}
+	if _, err := repo.Fetch(ctx, "origin", commits, git.Credentials{URL: "https://" + pull.Host, Token: token}); err != nil {
+		return "", fmt.Errorf("fetching: %w", err)
+	}
+	return dir, nil
+}
