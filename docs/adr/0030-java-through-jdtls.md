@@ -2,7 +2,7 @@
 
 - Feature Name: `java`
 - Start Date: 2026-12-24
-- RFC PR: [gefersonhess/trail#0000](https://github.com/gefersonhess/trail/pull/0000)
+- RFC PR: [gefersonhess/trail#212](https://github.com/gefersonhess/trail/pull/212)
 - Tracking Issue: none
 - Amends: [ADR 0014](0014-always-a-language-server.md), [ADR 0015](0015-reuse-language-servers-and-cache-walks.md)
 
