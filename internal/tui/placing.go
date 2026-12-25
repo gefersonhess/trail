@@ -9,7 +9,7 @@ import (
 // follows reports whether c is a draft that moves with the text of its
 // line. A reply belongs to its thread instead.
 func follows(c store.Comment) bool {
-	return !c.Sent && c.ReplyTo == "" && c.Anchor != ""
+	return !c.Sent && c.ReplyTo == "" && (c.Anchor != "" || c.Replaces != nil)
 }
 
 // loadCommented asks for the diffs of the files with drafts, so the drafts
@@ -26,7 +26,8 @@ func (r *review) loadCommented(a *App) tea.Cmd {
 
 // placeComments moves the drafts on path to where their text is in doc,
 // nil when the file is gone, and reports whether any moved. A draft whose
-// text is gone keeps its line and is in r.adrift.
+// text is gone keeps its line and is in r.adrift. A suggestion needs all of
+// the lines it replaces, since applying it would undo a change to any.
 func (r *review) placeComments(path string, doc *diffDoc) bool {
 	moved := false
 	for i := range r.state.Comments {
@@ -35,7 +36,11 @@ func (r *review) placeComments(path string, doc *diffDoc) bool {
 			continue
 		}
 		last, now := max(c.Line, c.EndLine), 0
-		if doc != nil {
+		switch {
+		case doc == nil:
+		case c.Replaces != nil:
+			now = nearestRun(doc.side(c.Side), c.Replaces, last)
+		default:
 			now = nearestLine(doc.side(c.Side), c.Anchor, last)
 		}
 		if now == 0 {

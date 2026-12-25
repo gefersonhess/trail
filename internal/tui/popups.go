@@ -293,9 +293,8 @@ func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.C
 	}
 	from, to := r.pv.selection()
 	r.pv.visual = -1
-	first, last := lines[from], lines[min(to, len(lines)-1)]
-	side, line := sideOf(last)
-	_, start := sideOf(first)
+	last := lines[min(to, len(lines)-1)]
+	side, start, line := covered(lines[from : min(to, len(lines)-1)+1])
 	anchor := last.text
 	if doc := r.diffs[r.pv.current().file]; doc != nil {
 		// A rendered Markdown row has no text of its own.
@@ -310,6 +309,19 @@ func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.C
 	}
 	r.openCompose(commentTitle(c), c, -1, "")
 	return nil
+}
+
+// covered is the side the last of lines is on, and the first and last of its
+// lines among them. The other side's lines count from another file's top.
+func covered(lines []diffLine) (side store.Side, start, end int) {
+	side, end = sideOf(lines[len(lines)-1])
+	start = end
+	for _, l := range lines {
+		if s, line := sideOf(l); s == side && line != 0 {
+			start = min(start, line)
+		}
+	}
+	return side, start, end
 }
 
 func commentTitle(c store.Comment) string {
@@ -623,6 +635,9 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		switch msg.String() {
 		case "tab":
 			return nil
+		case "ctrl+g":
+			r.suggest(a)
+			return nil
 		case "ctrl+y":
 			a.warn("a note is never posted: ctrl+s saves it")
 			return nil
@@ -632,6 +647,9 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		}
 	}
 	switch msg.String() {
+	case "ctrl+g":
+		r.suggest(a)
+		return nil
 	case "tab":
 		if r.target.Discussion != nil {
 			return nil
@@ -662,8 +680,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		if text == "" {
 			return nil
 		}
-		c := p.comment
-		c.Body = text
+		c := r.written(p.comment, text)
 		if p.edit >= 0 && p.edit < len(r.state.Comments) {
 			r.state.Comments[p.edit] = c
 		} else {
@@ -686,9 +703,13 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			a.warn("posting at once needs a pull request")
 			return nil
 		}
+		if r.adrift[p.comment.ID] && hasSuggestion(text) {
+			a.warn("the comment's line changed, so its suggestion can't go on it: ctrl+s keeps it for the review")
+			return nil
+		}
 		r.popup = nil
-		c := p.comment
-		c.Body, c.Sent = text, true
+		c := r.written(p.comment, text)
+		c.Sent = true
 		r.state.Comments = append(r.state.Comments, c)
 		ref, head := *r.target.Pull, r.opened.Commits.Head
 		return a.do(func(ctx context.Context) tea.Msg {
@@ -752,7 +773,7 @@ func newComment(c store.Comment) forge.NewComment {
 func commentBody(c store.Comment) string {
 	switch c.Kind {
 	case store.KindBlocking, store.KindQuestion, store.KindNit:
-		return "**" + string(c.Kind) + "**: " + c.Body
+		return after("**"+string(c.Kind)+"**:", c.Body)
 	case store.KindNote:
 	}
 	return c.Body
@@ -782,6 +803,9 @@ func (r *review) popupView(a *App, width, height int) string {
 			body = append(body, [2]string{"tab", "reply / resolve"})
 		case p.into == nil && p.note == nil && p.comment.ReplyTo == "":
 			body = append(body, [2]string{"tab", "kind"})
+			if p.comment.Side == store.SideHead && r.target.Discussion == nil {
+				body = append(body, [2]string{"ctrl+g", "suggest"})
+			}
 		}
 		if r.target.Pull != nil && p.into == nil && p.note == nil {
 			body = append(body, [2]string{"ctrl+s", "keep for the review"}, [2]string{"ctrl+y", "post now"})

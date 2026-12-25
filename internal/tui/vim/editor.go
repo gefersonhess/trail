@@ -160,16 +160,16 @@ func (e *Editor) paste(text string) {
 	e.clamp()
 }
 
-// clean is text as the box can hold it: a tab would break the columns the
-// box is drawn in, and control characters the terminal.
+// clean is text as the box can hold it, without the control characters that
+// would break the terminal. Tabs stay, since code has them.
 func (e *Editor) clean(text string) string {
 	newline := "\n"
 	if e.single {
 		newline = " "
 	}
-	text = strings.NewReplacer("\r\n", newline, "\r", newline, "\n", newline, "\t", "    ").Replace(text)
+	text = strings.NewReplacer("\r\n", newline, "\r", newline, "\n", newline).Replace(text)
 	return strings.Map(func(r rune) rune {
-		if r != '\n' && unicode.IsControl(r) || r == unicode.ReplacementChar {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) || r == unicode.ReplacementChar {
 			return -1
 		}
 		return r
@@ -193,7 +193,15 @@ func (e *Editor) insertKey(msg tea.KeyMsg) bool {
 		if e.single {
 			return false
 		}
-		e.insert("\n")
+		e.insert("\n" + string(line[:min(e.indent(e.at.row).col, e.at.col)]))
+	case "ctrl+t":
+		if e.single {
+			return false
+		}
+		at := e.at
+		e.at.col = 0
+		e.insert(e.indentUnit())
+		e.at.col += at.col
 	case "left", "ctrl+b":
 		e.at.col = max(e.at.col-1, 0)
 	case "right", "ctrl+f":
@@ -245,6 +253,36 @@ func (e *Editor) insertKey(msg tea.KeyMsg) bool {
 	}
 	e.want = e.at.col
 	return true
+}
+
+// AddLines puts text on lines of its own under the cursor's, as one change,
+// and leaves the box in normal mode on the row'th of them.
+func (e *Editor) AddLines(text string, row int) {
+	if e.mode == Insert {
+		e.commit()
+	}
+	e.cmd, e.mode = command{}, Normal
+	e.begin()
+	first := 0
+	if e.Value() != "" {
+		first = e.at.row + 1
+		e.at.col = len(e.lines[e.at.row])
+		text = "\n" + text
+	}
+	e.insert(e.clean(text))
+	e.commit()
+	e.at = e.indent(min(first+row, len(e.lines)-1))
+	e.want = e.at.col
+}
+
+// indentUnit is one level of indent as the text already writes it.
+func (e *Editor) indentUnit() string {
+	for _, l := range e.lines {
+		if len(l) > 0 && l[0] == '\t' {
+			return "\t"
+		}
+	}
+	return "    "
 }
 
 func (e *Editor) enterInsert() {

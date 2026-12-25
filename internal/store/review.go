@@ -135,6 +135,9 @@ type Comment struct {
 	Anchor  string      `json:"anchor,omitempty"`
 	Kind    CommentKind `json:"kind"`
 	Body    string      `json:"body"`
+	// Replaces are the lines a code suggestion in Body was written for, as
+	// they were.
+	Replaces []string `json:"replaces,omitempty"`
 	// ReplyTo is the review thread a reply answers.
 	ReplyTo string `json:"replyTo,omitempty"`
 	// Finding is the AI finding the comment was kept from.

@@ -18,7 +18,7 @@ import (
 func press(e *vim.Editor, keys string) {
 	named := map[string]tea.KeyType{
 		"esc": tea.KeyEsc, "cr": tea.KeyEnter, "bs": tea.KeyBackspace, "c-r": tea.KeyCtrlR,
-		"c-w": tea.KeyCtrlW, "c-u": tea.KeyCtrlU, "up": tea.KeyUp, "left": tea.KeyLeft,
+		"c-t": tea.KeyCtrlT, "c-w": tea.KeyCtrlW, "c-u": tea.KeyCtrlU, "up": tea.KeyUp, "left": tea.KeyLeft,
 	}
 	for keys != "" {
 		if strings.HasPrefix(keys, "<") {
@@ -185,7 +185,7 @@ func TestEditor_PasteIsNeverCommands(t *testing.T) {
 	e.Edit()
 	press(e, "0")
 	e.Key(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("dd\r\n\tx\x1b"), Paste: true})
-	assert.Equal(t, "dd\n    xab", e.Value())
+	assert.Equal(t, "dd\n\txab", e.Value())
 	assert.Equal(t, vim.Normal, e.Mode())
 	press(e, "u")
 	assert.Equal(t, "ab", e.Value())
@@ -233,4 +233,64 @@ func FuzzEditor(f *testing.F) {
 			}
 		}
 	})
+}
+
+// Code has tabs, and a box that turned them into spaces would change it.
+func TestEditor_KeepsTabs(t *testing.T) {
+	t.Parallel()
+	e := vim.New("if x {\n\treturn\n}")
+	e.Edit()
+	press(e, "ggjA nil<esc>")
+
+	assert.Equal(t, "if x {\n\treturn nil\n}", e.Value())
+	view := ansi.Strip(strings.Join(e.View(20, 3, vim.Styles{}), "\n"))
+	assert.Contains(t, view, "    return nil")
+	assert.NotContains(t, view, "\t")
+}
+
+func TestEditor_Indents(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, text, keys, want string }{
+		{"o keeps the line's indent", "\ta", "ox", "\ta\n\tx"},
+		{"O keeps the line's indent", "\ta", "Ox", "\tx\n\ta"},
+		{"enter keeps the line's indent", "  a", "A<cr>x", "  a\n  x"},
+		{"enter inside the indent adds none", "  a", "0i<cr>", "\n  a"},
+		{"ctrl+t indents with a tab where the text has tabs", "\ta", "o<c-t>x", "\ta\n\t\tx"},
+		{"ctrl+t indents with spaces where it has none", "a", "A<c-t>x", "    ax"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := vim.New(tt.text)
+			e.Edit()
+			press(e, "gg"+tt.keys)
+			assert.Equal(t, tt.want, e.Value())
+		})
+	}
+}
+
+func TestEditor_AddLines(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, text, keys, want string }{
+		{"in an empty box", "", "", "[\n\ta\n]"},
+		{"under the cursor's line", "one\ntwo", "ggi", "one\n[\n\ta\n]\ntwo"},
+		{"u takes them back at once", "one", "", "one\n[\n\ta\n]"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := vim.New(tt.text)
+			e.Edit()
+			press(e, tt.keys)
+
+			e.AddLines("[\n\ta\n]", 1)
+
+			assert.Equal(t, tt.want, e.Value())
+			assert.Equal(t, vim.Normal, e.Mode())
+			press(e, "x")
+			assert.Equal(t, strings.Replace(tt.want, "\ta", "\t", 1), e.Value(), "the cursor is on the line's first character")
+			press(e, "uu")
+			assert.Equal(t, tt.text, e.Value())
+		})
+	}
 }

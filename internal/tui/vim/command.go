@@ -2,6 +2,7 @@ package vim
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -125,11 +126,12 @@ func (e *Editor) normalKey(k string, c command) bool {
 			return true
 		}
 		e.enterInsert()
+		start := slices.Clone(line[:e.indent(e.at.row).col])
 		if k == "o" {
 			e.at.row++
 		}
-		e.lines = append(e.lines[:e.at.row:e.at.row], append([][]rune{{}}, e.lines[e.at.row:]...)...)
-		e.at.col = 0
+		e.lines = slices.Insert(e.lines, e.at.row, start)
+		e.at.col = len(start)
 	case "v":
 		e.mode, e.anchor = Visual, e.at
 	case "V":

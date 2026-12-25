@@ -100,9 +100,11 @@ several lines that you wrote before opens in normal mode, at its end.
 | `p` `P` | Paste what was last deleted or copied, after or before |
 | `v` `V` | Select characters or lines, then `y` `d` or `c` |
 | `u` `ctrl+r` | Undo, redo |
+| `ctrl+t` | While typing, indent the line: a tab where the text has tabs, four spaces otherwise |
 
 In a box of one line, `⏎` accepts from either mode, and in normal mode `j`
-`k` move through what it lists. What `y` copies stays in the box. Text pasted
+`k` move through what it lists. A new line starts with the indent of the one
+it comes from. What `y` copies stays in the box. Text pasted
 from the terminal always goes in as text.
 
 Colors keep one meaning: blue is the change itself, yellow is what waits on
@@ -470,6 +472,16 @@ leaving the `●` in the gutter and `comments folded` on the diff box's top
 edge; the cursor's line still shows its boxes, so `]t` lands on one to read
 it. AI findings stay unfolded. `za` again unfolds them.
 
+To suggest other code, press `ctrl+g` in the comment box. It adds a
+` ```suggestion ` block with the comment's line, or the lines `V` selected, and
+puts you on its first line in normal mode to edit it. GitHub shows the author a
+button that applies it. A comment takes one suggestion, on lines of the new
+version only, and what `y` copies from **send** keeps the block as it is.
+
+A suggestion replaces every line its comment is on. When new commits change any
+of them, it can't be applied safely: the comment says `its line changed` and is
+sent in the overall comment, where the block is only text to read.
+
 `gn` writes a note on the line, or on the lines `V` selects. Only you see
 notes: they stay in the store, `S` never sends them and the AI isn't given
 them. A note sits in a box under its line with `✎` in the gutter, and the
@@ -490,7 +502,7 @@ when that text is gone, the note stays near where it was and says
 | `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
 | `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
-| `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit |
+| `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit; `ctrl+g` in the box suggests other code |
 | `gn` | Write a note only you see, or edit the line's; saving it empty deletes it |
 | `ce` `cd` | Edit or delete your comment |
 | `za` | Fold comments, threads and notes to the gutter's `●` or `✎`, or unfold them |

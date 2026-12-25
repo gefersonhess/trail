@@ -73,6 +73,8 @@ var typingKeys = keymap{
 	{label: "x D C p P", long: "delete a character, to the line's end; change to it; paste"},
 	{label: "v V", long: "select characters or lines; then y d c"},
 	{label: "u ctrl+r", long: "undo, redo"},
+	{label: "ctrl+t", long: "while typing, indent the line"},
+	{label: "ctrl+g", long: "in a comment on the diff: suggest other code for its lines"},
 }
 
 // backKeys go back one level on every screen.
