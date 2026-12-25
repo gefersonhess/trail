@@ -187,15 +187,6 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			return editFull(msg.file, msg.line)
 		}
 		return a.editFloating(msg.file, msg.line)
-	case editorMsg:
-		if msg.err != nil {
-			a.fail("run your editor", msg.err)
-		}
-		if err := msg.file.remove(); err != nil {
-			a.fail("clean up after your editor", err)
-		}
-		// Bubble Tea turns the mouse off for the editor and leaves it off.
-		return tea.EnableMouseCellMotion
 	}
 	return nil
 }

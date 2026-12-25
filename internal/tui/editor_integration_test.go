@@ -156,6 +156,7 @@ func askingEditor(t *testing.T) (full string) {
 	script := filepath.Join(t.TempDir(), "editor")
 	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
 [ -t 1 ] || { touch "`+full+`"; exit; }
+[ -n "$EDITOR_PID" ] && echo $$ > "$EDITOR_PID"
 stty raw -echo
 printf 'editing line %s\r\n' "$1"
 while key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' '); do
@@ -197,9 +198,9 @@ func TestReview_FloatingEditor(t *testing.T) {
 		tm.Send(tea.KeyMsg{Type: tea.KeyCtrlC})
 		waitForText(t, tm, "<71><1b><03>")
 		tm.Send(tea.WindowSizeMsg{Width: 100, Height: 30})
-		waitForAll(t, tm, "shop.go  your file", "╭─ review", "quit your editor to come back")
+		waitForAll(t, tm, "shop.go  your file", "╭─ review", "quit your editor to close it")
 		tm.Send(ctrlX)
-		waitForText(t, tm, "]c change")
+		waitForText(t, tm, "tab box")
 		view := ansi.Strip(quit(t, tm))
 
 		assert.NotContains(t, view, "editing line", "the float is gone")
@@ -240,5 +241,85 @@ func TestReview_EditorFullScreen(t *testing.T) {
 
 	require.Eventually(t, func() bool { _, err := os.Stat(full); return err == nil }, waitFor, 10*time.Millisecond)
 	view := ansi.Strip(quit(t, tm))
-	assert.NotContains(t, view, "has every key until you quit it")
+	assert.NotContains(t, view, "until you quit it")
+}
+
+// stopped ends the app from outside, as a signal does, and returns the last
+// screen it drew.
+func stopped(t *testing.T, tm *teatest.TestModel) string {
+	t.Helper()
+	tm.Send(tea.QuitMsg{})
+	return ansi.Strip(tm.FinalModel(t, teatest.WithFinalTimeout(waitFor)).View())
+}
+
+func TestReview_HiddenEditor(t *testing.T) {
+	askingEditor(t)
+	ctrlZ := tea.KeyMsg{Type: tea.KeyCtrlZ}
+	hidden := func(t *testing.T) *teatest.TestModel {
+		t.Helper()
+		tm := shopOnTheTotal(t)
+		tm.Send(runes("e"))
+		waitForText(t, tm, "editing line +14")
+		tm.Send(runes("a"))
+		waitForText(t, tm, "<61>")
+		tm.Send(ctrlZ)
+		waitForText(t, tm, "shop.go · ctrl+z")
+		return tm
+	}
+
+	t.Run("gives the keys back to the review", func(t *testing.T) {
+		tm := hidden(t)
+		tm.Send(runes("?"))
+		waitForText(t, tm, "next and previous change, across steps")
+		tm.Send(runes("?"))
+		view := stopped(t, tm)
+
+		assert.NotContains(t, view, "editing line")
+		assert.Contains(t, view, "return sum + sum/10")
+	})
+	t.Run("comes back as it was, from any screen", func(t *testing.T) {
+		tm := hidden(t)
+		tm.Send(alt("3"))
+		waitForText(t, tm, "+ add a host")
+		tm.Send(ctrlZ)
+		waitForAll(t, tm, "editing line +14", "<61>")
+		tm.Send(runes("b"))
+		waitForText(t, tm, "<62>")
+		view := stopped(t, tm)
+
+		assert.Contains(t, view, "<61><62>", "the editor saw neither ctrl+z nor what was typed meanwhile")
+	})
+	t.Run("e brings it back rather than open another", func(t *testing.T) {
+		tm := hidden(t)
+		tm.Send(runes("g"))
+		tm.Send(runes("g"))
+		tm.Send(runes("e"))
+		waitForAll(t, tm, "editing line +14", "<61>", "quit it to open another file")
+		stopped(t, tm)
+	})
+	t.Run("quitting asks first", func(t *testing.T) {
+		ctrlC := tea.KeyMsg{Type: tea.KeyCtrlC}
+		tm := hidden(t)
+		tm.Send(ctrlC)
+		waitForText(t, tm, "shop.go is still open in your editor")
+		tm.Send(runes("?"))
+		waitForText(t, tm, "next and previous change, across steps")
+		tm.Send(runes("?"))
+		tm.Send(ctrlC)
+		waitForText(t, tm, "shop.go is still open in your editor")
+		tm.Send(ctrlC)
+		tm.WaitFinished(t, teatest.WithFinalTimeout(waitFor))
+	})
+	t.Run("one that dies while hidden says so", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "pid")
+		t.Setenv("EDITOR_PID", file)
+		tm := hidden(t)
+		out, err := os.ReadFile(file)
+		require.NoError(t, err)
+		require.NoError(t, exec.Command("kill", "-9", strings.TrimSpace(string(out))).Run())
+		waitForText(t, tm, "couldn't run your editor")
+		view := stopped(t, tm)
+
+		assert.NotContains(t, view, "shop.go · ctrl+z")
+	})
 }
