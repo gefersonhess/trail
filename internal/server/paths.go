@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gefersonhess/trail/internal/core"
+	"github.com/gefersonhess/trail/internal/git"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
 )
@@ -26,7 +29,7 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 	log := logging.From(ctx).With("review", id)
 	ctx = logging.With(ctx, log)
 
-	impact, err := s.impact(ctx, id, rv)
+	impact, incomplete, err := s.impact(ctx, id, rv)
 	if err != nil {
 		if ctx.Err() != nil {
 			log.Info("walk.stopped")
@@ -44,6 +47,7 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 		return
 	}
 	paths := toPaths(id, impact, addedLines(rv, impact))
+	paths.Incomplete = incomplete
 	log.Info("walk.done", "paths", len(paths.Paths), "context", len(paths.Nodes))
 	s.send(ctx, protocol.Notify(protocol.NotifyPaths, paths))
 }
@@ -52,7 +56,16 @@ func (s *session) walk(ctx context.Context, id protocol.ReviewID, rv *review) {
 // which is the language server's workspace. A language walked before for
 // the same commits and ignore patterns comes from the cache, and a review
 // whose every language does needs no export at all.
-func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (impact core.Impact, err error) {
+func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) (impact core.Impact, incomplete []protocol.Incomplete, err error) {
+	incomplete = []protocol.Incomplete{}
+	add := func(lang language, w walked) {
+		impact.Paths = append(impact.Paths, w.impact.Paths...)
+		impact.Context = append(impact.Context, w.impact.Context...)
+		impact.NotInBuild = append(impact.NotInBuild, w.impact.NotInBuild...)
+		for _, reason := range slices.Concat(w.outside, w.buildErrors) {
+			incomplete = append(incomplete, protocol.Incomplete{Language: lang.ID(), Reason: reason})
+		}
+	}
 	byLanguage := map[string][]core.Node{}
 	for _, n := range rv.nodes {
 		for _, lang := range rv.languages {
@@ -73,40 +86,57 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 			continue
 		}
 		logging.From(ctx).Info("walk.cached", "language", lang.ID())
-		impact.Paths = append(impact.Paths, cached.Paths...)
-		impact.Context = append(impact.Context, cached.Context...)
-		impact.NotInBuild = append(impact.NotInBuild, cached.NotInBuild...)
-	}
-	if len(toWalk) == 0 {
-		return impact, nil
+		add(lang, cached)
 	}
 
 	for _, lang := range toWalk {
 		found, err := s.walkLanguage(ctx, id, rv, lang, byLanguage[lang.ID()])
 		if err != nil {
-			return core.Impact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
+			return core.Impact{}, nil, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
-		s.walkCache.put(newWalkKey(rv, lang.ID()), found)
-		impact.Paths = append(impact.Paths, found.Paths...)
-		impact.Context = append(impact.Context, found.Context...)
-		impact.NotInBuild = append(impact.NotInBuild, found.NotInBuild...)
+		if len(found.buildErrors) == 0 {
+			s.walkCache.put(newWalkKey(rv, lang.ID()), found)
+		}
+		add(lang, found)
 	}
-	return impact, nil
+	return impact, incomplete, nil
+}
+
+// walked is what one language's walk found. outside says which changed files
+// belong to no project its server can read, and buildErrors what the server
+// couldn't read in the projects' build files. The second can come right
+// without the code changing, such as when a download works again.
+type walked struct {
+	impact      core.Impact
+	outside     []string
+	buildErrors []string
 }
 
 // walkLanguage walks with the language's pooled server (ADR 0014: there is
 // no walk without one; ADR 0015: it's kept between reviews).
-func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (impact core.Impact, err error) {
+func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *review, lang language, nodes []core.Node) (found walked, err error) {
+	if files := lang.Server().BuildFiles; len(files) > 0 {
+		nodes, found, err = inProjects(ctx, rv, files, nodes)
+		if err != nil {
+			return walked{}, fmt.Errorf("looking for build files: %w", err)
+		}
+		if len(nodes) == 0 {
+			return found, nil
+		}
+	}
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
 	l, err := s.servers.acquire(ctx, rv, lang)
 	if err != nil {
-		return core.Impact{}, err
+		return walked{}, err
 	}
 	defer func() {
 		broken := err
 		if ctx.Err() != nil {
 			broken = nil
+		}
+		if len(found.buildErrors) > 0 {
+			broken = errBuildFiles
 		}
 		l.release(ctx, broken)
 	}()
@@ -114,14 +144,63 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 		Progress: func(done, found int) { report(protocol.PhaseWalking, done, found) },
 	}
 	finder := &lspFinder{client: l.client, lang: lang, head: l.head}
-	impact, err = core.Walk(ctx, nodes, finder, opts)
+	impact, err := core.Walk(ctx, nodes, finder, opts)
 	if closeErr := finder.close(context.WithoutCancel(ctx)); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		return core.Impact{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
+		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)
 	}
-	return impact, nil
+	impact.NotInBuild = append(found.impact.NotInBuild, impact.NotInBuild...)
+	found.impact, found.buildErrors = impact, l.client.BuildErrors()
+	return found, nil
+}
+
+// inProjects keeps the nodes a walk starts from whose file has one of
+// buildFiles in its folder or one above. A server finds nothing about the
+// others, so they are reported instead.
+func inProjects(ctx context.Context, rv *review, buildFiles []string, nodes []core.Node) (inside []core.Node, rest walked, err error) {
+	known := map[string]bool{}
+	for _, n := range nodes {
+		if n.Status == core.NodeDeleted || n.Test {
+			continue
+		}
+		dir := path.Dir(n.Path)
+		has, seen := known[dir]
+		if !seen {
+			has, err = inProject(ctx, rv, buildFiles, dir)
+			if err != nil {
+				return nil, walked{}, err
+			}
+			known[dir] = has
+		}
+		if has {
+			inside = append(inside, n)
+			continue
+		}
+		rest.impact.NotInBuild = append(rest.impact.NotInBuild, n.ID)
+		if reason := "no " + strings.Join(buildFiles, " or ") + " for " + n.Path; !slices.Contains(rest.outside, reason) {
+			rest.outside = append(rest.outside, reason)
+		}
+	}
+	return inside, rest, nil
+}
+
+func inProject(ctx context.Context, rv *review, buildFiles []string, dir string) (bool, error) {
+	for ; ; dir = path.Dir(dir) {
+		for _, name := range buildFiles {
+			_, err := rv.repo.Stat(ctx, rv.head, path.Join(dir, name))
+			if err == nil {
+				return true, nil
+			}
+			if !errors.Is(err, git.ErrFileNotFound) {
+				return false, fmt.Errorf("checking for a build file: %w", err)
+			}
+		}
+		if dir == "." {
+			return false, nil
+		}
+	}
 }
 
 // reporter sends review/progress, spaced by progressInterval, except that a

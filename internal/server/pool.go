@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"slices"
 	"sync"
 	"time"
@@ -147,6 +148,9 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	log := logging.From(ctx)
 	if p.client != nil && p.head != rv.head {
 		changes, err := rv.repo.MoveExport(ctx, p.head, rv.head, p.dir)
+		if err == nil && touchesBuild(lang.Server().BuildFiles, changes) {
+			err = errBuildFiles
+		}
 		if err == nil {
 			err = p.client.FilesChanged(ctx, changes)
 		}
@@ -259,4 +263,15 @@ func (pl *pool) all() []*pooled {
 	return out
 }
 
-var errLanguageServer = errors.New("language server")
+// touchesBuild reports whether a move changed a file the server only reads in
+// full when it starts.
+func touchesBuild(buildFiles []string, changes []core.PathChange) bool {
+	return slices.ContainsFunc(changes, func(c core.PathChange) bool {
+		return slices.Contains(buildFiles, path.Base(c.Path))
+	})
+}
+
+var (
+	errLanguageServer = errors.New("language server")
+	errBuildFiles     = errors.New("build files changed or not fully read")
+)

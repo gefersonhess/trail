@@ -24,6 +24,8 @@ type lspFinder struct {
 	head      *os.Root
 	functions map[string][]core.Function
 	opened    []string
+	// outside are files the server has found no function in.
+	outside []string
 }
 
 var _ core.CallFinder = (*lspFinder)(nil)
@@ -31,6 +33,9 @@ var _ core.CallFinder = (*lspFinder)(nil)
 // Callers asks again with the file open when the server's build leaves it
 // out: a file for another system is in a build gopls loads only then.
 func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, error) {
+	if slices.Contains(f.outside, n.Path) {
+		return nil, core.ErrNotInBuild
+	}
 	calls, err := f.callers(ctx, n)
 	if errors.Is(err, lsp.ErrNotInBuild) && !slices.Contains(f.opened, n.Path) {
 		if err := f.client.Open(ctx, n.Path, f.lang.ID()); err != nil {
@@ -38,6 +43,12 @@ func (f *lspFinder) Callers(ctx context.Context, n core.Node) ([]core.Call, erro
 		}
 		f.opened = append(f.opened, n.Path)
 		calls, err = f.callers(ctx, n)
+	}
+	// jdtls finds nothing in a file outside its project's source folders. The
+	// client asks twice before it says so, so the file isn't asked about again.
+	if errors.Is(err, lsp.ErrNoFunction) && len(f.lang.Server().BuildFiles) > 0 {
+		f.outside = append(f.outside, n.Path)
+		return nil, fmt.Errorf("%w: %w", core.ErrNotInBuild, err)
 	}
 	// rust-analyzer finds nothing at an item whose cfg is off.
 	if errors.Is(err, lsp.ErrNotInBuild) || n.Condition != "" && errors.Is(err, lsp.ErrNoFunction) {

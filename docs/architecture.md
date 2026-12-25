@@ -18,12 +18,14 @@ flowchart TD
   server --> lsp[internal/lsp]
   server --> go[internal/lang/golang]
   server --> rust[internal/lang/rust]
+  server --> java[internal/lang/java]
   server --> core
   git --> core[internal/core]
   difft --> core
   lsp --> core
   go --> core
   rust --> core
+  java --> core
 ```
 
 Arrows point from a package to what it imports.

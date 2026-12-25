@@ -15,7 +15,7 @@ sequenceDiagram
   participant C as Client
   participant S as trail server
   C->>S: initialize
-  S-->>C: languages: go ready, rust ready
+  S-->>C: languages: go ready, rust ready, java ready
   C->>S: review/open: repo, base, head
   S-->>C: review r1, hunks, nodes
   S--)C: review/progress: walking 40 of 120
@@ -340,13 +340,15 @@ only one the review changes, and never a path on the server's disk.
 
 - **`api`** lists the review's public declarations that it adds, removes, or
   changes the signature of. Public is as the language says: a Go name with a
-  capital letter, a method's type too; Rust's `pub`. The signature is the
+  capital letter, a method's type too; Rust's `pub`; Java's `public` and
+  `protected`, on the types around it too. The signature is the
   declaration's text up to its body, comments and attributes left out, so a
   change to only the body isn't listed. A removed or changed one is
   `breaking`. Test code is left out.
 - **`dependencies`** compares each `go.mod` (its require directives) and
   `Cargo.toml` (its dependency tables; dev and build dependencies are named
-  `name (dev-dependencies)`) the review changes. `detail` is the head's
+  `name (dev-dependencies)`) and `pom.xml` (its parent, dependencies and
+  managed ones, as `group:name (scope)`) the review changes. `detail` is the head's
   version, `before` the base's.
 - An unknown review is error 1004.
 
@@ -431,7 +433,13 @@ What the server sends today:
   `//go:build legacy`. A file for another system isn't one of them with gopls,
   which loads that system's build too. Rust types, constants and statics under
   a `cfg` that is off aren't listed either: rust-analyzer answers that nothing
-  uses them.
+  uses them. A Java file outside a Maven project is one of them.
+  `incomplete` lists why callers may be missing from the paths, each a
+  `language` and a `reason` to show the reader, such as
+  `pom.xml: Missing artifact com.acme:client:jar:1`
+  ([ADR 0031](adr/0031-java-through-jdtls.md)). It is empty when the language
+  server could read everything. A review with an error in a build file isn't
+  cached, so opening it again tries again.
 - **`review/failed`**: `{"review", "error"}`, where `error` is an error object:
   `code` 1012 when the language server didn't start or stopped answering
   (paths need it; there is no guess by name, per
@@ -479,7 +487,8 @@ What the server sends today:
       "untested": ["go:store.DB.Save"]
     }
   ],
-  "notInBuild": []
+  "notInBuild": [],
+  "incomplete": []
 }
 ```
 

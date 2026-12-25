@@ -54,6 +54,14 @@ type Paths struct {
 	// NotInBuild are the changed nodes in no path because the build the
 	// language server reads leaves them out.
 	NotInBuild []string `json:"notInBuild"`
+	// Incomplete is why callers may be missing from Paths, when a language
+	// server couldn't read all of a project (ADR 0031).
+	Incomplete []Incomplete `json:"incomplete"`
+}
+
+type Incomplete struct {
+	Language string `json:"language"`
+	Reason   string `json:"reason"`
 }
 
 type Path struct {
