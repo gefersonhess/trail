@@ -47,8 +47,9 @@ type Client struct {
 	// GitHubToken is as in Config.
 	GitHubToken string
 	// Pulls makes the session one person's on a server they share: it opens
-	// pull requests through Pulls, never a folder, and runs no build.
-	Pulls Pulls
+	// pull requests through Pulls, no folder but Folder, and runs no build.
+	Pulls  Pulls
+	Folder string
 }
 
 // Server is what every session of a process shares: the language servers and

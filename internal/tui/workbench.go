@@ -1246,6 +1246,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
 	}
+	if why := r.folderEmpty(); why != "" {
+		head = append(head, "", s.body.Render(why))
+	}
 	b := sectioned{s: s, w: inner, rows: head}
 
 	var checks []string

@@ -138,9 +138,10 @@ func (p *Person) poll(ctx context.Context) {
 }
 
 // Serve runs a protocol v1 session as the person until in ends or ctx is
-// cancelled.
-func (p *Person) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
-	if err := p.team.server.Session(ctx, in, out, server.Client{Pulls: p}); err != nil {
+// cancelled. The session also opens folder, which the caller knows the person
+// may read; empty for none.
+func (p *Person) Serve(ctx context.Context, in io.Reader, out io.Writer, folder string) error {
+	if err := p.team.server.Session(ctx, in, out, server.Client{Pulls: p, Folder: folder}); err != nil {
 		return fmt.Errorf("serving a person: %w", err)
 	}
 	return nil

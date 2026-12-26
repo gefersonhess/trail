@@ -67,7 +67,7 @@ export function SharedCodeNote({ workspace, thing }: SharePartProps) {
 export function DiscussedBody({ entry }: Pick<EntryRendererProps<DiscussedData>, "entry">) {
 	const { t } = useMessages(messages);
 	const { pull, title, url, about, material, text } = entry.data;
-	const name = `${pull} ${title}`;
+	const name = `${pull} ${title}`.trim();
 	return (
 		<div className={css.discussed}>
 			<p className={css.about}>

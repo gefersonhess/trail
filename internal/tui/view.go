@@ -377,6 +377,9 @@ func (sc screen) name() string {
 func (a *App) screenLines(height int) []string {
 	switch a.screen {
 	case screenReview:
+		if a.review == nil && a.opts.Folder != "" {
+			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "Reading this session's folder.")
+		}
 		if a.review == nil {
 			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "No review open. Start one with trail main..feature")
 		}

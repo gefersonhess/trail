@@ -63,6 +63,16 @@ var globalKeys = keymap{
 	{label: "mouse", long: "click selects, double click opens, drag selects lines, the wheel scrolls"},
 }
 
+// everywhereKeys are globalKeys and gw, when there is a folder for it.
+func (a *App) everywhereKeys() keymap {
+	if a.opts.Folder == "" {
+		return globalKeys
+	}
+	return join(globalKeys, keymap{
+		{keys: []string{"gw"}, label: "gw", long: "the changes in this session's folder: uncommitted, or the whole branch"},
+	})
+}
+
 // typingKeys are what the text boxes answer. The boxes read their keys
 // themselves; this only lists them in the keys overlay.
 var typingKeys = keymap{

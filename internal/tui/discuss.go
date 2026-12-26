@@ -43,10 +43,12 @@ type discussedMsg struct {
 // when it can.
 func (r *review) discussBlocked(a *App) string {
 	switch {
-	case r.target.Pull == nil:
-		return "only a pull request can be discussed"
 	case r.opened == nil:
 		return "the review isn't open yet"
+	case r.target.scope != scopeNone:
+		return ""
+	case r.target.Pull == nil:
+		return "only a pull request can be discussed"
 	}
 	if h, ok := a.opts.Config.Host(r.target.Pull.Host); !ok || !h.AI {
 		return r.target.Pull.Host + " doesn't allow its code to go to the AI: allow it in settings"
@@ -103,17 +105,7 @@ func (r *review) discussKey(a *App, msg tea.KeyMsg) tea.Cmd {
 func (r *review) discuss(a *App) tea.Cmd {
 	p := r.popup
 	p.sending = true
-	m := SessionMessage{
-		Pull:  protocol.PullRequest{Host: r.target.Pull.Host, Repo: r.target.Pull.Repo, Number: r.target.Pull.Number},
-		Title: r.title(), Head: r.opened.Commits.Head,
-		About: wholeChange, Text: strings.TrimSpace(p.text.Value()), OthersMayRead: a.othersMayRead,
-	}
-	switch {
-	case r.pull != nil:
-		m.URL = r.pull.URL
-	case r.stored != nil:
-		m.URL = r.stored.URL
-	}
+	m := r.sessionMessage(a, strings.TrimSpace(p.text.Value()))
 	scoped := p.askScoped
 	if scoped {
 		m.About, m.Material = p.askCtx.label, p.askCtx.extra
@@ -132,6 +124,52 @@ func (r *review) discuss(a *App) tea.Cmd {
 			return discussedMsg{popup: p, err: fmt.Errorf("sending to the session's agent: %w", err)}
 		}
 		return discussedMsg{popup: p}
+	})
+}
+
+func (r *review) sessionMessage(a *App, text string) SessionMessage {
+	m := SessionMessage{Title: r.title(), Head: r.opened.Commits.Head, About: wholeChange, Text: text, OthersMayRead: a.othersMayRead}
+	if p := r.target.Pull; p != nil {
+		m.Pull = protocol.PullRequest{Host: p.Host, Repo: p.Repo, Number: p.Number}
+	}
+	switch {
+	case r.target.scope != scopeNone:
+		// Whoever reads the session already reads its folder's changes.
+		m.OthersMayRead = true
+	case r.pull != nil:
+		m.URL = r.pull.URL
+	case r.stored != nil:
+		m.URL = r.stored.URL
+	}
+	return m
+}
+
+// sendToAgent sends the selected comments on the folder's changes to the
+// session's agent, which wrote them or can fix them.
+func (r *review) sendToAgent(a *App) tea.Cmd {
+	comments := r.selected()
+	switch {
+	case r.opened == nil || r.sending:
+		return nil
+	case len(comments) == 0 && r.state.Body == "":
+		a.warn("no comment to send")
+		return nil
+	case r.placing(comments):
+		a.warn("still finding your comments' lines: try again in a moment")
+		return nil
+	}
+	r.sending = true
+	m := r.sessionMessage(a, "Here is my review. Please address each comment.")
+	m.About, m.Material = count(len(comments), "comment"), r.markdown()
+	ids := make([]string, 0, len(comments))
+	for _, c := range comments {
+		ids = append(ids, c.ID)
+	}
+	return a.do(func(context.Context) tea.Msg {
+		if err := a.discuss(m); err != nil {
+			return sentMsg{err: fmt.Errorf("sending to the session's agent: %w", err)}
+		}
+		return sentMsg{sent: ids}
 	})
 }
 

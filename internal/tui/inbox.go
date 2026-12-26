@@ -362,13 +362,7 @@ func pullRevisions(p store.Pull) (base, head, fetch string) {
 func (a *App) startReview(target Review) tea.Cmd {
 	var closing tea.Cmd
 	if old := a.review; old != nil && old.opened != nil {
-		id := old.opened.Review
-		closing = a.do(func(ctx context.Context) tea.Msg {
-			if err := a.request(ctx, "review/close", map[string]any{"review": id}, nil); err != nil {
-				a.logErr("review.close", err)
-			}
-			return nil
-		})
+		closing = a.closeReview(old.opened.Review)
 	}
 	a.diagrams.forget()
 	clear(a.styles.mdCache)

@@ -163,7 +163,7 @@ func serve(t *testing.T, p *team.Person) *session {
 	outReader, out := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := p.Serve(context.Background(), inReader, out)
+		err := p.Serve(context.Background(), inReader, out, "")
 		_ = out.Close()
 		done <- err
 	}()

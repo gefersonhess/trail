@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ROOT_CONVERSATION,
@@ -20,7 +25,7 @@ const say = (line) => console.log(JSON.stringify(line));
 const show = (screen, text) => say({ screen, page: { notes: [{ level: "done", text }] } });
 createInterface({ input: process.stdin }).on("line", (text) => {
 	const { screen, start, input, discussed } = JSON.parse(text);
-	if (start !== undefined) show(screen, "discuss " + (start.discuss === true));
+	if (start !== undefined) show(screen, "discuss " + (start.discuss === true) + " in " + start.folder);
 	if (input !== undefined) say({ screen, discuss: JSON.parse(input) });
 	if (discussed !== undefined) show(screen, JSON.stringify(discussed));
 });
@@ -51,7 +56,7 @@ afterEach(async () => {
 	await pi.close();
 });
 
-const sessionOf = async (someone: Someone, shared: boolean): Promise<SessionId> => {
+const sessionOf = async (someone: Someone, shared: boolean, location: object | null = null): Promise<SessionId> => {
 	const { principal } = someone;
 	assert.ok(principal.kind === "person");
 	const provider = await testModelProvider(
@@ -64,7 +69,7 @@ const sessionOf = async (someone: Someone, shared: boolean): Promise<SessionId> 
 			workspace: things.pi,
 			kind: SessionWorkspace.name,
 			name: "Review",
-			input: { shared, model: { provider, model: "faux-1", thinking: "off" }, location: null },
+			input: { shared, model: { provider, model: "faux-1", thinking: "off" }, location },
 			by: { kind: "person", person: principal.person },
 		},
 		context,
@@ -136,6 +141,16 @@ describe("discussing a review", () => {
 		assert.deepEqual(await answerTo(ana, session, said), { id: 1, othersCanRead: true });
 	});
 
+	it("says what a review of the session's own folder is about", async () => {
+		const ana = await pi.join("Ana");
+		const session = await sessionOf(ana, false);
+		const { url: _, ...local } = { ...said, host: "", repo: "", number: 0, title: "uncommitted changes" };
+		assert.deepEqual(await answerTo(ana, session, local), { id: 1 });
+		const entries = await transcript(ana, session);
+		assert.ok(entries.includes("the changes in your working folder"), entries);
+		assert.ok(!entries.includes("#0"), "no pull request is named");
+	});
+
 	it("is refused in a session the person can't send to", async () => {
 		const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
 		const session = await sessionOf(ana, false);
@@ -143,5 +158,29 @@ describe("discussing a review", () => {
 		assert.match(JSON.stringify(answer), /may not send messages/);
 		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
 		assert.deepEqual(await bruno.discussedIn(), []);
+	});
+});
+
+describe("the folder of a session's agent", () => {
+	let folder: string;
+	beforeEach(async () => {
+		folder = await realpath(await mkdtemp(join(tmpdir(), "trail-folder-")));
+	});
+	afterEach(() => rm(folder, { recursive: true }));
+
+	it("goes to a person who may write to that agent, and to nobody else", async () => {
+		const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
+		const machine = await pi.server.host.root(
+			async (ctx) => until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx),
+			context,
+		);
+		assert.ok(ana.principal.kind === "person");
+		const by = { kind: "person", person: ana.principal.person } as const;
+		await things.setRole({ workspace: things.pi, party: by, role: "editor", source: by, by }, context);
+		const session = await sessionOf(ana, true, { kind: "folder", location: { machine, folder } });
+		await (await ana.open("one", session)).shows(`in ${folder}`);
+		await (
+			await bruno.open("two", await sessionOf(ana, false, { kind: "folder", location: { machine, folder } }))
+		).shows("in undefined");
 	});
 });

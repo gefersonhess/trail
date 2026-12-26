@@ -18,6 +18,7 @@ export type Place = { readonly tab: string; readonly session?: SessionId };
 export type ScreensHost<Ctx> = {
 	readonly program: () => Program;
 	readonly tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
+	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
 	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
 };
 
@@ -113,14 +114,28 @@ export class Screens<Ctx> {
 		if (theirs.length > MAX_SCREENS) this.#process?.endScreen(theirs[0]!.id);
 		try {
 			const tokens = await this.#host.tokensOf(person, ctx);
+			const folder = session === undefined ? undefined : await this.#folderOf(session, ctx);
 			if (this.#byId.get(screen.id) === screen) {
-				const beside = session === undefined ? {} : ({ discuss: true } as const);
+				const beside = {
+					...(session === undefined ? {} : ({ discuss: true } as const)),
+					...(folder === undefined ? {} : { folder }),
+				};
 				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], tokens, ...beside });
 			}
 		} catch (error) {
 			this.#end(screen, { end: true, error: `Your saved tokens can't be read now: ${(error as Error).message}` });
 		}
 		return screen;
+	}
+
+	/** Trail still shows pull requests when a session's folder can't be found. */
+	async #folderOf(session: SessionId, ctx: Ctx): Promise<string | undefined> {
+		try {
+			return await this.#host.folderOf(session, ctx);
+		} catch (error) {
+			console.error("gefersonhess.trail: a session's folder can't be read", error);
+			return undefined;
+		}
 	}
 
 	#running(): TrailProcess | undefined {

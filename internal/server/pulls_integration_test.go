@@ -160,3 +160,23 @@ func TestPulls_OpenedTogetherWalksOnce(t *testing.T) {
 	ana.end(t)
 	bruno.end(t)
 }
+
+func TestPulls_AFolderTheirSessionWorksIn(t *testing.T) {
+	t.Parallel()
+	mine, other := goModule(t), goModule(t)
+	ctx := context.Background()
+	s := server.New(ctx, server.Config{Version: "test"})
+	defer s.Close(ctx)
+	ana := talk(ctx, t, s, server.Client{Pulls: &person{dir: mine}, Folder: mine})
+
+	assert.Equal(t, 0, ana.ask(t, "folder/read", `{"repo":{"path":"`+mine+`"}}`))
+	assert.Equal(t, 1002, ana.ask(t, "folder/read", `{"repo":{"path":"`+other+`"}}`), "someone else's folder")
+	assert.Equal(t, -32602, ana.ask(t, "folder/read", `{}`), "no folder")
+
+	folder := `{"repo":{"path":"` + mine + `"},"base":"main","head":"feature"`
+	assert.Equal(t, 0, ana.ask(t, "review/open", folder+"}"))
+	assert.Equal(t, 1002, ana.ask(t, "review/open", `{"repo":{"path":"`+other+`"},"base":"main","head":"feature"}`), "someone else's folder")
+	assert.Equal(t, -32602, ana.ask(t, "review/open", folder+`,"runBuild":true}`), "a build")
+	assert.Equal(t, -32602, ana.ask(t, "review/open", folder+`,"fetch":"origin"}`), "a fetch without a token of theirs")
+	ana.end(t)
+}

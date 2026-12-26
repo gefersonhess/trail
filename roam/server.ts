@@ -29,6 +29,7 @@ import {
 import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { discuss } from "./discuss.ts";
+import { folderOf } from "./folder.ts";
 import { KeptFile } from "./kept.ts";
 import { messages } from "./messages.ts";
 import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
@@ -95,6 +96,7 @@ export default defineFacet((host, self) => {
 						await read();
 						return theirs;
 					},
+					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
 					discuss: async (session, said, requestId, ctx) => {
 						const answer = await discuss(runtime.value.host, session, said, requestId, ctx);
 						const { principal } = ctx;

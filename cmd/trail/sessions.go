@@ -47,6 +47,9 @@ type start struct {
 	// Discuss says the screen is shown beside an agent that Discuss lines
 	// reach.
 	Discuss bool `json:"discuss"`
+	// Folder is the folder that agent works in, when the person may see it:
+	// whoever starts the screen has checked.
+	Folder string `json:"folder"`
 }
 
 type toScreen struct {
@@ -261,7 +264,7 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	// The app stops reading when it ends, and a key on its way must not wait.
 	defer func() { _ = keys.Close() }()
 	opts := tui.Options{
-		Page: true, Version: h.version, Shared: true,
+		Page: true, Version: h.version, Shared: true, Folder: begin.Folder,
 		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
 		Clipboard: func(_ context.Context, text string) error {
 			h.send(fromScreen{Screen: id, Copy: text})
@@ -286,7 +289,10 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 			logging.From(ctx).Error("screen.undrawable", "error", err)
 		}
 	}
-	return serveAndRun(ctx, opts, person.Serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
+	serve := func(ctx context.Context, in io.Reader, out io.Writer) error {
+		return person.Serve(ctx, in, out, begin.Folder)
+	}
+	return serveAndRun(ctx, opts, serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
 		prog := tea.NewProgram(drawnApp{App: app, show: draw}, append(common,
 			tea.WithInput(keys), tea.WithoutRenderer(), tea.WithoutSignalHandler())...)
 		guard.Go(ctx, &feeding, func() {

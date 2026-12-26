@@ -277,7 +277,12 @@ func (r *Repo) Generated(ctx context.Context, at core.Commit, paths []string) (m
 }
 
 func run(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return runWith(ctx, dir, nil, args...)
+}
+
+func runWith(ctx context.Context, dir string, env []string, args ...string) ([]byte, error) {
 	cmd := command(ctx, dir, args...)
+	cmd.Env = append(cmd.Env, env...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := runCommand(cmd); err != nil {

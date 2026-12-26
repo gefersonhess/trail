@@ -42,10 +42,14 @@ func (s *session) locate(ctx context.Context, params protocol.OpenParams) (proto
 		return params, nil, nil
 	case s.client.Pulls == nil:
 		return params, nil, protocol.NewError(protocol.RepoKindUnsupported, "this server opens folders, not pull requests by name")
-	case params.Pull == nil:
-		return params, nil, protocol.NewError(protocol.RepoKindUnsupported, "this server opens pull requests, not folders")
+	case params.Pull == nil && !s.client.opensFolder(params.RepoPath):
+		return params, nil, protocol.NewError(protocol.RepoKindUnsupported, notThisFolder)
 	case params.RunBuild:
 		return params, nil, protocol.NewError(protocol.InvalidParams, "this server doesn't run builds")
+	case params.Pull == nil && params.Fetch != "":
+		return params, nil, protocol.NewError(protocol.InvalidParams, "this server fetches only pull requests")
+	case params.Pull == nil:
+		return params, nil, nil
 	}
 	checked := time.Now()
 	base, head, err := s.client.Pulls.Commits(ctx, *params.Pull)

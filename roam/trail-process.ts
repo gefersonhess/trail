@@ -12,6 +12,8 @@ export type Begin = {
 	readonly tokens: readonly Token[];
 	/** The screen is beside a session's chat, so it may send `Discuss` lines. */
 	readonly discuss?: true;
+	/** The folder the session's agent works in, for a person who may write to it. */
+	readonly folder?: string;
 };
 /** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
 export type Discuss = {

@@ -340,6 +340,9 @@ func (r *review) selected() []store.Comment {
 // body as one review. The review goes last: once it is out, nothing is left
 // that could fail and have it sent again.
 func (r *review) submit(a *App) tea.Cmd {
+	if r.target.scope != scopeNone && a.opts.Discuss != nil {
+		return r.sendToAgent(a)
+	}
 	gh := r.forge(a)
 	if gh == nil || r.opened == nil {
 		a.warn("sending needs a pull request; y copies the review as markdown")
@@ -585,6 +588,9 @@ func (r *review) commitsKey(a *App, cmd string) tea.Cmd {
 	case "}", "{":
 		r.cl.at = jumpGroup(groupStarts(n, r.commitGroup), r.cl.at, cmd == "}")
 	case "a":
+		if r.target.scope != scopeNone {
+			return a.readFolder(r.target.scope)
+		}
 		return a.reopen(r.target.Base, r.target.Head, "all commits")
 	case "enter":
 		if r.cl.at >= n {

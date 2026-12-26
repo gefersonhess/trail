@@ -46,6 +46,10 @@ type Review struct {
 	// Discussion opens a discussion instead of a code review; the other
 	// fields are unused then.
 	Discussion *DiscussionRef
+
+	// scope and branch say which of Options.Folder's changes these are.
+	scope  folderScope
+	branch string
 }
 
 // PullRef is a pull request on a host.
@@ -63,6 +67,9 @@ type Options struct {
 	Version string
 	// Review opens on the review screen; nil opens on the inbox.
 	Review *Review
+	// Folder is a work tree whose changes the app opens on when Review is nil,
+	// and follows as its files change (ADR 0043).
+	Folder string
 	// Store keeps review state; nil keeps it for this run only.
 	Store *store.Store
 	// Forge reaches a host's GitHub; nil, or nil for a host, means none.
@@ -149,6 +156,7 @@ type App struct {
 	keys     keyseq
 
 	review      *review
+	folder      folder
 	inbox       inbox
 	inboxSearch *popup
 	settings    settings
@@ -229,6 +237,8 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	if opts.Review != nil {
 		a.screen = screenReview
 		a.review = newReview(*opts.Review, opts)
+	} else if opts.Folder != "" {
+		a.screen = screenReview
 	}
 	return a
 }
@@ -311,6 +321,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.review != nil {
 			return a, a.openReview()
 		}
+		if a.opts.Folder != "" {
+			return a, a.startFolder()
+		}
 		return a, nil
 	case failedMsg:
 		a.fail(msg.what, msg.err)
@@ -328,6 +341,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd, sizing := a.sizeNote(notification(msg))
 		if !sizing && a.review != nil {
 			a.review.note(a, notification(msg))
+			cmd = a.noteFolder(notification(msg))
 		}
 		return a, tea.Batch(cmd, a.listen())
 	case stoppedMsg:
@@ -349,6 +363,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if cmd, ok := a.updateSizes(msg); ok {
+		return a, cmd
+	}
+	if cmd, ok := a.updateFolder(msg); ok {
 		return a, cmd
 	}
 	if cmd, ok := a.updateInbox(msg); ok {
@@ -387,6 +404,10 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		a.keys.reset()
 		a.openMessages()
 		return nil
+	}
+	if held && k == "w" && a.opts.Folder != "" && !a.typing() {
+		a.keys.reset()
+		return a.folderKey()
 	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
