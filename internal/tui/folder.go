@@ -384,6 +384,18 @@ func (r *review) folderTitle() string {
 	return ""
 }
 
+// otherFolderScope names what gw switches to, or "" when gs has more to say.
+func (r *review) otherFolderScope() string {
+	switch {
+	case r.reopened != "" || r.sinceOnly || r.hasSince():
+	case r.target.scope == scopeUncommitted:
+		return "the whole branch"
+	case r.target.scope == scopeBranch:
+		return "uncommitted changes"
+	}
+	return ""
+}
+
 // folderEmpty says why a folder's review shows nothing.
 func (r *review) folderEmpty() string {
 	switch {

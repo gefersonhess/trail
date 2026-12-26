@@ -26,7 +26,8 @@ function Trail({ session }: { readonly session?: SessionId }) {
 	if (hold.kind === "loading") return null;
 	if (hold.kind !== "ready") return <p className={css.said}>{t("peopleOnly")}</p>;
 	const { hosts } = hold.held.data;
-	if (!without && !hosts.some(({ saved }) => saved)) {
+	// A session's own changes need no token.
+	if (!without && session === undefined && !hosts.some(({ saved }) => saved)) {
 		return (
 			<div className={css.first}>
 				<h1>{t("app")}</h1>
