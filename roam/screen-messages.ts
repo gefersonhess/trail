@@ -36,6 +36,25 @@ export type Span = readonly [text: string, style: string, cells?: number, slice?
 /** A PNG in base64, drawn over `cols` by `rows` cells. */
 export type Picture = { readonly png: string; readonly cols: number; readonly rows: number };
 
+export type TreeStep = {
+	readonly role: "entry" | "pass" | "group" | "chain" | "changed" | "added" | "deleted";
+	readonly spine?: "line" | "branch" | "last" | "join";
+	readonly depth?: number;
+	readonly route?: true;
+	readonly active?: true;
+	readonly cursor?: true;
+	readonly seen?: true;
+	readonly method: string;
+	readonly recv?: string;
+	readonly add?: number;
+	readonly del?: number;
+	readonly badge?: string;
+	readonly since?: true;
+	readonly finding?: true;
+	readonly async?: true;
+	readonly iface?: string;
+};
+
 /** `internal/tui/page.go` says what each of these is. */
 export type Row = {
 	readonly k?: "head" | "rule" | "inline" | "inline ai" | "inline you";
@@ -43,6 +62,7 @@ export type Row = {
 	readonly s?: readonly Span[];
 	readonly o?: readonly Span[];
 	readonly ob?: string;
+	readonly tree?: TreeStep;
 };
 export type Keys = readonly (readonly [key: string, does: string])[];
 export type Box = {

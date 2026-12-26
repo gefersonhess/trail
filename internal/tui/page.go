@@ -83,6 +83,31 @@ type PageRow struct {
 	// Other is the right half of a row in two halves.
 	Other     []PageSpan `json:"o,omitempty"`
 	OtherBack string     `json:"ob,omitempty"`
+	// Tree carries structured call-tree row metadata for the web UI, so the
+	// page can draw SVG icons, CSS spine guides and badges instead of TUI
+	// box-drawing characters.
+	Tree *PageTreeStep `json:"tree,omitempty"`
+}
+
+type PageTreeStep struct {
+	// Role is "entry", "pass", "group", "chain", "changed", "added", "deleted".
+	Role string `json:"role"`
+	// Spine is "line", "branch", "last", "join", or "" for the root.
+	Spine       string `json:"spine,omitempty"`
+	BranchDepth int    `json:"depth,omitempty"`
+	OnRoute     bool   `json:"route,omitempty"`
+	Active      bool   `json:"active,omitempty"`
+	Cursor      bool   `json:"cursor,omitempty"`
+	Seen        bool   `json:"seen,omitempty"`
+	Method      string `json:"method"`
+	Receiver    string `json:"recv,omitempty"`
+	Added       int    `json:"add,omitempty"`
+	Removed     int    `json:"del,omitempty"`
+	Badge       string `json:"badge,omitempty"`
+	Since       bool   `json:"since,omitempty"`
+	Finding     bool   `json:"finding,omitempty"`
+	Async       bool   `json:"async,omitempty"`
+	Interface   string `json:"iface,omitempty"`
 }
 
 // PageSpan is a stretch of text in one style.
@@ -158,8 +183,9 @@ const (
 
 // pageDrawing collects the boxes a screen draws while a page asks for them.
 type pageDrawing struct {
-	boxes []PageBox
-	width []int
+	boxes     []PageBox
+	width     []int
+	treeSteps []PageTreeStep
 }
 
 type pageKind int
@@ -182,7 +208,16 @@ var pageKindNames = map[pageKind]string{
 const (
 	kindEnd   = ";7412z"
 	otherHalf = "\x1b[7413z"
+	treeEnd   = ";7414z"
 )
+
+func (a *App) markTreeStep(step PageTreeStep, line string) string {
+	if a.drawing == nil {
+		return line
+	}
+	a.drawing.treeSteps = append(a.drawing.treeSteps, step)
+	return markStart + strconv.Itoa(len(a.drawing.treeSteps)-1) + treeEnd + line
+}
 
 func (k pageKind) row(line string) string {
 	return markStart + strconv.Itoa(int(k)) + kindEnd + line
@@ -257,6 +292,15 @@ func (a *App) pageInline(b box, w int, focused bool) []string {
 func (a *App) pageRow(line string) (PageRow, []hit) {
 	line, hits := a.pointer.unmark(line)
 	var row PageRow
+	if before, after, ok := strings.Cut(line, treeEnd); ok {
+		if at := strings.LastIndex(before, markStart); at >= 0 {
+			if idx, err := strconv.Atoi(before[at+len(markStart):]); err == nil && a.drawing != nil && idx >= 0 && idx < len(a.drawing.treeSteps) {
+				step := a.drawing.treeSteps[idx]
+				row.Tree = &step
+			}
+			line = before[:at] + after
+		}
+	}
 	if before, after, ok := strings.Cut(line, kindEnd); ok {
 		if at := strings.LastIndex(before, markStart); at >= 0 {
 			if k, err := strconv.Atoi(before[at+len(markStart):]); err == nil {

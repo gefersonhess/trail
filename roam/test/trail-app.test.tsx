@@ -356,3 +356,32 @@ it("toggles rail position, clicks footer key hints, and applies theme palette va
 	await page.user.click(page.screen.getByRole("button", { name: "cc comment" }));
 	assert.deepEqual(trail.sent.at(-1), { input: "cc" });
 });
+
+it("draws structured call-tree rows with SVG icons, spine guides and diff pills", async () => {
+	await open(true);
+	const trail = await socket();
+	const treeRows: readonly Row[] = [
+		{ s: [["main", ""]], tree: { role: "entry", method: "main", route: true } },
+		{
+			s: [["markHealthy", ""]],
+			tree: {
+				role: "changed",
+				spine: "last",
+				depth: 1,
+				route: true,
+				active: true,
+				method: "markHealthy",
+				recv: "FallbackDB",
+				add: 3,
+				del: 1,
+			},
+		},
+	];
+	trail.says({ page: { ...REVIEW, box0: box("review", treeRows) } });
+	const method = await page.screen.findByText("markHealthy");
+	const row = method.closest("[data-active]");
+	assert.ok(row !== null, "active tree row has data-active");
+	page.screen.getByText("FallbackDB.");
+	page.screen.getByText("+3");
+	page.screen.getByText("-1");
+});

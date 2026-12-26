@@ -141,22 +141,101 @@ func (r *review) drawPageStepRow(a *App, rows []callRow, at int, added map[[2]st
 		line += s.body.Foreground(s.p.AIAccent).Render(" ◆")
 	}
 	line = r.withStepSize(a, line, c, inner, cursor)
+
+	spineKind := ""
+	if row.Depth > 0 {
+		spineKind = "line"
+		switch {
+		case row.Join:
+			spineKind = "join"
+		case pageHasSiblings(rows, at) && nextSibling(rows, at, row.Depth) < 0:
+			spineKind = "last"
+		case pageHasSiblings(rows, at):
+			spineKind = "branch"
+		}
+	}
+	role := "pass"
+	switch c.kind {
+	case callRowGroup:
+		role = "group"
+	case callRowChain:
+		role = "chain"
+	case callRowNode:
+		switch {
+		case row.Depth == 0 && n.Status == protocol.NodeContext:
+			role = "entry"
+		case n.Status == protocol.NodeAdded:
+			role = "added"
+		case n.Status == protocol.NodeDeleted:
+			role = "deleted"
+		case n.Status == protocol.NodeChanged:
+			role = "changed"
+		}
+	case callRowUnset:
+	}
+	addedLines, removedLines, badge := 0, 0, ""
+	if c.kind == callRowNode && n.Status != protocol.NodeContext {
+		switch {
+		case c.row.Join:
+			badge = "above"
+		case n.Status == protocol.NodeAdded:
+			badge = "new"
+		case n.Status == protocol.NodeDeleted:
+			badge = "gone"
+		default:
+			addedLines, removedLines = r.linesChangedCounts(n)
+		}
+	}
+	recvOut := ""
+	if showRecv {
+		recvOut = recv
+	}
+	line = a.markTreeStep(PageTreeStep{
+		Role:        role,
+		Spine:       spineKind,
+		BranchDepth: branchDepth,
+		OnRoute:     route[at],
+		Active:      active,
+		Cursor:      cursor,
+		Seen:        c.kind == callRowNode && r.seen(n),
+		Method:      method,
+		Receiver:    recvOut,
+		Added:       addedLines,
+		Removed:     removedLines,
+		Badge:       badge,
+		Since:       showSince,
+		Finding:     finding,
+		Async:       strings.Contains(strings.ToLower(method), "loop") || strings.Contains(strings.ToLower(method), "async"),
+	}, line)
+
 	lines := []string{line}
 	if c.kind != callRowChain || len(c.chain) < 2 {
 		return lines
 	}
 	prefix := s.body.Render("  " + spaces(branchDepth) + "│   ")
 	for _, id := range c.chain[1:] {
-		_, m := splitReceiver(r.nodes[id].Short)
+		rName, m := splitReceiver(r.nodes[id].Short)
 		label := clipLeft(m, avail)
+		var sub string
 		switch {
 		case cursor:
-			lines = append(lines, prefix+s.cursor.Render(label))
+			sub = prefix + s.cursor.Render(label)
 		case active:
-			lines = append(lines, prefix+s.activeRow.Render(label))
+			sub = prefix + s.activeRow.Render(label)
 		default:
-			lines = append(lines, prefix+faded.Render(label))
+			sub = prefix + faded.Render(label)
 		}
+		sub = a.markTreeStep(PageTreeStep{
+			Role:        "chain",
+			Spine:       "line",
+			BranchDepth: branchDepth + 1,
+			OnRoute:     route[at],
+			Active:      active,
+			Cursor:      cursor,
+			Method:      m,
+			Receiver:    rName,
+		}, sub)
+		lines = append(lines, sub)
 	}
 	return lines
 }
@@ -253,10 +332,8 @@ func (r *review) withStepSize(a *App, line string, c callRow, w int, cursor bool
 	return line + style.Render(spaces(pad)) + style.Foreground(s.p.Muted).Render(size)
 }
 
-// linesChanged are the lines the change adds to a function and takes from it,
-// as difftastic sees them, or as git does until its file's diff is loaded.
-func (r *review) linesChanged(n protocol.Node) string {
-	added, removed := 0, 0
+// linesChangedCounts returns the added and removed line counts for node n.
+func (r *review) linesChangedCounts(n protocol.Node) (added, removed int) {
 	if doc := r.diffs[n.Path]; doc != nil {
 		for _, l := range doc.lines {
 			switch {
@@ -273,6 +350,13 @@ func (r *review) linesChanged(n protocol.Node) string {
 			removed += r.hunks[id].Old.Count
 		}
 	}
+	return added, removed
+}
+
+// linesChanged are the lines the change adds to a function and takes from it,
+// as difftastic sees them, or as git does until its file's diff is loaded.
+func (r *review) linesChanged(n protocol.Node) string {
+	added, removed := r.linesChangedCounts(n)
 	var out []string
 	if added > 0 {
 		out = append(out, "+"+strconv.Itoa(added))

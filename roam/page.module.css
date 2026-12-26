@@ -487,6 +487,199 @@
 	background: color-mix(in srgb, var(--trail-panel) 35%, var(--trail-bg));
 }
 
+.treeRow {
+	display: flex;
+	align-items: center;
+	block-size: var(--trail-row);
+	padding-inline: 2ch 1.5ch;
+	box-sizing: border-box;
+	overflow: hidden;
+	white-space: nowrap;
+	cursor: pointer;
+	border-radius: 4px;
+	margin-inline: 0.5ch;
+	color: var(--trail-dim-text);
+}
+
+.treeRow:hover {
+	background: color-mix(in srgb, var(--trail-panel) 65%, var(--trail-bg));
+	color: var(--trail-text);
+}
+
+.treeRow[data-route] {
+	color: var(--trail-muted);
+}
+
+.treeRow[data-changed] {
+	color: var(--trail-text);
+}
+
+.treeRow[data-active] {
+	background: var(--trail-add-soft);
+	box-shadow: inset 2px 0 0 var(--trail-ok);
+	color: var(--trail-text);
+	font-weight: 600;
+}
+
+.treeRow[data-cursor] {
+	background: var(--trail-accent-soft);
+	box-shadow: inset 2px 0 0 var(--trail-accent);
+	color: var(--trail-text);
+	font-weight: 600;
+}
+
+.treeIndent {
+	inline-size: 12px;
+	block-size: var(--trail-row);
+	flex-shrink: 0;
+}
+
+.treeSpine {
+	position: relative;
+	inline-size: 14px;
+	block-size: var(--trail-row);
+	flex-shrink: 0;
+}
+
+.treeSpine::before {
+	content: "";
+	position: absolute;
+	inset-inline-start: 5px;
+	inset-block: 0;
+	inline-size: 1.5px;
+	background: var(--trail-border);
+}
+
+.treeSpine[data-route]::before {
+	background: color-mix(in srgb, var(--trail-ok) 65%, var(--trail-bg));
+}
+
+.treeSpine[data-spine="branch"]::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: 5px;
+	inset-block-start: 4px;
+	inline-size: 6px;
+	block-size: 6px;
+	border-block-end: 1.5px solid var(--trail-border);
+	border-end-start-radius: 3px;
+}
+
+.treeSpine[data-route][data-spine="branch"]::after {
+	border-block-end-color: color-mix(in srgb, var(--trail-ok) 65%, var(--trail-bg));
+}
+
+.treeSpine[data-spine="last"]::before {
+	inset-block-end: 50%;
+}
+
+.treeSpine[data-spine="last"]::after {
+	content: "";
+	position: absolute;
+	inset-inline-start: 5px;
+	inset-block-start: 3px;
+	inline-size: 6px;
+	block-size: 7px;
+	border-inline-start: 1.5px solid var(--trail-border);
+	border-block-end: 1.5px solid var(--trail-border);
+	border-end-start-radius: 4px;
+}
+
+.treeSpine[data-route][data-spine="last"]::after {
+	border-color: color-mix(in srgb, var(--trail-ok) 65%, var(--trail-bg));
+}
+
+.treeSpine[data-spine="join"]::before {
+	background: transparent;
+	border-inline-start: 1.5px dashed var(--trail-border);
+}
+
+.treeIcon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 15px;
+	block-size: 15px;
+	margin-inline-end: 5px;
+	flex-shrink: 0;
+}
+
+.treeLabel {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.treeRecv {
+	color: var(--trail-muted);
+	font-weight: 400;
+}
+
+.treeRecvBadge {
+	margin-inline-start: 6px;
+	padding: 0 4px;
+	border-radius: 3px;
+	background: color-mix(in srgb, var(--trail-panel) 80%, transparent);
+	color: var(--trail-muted);
+	font-family: var(--semantic-font-family-ui);
+	font-size: 9.5px;
+}
+
+.treeKindPill {
+	margin-inline-start: 5px;
+	padding: 0 4px;
+	border-radius: 3px;
+	background: var(--trail-warn-soft);
+	color: var(--trail-warn);
+	font-family: var(--semantic-font-family-ui);
+	font-size: 9.5px;
+	font-weight: 600;
+	flex-shrink: 0;
+}
+
+.treeFindingBadge {
+	margin-inline-start: 5px;
+	color: var(--trail-ai-accent);
+	flex-shrink: 0;
+}
+
+.treeSinceDot {
+	margin-inline-start: 5px;
+	color: var(--trail-accent);
+	flex-shrink: 0;
+}
+
+.treeDiffPill {
+	display: inline-flex;
+	gap: 4px;
+	margin-inline-start: 6px;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--trail-panel) 80%, transparent);
+	font-size: 10.5px;
+	font-weight: 500;
+	flex-shrink: 0;
+}
+
+.treeAdd {
+	color: var(--trail-add-text);
+}
+
+.treeDel {
+	color: var(--trail-del-text);
+}
+
+.treeBadgePill {
+	margin-inline-start: 6px;
+	padding: 0 5px;
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--trail-panel) 80%, transparent);
+	color: var(--trail-muted);
+	font-size: 10px;
+	flex-shrink: 0;
+}
+
 .row span {
 	vertical-align: top;
 }
@@ -563,12 +756,52 @@
 }
 
 .row[data-kind^="inline"] {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
 	margin-inline: 11ch 2ch;
 	padding-inline: 1.5ch;
 	border-inline-start: 3px solid var(--trail-muted);
 	border-inline-end: 1px solid var(--trail-border);
 	background: var(--trail-panel);
 	font-family: var(--semantic-font-family-ui);
+}
+
+.inlineContent {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.inlineActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.inlineActBtn {
+	padding: 0 6px;
+	border: 1px solid var(--trail-border);
+	border-radius: 4px;
+	background: color-mix(in srgb, var(--trail-bg) 60%, var(--trail-panel));
+	color: var(--trail-text);
+	font: inherit;
+	font-size: 11px;
+	line-height: 15px;
+	cursor: pointer;
+}
+
+.inlineActBtn:hover {
+	background: var(--trail-accent-soft);
+	border-color: var(--trail-accent);
+}
+
+.inlineActBtn kbd {
+	color: var(--trail-accent);
+	font-family: var(--trail-code);
+	font-weight: 600;
 }
 
 .row:not([data-kind^="inline"]) + .row[data-kind^="inline"] {

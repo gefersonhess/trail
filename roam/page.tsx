@@ -10,7 +10,7 @@ import {
 	useState,
 } from "react";
 import css from "./page.module.css";
-import type { Box, Foot, Head, Keys, Note, Parts, Picture, Popup, Row, Span } from "./screen-messages.ts";
+import type { Box, Foot, Head, Keys, Note, Parts, Picture, Popup, Row, Span, TreeStep } from "./screen-messages.ts";
 
 /** Room each part takes beside the rows, for `cellsIn`; page.module.css draws them as high. */
 const ROW_PX = 18;
@@ -192,7 +192,7 @@ type BoxViewProps = {
 function BoxView({ at, box, under, onKey, children }: BoxViewProps) {
 	const rows = box.rows.map((row, i) => (
 		// biome-ignore lint/suspicious/noArrayIndexKey: a row is its place in the box.
-		<RowView at={i} key={i} row={row} />
+		<RowView at={i} key={i} onKey={onKey} row={row} />
 	));
 	if (under !== undefined) rows.splice(under.under + 1, 0, <PopupView key="popup" onKey={onKey} popup={under} />);
 	else if (children !== null) {
@@ -242,7 +242,7 @@ function PopupView({ popup, onKey }: { readonly popup: Popup; readonly onKey: (k
 			<div className={css.rows}>
 				{popup.rows.map((row, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: a row is its place in the box.
-					<RowView at={i} key={i} row={row} />
+					<RowView at={i} key={i} onKey={onKey} row={row} />
 				))}
 			</div>
 			<KeyList keys={popup.keys ?? []} onKey={onKey} />
@@ -269,8 +269,22 @@ function Menu({ labels, type }: Pick<PageProps, "labels" | "type">) {
 	);
 }
 
-function RowView({ at, row }: { readonly at: number; readonly row: Row }) {
-	const { k: kind, b: back, s: spans = [], o: other, ob: otherBack } = row;
+function RowView({
+	at,
+	row,
+	onKey,
+}: {
+	readonly at: number;
+	readonly row: Row;
+	readonly onKey?: (key: string) => void;
+}) {
+	const { k: kind, b: back, s: spans = [], o: other, ob: otherBack, tree } = row;
+	if (tree !== undefined) {
+		return <TreeRowView at={at} back={back} tree={tree} />;
+	}
+	if (kind?.startsWith("inline")) {
+		return <InlineRowView at={at} back={back} kind={kind} onKey={onKey} spans={spans} />;
+	}
 	if (other === undefined) {
 		return (
 			<div className={css.row} data-back={back} data-kind={kind} data-row={at}>
@@ -287,6 +301,205 @@ function RowView({ at, row }: { readonly at: number; readonly row: Row }) {
 				<Spans spans={other} />
 			</div>
 		</div>
+	);
+}
+
+/** An inline comment, thread or AI finding row, turning trailing action hints into clickable buttons. */
+function InlineRowView({
+	at,
+	back,
+	kind,
+	spans,
+	onKey,
+}: {
+	readonly at: number;
+	readonly back: string | undefined;
+	readonly kind: string;
+	readonly spans: readonly Span[];
+	readonly onKey: ((key: string) => void) | undefined;
+}) {
+	const actions: { readonly key: string; readonly label: string }[] = [];
+	let cut = spans.length;
+	while (cut >= 2) {
+		const [descText, descStyle] = spans[cut - 1]!;
+		const [keyText, keyStyle] = spans[cut - 2]!;
+		const trimmedKey = keyText.trim();
+		const trimmedDesc = descText.trim();
+		if (
+			descStyle === "muted" &&
+			(keyStyle === "muted" || keyStyle.includes("accent")) &&
+			/^[a-z[\]+/⏎]+$/i.test(trimmedKey) &&
+			trimmedDesc !== "" &&
+			trimmedDesc.length <= 24
+		) {
+			actions.unshift({ key: trimmedKey, label: trimmedDesc });
+			cut -= 2;
+		} else {
+			break;
+		}
+	}
+	const bodySpans = actions.length > 0 ? spans.slice(0, cut) : spans;
+	return (
+		<div className={css.row} data-back={back} data-kind={kind} data-row={at}>
+			<span className={css.inlineContent}>
+				<Spans spans={bodySpans} />
+			</span>
+			{actions.length > 0 && onKey !== undefined ? (
+				<span className={css.inlineActions}>
+					{actions.map(({ key, label }) => (
+						<button
+							className={css.inlineActBtn}
+							key={`${key}-${label}`}
+							onClick={(event) => {
+								event.stopPropagation();
+								onKey(key);
+							}}
+							type="button"
+						>
+							<kbd>{key}</kbd> {label}
+						</button>
+					))}
+				</span>
+			) : null}
+		</div>
+	);
+}
+
+function TreeRowView({
+	at,
+	back,
+	tree,
+}: {
+	readonly at: number;
+	readonly back: string | undefined;
+	readonly tree: TreeStep;
+}) {
+	const {
+		role,
+		spine,
+		depth = 0,
+		route,
+		active,
+		cursor,
+		seen,
+		method,
+		recv,
+		add = 0,
+		del = 0,
+		badge,
+		since,
+		finding,
+		async: isAsync,
+	} = tree;
+	const isChanged = role === "changed" || role === "added" || role === "deleted";
+	return (
+		<div
+			className={css.treeRow}
+			data-active={active === true ? "" : undefined}
+			data-back={back}
+			data-changed={isChanged ? "" : undefined}
+			data-cursor={cursor === true ? "" : undefined}
+			data-route={route === true ? "" : undefined}
+			data-row={at}
+		>
+			{Array.from({ length: depth }, (_, i) => (
+				// biome-ignore lint/suspicious/noArrayIndexKey: indent guides are indexed by depth.
+				<span className={css.treeIndent} key={i} />
+			))}
+			{spine === undefined ? null : (
+				<span className={css.treeSpine} data-route={route === true ? "" : undefined} data-spine={spine} />
+			)}
+			<span className={css.treeIcon}>
+				<TreeIcon active={active} async={isAsync} role={role} seen={seen} />
+			</span>
+			<span className={css.treeLabel}>
+				{recv !== undefined && isChanged ? <span className={css.treeRecv}>{recv}.</span> : null}
+				<span className={css.treeMethod}>{method}</span>
+				{recv !== undefined && !isChanged ? <span className={css.treeRecvBadge}>{recv}</span> : null}
+			</span>
+			{isAsync === true ? <span className={css.treeKindPill}>go</span> : null}
+			{finding === true ? (
+				<span className={css.treeFindingBadge} title="AI finding on this step">
+					◆
+				</span>
+			) : null}
+			{since === true ? (
+				<span className={css.treeSinceDot} title="Changed since last review">
+					●
+				</span>
+			) : null}
+			{add > 0 || del > 0 ? (
+				<span className={css.treeDiffPill}>
+					{add > 0 ? <span className={css.treeAdd}>+{add}</span> : null}
+					{del > 0 ? <span className={css.treeDel}>-{del}</span> : null}
+				</span>
+			) : badge !== undefined && badge !== "" ? (
+				<span className={css.treeBadgePill}>{badge}</span>
+			) : null}
+		</div>
+	);
+}
+
+function TreeIcon({
+	role,
+	active,
+	seen,
+	async: isAsync,
+}: {
+	readonly role: TreeStep["role"];
+	readonly active: boolean | undefined;
+	readonly seen: boolean | undefined;
+	readonly async: boolean | undefined;
+}) {
+	if (role === "entry") {
+		return (
+			<svg aria-hidden="true" fill="var(--trail-info)" height="11" viewBox="0 0 16 16" width="11">
+				<path d="M4 2.5v11l9-5.5-9-5.5z" />
+			</svg>
+		);
+	}
+	if (role === "group") {
+		return (
+			<svg
+				aria-hidden="true"
+				fill="none"
+				height="12"
+				stroke="var(--trail-ai-accent)"
+				strokeWidth="1.8"
+				viewBox="0 0 16 16"
+				width="12"
+			>
+				<path d="M2 8h8M7 4l4 4-4 4" />
+				<circle cx="13" cy="8" fill="var(--trail-ai-accent)" r="1.5" stroke="none" />
+			</svg>
+		);
+	}
+	if (role === "changed" || role === "added" || role === "deleted") {
+		const color = role === "deleted" ? "var(--trail-danger)" : "var(--trail-ok)";
+		if (active === true || seen === true) {
+			return (
+				<svg aria-hidden="true" height="10" viewBox="0 0 10 10" width="10">
+					<circle cx="5" cy="5" fill={color} r="4" />
+				</svg>
+			);
+		}
+		return (
+			<svg aria-hidden="true" height="10" viewBox="0 0 10 10" width="10">
+				<circle cx="5" cy="5" fill="none" r="3.5" stroke={color} strokeWidth="1.8" />
+			</svg>
+		);
+	}
+	if (isAsync === true) {
+		return (
+			<svg aria-hidden="true" fill="var(--trail-warn)" height="11" viewBox="0 0 16 16" width="11">
+				<path d="M9.5 1.5L3 9h4.5l-1 5.5L13 7H8.5l1-5.5z" />
+			</svg>
+		);
+	}
+	return (
+		<svg aria-hidden="true" height="8" viewBox="0 0 8 8" width="8">
+			<circle cx="4" cy="4" fill="var(--trail-muted)" r="2" />
+		</svg>
 	);
 }
 
