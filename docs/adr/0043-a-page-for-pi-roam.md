@@ -2,7 +2,7 @@
 
 - Feature Name: `roam_page`
 - Start Date: 2026-12-26
-- RFC PR: none yet, branch `feat/trail-ui`
+- RFC PR: [gefersonhess/trail#267](https://github.com/gefersonhess/trail/pull/267)
 - Tracking Issue: [#259](https://github.com/gefersonhess/trail/issues/259), [#263](https://github.com/gefersonhess/trail/issues/263), [#264](https://github.com/gefersonhess/trail/issues/264), [#265](https://github.com/gefersonhess/trail/issues/265), [#195](https://github.com/gefersonhess/trail/issues/195)
 - Supersedes: the drawing in [ADR 0041](0041-the-terminal-app-in-pi-roam.md), which sent the plugin a terminal's rows. Its people, tokens and access rules stay.
 - Amends: [ADR 0042](0042-discussing-a-review-in-a-roam-session.md), whose steps 2 to 4 are here, and [ADR 0018](0018-since-a-previous-review.md), on what counts as changed.
