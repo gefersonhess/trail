@@ -62,8 +62,12 @@ have seen stays seen.
 **After a week away**, the overview says what came since, and `a` asks for a
 catch-up note. `gp` asks the agent to draw the path in focus on a canvas.
 
-**Alone on your machine**, `"onePerson": true` gives you the settings, inbox and
-sign-in of the trail in your terminal.
+**On your own machine** you have the settings, inbox and sign-in of the trail in
+your terminal. `"onePerson": false` keeps the two apart.
+
+**One command installs it**:
+`pi-roam plugin install git:github.com/gefersonhess/trail`. No build and no
+settings file come first.
 
 ## Reference-level explanation
 [reference-level-explanation]: #reference-level-explanation
@@ -137,6 +141,17 @@ plugin sets it only for the person Pi Roam names as the machine's owner. That
 person already runs commands as the user whose files these are. Everybody else
 still brings a token, and never gets that sign-in. While `trail watch` runs in
 the terminal, it keeps polling and the server reads what it finds.
+
+### Installing from git
+
+Pi Roam copies the whole repository. The `package.json` at its top says that the
+plugin is in `roam/`. Pi Roam runs no build of a plugin, so the plugin starts
+trail with `go run` in that copy: the app and the page are always of one commit,
+and Go keeps what it built, so only the first start is slow. A `trail` in the
+settings comes first, and without the source beside it the plugin takes the one
+on the `PATH`. The price is that the machine needs Go and a C compiler. A
+released binary would need neither, but there is no release yet, and the plugin
+could then run with a trail of another version.
 
 ## Drawbacks
 [drawbacks]: #drawbacks

@@ -44,7 +44,7 @@ import { discuss, othersRead } from "./discuss.ts";
 import { folderOf } from "./folder.ts";
 import { KeptFile } from "./kept.ts";
 import { messages } from "./messages.ts";
-import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
+import { hostsOf, isOnePerson, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
 import {
 	MyTrail,
 	ReviewsWaiting,
@@ -121,7 +121,7 @@ export default defineFacet((host, self) => {
 			() => {},
 		);
 		/** Whoever has their terminal's sign-in here; nobody when it is empty. */
-		const terminal = () => (settingsOf(state.value).onePerson === true ? owner.value : "");
+		const terminal = () => (isOnePerson(settingsOf(state.value)) ? owner.value : "");
 		const discussions = new KeptFile<Record<string, SessionId[]>>(
 			join(runtime.value.stateDir, "gefersonhess.trail.sessions.json"),
 		);

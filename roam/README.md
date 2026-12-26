@@ -5,22 +5,27 @@ following their calls. It has the terminal app's screens and keys, drawn as a we
 
 ## Install
 
+```sh
+pi-roam plugin install git:github.com/gefersonhess/trail
+```
+
+Then open **Trail** from Home. It has the settings, inbox and GitHub sign-in of the trail in your terminal, `gh` included.
+To follow a repository, open settings (`alt+3`, or `gt` until you're there) and press `a`.
+
+- Git signs in as it does in your terminal. With an ssh key, install `git@github.com:gefersonhess/trail` instead.
+- For a branch, add its name: `git:github.com/gefersonhess/trail@some-branch`.
+- `pi-roam plugin update` gets the newest version.
+- An older Trail has to go first: `pi-roam plugin sources` lists it, and `pi-roam plugin remove <source>` removes it.
+
 On the machine that runs Pi Roam, these have to be on the `PATH` it starts with:
 
-- `trail` and `git`.
+- `git`, Go and a C compiler. The plugin builds its own trail from the source it came with when it first starts, which takes
+  a minute or two. To run one you built, name it in [the settings](#settings-for-everyone).
 - `difft`, for diffs that ignore formatting.
 - The language servers of the code you review: `gopls`, `rust-analyzer` or `jdtls`. Without its language server, a
   language has no paths.
 
-```sh
-npm install --ignore-scripts
-pi-roam plugin install "$PWD"
-```
-
-If you are the only person on this Pi and use trail in your terminal, see [One person](#one-person) and skip the tokens.
-
-Each person then opens **Trail** from Home and adds a GitHub token. To follow a repository, open settings (`alt+3`, or
-`gt` until you're there) and press `a`.
+Anyone else you let in adds a GitHub token when they open Trail.
 
 ## Review the code of a session
 
@@ -80,10 +85,10 @@ checks with your token that you can read a pull request before it shows one, and
 
 ```jsonc
 {
-  "trail": "/usr/local/bin/trail",           // default: trail on the PATH
+  "trail": "/usr/local/bin/trail",           // default: built from the plugin's source
   "hosts": ["github.com", "github.acme.com"], // default: github.com
   "maxLanguageServers": 4,                    // default: 4, shared by everyone
-  "onePerson": false                          // see below
+  "onePerson": true                           // the default, see below
 }
 ```
 
@@ -91,9 +96,10 @@ People can add tokens only for these hosts. A change takes effect after `pi-roam
 
 ### One person
 
-With `"onePerson": true`, the owner of the machine has the settings, inbox and GitHub sign-in of the trail in their
-terminal, `gh` included, and needs no token here. What you do in one shows in the other. Anyone else you let in still
-adds a token of their own.
+The owner of the machine has the settings, inbox and GitHub sign-in of the trail in their terminal, and needs no token
+here. What you do in one shows in the other. `hosts` is for everybody else, who adds a token of their own.
+
+With `"onePerson": false`, the owner is like everybody else here, and their terminal's trail stays apart.
 
 ## What differs from the terminal
 
@@ -106,12 +112,15 @@ adds a token of their own.
   boxes.
 - It is made for a desktop's screen, not for a phone.
 
-Settings, drafts and progress are kept on the server, apart from those of your own terminal unless `onePerson` is on. A
+Settings, drafts and progress are kept on the server, apart from anyone's terminal but the owner's, unless `onePerson` is off. A
 screen goes on for ten minutes without a page, so a reload returns to where you were.
 
 ## Develop
 
+Install your clone instead: `pi-roam plugin install "$PWD"` in this folder.
+
 ```sh
+npm install --ignore-scripts
 npm run format
 npm run check
 npm test            # needs trail and git

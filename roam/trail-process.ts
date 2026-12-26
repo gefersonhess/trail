@@ -79,7 +79,7 @@ export class TrailProcess {
 
 	constructor(command: string, args: readonly string[], events: ProcessEvents) {
 		this.#events = events;
-		const child = spawn(command, ["sessions", ...args], { stdio: ["pipe", "pipe", "pipe"] });
+		const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
 		this.#child = child;
 		child.on("error", (error: NodeJS.ErrnoException) =>
 			this.#end(

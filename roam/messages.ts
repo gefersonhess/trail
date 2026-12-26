@@ -4,7 +4,7 @@ export const messages = trailPlugin.messages({
 	en: {
 		app: "Trail",
 		screen: "Trail's screen",
-		connecting: "Connecting to trail",
+		connecting: "Starting trail. The first time after an install or an update takes a minute or two.",
 		ended: "You closed trail.",
 		moved: "This screen is open in another tab.",
 		openAgain: "Open trail",

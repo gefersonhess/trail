@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { pluginFile } from "@earendil-works/chord/plugins";
 import { arr, bool, int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { type ConfigState, defineConfigFile } from "@earendil-works/pi-roam/v1/server";
 import { trailPlugin } from "./plugin.ts";
@@ -10,7 +13,7 @@ const Settings = obj({
 	trail: opt(str({ min: 1 })),
 	hosts: opt(arr(str({ pattern: "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }))),
 	maxLanguageServers: opt(int({ min: 1, max: 64 })),
-	/** The machine's owner has the settings, inbox and sign-in of the `trail` in their terminal. */
+	/** Whether the machine's owner has the settings, inbox and sign-in of the `trail` in their terminal. */
 	onePerson: opt(bool()),
 });
 type Settings = Static<typeof Settings>;
@@ -35,15 +38,28 @@ export function settingsOf(state: ConfigState<Settings, Settings>): Settings {
 
 export const hostsOf = ({ hosts }: Settings): readonly string[] => hosts ?? ["github.com"];
 
+export const isOnePerson = ({ onePerson }: Settings): boolean => onePerson ?? true;
+
+/** The trail to run: the settings' own, else the source this plugin was installed with, else the one on the PATH. */
+function trailOf({ trail }: Settings): Program {
+	if (trail !== undefined) return { command: trail, args: [] };
+	const source = dirname(dirname(pluginFile("plugin.json")));
+	if (!existsSync(join(source, "cmd", "trail"))) return { command: "trail", args: [] };
+	return { command: "go", args: ["-C", source, "run", "./cmd/trail"] };
+}
+
 export function programOf(settings: Settings): Program {
-	const { trail = "trail", maxLanguageServers, onePerson } = settings;
+	const { command, args } = trailOf(settings);
+	const { maxLanguageServers } = settings;
 	return {
-		command: trail,
+		command,
 		args: [
+			...args,
+			"sessions",
 			"-hosts",
 			hostsOf(settings).join(","),
 			...(maxLanguageServers === undefined ? [] : ["-max-language-servers", String(maxLanguageServers)]),
-			...(onePerson === true ? ["-own"] : []),
+			...(isOnePerson(settings) ? ["-own"] : []),
 		],
 	};
 }

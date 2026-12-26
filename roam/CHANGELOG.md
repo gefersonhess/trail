@@ -9,4 +9,5 @@
 - A private chat for each pull request, in a checkout of it, and **Fix this** on a thread of your own pull request.
 - One row in Pi Roam's inbox for the reviews that need you.
 - A catch-up note after a week away, and a path drawn on a canvas.
-- `onePerson`: the settings, inbox and sign-in of the trail in your terminal.
+- The settings, inbox and sign-in of the trail in your terminal, unless `onePerson` is off.
+- Installs with one command from git, and builds its own trail.

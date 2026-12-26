@@ -14,11 +14,6 @@ const folder = async () => {
 	made.push(path);
 	return path;
 };
-const withSettings = async (settings: object): Promise<Pi> => {
-	const dataDir = await folder();
-	await writeFile(join(dataDir, "gefersonhess.trail.json"), JSON.stringify(settings));
-	return piWithTrail({ dataDir });
-};
 
 let pi: Pi | undefined;
 beforeEach(async () => {
@@ -37,7 +32,7 @@ afterEach(async () => {
 
 describe("a Pi of one person", () => {
 	it("gives its owner their terminal's trail, and nobody else", async () => {
-		pi = await withSettings({ onePerson: true });
+		pi = await piWithTrail({ settings: {} });
 		const [owner, ana] = [await pi.owner(), await pi.join("Ana")];
 		assert.equal(await owner.terminal(), true);
 		assert.equal(await ana.terminal(), false);
@@ -49,8 +44,8 @@ describe("a Pi of one person", () => {
 		assert.ok(!hers.text.includes("work.test"));
 	});
 
-	it("is only one when its settings say so", async () => {
-		pi = await withSettings({});
+	it("isn't one when its settings say so", async () => {
+		pi = await piWithTrail({ settings: { onePerson: false } });
 		const owner = await pi.owner();
 		assert.equal(await owner.terminal(), false);
 		const screen = await owner.open("one");

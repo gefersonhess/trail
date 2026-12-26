@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmod, cp, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,11 +21,11 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 const folder = (name: string) => mkdtemp(join(tmpdir(), `trail-roam-${name}-`));
 
-/** Puts a stand-in `trail` first on the PATH, for its test to take off again. */
-export async function fakeTrail(program: string): Promise<void> {
+/** Puts a stand-in for a program first on the PATH, for its test to take off again. */
+export async function fake(name: "trail" | "go", program: string): Promise<void> {
 	const dir = await folder("fake");
-	await writeFile(join(dir, "trail"), program);
-	await chmod(join(dir, "trail"), 0o755);
+	await writeFile(join(dir, name), program);
+	await chmod(join(dir, name), 0o755);
 	process.env.PATH = `${dir}${delimiter}${process.env.PATH}`;
 }
 
@@ -39,18 +39,29 @@ export type Pi = {
 	readonly close: () => Promise<void>;
 };
 
-/** A real Pi Roam server with this plugin, installed as people do: without its own copy of Pi Roam. */
+/** A real Pi Roam server with this plugin, installed as people do: without its own copy of Pi Roam. `source` puts trail's
+ * own beside it, as in the repository. Without `settings`, its owner is like everybody else. */
 export async function piWithTrail({
 	plugins = [],
+	source = false,
+	settings = { onePerson: false },
 	...options
-}: Partial<Parameters<typeof testServer>[0]> = {}): Promise<Pi> {
-	const [plugin, state] = [await folder("plugin"), await folder("state")];
+}: Partial<Parameters<typeof testServer>[0]> & {
+	readonly source?: boolean;
+	readonly settings?: object;
+} = {}): Promise<Pi> {
+	const [root, state, home] = [await folder("plugin"), await folder("state"), await folder("data")];
+	const dataDir = join(home, "pi");
+	await mkdir(dataDir);
+	await writeFile(join(dataDir, "gefersonhess.trail.json"), JSON.stringify(settings));
+	const plugin = join(root, "roam");
+	if (source) await mkdir(join(root, "cmd", "trail"), { recursive: true });
 	for (const name of await readdir(ROOT)) {
 		if (name === "node_modules" || name === "test") continue;
 		await cp(join(ROOT, name), join(plugin, name), { recursive: true });
 	}
 	process.env.XDG_STATE_HOME = state;
-	const server = await testServer({ plugins: [plugin, ...plugins], ...options }, context);
+	const server = await testServer({ plugins: [plugin, ...plugins], dataDir, ...options }, context);
 	// The vault's key comes a moment after a Pi's first start, and a token needs it.
 	await server.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
@@ -65,7 +76,7 @@ export async function piWithTrail({
 		close: async () => {
 			for (const screen of screens) screen.socket.close();
 			await server.close(context);
-			for (const made of [plugin, state]) await rm(made, { recursive: true, force: true });
+			for (const made of [root, state, home]) await rm(made, { recursive: true, force: true });
 		},
 	};
 }

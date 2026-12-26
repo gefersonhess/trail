@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, Request, type RequestId, RequestInbox } from "@earendil-works/pi-roam/v1";
 import { type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { fakeTrail, type Pi, piWithTrail, type Someone } from "./pi.ts";
+import { fake, type Pi, piWithTrail, type Someone } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 
@@ -24,7 +24,7 @@ let pi: Pi;
 let things: TestThings;
 let ana: Someone;
 beforeEach(async () => {
-	await fakeTrail(TRAIL);
+	await fake("trail", TRAIL);
 	pi = await piWithTrail();
 	things = await thingsStore(pi.server.host, context);
 	ana = await pi.join("Ana");

@@ -15,7 +15,7 @@ import {
 	testModelProvider,
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fakeTrail, type Pi, piWithTrail, type Someone } from "./pi.ts";
+import { fake, type Pi, piWithTrail, type Someone } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 
@@ -51,7 +51,7 @@ const said = {
 let pi: Pi;
 let things: TestThings;
 beforeEach(async () => {
-	await fakeTrail(TRAIL);
+	await fake("trail", TRAIL);
 	pi = await piWithTrail({ plugins: [TEST_MODEL_PROVIDER] });
 	things = await thingsStore(pi.server.host, context);
 });

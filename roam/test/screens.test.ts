@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, isChordError } from "@earendil-works/pi-roam/v1";
 import { MyTrail } from "../own.ts";
 import { CLOSE_MOVED, CLOSE_REFUSED } from "../screen-messages.ts";
-import { fakeTrail, type Pi, piWithTrail, running, Screen } from "./pi.ts";
+import { fake, type Pi, piWithTrail, running, Screen } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 const EMPTY = "Nothing yet. Add the repositories you review in settings.";
@@ -161,13 +161,23 @@ describe("trail failing", () => {
 	});
 
 	it("says why it stopped, with its last words", async () => {
-		await fakeTrail('#!/bin/sh\necho "usage: trail" >&2; exit 2');
+		await fake("trail", '#!/bin/sh\necho "usage: trail" >&2; exit 2');
 		const ana = await pi.join("Ana");
 		assert.match((await (await ana.open("one")).ended()) ?? "", /exit code 2[\s\S]*usage: trail/);
 	});
 
+	it("is built from the source the plugin came with", async () => {
+		await pi.close();
+		await fake("trail", "#!/bin/sh\nexit 3");
+		await fake("go", '#!/bin/sh\necho "go $*" >&2; exit 4');
+		pi = await piWithTrail({ source: true });
+		const ana = await pi.join("Ana");
+		const error = (await (await ana.open("one")).ended()) ?? "";
+		assert.match(error, /exit code 4[\s\S]*go -C \S+ run \.\/cmd\/trail sessions /);
+	});
+
 	it("says when it answers something that isn't JSON", async () => {
-		await fakeTrail("#!/bin/sh\necho oops; exec sleep 60");
+		await fake("trail", "#!/bin/sh\necho oops; exec sleep 60");
 		const ana = await pi.join("Ana");
 		assert.match((await (await ana.open("one")).ended()) ?? "", /isn't JSON: oops/);
 	});
