@@ -21,7 +21,37 @@ func (r *review) loadCommented(a *App) tea.Cmd {
 			cmds = append(cmds, a.loadDiff(c.Path))
 		}
 	}
+	for _, f := range r.openFindings() {
+		if f.Anchor != "" {
+			cmds = append(cmds, a.loadDiff(f.Path))
+		}
+	}
 	return tea.Batch(cmds...)
+}
+
+// placeFindings moves the suggestions on path as placeComments does drafts.
+func (r *review) placeFindings(path string, doc *diffDoc) bool {
+	if r.state.AI == nil {
+		return false
+	}
+	moved := false
+	for i := range r.state.AI.Findings {
+		f := &r.state.AI.Findings[i]
+		last := max(f.Line, f.EndLine)
+		if f.Path != path || f.Anchor == "" || f.Thread != "" {
+			continue
+		}
+		now := nearestLine(doc.newText, f.Anchor, last)
+		if now == 0 || now == last {
+			continue
+		}
+		f.Line = max(f.Line+now-last, 1)
+		if f.EndLine != 0 {
+			f.EndLine = now
+		}
+		moved = true
+	}
+	return moved
 }
 
 // placeComments moves the drafts on path to where their text is in doc,

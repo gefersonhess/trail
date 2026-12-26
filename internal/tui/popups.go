@@ -404,11 +404,15 @@ func (r *review) reply(t forge.Thread, text string) tea.Cmd {
 	}
 	c := store.Comment{
 		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
-		ReplyTo: t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10), Created: time.Now(),
+		ReplyTo: replyTo(t), Created: time.Now(),
 	}
 	r.openCompose(replyTitle(t, false), c, -1, text)
 	r.popup.thread = &t
 	return nil
+}
+
+func replyTo(t forge.Thread) string {
+	return t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10)
 }
 
 func replyTitle(t forge.Thread, flip bool) string {

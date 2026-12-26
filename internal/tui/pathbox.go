@@ -75,7 +75,7 @@ func (r *review) lineKeys(a *App) [][2]string {
 		keys = append(keys, [2]string{"r", "reply"}, [2]string{"x", "resolve"})
 	}
 	if hasFinding {
-		keys = append(keys, [2]string{"y", "make it my comment"}, [2]string{"n", "dismiss"})
+		keys = append(keys, findingKeys(r.lineFindingsUnder(file, cls)[0])...)
 	}
 	return keys
 }
@@ -100,11 +100,26 @@ func (r *review) lineFindings(file string, l diffLine) []store.Finding {
 	}
 	var out []store.Finding
 	for _, f := range r.openFindings() {
-		if f.Path == file && f.Line == l.new {
+		if f.Path == file && max(f.Line, f.EndLine) == l.new {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func (r *review) lineFindingsUnder(file string, lines []diffLine) []store.Finding {
+	var out []store.Finding
+	for _, l := range lines {
+		out = append(out, r.lineFindings(file, l)...)
+	}
+	return out
+}
+
+func findingKeys(f store.Finding) [][2]string {
+	if f.Suggested {
+		return [][2]string{{"y", "keep"}, {"e", "edit"}, {"n", "discard"}, {"i", "talk"}}
+	}
+	return [][2]string{{"y", "make it my comment"}, {"n", "dismiss"}}
 }
 
 // pathFocusKey answers the keys that act on the inline boxes under the
@@ -121,14 +136,14 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 	file := r.pv.current().file
 	switch cmd {
 	case "e":
+		if fs := r.lineFindingsUnder(file, cls); len(fs) > 0 && fs[0].Suggested && !slices.ContainsFunc(cls, func(l diffLine) bool { return len(r.lineComments(file, l)) > 0 }) {
+			return r.keepEditing(a, fs[0]), true
+		}
 		return r.pathKey(a, "ce", 1), true
 	case "d":
 		return r.pathKey(a, "cd", 1), true
 	case "y", "n":
-		var fs []store.Finding
-		for _, l := range cls {
-			fs = append(fs, r.lineFindings(file, l)...)
-		}
+		fs := r.lineFindingsUnder(file, cls)
 		if len(fs) == 0 {
 			return nil, false
 		}
@@ -316,8 +331,14 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		for i := 1; i < len(rows); i++ {
 			rows[i] = s.body.Render("  ") + rows[i]
 		}
-		indent(a.render(box{inline: true, title: fmt.Sprintf("◆ ai · line %d", line), tag: "suggestion", tone: toneAI, rows: rows,
-			keys: [][2]string{{"y", "make it my comment"}, {"n", "dismiss"}}}, bw, state))
+		if f.Checked != "" && cursor {
+			rows = append(rows, wrapIn(s.muted, "checked: "+f.Checked, bw-4)...)
+		}
+		title := fmt.Sprintf("◆ ai · line %d", line)
+		if f.Thread != "" {
+			title = "◆ ai · reply"
+		}
+		indent(a.render(box{inline: true, title: title, tag: "suggestion", tone: toneAI, rows: rows, keys: findingKeys(f)}, bw, state))
 	}
 	return out
 }

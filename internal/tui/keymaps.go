@@ -94,7 +94,7 @@ var railMap = join(keymap{
 	{keys: []string{"gs"}, label: "gs", long: "only what changed since your last review, or everything"},
 	{keys: []string{"r", "R"}, label: "r R", long: "reply on a thread, or resume; R reviews all from the start"},
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve a thread; undo the last resolve or finding triage"},
-	{keys: []string{"y", "n"}, label: "y n", long: "make an AI finding your draft comment, or dismiss it"},
+	{keys: []string{"y", "n"}, label: "y e n", long: "make an AI finding your draft comment, edit it first, or dismiss it"},
 	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},
 	{keys: []string{"N", "e"}, label: "N e", long: "write why you're here"},
 	{keys: []string{"o", "Y"}, label: "o Y", long: "open a failing check or the pull request on GitHub; copy its link"},
@@ -155,7 +155,7 @@ var threadsMap = join(keymap{
 }, moveKeys, paneMap)
 
 var aiMap = join(keymap{
-	{keys: []string{"y", "n", "u"}, label: "y n u", long: "make the finding your draft comment, dismiss it; undo that"},
+	{keys: []string{"y", "e", "n", "u"}, label: "y e n u", long: "make the finding your draft comment, edit it first, dismiss it; undo that"},
 	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "open the finding at its line"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, kept, dismissed"},
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the finding's code"},

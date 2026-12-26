@@ -151,7 +151,7 @@ func (r *review) railPaneKeys() [][2]string {
 	case railSince:
 		return [][2]string{{"⏎", "review"}, {"C", "commits"}}
 	case railFinding:
-		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"u", "undo"}}
+		return [][2]string{{"y", "draft"}, {"e", "edit"}, {"n", "dismiss"}, {"u", "undo"}}
 	case railPath, railStep:
 		return [][2]string{{"⏎", "diff"}, {"za", "fold"}, {"mr", "seen"}}
 	case railFiles, railFile:
@@ -185,7 +185,7 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
 	case railAI:
-		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
+		return [][2]string{{"y", "draft"}, {"e", "edit"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
 	case railSend:
 		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"d", "remove"}, {"S", "send"}, {"esc", "rail"}}
 	case railOverview, railPath, railStep, railFiles, railFile, railUnset:
@@ -610,6 +610,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				r.wb.cursor = 0
 			}
 			return tea.Batch(saveCmd, r.syncPreview(a))
+		case "e":
+			return r.keepEditing(a, f)
 		case "n":
 			saveCmd := r.dismiss(a, f)
 			if len(r.needsYouItems()) == 0 {

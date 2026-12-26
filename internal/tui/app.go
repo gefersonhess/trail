@@ -317,6 +317,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.mouse(msg)
 	case PageMouse:
 		return a, a.pageMouse(msg)
+	case PageFinding:
+		return a, a.pageFinding(msg)
+	case AgentAsk:
+		return a, a.agentAsks(msg)
+	case suggestedMsg:
+		return a, a.suggested(msg)
 	case readyMsg:
 		if a.review != nil {
 			return a, a.openReview()

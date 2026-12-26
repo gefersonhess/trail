@@ -259,7 +259,8 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.pv.clamp(a)
 		var saved tea.Cmd
-		if r.placeComments(msg.path, r.diffs[msg.path]) {
+		drafts, suggestions := r.placeComments(msg.path, r.diffs[msg.path]), r.placeFindings(msg.path, r.diffs[msg.path])
+		if drafts || suggestions {
 			saved = a.save()
 		}
 		return tea.Batch(saved, r.markSeen(a), r.loadPictures(a, msg.path))

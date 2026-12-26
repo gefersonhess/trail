@@ -69,7 +69,7 @@ func (p *page) forget() {
 // box's cursor sends that box and not the others.
 func partsOf(p tui.Page) (map[string]string, error) {
 	layout := make([]column, len(p.Columns))
-	parts := map[string]any{"head": p.Head, "popup": p.Popup, "notes": p.Notes, "foot": p.Foot, "columns": layout}
+	parts := map[string]any{"head": p.Head, "popup": p.Popup, "notes": p.Notes, "foot": p.Foot, "suggestions": p.Suggestions, "columns": layout}
 	at := 0
 	for i, c := range p.Columns {
 		layout[i] = column{W: c.W, Boxes: len(c.Boxes)}

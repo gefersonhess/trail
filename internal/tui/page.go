@@ -23,6 +23,8 @@ type Page struct {
 	Popup   *PagePopup   `json:"popup"`
 	Notes   []PageNote   `json:"notes"`
 	Foot    PageFoot     `json:"foot"`
+	// Suggestions are the agent's, which the chat shows too.
+	Suggestions []PageSuggestion `json:"suggestions"`
 }
 
 // PageHead is the bar over the boxes.
@@ -402,7 +404,7 @@ func (st *pageStyle) class() string {
 func (a *App) Page() Page {
 	height := max(a.height-2, 0)
 	a.pointer.marks = a.pointer.marks[:0]
-	page := Page{Columns: a.pageColumns(height), Notes: a.pageNotes(), Foot: a.pageFoot(), Head: a.pageHead()}
+	page := Page{Columns: a.pageColumns(height), Notes: a.pageNotes(), Foot: a.pageFoot(), Head: a.pageHead(), Suggestions: a.pageSuggestions()}
 	page.Popup = a.pagePopup(page.Columns, height)
 	a.pageHits(page)
 	return page

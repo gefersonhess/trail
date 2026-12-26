@@ -72,6 +72,13 @@ func (r *review) aiBlocked(a *App) string {
 // runAI asks the agent for an overview and findings, given the projections,
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
+	if a.opts.Discuss != nil {
+		cmd := r.openDiscuss(a, askContext{label: wholeChange})
+		if r.popup != nil && r.popup.kind == popupDiscuss {
+			r.popup.text = newTextLine("Review this change and suggest comments on it.")
+		}
+		return cmd
+	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("run the AI", why)
 		return nil
@@ -351,16 +358,9 @@ func parseAnswer(out, head, nonce string) (store.AIAnswer, error) {
 	}
 	answer := store.AIAnswer{Head: head, Overview: strings.TrimSpace(raw.Overview)}
 	for _, f := range raw.Findings {
-		kind := store.CommentKind(f.Severity)
-		switch kind {
-		case store.KindBlocking, store.KindQuestion, store.KindNit:
-		case store.KindNote:
-		default:
-			kind = store.KindQuestion
-		}
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s", head, f.Path, f.Line, f.Text)))
 		answer.Findings = append(answer.Findings, store.Finding{
-			ID: hex.EncodeToString(sum[:8]), Severity: kind, Path: f.Path, Line: f.Line, Function: f.Function, Text: f.Text,
+			ID: hex.EncodeToString(sum[:8]), Severity: findingKind(f.Severity), Path: f.Path, Line: f.Line, Function: f.Function, Text: f.Text,
 		})
 	}
 	return answer, nil
@@ -380,17 +380,34 @@ func (r *review) openFindings() []store.Finding {
 	return out
 }
 
-// keep writes finding f into a draft comment of the reviewer's, to edit
-// before it is theirs.
+// keep makes finding f a draft comment of the reviewer's: in its own words
+// when it was written as a comment, else in the comment box, to edit first.
 func (r *review) keep(a *App, f store.Finding) tea.Cmd {
-	r.markFinding(f, store.FindingKept)
-	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
-	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
-		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
+	if f.Suggested {
+		return r.keepAsIs(a, f)
 	}
+	return r.keepEditing(a, f)
+}
+
+func (r *review) keepEditing(a *App, f store.Finding) tea.Cmd {
+	r.markFinding(f, store.FindingKept)
+	c := r.commentOf(f)
 	r.openCompose(commentTitle(c), c, -1, f.Text)
 	r.popup.text.Edit()
 	return a.save()
+}
+
+func (r *review) commentOf(f store.Finding) store.Comment {
+	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, EndLine: f.EndLine, Kind: f.Severity}
+	if t, ok := r.threadByID(f.Thread); ok && len(t.Comments) > 0 {
+		c.ReplyTo = replyTo(t)
+		return c
+	}
+	last := max(f.Line, f.EndLine)
+	if d := r.diffs[f.Path]; d != nil && last > 0 && last <= len(d.newText) {
+		c.Anchor = strings.TrimSpace(d.newText[last-1])
+	}
+	return c
 }
 
 // shownKind is the kind finding f shows: its comment's, once the reviewer
@@ -426,6 +443,10 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
 	r.ai.undo = r.ai.undo[:len(r.ai.undo)-1]
+	r.state.Comments = slices.DeleteFunc(r.state.Comments, func(c store.Comment) bool {
+		f, ok := r.findingByID(last.id)
+		return ok && f.Suggested && c.Finding == last.id && !c.Sent && c.Body == f.Text
+	})
 	if last.hadPrev {
 		if r.state.Findings == nil {
 			r.state.Findings = map[string]store.FindingState{}
@@ -472,7 +493,11 @@ func (r *review) currentAskContext(a *App) askContext {
 			lo = max(0, from-5)
 			hi = min(len(dl)-1, to+5)
 		}
-		return askContext{label: label, extra: strings.TrimRight(unified(dl[lo:hi+1]), "\n")}
+		extra := strings.TrimRight(unified(dl[lo:hi+1]), "\n")
+		if fs := r.lineFindingsUnder(st.file, dl[from:to+1]); len(fs) > 0 && fs[0].Suggested {
+			extra += "\n\nYour suggestion there: " + fs[0].Text
+		}
+		return askContext{label: label, extra: extra}
 	}
 	cur := r.currentRailItem()
 	if cur.kind == railFinding {

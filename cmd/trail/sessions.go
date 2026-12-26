@@ -59,7 +59,11 @@ type toScreen struct {
 	Input  string  `json:"input"`
 	// Mouse is what the mouse did on the page.
 	Mouse *tui.PageMouse `json:"mouse"`
-	End   bool           `json:"end"`
+	// Finding is what the page did with a suggestion.
+	Finding *tui.PageFinding `json:"finding"`
+	// Ask is from the session's agent; an answer goes back.
+	Ask *tui.AgentAsk `json:"ask"`
+	End bool          `json:"end"`
 	// Discussed answers a Discuss line.
 	Discussed *discussed `json:"discussed"`
 }
@@ -71,9 +75,10 @@ type fromScreen struct {
 	Copy string                     `json:"copy,omitempty"`
 	Open string                     `json:"open,omitempty"`
 	// Discuss goes to the session's agent.
-	Discuss *discuss `json:"discuss,omitempty"`
-	End     bool     `json:"end,omitempty"`
-	Error   string   `json:"error,omitempty"`
+	Discuss *discuss         `json:"discuss,omitempty"`
+	Answer  *tui.AgentAnswer `json:"answer,omitempty"`
+	End     bool             `json:"end,omitempty"`
+	Error   string           `json:"error,omitempty"`
 }
 
 func runSessions(args []string, log *slog.Logger) int {
@@ -298,14 +303,17 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 		guard.Go(ctx, &feeding, func() {
 			defer func() { _ = typed.Close() }()
 			prog.Send(tea.WindowSizeMsg{Width: begin.Cols, Height: begin.Rows})
-			feed(prog, page, talk, typed, queue, done)
+			answer := func(out tui.AgentAnswer) { h.send(fromScreen{Screen: id, Answer: &out}) }
+			feed(prog, page, talk, answer, typed, queue, done)
 		})
 		return prog
 	})
 }
 
 // feed passes what the page sends to the app, until the app ends.
-func feed(prog *tea.Program, page *page, talk *talk, typed io.Writer, queue <-chan toScreen, done <-chan struct{}) {
+func feed(
+	prog *tea.Program, page *page, talk *talk, answer func(tui.AgentAnswer), typed io.Writer, queue <-chan toScreen, done <-chan struct{},
+) {
 	for {
 		select {
 		case <-done:
@@ -322,6 +330,11 @@ func feed(prog *tea.Program, page *page, talk *talk, typed io.Writer, queue <-ch
 				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
 			case msg.Mouse != nil:
 				prog.Send(*msg.Mouse)
+			case msg.Finding != nil:
+				prog.Send(*msg.Finding)
+			case msg.Ask != nil:
+				msg.Ask.Answer = answer
+				prog.Send(*msg.Ask)
 			case msg.Input != "":
 				if _, err := io.WriteString(typed, msg.Input); err != nil {
 					return

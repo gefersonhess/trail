@@ -107,8 +107,18 @@ type Finding struct {
 	Severity CommentKind `json:"severity"`
 	Path     string      `json:"path"`
 	Line     int         `json:"line,omitempty"`
+	EndLine  int         `json:"endLine,omitempty"`
 	Function string      `json:"function,omitempty"`
 	Text     string      `json:"text"`
+	// Checked is what the agent did to be sure of it.
+	Checked string `json:"checked,omitempty"`
+	// Thread is the thread Text would reply to.
+	Thread string `json:"thread,omitempty"`
+	// Anchor is the text of its last line, as in Comment.
+	Anchor string `json:"anchor,omitempty"`
+	// Suggested says the agent of a session wrote it, in the words of a
+	// comment (ADR 0043).
+	Suggested bool `json:"suggested,omitempty"`
 }
 
 // Asked is a question to the agent and its answer.
