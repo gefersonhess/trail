@@ -129,7 +129,7 @@ func (p *Person) addHosts(tokens map[string]string) error {
 // poll keeps the person's inbox current until they leave.
 func (p *Person) poll(ctx context.Context) {
 	ctx, p.stop = context.WithCancel(ctx)
-	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones}
+	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones, SameChange: server.SameChange}
 	guard.Go(ctx, &p.polling, func() {
 		if err := w.Run(ctx); err != nil && ctx.Err() == nil {
 			logging.From(ctx).Error("team.poll", "error", err)

@@ -151,7 +151,7 @@ func (r *review) railPaneKeys() [][2]string {
 	case railSince:
 		return [][2]string{{"⏎", "review"}, {"C", "commits"}}
 	case railFinding:
-		return [][2]string{{"y", "draft"}, {"e", "edit"}, {"n", "dismiss"}, {"u", "undo"}}
+		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"u", "undo"}}
 	case railPath, railStep:
 		return [][2]string{{"⏎", "diff"}, {"za", "fold"}, {"mr", "seen"}}
 	case railFiles, railFile:
@@ -185,7 +185,10 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
 	case railAI:
-		return [][2]string{{"y", "draft"}, {"e", "edit"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
+		if fs := r.paneFindings(); r.aiPane.at < len(fs) && fs[r.aiPane.at].Suggested {
+			return append(findingKeys(fs[r.aiPane.at]), [2]string{"⏎", "open line"})
+		}
+		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
 	case railSend:
 		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"d", "remove"}, {"S", "send"}, {"esc", "rail"}}
 	case railOverview, railPath, railStep, railFiles, railFile, railUnset:
@@ -325,6 +328,9 @@ func (r *review) needsYouItems() []railItem {
 }
 
 func (r *review) hasDelta() bool {
+	if r.quietPush() {
+		return false
+	}
 	if r.hasSince() {
 		return true
 	}
@@ -1300,7 +1306,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		b.add("≡", "description", "", s.markdown(body, inner))
 	}
 
-	if since := r.sinceLines(a, inner); len(since) > 0 {
+	if r.quietPush() {
+		b.add("Δ", "since your review", "", []string{s.muted.Render(clip("  new commits, but nothing this review changes: a merge, a rebase or formatting", inner))})
+	} else if since := r.sinceLines(a, inner); len(since) > 0 {
 		headLabel := "last review"
 		if r.state.ReviewedHead != "" {
 			headLabel = short(r.state.ReviewedHead)

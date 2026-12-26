@@ -135,7 +135,10 @@ also mean it started.
   `new` (not there at the previous head), `changed` (different text) or
   `unchanged`. A node is compared by its declaration's text, a file by its
   content, so a rebase onto a newer base in between doesn't count
-  ([ADR 0018](adr/0018-since-a-previous-review.md)). A deleted node is
+  ([ADR 0018](adr/0018-since-a-previous-review.md)). A file and its nodes are
+  also `unchanged` when the review changes the same lines of it as at the
+  previous head, or when its two versions differ in formatting only
+  ([ADR 0043](adr/0043-a-page-for-pi-roam.md)). A deleted node is
   `changed` if it still existed at the previous head. An unknown previous head
   is error 1003. Without `previous`, no `since` appears.
 - **`runBuild`**, optional and false when absent, lets a language server run

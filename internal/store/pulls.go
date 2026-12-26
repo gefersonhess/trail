@@ -58,6 +58,9 @@ type Pull struct {
 	Draft     bool      `json:"draft,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	// QuietAt is when GitHub says it was updated, when UpdatedAt leaves out a
+	// push that changed nothing of the pull request (ADR 0043).
+	QuietAt time.Time `json:"quietAt,omitzero"`
 	// RequestedBy is who asked for the reviewer's review, when someone did.
 	RequestedBy string `json:"requestedBy,omitempty"`
 	// Checks is the head commit's combined state: success, failure,

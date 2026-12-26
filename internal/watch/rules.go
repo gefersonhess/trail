@@ -17,6 +17,14 @@ import (
 // last looked at.
 type Seen struct {
 	Head string
+	// Same reports whether the pull request changes the same thing now as at
+	// a head from before: one that only merged its base, was rebased or
+	// reformatted does. Nil means any other head is a change.
+	Same func(head string) bool
+}
+
+func (s Seen) changed(from, to string) bool {
+	return from != to && (s.Same == nil || !s.Same(from))
 }
 
 // Classify puts a pull request in its inbox section, with a badge and a line
@@ -61,7 +69,11 @@ func Classify(host, repo, viewer string, watch config.Watch, p forge.PullRequest
 			}
 		}
 	}
-	pushed := hasMine && mine.Commit != "" && mine.Commit != p.HeadSHA
+	pushed := hasMine && mine.Commit != "" && seen.changed(mine.Commit, p.HeadSHA)
+	if !pushed {
+		// Merging the base brings its commits along, and none is news.
+		out.Since = nil
+	}
 
 	switch {
 	case p.Author == viewer:
@@ -107,7 +119,7 @@ func Classify(host, repo, viewer string, watch config.Watch, p forge.PullRequest
 			return store.Pull{}, false
 		}
 		out.Section = store.SectionWatching
-		if seen.Head != p.HeadSHA {
+		if seen.changed(seen.Head, p.HeadSHA) {
 			out.Badge = "updated"
 		}
 		out.Reason = "by " + p.Author

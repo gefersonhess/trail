@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -41,6 +42,13 @@ func (r *review) hasSince() bool {
 		}
 	}
 	return false
+}
+
+// quietPush reports whether every push since the last review left the change
+// as it was, such as one that merged the base.
+func (r *review) quietPush() bool {
+	return r.hasSince() && r.state.ReviewedHead != "" && r.state.ReviewedHead != r.opened.Commits.Head &&
+		!slices.ContainsFunc(r.opened.Files, func(f protocol.File) bool { return newSince(f.Since) })
 }
 
 // newSince reports whether a node or file changed since the previous review.

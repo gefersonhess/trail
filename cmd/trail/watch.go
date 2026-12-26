@@ -19,6 +19,7 @@ import (
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/watch"
 )
@@ -100,12 +101,13 @@ func watchRun(ctx context.Context, once bool) error {
 	}
 	gh := forges(cfg, env)
 	w := &watch.Watcher{
-		Config: load,
-		Store:  db,
-		Forge:  gh,
-		Token:  func(host string) forge.Token { return tokenFor(cfg, host, env) },
-		Clones: &watch.Clones{Root: clonesDir, Remote: watch.HTTPSRemote},
-		Notify: watch.Desktop,
+		Config:     load,
+		Store:      db,
+		Forge:      gh,
+		Token:      func(host string) forge.Token { return tokenFor(cfg, host, env) },
+		Clones:     &watch.Clones{Root: clonesDir, Remote: watch.HTTPSRemote},
+		SameChange: server.SameChange,
+		Notify:     watch.Desktop,
 	}
 	if !once {
 		logging.From(ctx).Info("watch.started", "hosts", len(cfg.Hosts))

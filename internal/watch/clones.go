@@ -65,6 +65,14 @@ func (c *Clones) Path(host, repo string) string {
 	return filepath.Join(c.Root, host, filepath.FromSlash(repo)+".git")
 }
 
+func (c *Clones) has(host, repo string) bool {
+	if c == nil {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(c.Path(host, repo), "HEAD"))
+	return err == nil
+}
+
 // Update clones the repository if it isn't there yet, then fetches its
 // branches and pull request heads. The token reaches git only through a
 // credential helper scoped to the host, which reads it from the git

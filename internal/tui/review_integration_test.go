@@ -306,6 +306,38 @@ func TestReview_ResumeCard(t *testing.T) {
 	assert.NotContains(t, view, "Total", "the path to Total didn't change since the last review")
 }
 
+// A merge of main since the last review is no change to review again.
+func TestReview_AQuietPushNeedsNothing(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+		return strings.TrimSpace(string(out))
+	}
+	reviewed := git("rev-parse", "feature")
+	git("checkout", "-q", "main")
+	require.NoError(t, os.WriteFile(filepath.Join(repo, "ship.go"), []byte("package shop\n"), 0o600))
+	git("add", "-A")
+	git("commit", "-q", "-m", "Ship")
+	git("checkout", "-q", "feature")
+	git("merge", "-q", "--no-edit", "main")
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	key := store.LocalKey(repo, "main", "feature")
+	require.NoError(t, db.SaveReviewState(context.Background(), key, store.ReviewState{ReviewedHead: reviewed}))
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "nothing this review changes")
+	assert.NotContains(t, quit(t, tm), "needs you")
+}
+
 // C on the commits since the last review opens the commits pane with them
 // marked, ready for ⏎.
 func TestReview_SinceOpensItsCommitsMarked(t *testing.T) {
