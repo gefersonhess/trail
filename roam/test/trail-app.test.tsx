@@ -4,8 +4,10 @@ import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
+import type { CardArgs } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Discussed, MyTrail, TrailApp } from "../own.ts";
 import type { Box, FromPage, Parts, Row, ToPage } from "../screen-messages.ts";
+import { SuggestItem } from "../suggest-card.tsx";
 import { DiscussedBody, SharedCodeNote, TrailPaneView } from "../trail-app.tsx";
 import trailWeb from "../web.tsx";
 
@@ -125,6 +127,7 @@ const REVIEW = {
 	head: HEAD,
 	foot: FOOT,
 	notes: [],
+	suggestions: [],
 	popup: null,
 	columns: [
 		{ w: 30, boxes: 1 },
@@ -234,4 +237,36 @@ it("links a discussed pull request only to a web page", async () => {
 	page.screen.getByText("Why?");
 	page.render(body("javascript:alert(1)"));
 	while (page.screen.queryByRole("link") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
+});
+
+it("answers the agent's suggestions from the chat while Trail is open beside it", async () => {
+	const args: CardArgs = {
+		kind: "object",
+		value: {
+			comments: [
+				{ path: "total.go", line: 3, text: "Round up?" },
+				{ thread: "T1", text: "Fixed." },
+			],
+		},
+	} as const;
+	const chat = (trail: boolean) => (
+		<>
+			<SuggestItem call={{ args, session: SESSION }} />
+			{trail ? <TrailPaneView session={SESSION} /> : null}
+		</>
+	);
+	await open(true, chat(true));
+	const trail = await socket();
+	const waiting = { id: "a", path: "total.go", text: "Round up?", state: "open" } as const;
+	const kept = { id: "b", path: "total.go", text: "Fixed.", state: "kept" } as const;
+	trail.says({ page: { ...REVIEW, suggestions: [waiting, kept] } });
+	await page.user.click(await page.screen.findByRole("button", { name: "Keep" }));
+	assert.deepEqual(trail.sent.at(-1), { finding: { id: "a", do: "keep" } });
+	assert.equal(page.screen.getAllByText("Kept as a draft").length, 1);
+
+	trail.says({ page: { suggestions: [{ ...waiting, state: "discarded" }, kept] } });
+	await page.screen.findByText("Discarded");
+	page.render(chat(false));
+	while (page.screen.queryByText("Discarded") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
+	page.screen.getByText("Round up?");
 });

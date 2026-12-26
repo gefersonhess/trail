@@ -16,6 +16,7 @@ import { messages } from "./messages.ts";
 import type { MyTrail } from "./own.ts";
 import { cellsIn, Page } from "./page.tsx";
 import type { FromPage, Mouse, Parts, ToPage } from "./screen-messages.ts";
+import { show } from "./suggestions.ts";
 import css from "./trail.module.css";
 
 const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -89,6 +90,19 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		field.current?.focus({ preventScroll: true });
 		return () => made.stop();
 	}, []);
+
+	const { suggestions } = parts;
+	useEffect(() => {
+		if (session === undefined || suggestions === undefined || status.kind !== "live") return;
+		show(session, {
+			suggestions,
+			send: (message) => {
+				send(message);
+				if (message.finding?.do === "edit") field.current?.focus({ preventScroll: true });
+			},
+		});
+		return () => show(session, undefined);
+	}, [session, suggestions, status.kind, send]);
 
 	useLayoutEffect(() => {
 		const element = box.current;

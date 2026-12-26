@@ -1,14 +1,16 @@
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, CodeIcon, homePath, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { agentTool, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { appView, CheckRow, CodeIcon, homePath, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
-import { entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
 import { messages } from "./messages.ts";
-import { Discussed, TrailApp } from "./own.ts";
+import { Discussed, TOOL_SWITCHES, TrailApp, TrailTools } from "./own.ts";
 import { TrailPane } from "./own.web.ts";
 import { trailPlugin } from "./plugin.ts";
+import { SUGGEST_CARD } from "./suggest-card.tsx";
 import { DiscussedBody, SharedCodeNote, TokensSection, TrailAppView, TrailPaneView } from "./trail-app.tsx";
 
 export default defineFacet((_host, self) => {
@@ -33,6 +35,20 @@ export default defineFacet((_host, self) => {
 		{ slot: "invite", part: trailPlugin.id("invited-to-code"), order: 20, component: SharedCodeNote },
 	]);
 	entryRenderer(self, Discussed, DiscussedBody);
+	toolCard(self, agentTool(TrailTools.name, "suggest"), SUGGEST_CARD);
+	switchesPage(self, TrailTools, {
+		makeRow: CheckRow,
+		title: messages.message("toolsTitle"),
+		icon: CodeIcon,
+		switches: TOOL_SWITCHES,
+		note: messages.message("toolsNote"),
+		hiddenLine: messages.message("toolsHidden"),
+		labels: {
+			read: { label: messages.message("toolRead") },
+			diff: { label: messages.message("toolDiff") },
+			suggest: { label: messages.message("toolSuggest") },
+		},
+	});
 	self.contribute(Translations, messages.translations);
 });
 

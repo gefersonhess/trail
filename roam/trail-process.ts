@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
+import type { Static } from "@earendil-works/pi-roam/v1";
+import type { Suggest } from "./own.ts";
 
 const STDERR_LINES = 5;
 const STOP_TIMEOUT_MS = 5_000;
@@ -31,11 +33,18 @@ export type Discuss = {
 	readonly othersMayRead?: true;
 };
 export type DiscussAnswer = { readonly othersCanRead?: boolean; readonly error?: string };
+/** What a session's agent asks of the review on a screen (docs/adr/0043). */
+export type Ask =
+	| { readonly read: true; readonly othersCanRead: boolean }
+	| { readonly diff: string; readonly othersCanRead: boolean }
+	| { readonly suggest: Static<typeof Suggest> };
+export type AskAnswer = { readonly id: string; readonly text?: string; readonly error?: string };
 export type Line = {
 	readonly screen: string;
 	readonly end?: true;
 	readonly error?: string;
 	readonly discuss?: Discuss;
+	readonly answer?: AskAnswer;
 };
 
 export type ProcessEvents = {
@@ -92,6 +101,10 @@ export class TrailProcess {
 
 	answer(screen: string, id: number, answer: DiscussAnswer): void {
 		this.#send({ screen, discussed: { id, ...answer } });
+	}
+
+	ask(screen: string, id: string, ask: Ask): void {
+		this.#send({ screen, ask: { id, ...ask } });
 	}
 
 	endScreen(screen: string): void {

@@ -1,7 +1,15 @@
-import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
+import { checkValue, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED, FromPage, type ToPage } from "./screen-messages.ts";
-import { type Discuss, type DiscussAnswer, type Line, type Token, TrailProcess } from "./trail-process.ts";
+import {
+	type Ask,
+	type AskAnswer,
+	type Discuss,
+	type DiscussAnswer,
+	type Line,
+	type Token,
+	TrailProcess,
+} from "./trail-process.ts";
 
 /** How long a screen goes on without a page: over a reload, or while a phone sleeps. */
 const DETACHED_MS = 10 * 60 * 1000;
@@ -9,6 +17,8 @@ const DETACHED_MS = 10 * 60 * 1000;
 const MAX_SCREENS = 8;
 /** Output a socket may hold unsent: a page that reads none of it is cut off, and comes back to a whole screen. */
 const MAX_BACKLOG = 8 * 1024 * 1024;
+/** How long an agent waits for a review's answer, such as a file whose diff takes long. */
+const ASK_MS = 60_000;
 
 export type Program = { readonly command: string; readonly args: readonly string[] };
 
@@ -19,8 +29,12 @@ export type ScreensHost<Ctx> = {
 	readonly program: () => Program;
 	readonly tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
+	readonly othersRead: (session: SessionId, person: string, ctx: Ctx) => Promise<boolean>;
 	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
 };
+
+type WithoutOthers<A> = A extends { readonly suggest: unknown } ? A : Omit<A, "othersCanRead">;
+export type AgentAsk = WithoutOthers<Ask>;
 
 type Screen<Ctx> = {
 	/** Its name to `trail sessions`: never the page's, so no page can name another person's. */
@@ -31,6 +45,8 @@ type Screen<Ctx> = {
 	/** The call its page is on, as the person. */
 	ctx: Ctx;
 	socket: WebSocketHandle | undefined;
+	/** When its page last said something. */
+	used: number;
 	timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -39,6 +55,7 @@ export class Screens<Ctx> {
 	readonly #host: ScreensHost<Ctx>;
 	readonly #byKey = new Map<string, Screen<Ctx>>();
 	readonly #byId = new Map<string, Screen<Ctx>>();
+	readonly #asked = new Map<string, (answer: AskAnswer) => void>();
 	#process: TrailProcess | undefined;
 	#closed = false;
 
@@ -61,6 +78,7 @@ export class Screens<Ctx> {
 				return;
 			}
 			void shown.then((screen) => {
+				screen.used = Date.now();
 				if (screen.socket === socket) this.#process?.send(screen.id, message);
 			});
 		});
@@ -71,6 +89,35 @@ export class Screens<Ctx> {
 				screen.timer = setTimeout(() => this.#process?.endScreen(screen.id), DETACHED_MS);
 			});
 		});
+	}
+
+	/** Asks the review open beside `session`'s chat, in the screen used last, for its agent. */
+	async ask(session: SessionId, ask: AgentAsk): Promise<string> {
+		const screen = [...this.#byKey.values()]
+			.filter((shown) => shown.session === session && shown.socket !== undefined)
+			.sort((a, b) => b.used - a.used)[0];
+		if (screen === undefined) {
+			throw invalid(
+				"args",
+				"trail: nobody has Trail open beside this chat. Ask the person to open it from the + menu.",
+			);
+		}
+		const asked: Ask =
+			"suggest" in ask
+				? ask
+				: { ...ask, othersCanRead: await this.#host.othersRead(session, screen.person, screen.ctx) };
+		const id = crypto.randomUUID();
+		const answer = await new Promise<AskAnswer>((resolve) => {
+			const late = setTimeout(() => resolve({ id, error: "Trail took too long to answer. Try again." }), ASK_MS);
+			this.#asked.set(id, (said) => {
+				clearTimeout(late);
+				resolve(said);
+			});
+			this.#process?.ask(screen.id, id, asked);
+		});
+		this.#asked.delete(id);
+		if (answer.error !== undefined) throw invalid("args", `trail: ${answer.error}`);
+		return answer.text ?? "";
 	}
 
 	/** Ends `person`'s screens, so their pages start new ones with the tokens they have now. */
@@ -107,7 +154,7 @@ export class Screens<Ctx> {
 			this.#process?.send(there.id, { size });
 			return there;
 		}
-		const screen: Screen<Ctx> = { id: crypto.randomUUID(), key, person, session, ctx, socket };
+		const screen: Screen<Ctx> = { id: crypto.randomUUID(), key, person, session, ctx, socket, used: Date.now() };
 		this.#byKey.set(key, screen);
 		this.#byId.set(screen.id, screen);
 		const theirs = [...this.#byKey.values()].filter((other) => other.person === person);
@@ -153,6 +200,10 @@ export class Screens<Ctx> {
 	}
 
 	#receive(line: Line, text: string): void {
+		if (line.answer !== undefined) {
+			this.#asked.get(line.answer.id)?.(line.answer);
+			return;
+		}
 		const screen = this.#byId.get(line.screen);
 		if (screen === undefined) return;
 		if (line.end === true) {

@@ -14,10 +14,12 @@ import {
 	map,
 	method,
 	obj,
+	type PersonId,
 	type PiRoamPrincipal,
 	SessionId,
 	str,
 } from "@earendil-works/pi-roam/v1";
+import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import {
 	ConfigFiles,
 	configFile,
@@ -26,20 +28,23 @@ import {
 	ServerRuntime,
 	type WebSocketHandle,
 } from "@earendil-works/pi-roam/v1/server";
+import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { discuss } from "./discuss.ts";
+import { discuss, othersRead } from "./discuss.ts";
 import { folderOf } from "./folder.ts";
 import { KeptFile } from "./kept.ts";
 import { messages } from "./messages.ts";
 import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
-import { MyTrail, ScreenPlace } from "./own.ts";
+import { MyTrail, Said, ScreenPlace, Suggest, TOOL_SWITCHES, TrailAgent, TrailTools } from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
 import { type Place, Screens } from "./screens.ts";
 import { Tokens } from "./tokens.ts";
 
 const SCREENS = trailPlugin.route(SCREEN_PATH);
+
+const ToolSwitches = trailPlugin.thingValue(TrailTools, "switches", switchesValue(TOOL_SWITCHES));
 
 /** The one place that holds the tokens and runs trail, for every person's `MyTrail`. */
 const Everyone = trailPlugin.local("everyone", {
@@ -53,6 +58,9 @@ const Everyone = trailPlugin.local("everyone", {
 		discussedIn: map(arr(SessionId)),
 		saveToken: method(obj({ person: str(), host: str(), token: str() })),
 		removeToken: method(obj({ person: str(), host: str() })),
+		readReview: method(obj({ session: SessionId }), Said),
+		readDiff: method(obj({ session: SessionId, path: str() }), Said),
+		suggest: method(obj({ session: SessionId, suggest: Suggest }), Said),
 	},
 });
 
@@ -96,6 +104,8 @@ export default defineFacet((host, self) => {
 						await read();
 						return theirs;
 					},
+					othersRead: (session, person, ctx) =>
+						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
 					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
 					discuss: async (session, said, requestId, ctx) => {
 						const answer = await discuss(runtime.value.host, session, said, requestId, ctx);
@@ -144,8 +154,27 @@ export default defineFacet((host, self) => {
 				screens.value.restart(person);
 				return null;
 			},
+			readReview: async ({ session }) => ({ text: await screens.value.ask(session, { read: true }) }),
+			readDiff: async ({ session, path }) => ({ text: await screens.value.ask(session, { diff: path }) }),
+			suggest: async ({ session, suggest }) => ({ text: await screens.value.ask(session, { suggest }) }),
 		};
 	});
+	serveToolSwitches(host, TrailTools, TOOL_SWITCHES, ToolSwitches);
+	host.serve(
+		TrailAgent,
+		(_params, _principal, { session }, own) => {
+			const everyone = own.get(Everyone, {});
+			return {
+				read: (_args, ctx) => everyone.readReview({ session }, ctx),
+				diff: ({ path }, ctx) => everyone.readDiff({ session, path }, ctx),
+				suggest: (suggest, ctx) => everyone.suggest({ session, suggest }, ctx),
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal.kind === "worker" ? allow({ session: principal.session }) : NOT_AN_AGENT),
+		},
+	);
 	host.serve(
 		MyTrail,
 		(_params, _principal, { person }, own) => {
@@ -180,4 +209,5 @@ export default defineFacet((host, self) => {
 	);
 });
 
+const NOT_AN_AGENT = deny("trail: only a session's agents use its tools");
 const NOT_A_PERSON = deny("trail: only a person has a screen");

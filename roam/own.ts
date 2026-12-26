@@ -1,4 +1,19 @@
-import { arr, bool, method, obj, opt, PersonId, Server, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	described,
+	int,
+	method,
+	obj,
+	oneOf,
+	opt,
+	PersonId,
+	Server,
+	SessionId,
+	type Static,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { trailPlugin } from "./plugin.ts";
 
 export const TrailApp = trailPlugin.app("app");
@@ -27,6 +42,43 @@ export const MyTrail = trailPlugin.remote("mine", {
 		screen: method(ScreenPlace, obj({ url: str() })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
 		removeToken: method(obj({ host: str() })),
+	},
+});
+
+/** The agents' tools, each the last part of its name (docs/adr/0043). */
+export const TOOL_SWITCHES = ["read", "diff", "suggest"] as const;
+export const TrailTools = trailPlugin.thing("tools", toolSwitches(TOOL_SWITCHES, "Trail"));
+
+export const FilePath = str({ min: 1, max: 4_096 });
+export const Said = obj({ text: str() });
+const Line = int({ min: 1 });
+export const Suggest = obj({
+	review: described(str({ min: 1, max: 500 }), "The review's name, from `read`."),
+	overview: opt(described(str({ max: 4_000 }), "Two or three sentences on what the change does to the system.")),
+	comments: arr(
+		obj({
+			path: opt(described(FilePath, "The file. Leave it out in a reply.")),
+			line: opt(described(Line, "The first line, in the file's new version.")),
+			endLine: opt(described(Line, "The last line, when there are several.")),
+			thread: opt(described(str({ min: 1, max: 200 }), "The id of an open thread, to suggest a reply in it.")),
+			severity: opt(oneOf("blocking", "question", "nit", "note")),
+			text: described(str({ min: 1, max: 8_000 }), "The comment, in Markdown."),
+			checked: opt(described(str({ max: 500 }), "What you did to be sure: a test you ran, code you read.")),
+		}),
+	),
+});
+
+/** The review a session's agents may read and comment on: the one a person has open in Trail beside its chat. */
+export const TrailAgent = trailPlugin.remote("agent", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ session: SessionId }),
+	state: {},
+	methods: {
+		read: method(obj({}), Said),
+		diff: method(obj({ path: FilePath }), Said),
+		suggest: method(Suggest, Said),
 	},
 });
 

@@ -167,3 +167,45 @@
 	max-block-size: 20rem;
 	overflow: auto;
 }
+
+.suggest {
+	display: grid;
+	gap: 8px;
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.suggestion {
+	padding-inline-start: 8px;
+	border-inline-start: 2px solid var(--semantic-color-border-primary, currentcolor);
+}
+
+.suggestion p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.suggestion[data-state="discarded"] p {
+	opacity: 0.5;
+	text-decoration: line-through;
+}
+
+.answers {
+	display: flex;
+	gap: 8px;
+}
+
+.suggest button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-accent, inherit);
+	font: inherit;
+	cursor: pointer;
+	justify-self: start;
+}
+
+.suggest button:hover {
+	text-decoration: underline;
+}

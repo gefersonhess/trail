@@ -18,6 +18,7 @@ export const FromPage = obj({
 	size: opt(tuple([Cells, Cells])),
 	input: opt(str({ max: 512 * 1024 })),
 	mouse: opt(Mouse),
+	finding: opt(obj({ id: str({ max: 100 }), do: oneOf("keep", "edit", "discard") })),
 });
 export type FromPage = Static<typeof FromPage>;
 
@@ -57,6 +58,14 @@ export type Head = {
 export type Note = { readonly level: "done" | "warning" | "error"; readonly text: string; readonly why?: string };
 export type Foot = { readonly name: string; readonly keys: Keys; readonly pending?: string; readonly global: Keys };
 
+/** A comment the session's agent suggested, and what the reviewer did with it. */
+export type Suggestion = {
+	readonly id: string;
+	readonly path: string;
+	readonly text: string;
+	readonly state: "open" | "kept" | "discarded";
+};
+
 /** The parts of a page, each sent when it changes. */
 export type Parts = {
 	readonly head: Head;
@@ -64,6 +73,7 @@ export type Parts = {
 	readonly popup: Popup | null;
 	readonly notes: readonly Note[];
 	readonly foot: Foot;
+	readonly suggestions: readonly Suggestion[];
 	readonly [box: `box${number}`]: Box;
 };
 

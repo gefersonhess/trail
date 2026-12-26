@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
 	ROOT_CONVERSATION,
 	TEST_MODEL_PROVIDER,
 	type TestThings,
@@ -18,16 +19,19 @@ import { fakeTrail, type Pi, piWithTrail, type Someone } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 
-/** Sends what is typed as its `discuss` line, and shows its `start` line and the last answer. */
+/** Sends what is typed as its `discuss` line, shows its `start` line and the last answer, and answers an ask with itself. */
 const TRAIL = `#!${process.execPath}
 const { createInterface } = require("node:readline");
 const say = (line) => console.log(JSON.stringify(line));
 const show = (screen, text) => say({ screen, page: { notes: [{ level: "done", text }] } });
 createInterface({ input: process.stdin }).on("line", (text) => {
-	const { screen, start, input, discussed } = JSON.parse(text);
+	const { screen, start, input, discussed, ask } = JSON.parse(text);
 	if (start !== undefined) show(screen, "discuss " + (start.discuss === true) + " in " + start.folder);
 	if (input !== undefined) say({ screen, discuss: JSON.parse(input) });
 	if (discussed !== undefined) show(screen, JSON.stringify(discussed));
+	const { id, ...asked } = ask ?? {};
+	if (ask?.diff === "gone.go") say({ screen, answer: { id, error: "no such file" } });
+	else if (ask !== undefined) say({ screen, answer: { id, text: "asked " + JSON.stringify(asked) } });
 });
 `;
 
@@ -56,14 +60,15 @@ afterEach(async () => {
 	await pi.close();
 });
 
-const sessionOf = async (someone: Someone, shared: boolean, location: object | null = null): Promise<SessionId> => {
+const sessionOf = async (
+	someone: Someone,
+	shared: boolean,
+	location: object | null = null,
+	script = ["It is."],
+): Promise<SessionId> => {
 	const { principal } = someone;
 	assert.ok(principal.kind === "person");
-	const provider = await testModelProvider(
-		pi.server,
-		{ workspace: things.pi, by: principal, script: ["It is."] },
-		context,
-	);
+	const provider = await testModelProvider(pi.server, { workspace: things.pi, by: principal, script }, context);
 	const session = await things.makeWorkspace(
 		{
 			workspace: things.pi,
@@ -182,5 +187,64 @@ describe("the folder of a session's agent", () => {
 		await (
 			await bruno.open("two", await sessionOf(ana, false, { kind: "folder", location: { machine, folder } }))
 		).shows("in undefined");
+	});
+});
+
+describe("the agent's tools", () => {
+	const SUGGESTED = { review: "acme/shop#7", comments: [{ path: "total.go", line: 3, text: "Round up?" }] };
+	const TOOLS = "tools.gefersonhess__trail__tools__";
+	/** A session whose agent runs `code` once a person says something, with Trail beside its chat. */
+	const beside = async (someone: Someone, shared: boolean, code: string) => {
+		const session = await sessionOf(someone, shared, null, [callAnswer("codemode", { code }), "Done."]);
+		const screen = await someone.open("one", session);
+		await screen.shows("discuss true");
+		return { session, screen };
+	};
+	const say = async (someone: Someone, session: SessionId) => {
+		const { principal } = someone;
+		assert.ok(principal.kind === "person");
+		await pi.server.host.root(
+			async (ctx) =>
+				(await ctx.get(SessionControl, { session })).send(
+					{
+						text: "Review it.",
+						author: { kind: "person", person: principal.person, name: principal.name },
+						requestId: "test:1",
+						whenBusy: "followUp",
+					},
+					ctx,
+				),
+			context,
+		);
+		const late = Date.now() + 60_000;
+		for (;;) {
+			const entries = await transcript(someone, session);
+			if (entries.includes("Done.")) return entries.replaceAll("\\", "");
+			assert.ok(Date.now() < late, `the agent never finished: ${entries}`);
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+	};
+
+	it("reach the review open beside the chat, and say whether others can read it", async () => {
+		const ana = await pi.join("Ana");
+		const code = `const read = await ${TOOLS}read({}); const diff = await ${TOOLS}diff({ path: "total.go" });
+			const suggest = await ${TOOLS}suggest(${JSON.stringify(SUGGESTED)}); return [read.text, diff.text, suggest.text].join(" | ");`;
+		for (const shared of [false, true]) {
+			const { session } = await beside(ana, shared, code);
+			const entries = await say(ana, session);
+			assert.ok(entries.includes(`asked {"read":true,"othersCanRead":${shared}}`), entries);
+			assert.ok(entries.includes(`asked {"diff":"total.go","othersCanRead":${shared}}`), entries);
+			assert.ok(entries.includes(`asked {"suggest":${JSON.stringify(SUGGESTED)}}`), entries);
+		}
+	});
+
+	it("say why there is nothing to read", async () => {
+		const ana = await pi.join("Ana");
+		const gone = await beside(ana, false, `return await ${TOOLS}diff({ path: "gone.go" });`);
+		assert.match(await say(ana, gone.session), /no such file/);
+		const closed = await beside(ana, false, `return await ${TOOLS}read({});`);
+		closed.screen.socket.close();
+		await closed.screen.closed;
+		assert.match(await say(ana, closed.session), /nobody has Trail open beside this chat/);
 	});
 });
