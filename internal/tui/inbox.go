@@ -37,6 +37,8 @@ type inbox struct {
 	// folded are the owners whose repositories the repositories box hides,
 	// by host and owner.
 	folded map[[2]string]bool
+	// all lists every section but done at once, as a page's inbox starts.
+	all bool
 	// allRepos shows the repositories box's lines without open pull requests too.
 	allRepos bool
 	err      error
@@ -151,7 +153,20 @@ func sectionOf(p store.Pull) store.Section {
 
 func (a *App) sectionPulls() []store.Pull {
 	in := &a.inbox
-	want := store.Sections[in.section]
+	if in.all {
+		var out []store.Pull
+		for i, sec := range store.Sections {
+			if sec != store.SectionDone {
+				out = append(out, a.pullsIn(store.Sections[i])...)
+			}
+		}
+		return out
+	}
+	return a.pullsIn(store.Sections[in.section])
+}
+
+func (a *App) pullsIn(want store.Section) []store.Pull {
+	in := &a.inbox
 	var out []store.Pull
 	for _, p := range in.pulls {
 		if sectionOf(p) != want || !a.inRepo(p) {
@@ -168,7 +183,7 @@ func (a *App) sectionPulls() []store.Pull {
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
-	cmd, _, done := a.keys.feed(k, inboxMap.commands(), false)
+	cmd, _, done := a.keys.feed(k, a.inboxKeys().commands(), false)
 	if !done {
 		return nil, true
 	}
@@ -198,6 +213,20 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	case focus.name == "repositories" && cmd == "a":
 		in.allRepos = !in.allRepos
 		return nil, true
+	}
+	if a.opts.Page {
+		switch cmd {
+		case "0", "1", "2", "3", "4", "5":
+			n, _ := strconv.Atoi(cmd)
+			in.pickSection(n)
+			return nil, true
+		case "]":
+			in.stepSection(1)
+			return nil, true
+		case "[":
+			in.stepSection(-1)
+			return nil, true
+		}
 	}
 	switch cmd {
 	case "J":
@@ -837,6 +866,9 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 		bar = s.p.Danger
 	}
 	edge := "▌"
+	if s.page {
+		edge = " "
+	}
 	if p.Muted {
 		edge = "◌"
 	}

@@ -522,8 +522,15 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		}
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
 		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
+		first := len(rows)
 		rows = append(rows, a.fillTo(style.Render(text), style, inner))
-		a.mark(target{pane: "send", row: i}, rows[len(rows)-1:])
+		if s.page {
+			rows = append(rows, r.commentedLine(r.state.Comments[unsent[i]], style, s.p.Muted, inner)...)
+		}
+		a.mark(target{pane: "send", row: i}, rows[first:])
+	}
+	if s.page && r.sentURL == "" {
+		rows = append(rows, r.lastCheck(a, inner)...)
 	}
 	switch {
 	case r.sending:

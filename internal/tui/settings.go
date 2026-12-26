@@ -219,6 +219,9 @@ func (a *App) settingRows() []settingRow {
 	case categoryAddHost:
 		return []settingRow{{kind: rowAddHost}}
 	case categoryAppearance:
+		if a.opts.Page {
+			return []settingRow{{kind: rowGraph}}
+		}
 		if a.opts.Shared {
 			return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
 		}

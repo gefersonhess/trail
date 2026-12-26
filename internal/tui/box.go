@@ -50,6 +50,8 @@ type box struct {
 	exact bool
 	// keys are what the box answers when focused, drawn in its bottom edge.
 	keys [][2]string
+	// inline is a box under a line of the diff.
+	inline bool
 	// hint takes the keys' place in the bottom edge while another box has
 	// the focus: the keys that still move this one from there.
 	hint [][2]string
@@ -73,6 +75,12 @@ var (
 // render draws b w cells wide: rows cut to fit, the title in the top edge
 // and, when focused, the keys in the bottom one.
 func (a *App) render(b box, w int, state boxState) []string {
+	if a.drawing != nil && b.inline {
+		return a.pageInline(b, w-4, state == boxFocused)
+	}
+	if a.drawing != nil {
+		return a.pageRender(b, w, state)
+	}
 	s := a.styles
 	w = max(w, 8)
 	inner := w - 4

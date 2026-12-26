@@ -189,20 +189,26 @@ func (a *App) mouse(msg tea.MouseMsg) tea.Cmd {
 		a.settle()
 		return a.wheel(t, by)
 	case tea.MouseButtonLeft:
-		a.settle()
-		if t != a.pointer.pressed || time.Since(a.pointer.at) >= doubleClick {
-			a.pointer.clicks = 0
-		}
-		a.pointer.pressed, a.pointer.at = t, time.Now()
-		a.pointer.clicks++
-		if !ok || a.pointer.clicks > 2 {
-			return nil
-		}
-		return a.click(t, off, a.pointer.clicks == 2)
+		return a.pressed(t, off, ok)
 	case tea.MouseButtonNone, tea.MouseButtonMiddle, tea.MouseButtonRight, tea.MouseButtonWheelLeft,
 		tea.MouseButtonWheelRight, tea.MouseButtonBackward, tea.MouseButtonForward, tea.MouseButton10, tea.MouseButton11:
 	}
 	return nil
+}
+
+// pressed answers the button going down off cells into t; ok is false when
+// nothing is there.
+func (a *App) pressed(t target, off int, ok bool) tea.Cmd {
+	a.settle()
+	if t != a.pointer.pressed || time.Since(a.pointer.at) >= doubleClick {
+		a.pointer.clicks = 0
+	}
+	a.pointer.pressed, a.pointer.at = t, time.Now()
+	a.pointer.clicks++
+	if !ok || a.pointer.clicks > 2 {
+		return nil
+	}
+	return a.click(t, off, a.pointer.clicks == 2)
 }
 
 // settle drops what a key would: the notice and a half-typed command.
@@ -282,6 +288,10 @@ func (a *App) clickInbox(t target, off int) bool {
 	in := &a.inbox
 	switch t.pane {
 	case "inbox":
+		if a.opts.Page {
+			in.pickSection(t.row)
+			return false
+		}
 		in.section, in.cursor = t.row, 0
 	case "repositories":
 		choices := a.repoChoices()

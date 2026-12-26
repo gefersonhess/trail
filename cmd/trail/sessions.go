@@ -54,19 +54,19 @@ type toScreen struct {
 	Start  *start  `json:"start"`
 	Size   *[2]int `json:"size"`
 	Input  string  `json:"input"`
-	End    bool    `json:"end"`
+	// Mouse is what the mouse did on the page.
+	Mouse *tui.PageMouse `json:"mouse"`
+	End   bool           `json:"end"`
 	// Discussed answers a Discuss line.
 	Discussed *discussed `json:"discussed"`
 }
 
 type fromScreen struct {
 	Screen string `json:"screen"`
-	// Rows are the rows that changed, by their number from 0.
-	Rows map[int]json.RawMessage `json:"rows,omitempty"`
-	// Height is how many rows the screen has now, sent with Rows.
-	Height int    `json:"height,omitempty"`
-	Copy   string `json:"copy,omitempty"`
-	Open   string `json:"open,omitempty"`
+	// Page holds the parts of the page that changed, by name.
+	Page map[string]json.RawMessage `json:"page,omitempty"`
+	Copy string                     `json:"copy,omitempty"`
+	Open string                     `json:"open,omitempty"`
 	// Discuss goes to the session's agent.
 	Discuss *discuss `json:"discuss,omitempty"`
 	End     bool     `json:"end,omitempty"`
@@ -252,10 +252,6 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	if err != nil {
 		return err
 	}
-	theme, err := chooseTheme("", cfg.Theme, nil)
-	if err != nil {
-		return err
-	}
 
 	keys, typed := io.Pipe()
 	var feeding sync.WaitGroup
@@ -265,7 +261,7 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	// The app stops reading when it ends, and a key on its way must not wait.
 	defer func() { _ = keys.Close() }()
 	opts := tui.Options{
-		Theme: theme, Version: h.version, Shared: true,
+		Page: true, Version: h.version, Shared: true,
 		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
 		Clipboard: func(_ context.Context, text string) error {
 			h.send(fromScreen{Screen: id, Copy: text})
@@ -282,11 +278,16 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 			return talk.say(ctx, m, func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) })
 		}
 	}
-	page := &page{show: func(rows map[int]json.RawMessage, height int) {
-		h.send(fromScreen{Screen: id, Rows: rows, Height: height})
+	page := &page{show: func(parts map[string]json.RawMessage) {
+		h.send(fromScreen{Screen: id, Page: parts})
 	}}
+	draw := func(next tui.Page) {
+		if err := page.draw(next); err != nil {
+			logging.From(ctx).Error("screen.undrawable", "error", err)
+		}
+	}
 	return serveAndRun(ctx, opts, person.Serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
-		prog := tea.NewProgram(drawnApp{App: app, show: page.draw}, append(common,
+		prog := tea.NewProgram(drawnApp{App: app, show: draw}, append(common,
 			tea.WithInput(keys), tea.WithoutRenderer(), tea.WithoutSignalHandler())...)
 		guard.Go(ctx, &feeding, func() {
 			defer func() { _ = typed.Close() }()
@@ -295,45 +296,6 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 		})
 		return prog
 	})
-}
-
-// page is what a screen's page has drawn.
-type page struct {
-	show func(rows map[int]json.RawMessage, height int)
-
-	mu   sync.Mutex
-	rows []string
-}
-
-// draw shows the rows of view that differ from what the page has.
-func (p *page) draw(view string) {
-	rows := rowsOf(view)
-	changed := map[int]json.RawMessage{}
-	p.mu.Lock()
-	next := make([]string, len(rows))
-	for i, row := range rows {
-		data, err := json.Marshal(row)
-		if err != nil {
-			continue
-		}
-		next[i] = string(data)
-		if i >= len(p.rows) || p.rows[i] != next[i] {
-			changed[i] = data
-		}
-	}
-	shrunk := len(next) < len(p.rows)
-	p.rows = next
-	p.mu.Unlock()
-	if len(changed) > 0 || shrunk {
-		p.show(changed, len(next))
-	}
-}
-
-// forget makes the next draw show every row.
-func (p *page) forget() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.rows = nil
 }
 
 // feed passes what the page sends to the app, until the app ends.
@@ -352,6 +314,8 @@ func feed(prog *tea.Program, page *page, talk *talk, typed io.Writer, queue <-ch
 			case msg.Size != nil:
 				page.forget()
 				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
+			case msg.Mouse != nil:
+				prog.Send(*msg.Mouse)
 			case msg.Input != "":
 				if _, err := io.WriteString(typed, msg.Input); err != nil {
 					return

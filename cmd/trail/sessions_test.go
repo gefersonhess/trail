@@ -23,25 +23,53 @@ import (
 const patience = 2 * time.Minute
 
 type screenLine struct {
-	Screen string          `json:"screen"`
-	Rows   map[int][][]any `json:"rows"`
-	Height int             `json:"height"`
-	Copy   string          `json:"copy"`
-	Open   string          `json:"open"`
-	End    bool            `json:"end"`
-	Error  string          `json:"error"`
+	Screen string                     `json:"screen"`
+	Page   map[string]json.RawMessage `json:"page"`
+	Copy   string                     `json:"copy"`
+	Open   string                     `json:"open"`
+	End    bool                       `json:"end"`
+	Error  string                     `json:"error"`
 }
 
-// text is the line's rows as plain text, from the top.
-func (l screenLine) text() string {
-	var b strings.Builder
-	for _, at := range slices.Sorted(maps.Keys(l.Rows)) {
-		for _, cells := range l.Rows[at] {
-			if text, ok := cells[0].(string); ok {
-				b.WriteString(text)
-			}
+// drawnBox is a box of the page: rows of spans, each its text, its style and
+// maybe its width.
+type drawnBox struct {
+	Name string `json:"name"`
+	Rows []struct {
+		Spans [][]any `json:"s"`
+		Other [][]any `json:"o"`
+	} `json:"rows"`
+}
+
+func (l screenLine) boxes(t *testing.T) []drawnBox {
+	t.Helper()
+	var out []drawnBox
+	for _, name := range slices.Sorted(maps.Keys(l.Page)) {
+		if name != "popup" && !strings.HasPrefix(name, "box") {
+			continue
 		}
-		b.WriteString("\n")
+		var b *drawnBox
+		require.NoError(t, json.Unmarshal(l.Page[name], &b), name)
+		if b != nil {
+			out = append(out, *b)
+		}
+	}
+	return out
+}
+
+// text is what the line's boxes say, row by row.
+func (l screenLine) text(t *testing.T) string {
+	t.Helper()
+	var b strings.Builder
+	for _, box := range l.boxes(t) {
+		for _, row := range box.Rows {
+			for _, span := range append(row.Spans, row.Other...) {
+				if text, ok := span[0].(string); ok {
+					b.WriteString(text)
+				}
+			}
+			b.WriteString("\n")
+		}
 	}
 	return b.String()
 }
@@ -114,7 +142,7 @@ func (s *sessions) until(t *testing.T, screen string, ok func(drawn string, line
 			if line.Screen != screen {
 				continue
 			}
-			drawn.WriteString(line.text())
+			drawn.WriteString(line.text(t))
 			if ok(drawn.String(), line) {
 				return drawn.String()
 			}
@@ -128,19 +156,22 @@ func drew(text string) func(string, screenLine) bool {
 	return func(drawn string, _ screenLine) bool { return strings.Contains(drawn, text) }
 }
 
-// A row is its text in stretches of one style, and says how wide a character
-// is that a browser's font may draw at another width.
-func TestSessions_RowsHaveTheAppsStyles(t *testing.T) {
+// A span names its style, and says how wide a character is that a browser's
+// font may draw at another width.
+func TestSessions_SpansNameTheirStyle(t *testing.T) {
 	t.Parallel()
 	s := startSessions(t)
 	s.send(t, `{"screen":"a","start":{"person":"ana","cols":120,"rows":40}}`)
+	s.until(t, "a", drew("Nothing yet"))
+	s.send(t, `{"screen":"a","input":"\u001b3"}`)
 	styled, wide := false, false
 	s.until(t, "a", func(_ string, line screenLine) bool {
-		for _, row := range line.Rows {
-			for _, cells := range row {
-				style, _ := cells[1].(string)
-				styled = styled || strings.Contains(style, "38;2;")
-				wide = wide || cells[0] == "⏎" && len(cells) == 3 && cells[2] == 1.0
+		for _, box := range line.boxes(t) {
+			for _, row := range box.Rows {
+				for _, span := range row.Spans {
+					styled = styled || span[1] == "muted"
+					wide = wide || span[0] == "▸" && len(span) == 3 && span[2] == 1.0
+				}
 			}
 		}
 		return styled && wide
@@ -168,7 +199,7 @@ func TestSessions_RunsAnAppForEachPerson(t *testing.T) {
 	s.until(t, "b", drew("next and previous screen"))
 }
 
-// A page that comes back has an empty terminal: its size brings everything.
+// A page that comes back is empty: its size brings every part.
 func TestSessions_ASizeDrawsEverythingAgain(t *testing.T) {
 	t.Parallel()
 	s := startSessions(t)
@@ -178,10 +209,36 @@ func TestSessions_ASizeDrawsEverythingAgain(t *testing.T) {
 	s.until(t, "a", drew("+ add a host"))
 	s.send(t, `{"screen":"a","size":[120,40]}`)
 	s.until(t, "a", func(_ string, line screenLine) bool {
-		return len(line.Rows) == 40 && line.Height == 40 && strings.Contains(line.text(), "+ add a host")
+		names := slices.Sorted(maps.Keys(line.Page))
+		return slices.Equal(names, []string{"box0", "box1", "box2", "columns", "foot", "head", "notes", "popup"}) &&
+			strings.Contains(line.text(t), "+ add a host")
 	})
-	s.send(t, `{"screen":"a","size":[90,30]}`)
-	s.until(t, "a", func(_ string, line screenLine) bool { return len(line.Rows) == 30 && line.Height == 30 })
+}
+
+// What didn't change isn't sent: moving in one box leaves the others alone.
+func TestSessions_AKeySendsOnlyWhatChanged(t *testing.T) {
+	t.Parallel()
+	s := startSessions(t)
+	s.send(t, `{"screen":"a","start":{"person":"ana","cols":120,"rows":40}}`)
+	s.until(t, "a", drew("Nothing yet"))
+	s.send(t, `{"screen":"a","input":"?"}`)
+	s.until(t, "a", func(_ string, line screenLine) bool {
+		_, list := line.Page["box2"]
+		_, popup := line.Page["popup"]
+		require.False(t, list && popup, "the list was sent again with the keys")
+		return popup
+	})
+}
+
+func TestSessions_TheMousePicksWhatItIsOver(t *testing.T) {
+	t.Parallel()
+	s := startSessions(t)
+	s.send(t, `{"screen":"a","start":{"person":"ana","cols":120,"rows":40}}`)
+	s.until(t, "a", drew("Nothing yet"))
+	s.send(t, `{"screen":"a","mouse":{"tab":2}}`)
+	s.until(t, "a", drew("+ add a host"))
+	s.send(t, `{"screen":"a","mouse":{"did":"press","box":0,"row":6,"cell":3}}`)
+	s.until(t, "a", drew("side-by-side"))
 }
 
 func TestSessions_QuittingEndsOnlyThatScreen(t *testing.T) {

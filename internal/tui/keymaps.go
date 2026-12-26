@@ -24,6 +24,15 @@ var inboxMap = join(keymap{
 	{keys: []string{"/"}, label: "/", long: "filter by title, repository or author"},
 }, moveKeys)
 
+// inboxKeys are the inbox's keys; a page's inbox can show every section at
+// once.
+func (a *App) inboxKeys() keymap {
+	if !a.opts.Page {
+		return inboxMap
+	}
+	return join(keymap{{keys: []string{"0"}, label: "0", long: "every section but done"}}, inboxMap)
+}
+
 var settingsMap = join(keymap{
 	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open that category, from either box"},
 	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next category"},

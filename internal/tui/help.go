@@ -34,7 +34,7 @@ func (a *App) helpSections() (string, []helpSection) {
 	}
 	switch a.screen {
 	case screenInbox:
-		add("inbox", inboxMap)
+		add("inbox", a.inboxKeys())
 	case screenSettings:
 		add("settings", settingsMap)
 	case screenReview:

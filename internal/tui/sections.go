@@ -9,6 +9,9 @@ import (
 // sectionHeader is a rule across w cells naming a section of a pane, with
 // right set at its end: ── ⇄ PUBLIC API ──────── 3 changed ──.
 func sectionHeader(s styles, icon, title, right string, w int) string {
+	if s.page {
+		return kindHead.row(s.accentBold.Render(strings.TrimSpace(icon+" "+title)) + otherHalf + s.muted.Render(right))
+	}
 	head := "── " + icon + " " + strings.ToUpper(title) + " "
 	tail := ""
 	if right != "" {

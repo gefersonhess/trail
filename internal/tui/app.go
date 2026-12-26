@@ -88,6 +88,8 @@ type Options struct {
 	// (ADR 0041). The server then finds pull requests itself, nothing of the
 	// reviewer's runs there, and signing in happens outside the app.
 	Shared bool
+	// Page has the app drawn by a web page, through App.Page.
+	Page bool
 	// Discuss sends to the agent of the Pi Roam session the app is shown in;
 	// nil means it isn't shown in one.
 	Discuss func(ctx context.Context, m SessionMessage) error
@@ -154,6 +156,12 @@ type App struct {
 	// focus is the focused box of each layout, by the layout's name.
 	focus   map[string]int
 	pointer pointer
+	// drawing collects the boxes drawn for a page, and pageBoxes and pagePop
+	// are the last page's, for its mouse. bodyRows is the diff's height there.
+	drawing   *pageDrawing
+	pageBoxes []PageBox
+	pagePop   *PageBox
+	bodyRows  int
 	// gHeld is true right after a g that started no command, so a t or T
 	// next switches screens.
 	gHeld    bool
@@ -173,6 +181,9 @@ var _ tea.Model = (*App)(nil)
 // on r. Close ends the session.
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
 	c := newClient(ctx, r, w)
+	if opts.Page {
+		opts.Theme = pageTheme()
+	}
 	d := newDiagrams(ctx, opts)
 	a := &App{
 		diagrams: d,
@@ -209,6 +220,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 		return terminal.Start(open, &a.wg, args, opts)
 	}
 	a.discuss = func(m SessionMessage) error { return opts.Discuss(open, m) }
+	a.inbox.all = opts.Page
 	names, err := listThemes(opts.ThemeFiles)
 	if err != nil {
 		a.fail("list the themes", err)
@@ -293,6 +305,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.key(msg)
 	case tea.MouseMsg:
 		return a, a.mouse(msg)
+	case PageMouse:
+		return a, a.pageMouse(msg)
 	case readyMsg:
 		if a.review != nil {
 			return a, a.openReview()

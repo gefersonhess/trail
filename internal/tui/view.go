@@ -83,6 +83,8 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 }
 
 type styles struct {
+	// page is true when a web page draws the app (ADR 0043).
+	page                              bool
 	theme                             Theme
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
@@ -113,6 +115,7 @@ func newStyles(t Theme, d *diagrams) styles {
 	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
 	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
+		page:       t.name == pageThemeName,
 		theme:      t,
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),

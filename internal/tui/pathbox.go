@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -247,6 +248,9 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 	if p := w - 8 - max(bw, 8); p > 0 {
 		pad = s.bodyAnsi.render(strings.Repeat(" ", p))
 	}
+	if s.page {
+		prefix, pad = "", ""
+	}
 	indent := func(lines []string) {
 		for _, b := range lines {
 			out = append(out, prefix+b+pad)
@@ -266,13 +270,13 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		if r.adrift[c.ID] {
 			title += " · its line changed"
 		}
-		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
+		indent(a.render(box{inline: true, title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
 	if showComments {
 		for _, n := range r.notesOn(file, l) {
 			if line == n.last() {
-				indent(a.render(box{title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
+				indent(a.render(box{inline: true, title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
 					rows: s.markdown(n.Body, bw-4), keys: [][2]string{{"gn", "edit"}}}, bw, state))
 			}
 		}
@@ -290,7 +294,11 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 				}
 				rows = append(rows, commentRows(s, c, bw-4, false)...)
 			}
-			indent(a.render(box{title: "thread · " + status, tone: toneNeutral, rows: rows,
+			title := "thread · " + status
+			if s.page && len(rows) > 1 {
+				title, rows = pageThreadTitle(t), rows[1:]
+			}
+			indent(a.render(box{inline: true, title: title, tone: toneNeutral, rows: rows,
 				keys: [][2]string{{"r", "reply"}, {"x", "resolve"}}}, bw, state))
 		}
 	}
@@ -308,7 +316,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		for i := 1; i < len(rows); i++ {
 			rows[i] = s.body.Render("  ") + rows[i]
 		}
-		indent(a.render(box{title: fmt.Sprintf("◆ ai · line %d", line), tag: "suggestion", tone: toneAI, rows: rows,
+		indent(a.render(box{inline: true, title: fmt.Sprintf("◆ ai · line %d", line), tag: "suggestion", tone: toneAI, rows: rows,
 			keys: [][2]string{{"y", "make it my comment"}, {"n", "dismiss"}}}, bw, state))
 	}
 	return out
@@ -353,4 +361,14 @@ func (r *review) diffTag(a *App, placed bool) string {
 		tag += " · " + next
 	}
 	return tag
+}
+
+// pageThreadTitle is who started a thread, which on a page takes the place of
+// the first comment's own heading.
+func pageThreadTitle(t forge.Thread) string {
+	title := t.Comments[0].Author
+	if t.Resolved {
+		title += " · resolved"
+	}
+	return title
 }
