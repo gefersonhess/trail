@@ -24,6 +24,7 @@ import (
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
@@ -71,6 +72,8 @@ type toScreen struct {
 	Follow *follow `json:"follow"`
 	Size   *[2]int `json:"size"`
 	Input  string  `json:"input"`
+	// Light says whether the page is light, when it opens and when that changes.
+	Light *bool `json:"light"`
 	// Mouse is what the mouse did on the page.
 	Mouse *tui.PageMouse `json:"mouse"`
 	// Finding is what the page did with a suggestion.
@@ -143,7 +146,7 @@ func runSessions(args []string, log *slog.Logger) int {
 		Server: server.Config{Version: version, MaxLanguageServers: *servers},
 	})
 	defer people.Close(ctx)
-	err = (&hub{people: people, version: version}).run(ctx, os.Stdin, out)
+	err = (&hub{people: people, version: version, diagrams: mermaid.New(cacheDir(ctx))}).run(ctx, os.Stdin, out)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("sessions.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
@@ -156,9 +159,11 @@ func runSessions(args []string, log *slog.Logger) int {
 type hub struct {
 	people  *team.Team
 	version string
-	outbox  chan fromScreen
-	written chan struct{}
-	running sync.WaitGroup
+	// diagrams draws everyone's, one at a time.
+	diagrams *mermaid.Renderer
+	outbox   chan fromScreen
+	written  chan struct{}
+	running  sync.WaitGroup
 }
 
 // run reads lines until in ends or ctx is cancelled, then ends every screen.
@@ -345,7 +350,7 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	// The app stops reading when it ends, and a key on its way must not wait.
 	defer func() { _ = keys.Close() }()
 	opts := tui.Options{
-		Page: true, Version: h.version, Shared: true, Own: begin.Own, Folder: begin.Folder,
+		Page: true, Diagrams: h.diagrams, Version: h.version, Shared: true, Own: begin.Own, Folder: begin.Folder,
 		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
 		Clipboard: func(_ context.Context, text string) error {
 			h.send(fromScreen{Screen: id, Copy: text})
@@ -413,6 +418,8 @@ func feed(
 			case msg.Size != nil:
 				page.forget()
 				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
+			case msg.Light != nil:
+				prog.Send(tui.PageLook{Light: *msg.Light})
 			case msg.Mouse != nil:
 				prog.Send(*msg.Mouse)
 			case msg.Finding != nil:

@@ -99,6 +99,21 @@ they reach its files through it already. The page can't name a folder.
 as they are, with a temporary index, so nothing in the folder, its index or its
 branches changes. The review of that commit is an ordinary one.
 
+### Pictures
+
+Diagrams and a repository's pictures are the PNGs of
+[ADR 0030](0030-mermaid-diagrams-as-images.md). trail draws them on the server
+with nothing to reach, so a page gets pixels and never a stranger's Mermaid, SVG
+or HTML. A row names the slice of a picture it shows, and the picture comes once,
+as a part of its own:
+
+```json
+{"screen": "s1", "page": {"box1": {"rows": [{"s": [["", "", 72, [7, 0]]]}]}, "pic7": {"png": "iVBORw0…", "cols": 72, "rows": 8}}}
+```
+
+The page says whether it is light with `{"screen": "s1", "light": true}`, and
+diagrams are drawn again in colours that suit it.
+
 ### The agent's tools
 
 They reach the screen that is open beside that session and was used last. Without

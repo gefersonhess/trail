@@ -1,6 +1,16 @@
-import { type CSSProperties, memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+	type CSSProperties,
+	createContext,
+	memo,
+	type ReactNode,
+	use,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import css from "./page.module.css";
-import type { Box, Foot, Head, Keys, Note, Parts, Popup, Row, Span } from "./screen-messages.ts";
+import type { Box, Foot, Head, Keys, Note, Parts, Picture, Popup, Row, Span } from "./screen-messages.ts";
 
 /** Room each part takes beside the rows, for `cellsIn`; page.module.css draws them as high. */
 const ROW_PX = 18;
@@ -32,11 +42,12 @@ export type PageProps = {
 /** A screen of Trail. `data-box`, `data-row` and `data-tab` say what is under the mouse. */
 export function Page({ parts, type, dragging, labels }: PageProps) {
 	const { head, columns, popup, notes, foot } = parts;
+	const drawn = useDrawn(parts);
 	const placed = popup !== null && popup.under >= 0;
 	let box = 0;
 	const last = columns.reduce((sum, { boxes }) => sum + boxes, 0) - 1;
 	return (
-		<>
+		<Pictures value={drawn}>
 			<HeadBar head={head} label={labels.send} onSend={() => type("S")} />
 			<div className={css.columns} data-dimmed={popup !== null && !placed ? "" : undefined}>
 				{columns.map(({ w, boxes }, i) => (
@@ -69,7 +80,7 @@ export function Page({ parts, type, dragging, labels }: PageProps) {
 				</div>
 			) : null}
 			<FootBar foot={foot} />
-		</>
+		</Pictures>
 	);
 }
 
@@ -222,16 +233,69 @@ function RowView({ at, row }: { readonly at: number; readonly row: Row }) {
 }
 
 const Spans = ({ spans }: { readonly spans: readonly Span[] }) =>
-	spans.map(([text, style, cells], i) => (
+	spans.map(([text, style, cells, slice], i) => (
 		<span
+			className={slice === undefined ? undefined : css.slice}
 			data-style={style === "" ? undefined : style}
 			// biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the row.
 			key={i}
 			style={cells === undefined ? undefined : { display: "inline-block", inlineSize: `${cells}ch` }}
 		>
-			{text}
+			{slice === undefined ? text : <Slice id={slice[0]} row={slice[1]} />}
 		</span>
 	));
+
+type Drawn = Pick<Picture, "cols" | "rows"> & { readonly url: string };
+const Pictures = createContext<ReadonlyMap<string, Drawn>>(new Map());
+
+/** One row of a picture: all of it, moved up behind the row's edges. */
+function Slice({ id, row }: { readonly id: number; readonly row: number }) {
+	const drawn = use(Pictures).get(`pic${id}`);
+	if (drawn === undefined) return null;
+	const { url, cols, rows } = drawn;
+	return (
+		<img
+			alt=""
+			draggable={false}
+			src={url}
+			style={{
+				inlineSize: `${cols}ch`,
+				blockSize: `calc(${rows} * var(--trail-row))`,
+				marginBlockStart: `calc(${-row} * var(--trail-row))`,
+			}}
+		/>
+	);
+}
+
+/** The pictures the page has, as addresses the browser draws them from. */
+function useDrawn(parts: Parts): ReadonlyMap<string, Drawn> {
+	const [drawn, setDrawn] = useState<ReadonlyMap<string, Drawn>>(new Map());
+	const made = useRef(new Map<string, Drawn & { readonly from: Picture }>());
+	useLayoutEffect(() => {
+		const all = made.current;
+		let changed = false;
+		for (const [name, part] of Object.entries(parts)) {
+			if (!/^pic\d+$/.test(name)) continue;
+			const [from, was] = [part as Picture | null, all.get(name)];
+			if (was?.from === from || (was === undefined && from === null)) continue;
+			changed = true;
+			if (was !== undefined) URL.revokeObjectURL(was.url);
+			all.delete(name);
+			if (from === null) continue;
+			const blob = new Blob([Uint8Array.from(atob(from.png), (byte) => byte.charCodeAt(0))], { type: "image/png" });
+			all.set(name, { from, url: URL.createObjectURL(blob), cols: from.cols, rows: from.rows });
+		}
+		if (changed) setDrawn(new Map(all));
+	}, [parts]);
+	useEffect(
+		() => () => {
+			for (const { url } of made.current.values()) URL.revokeObjectURL(url);
+			made.current.clear();
+		},
+		[],
+	);
+	return drawn;
+}
 
 const NoteList = memo(function NoteList({ notes }: { readonly notes: readonly Note[] }) {
 	if (notes.length === 0) return null;

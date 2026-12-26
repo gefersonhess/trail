@@ -25,6 +25,8 @@ type Page struct {
 	Foot    PageFoot     `json:"foot"`
 	// Suggestions are the agent's, which the chat shows too.
 	Suggestions []PageSuggestion `json:"suggestions"`
+	// Pictures are the images its rows show, by id.
+	Pictures map[uint32]PagePicture `json:"-"`
 }
 
 // PageHead is the bar over the boxes.
@@ -83,12 +85,17 @@ type PageSpan struct {
 	// Cells is how wide the text is when a browser's font may not know, or 0
 	// when each character takes one cell.
 	Cells int
+	// Picture is what is drawn over the cells in place of Text.
+	Picture *PageSlice
 }
 
 func (s PageSpan) MarshalJSON() ([]byte, error) {
 	parts := []any{s.Text, s.Class}
 	if s.Cells > 0 {
 		parts = append(parts, s.Cells)
+	}
+	if s.Picture != nil {
+		parts = append(parts, [2]int{int(s.Picture.ID), s.Picture.Row})
 	}
 	data, err := json.Marshal(parts)
 	if err != nil {
@@ -270,6 +277,15 @@ func pageSpans(line string) ([]PageSpan, string) {
 			continue
 		}
 		class := st.class()
+		if strings.HasPrefix(seq, placeholder) {
+			last := len(spans) - 1
+			if row := placeholderRow(seq); row >= 0 {
+				spans = append(spans, PageSpan{Class: class, Cells: width, Picture: &PageSlice{ID: st.picture, Row: row}})
+			} else if last >= 0 && spans[last].Picture != nil {
+				spans[last].Cells += width
+			}
+			continue
+		}
 		if !monospaced(seq) {
 			spans = append(spans, PageSpan{Text: seq, Class: class, Cells: width})
 			continue
@@ -295,7 +311,7 @@ func pageSpans(line string) ([]PageSpan, string) {
 			}
 		}
 	}
-	for last := len(spans) - 1; last >= 0 && backOf(spans[last].Class) == "" && !strings.Contains(spans[last].Class, "invert"); last-- {
+	for last := len(spans) - 1; last >= 0 && spans[last].Picture == nil && backOf(spans[last].Class) == "" && !strings.Contains(spans[last].Class, "invert"); last-- {
 		spans[last].Text = strings.TrimRight(spans[last].Text, " ")
 		if spans[last].Text != "" {
 			break
@@ -327,11 +343,17 @@ func monospaced(text string) bool {
 type pageStyle struct {
 	fore, back                              string
 	bold, italic, underline, invert, struck bool
+	// picture is the image the placeholders that follow show.
+	picture uint32
 }
 
 func (st *pageStyle) apply(seq string) {
 	params, ok := strings.CutPrefix(seq, "\x1b[")
 	if !ok {
+		return
+	}
+	if id, ok := imageNamed(seq); ok {
+		st.picture = id
 		return
 	}
 	if params, ok = strings.CutSuffix(params, "m"); !ok {
@@ -407,6 +429,7 @@ func (a *App) Page() Page {
 	page := Page{Columns: a.pageColumns(height), Notes: a.pageNotes(), Foot: a.pageFoot(), Head: a.pageHead(), Suggestions: a.pageSuggestions()}
 	page.Popup = a.pagePopup(page.Columns, height)
 	a.pageHits(page)
+	page.Pictures = a.pagePictures(page)
 	return page
 }
 

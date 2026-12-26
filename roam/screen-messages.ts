@@ -1,4 +1,4 @@
-import { int, obj, oneOf, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
+import { bool, int, obj, oneOf, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
 import type { ChatPlace } from "./chats.ts";
 
 const Cells = int({ min: 1, max: 1000 });
@@ -14,17 +14,25 @@ const Mouse = obj({
 });
 export type Mouse = Static<typeof Mouse>;
 
-/** What a page may send: how many cells it has room for, what a terminal would send for a key or a paste, and the mouse. */
+/** What a page may send: how many cells it has room for, how it looks, what a terminal would send for a key or a paste, and the mouse. */
 export const FromPage = obj({
 	size: opt(tuple([Cells, Cells])),
+	/** Whether the page is light. */
+	light: opt(bool()),
 	input: opt(str({ max: 512 * 1024 })),
 	mouse: opt(Mouse),
 	finding: opt(obj({ id: str({ max: 100 }), do: oneOf("keep", "edit", "discard") })),
 });
 export type FromPage = Static<typeof FromPage>;
 
-/** Text in one style: the names of its colours and weights, and its width in cells where a font may not know it. */
-export type Span = readonly [text: string, style: string, cells?: number];
+/**
+ * Text in one style: the names of its colours and weights, and its width in cells where a font may not know it. With a
+ * `slice`, those cells show one row of a picture.
+ */
+export type Span = readonly [text: string, style: string, cells?: number, slice?: readonly [id: number, row: number]];
+
+/** A PNG in base64, drawn over `cols` by `rows` cells. */
+export type Picture = { readonly png: string; readonly cols: number; readonly rows: number };
 
 /** `internal/tui/page.go` says what each of these is. */
 export type Row = {
@@ -76,6 +84,8 @@ export type Parts = {
 	readonly foot: Foot;
 	readonly suggestions: readonly Suggestion[];
 	readonly [box: `box${number}`]: Box;
+	/** One the rows show, or null once the app doesn't count on the page to have it. */
+	readonly [pic: `pic${number}`]: Picture | null;
 };
 
 export type ToPage = {

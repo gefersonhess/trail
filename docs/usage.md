@@ -805,7 +805,7 @@ A `mermaid` block in a discussion, a description, a thread, a comment, an AI
 answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
 the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
 Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
-nothing to install. `▣ diagram · drawing` stands in its place for a moment.
+nothing to install. In Pi Roam the page draws them. `▣ diagram · drawing` stands in its place for a moment.
 Selecting its rows with `V` copies or quotes the Mermaid source.
 
 In any other terminal, or with `images = false`, flowcharts, sequence

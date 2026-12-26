@@ -3,7 +3,10 @@
 package tui_test
 
 import (
+	"bytes"
 	"context"
+	"image/color"
+	"image/png"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -222,4 +225,99 @@ func TestPage_SendListsWhatIsLeft(t *testing.T) {
 	code, _ := rowWith(t, send, "return sum")
 	assert.Less(t, code, comment+3, "a comment shows the line it is on")
 	rowWith(t, send, "before you send")
+}
+
+// openDiagram opens the change of a diagram as a page, on its file.
+func openDiagram(t *testing.T, cfg config.Config) *teatest.TestModel {
+	t.Helper()
+	r, err := diagramRenderer()
+	require.NoError(t, err)
+	tm := run(t, tui.Options{
+		Version: "test", Page: true, Diagrams: r, Config: cfg,
+		Review: &tui.Review{Repo: changedDiagram(t), Base: "main", Head: "feature"},
+	})
+	tm.Send(tea.WindowSizeMsg{Width: 160, Height: 90})
+	waitForText(t, tm, "states.md")
+	return tm
+}
+
+func TestPage_DiagramsArePictures(t *testing.T) {
+	t.Parallel()
+	tm := openDiagram(t, config.Config{})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForAll(t, tm, "-▎ "+imageOnPage, "+▎ "+imageOnPage)
+
+	p := pageOf(t, tm)
+
+	next := map[uint32]int{}
+	for _, row := range boxNamed(t, p, "diff").Rows {
+		for _, s := range row.Spans {
+			if s.Picture == nil {
+				continue
+			}
+			pic := p.Pictures[s.Picture.ID]
+			assert.Equal(t, next[s.Picture.ID], s.Picture.Row, "each row shows the next slice")
+			assert.Equal(t, pic.Cols, s.Cells)
+			next[s.Picture.ID]++
+		}
+	}
+	require.Len(t, next, 2, "the old version and the new")
+	for id, rows := range next {
+		pic := p.Pictures[id]
+		assert.Equal(t, pic.Rows, rows)
+		_, err := png.Decode(bytes.NewReader(pic.PNG))
+		require.NoError(t, err)
+	}
+}
+
+func TestPage_DiagramsAreLightOnALightPage(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		light bool
+	}{{"dark", false}, {"light", true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tm := openDiagram(t, config.Config{})
+			tm.Send(tui.PageLook{Light: tt.light})
+			tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+			waitForText(t, tm, "+▎ "+imageOnPage)
+
+			p := pageOf(t, tm)
+
+			require.NotEmpty(t, p.Pictures)
+			for _, pic := range p.Pictures {
+				img, err := png.Decode(bytes.NewReader(pic.PNG))
+				require.NoError(t, err)
+				corner, ok := color.GrayModel.Convert(img.At(0, 0)).(color.Gray)
+				require.True(t, ok)
+				assert.Equal(t, tt.light, corner.Y > 128)
+			}
+		})
+	}
+}
+
+func TestPage_DiagramsAreTextWithoutImages(t *testing.T) {
+	t.Parallel()
+	off := false
+	tm := openDiagram(t, config.Config{Review: config.Review{Images: &off}})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "stateDiagram")
+	assert.Empty(t, pageOf(t, tm).Pictures)
+}
+
+func TestPage_PicturesOfARepository(t *testing.T) {
+	t.Parallel()
+	r, err := diagramRenderer()
+	require.NoError(t, err)
+	tm := run(t, tui.Options{
+		Version: "test", Page: true, Diagrams: r,
+		Review: &tui.Review{Repo: docsRepo(t), Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "○ README.md")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "Read this second")
+	tm.Send(runes("]s"))
+	waitForText(t, tm, imageOnPage)
+	assert.NotEmpty(t, pageOf(t, tm).Pictures)
 }

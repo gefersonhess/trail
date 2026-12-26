@@ -29,6 +29,9 @@ const PROBE = "0123456789";
 /** The session with Trail open beside its chat, as Pi Roam's coding app writes it. */
 const chatPath = ({ pi, session }: ChatPlace) => `/w/${pi}/${session}/-/~side/${TrailPane.part}?app=${CodingApp}`;
 
+/** What trail.module.css colours the probe on a light page. */
+const LIGHT = "rgb(255, 255, 255)";
+
 type Size = readonly [columns: number, rows: number];
 type Status = { readonly kind: "connecting" | "live" | "moved" } | { readonly kind: "ended"; readonly error?: string };
 
@@ -51,6 +54,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const probe = useRef<HTMLSpanElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 	const size = useRef<Size | undefined>(undefined);
+	const light = useRef(false);
 	const connection = useRef<ScreenConnection | undefined>(undefined);
 	const send = useCallback((message: FromPage) => connection.current?.send(message), []);
 	const type = useCallback(
@@ -83,6 +87,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 				{
 					onOpen: () => {
 						if (size.current !== undefined) send({ size: [...size.current] });
+						send({ light: light.current });
 					},
 					onMessage: receive,
 					onMoved: () => setStatus({ kind: "moved" }),
@@ -128,6 +133,24 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		// The cell's own size changes when the stylesheet or a font comes in after the first measure.
 		if (probe.current !== null) watched.observe(probe.current);
 		return () => watched.disconnect();
+	}, [send]);
+
+	useLayoutEffect(() => {
+		const look = () => {
+			const now = probe.current !== null && getComputedStyle(probe.current).color === LIGHT;
+			if (now === light.current) return;
+			light.current = now;
+			send({ light: now });
+		};
+		look();
+		const device = matchMedia("(prefers-color-scheme: dark)");
+		const chosen = new MutationObserver(look);
+		chosen.observe(document.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+		device.addEventListener("change", look);
+		return () => {
+			chosen.disconnect();
+			device.removeEventListener("change", look);
+		};
 	}, [send]);
 
 	const under = (event: { readonly target: EventTarget | null; readonly clientX: number }): Omit<Mouse, "did"> => {

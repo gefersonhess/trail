@@ -366,6 +366,17 @@
 	vertical-align: top;
 }
 
+.slice {
+	block-size: var(--trail-row);
+	overflow: hidden;
+}
+
+.slice img {
+	display: block;
+	object-fit: contain;
+	object-position: left top;
+}
+
 .row[data-halves] {
 	display: flex;
 	padding: 0;

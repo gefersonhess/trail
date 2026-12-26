@@ -165,9 +165,15 @@ func (w webPage) View() string {
 	return out.String()
 }
 
+// imageOnPage stands for the cells a page draws a picture over.
+const imageOnPage = "[picture]"
+
 func spansText(spans []tui.PageSpan) string {
 	var out strings.Builder
 	for _, s := range spans {
+		if s.Picture != nil {
+			out.WriteString(imageOnPage)
+		}
 		out.WriteString(s.Text)
 	}
 	return out.String()

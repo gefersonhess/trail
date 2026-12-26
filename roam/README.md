@@ -106,7 +106,6 @@ With `"onePerson": false`, the owner is like everybody else here, and their term
 - `e` and `E` don't open an editor, Trail starts no AI agent of its own, and it never runs a repository's own build. All three would
   run commands on a machine you share. Without builds, Gradle and Maven projects have no paths, and Rust misses calls in
   macros and generated code.
-- Diagrams and pictures show as text.
 - Dragging selects lines of code. Hold Shift to select text.
 - The browser keeps some keys for itself, such as `ctrl+w` and `ctrl+t`. `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` move between
   boxes.

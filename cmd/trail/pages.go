@@ -35,6 +35,8 @@ type page struct {
 
 	mu    sync.Mutex
 	parts map[string]string
+	// pictures are the ids of those the page has.
+	pictures map[uint32]bool
 }
 
 // draw shows the parts of next that differ from what the page has.
@@ -51,7 +53,11 @@ func (p *page) draw(next tui.Page) error {
 		}
 	}
 	p.parts = parts
+	err = p.drawPictures(next.Pictures, changed)
 	p.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	if len(changed) > 0 {
 		p.show(changed)
 	}
@@ -62,8 +68,42 @@ func (p *page) draw(next tui.Page) error {
 func (p *page) forget() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.parts = nil
+	p.parts, p.pictures = nil, nil
 }
+
+// drawPictures adds the pictures the page doesn't have to changed, and drops
+// those it no longer shows once it holds too many. A picture never changes.
+func (p *page) drawPictures(shown map[uint32]tui.PagePicture, changed map[string]json.RawMessage) error {
+	if p.pictures == nil {
+		p.pictures = map[uint32]bool{}
+	}
+	for id, pic := range shown {
+		if p.pictures[id] {
+			continue
+		}
+		data, err := json.Marshal(pic)
+		if err != nil {
+			return fmt.Errorf("encoding a picture: %w", err)
+		}
+		changed[pictureName(id)] = data
+		p.pictures[id] = true
+	}
+	if len(p.pictures) <= maxPagePictures {
+		return nil
+	}
+	for id := range p.pictures {
+		if _, ok := shown[id]; !ok {
+			changed[pictureName(id)] = json.RawMessage("null")
+			delete(p.pictures, id)
+		}
+	}
+	return nil
+}
+
+// maxPagePictures bounds what a page keeps to scroll back to.
+const maxPagePictures = 32
+
+func pictureName(id uint32) string { return fmt.Sprintf("pic%d", id) }
 
 // partsOf splits a page into what changes on its own: a key that moves one
 // box's cursor sends that box and not the others.

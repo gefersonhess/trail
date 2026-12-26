@@ -46,6 +46,8 @@
 .probe {
 	position: absolute;
 	visibility: hidden;
+	/* Says to screen.tsx which of the two the page is. */
+	color: light-dark(rgb(255 255 255), rgb(0 0 0));
 }
 
 /* The field takes the keys, and is never seen. */

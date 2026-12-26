@@ -152,6 +152,37 @@ it("draws the parts that changed and keeps the rest", async () => {
 	assert.equal(page.screen.queryByText("old"), null);
 });
 
+it("draws a picture a row at a time, and lets go of it", async () => {
+	const made: Blob[] = [];
+	const freed: string[] = [];
+	const { createObjectURL, revokeObjectURL } = URL;
+	URL.createObjectURL = (blob: Blob) => `blob:${made.push(blob)}`;
+	URL.revokeObjectURL = (url) => void freed.push(url);
+	try {
+		await open(true);
+		const trail = await socket();
+		const rows: readonly Row[] = [0, 1].map((row) => ({ s: [["", "", 40, [7, row]]] }));
+		trail.says({ page: { ...REVIEW, box1: box("diff", rows), pic7: { png: btoa("\x89PNG"), cols: 40, rows: 2 } } });
+		await page.screen.findByText("total");
+		const images = () => [...document.querySelectorAll<HTMLImageElement>('[data-name="diff"] img')];
+		const url = `blob:${made.length}`;
+		assert.deepEqual(
+			images().map(({ src, style }) => [src, style.marginBlockStart]),
+			[
+				[url, "calc(0 * var(--trail-row))"],
+				[url, "calc(-1 * var(--trail-row))"],
+			],
+		);
+		assert.equal(made[0]!.type, "image/png");
+		assert.deepEqual([...new Uint8Array(await made[0]!.arrayBuffer())], [0x89, 0x50, 0x4e, 0x47]);
+		trail.says({ page: { box1: box("diff", [{ s: [["text", ""]] }]), pic7: null } });
+		await page.screen.findByText("text");
+		assert.deepEqual([images().length, freed.at(-1), freed.length], [0, url, made.length]);
+	} finally {
+		Object.assign(URL, { createObjectURL, revokeObjectURL });
+	}
+});
+
 it("says which row of which box the mouse is on", async () => {
 	await open(true);
 	const trail = await socket();
@@ -196,6 +227,7 @@ it("sends what is typed and pasted", async () => {
 	await page.user.keyboard("j{Escape}{Control>}d{/Control}");
 	await page.user.paste("two\nlines");
 	assert.deepEqual(trail.sent, [
+		{ light: false },
 		{ input: "j" },
 		{ input: "\x1b" },
 		{ input: "\x04" },

@@ -85,7 +85,7 @@ type Options struct {
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
 	// Graphics draws images; nil draws their alt text, and diagrams as text.
 	Graphics *Graphics
-	// Diagrams draws Mermaid diagrams for Graphics to show.
+	// Diagrams draws Mermaid diagrams for Graphics, or the page, to show.
 	Diagrams *mermaid.Renderer
 	// Clipboard copies text; nil uses the system's clipboard tool.
 	Clipboard func(ctx context.Context, text string) error
@@ -327,6 +327,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.mouse(msg)
 	case PageMouse:
 		return a, a.pageMouse(msg)
+	case PageLook:
+		a.look(msg)
+		return a, nil
 	case PageFinding:
 		return a, a.pageFinding(msg)
 	case AgentAsk:
