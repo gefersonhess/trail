@@ -129,7 +129,48 @@ func runOn(t *testing.T, opts tui.Options, serve func(in io.Reader, out io.Write
 		assert.NoError(t, app.Close())
 		wg.Wait()
 	})
-	return teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
+	var model tea.Model = app
+	if opts.Page {
+		model = webPage{app}
+	}
+	return teatest.NewTestModel(t, model, teatest.WithInitialTermSize(120, 40))
+}
+
+// webPage shows the text of the app's pages, one row a line, as the program
+// behind a web page draws them in place of the terminal's screen.
+type webPage struct{ *tui.App }
+
+func (w webPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := w.App.Update(msg)
+	return w, cmd
+}
+
+func (w webPage) View() string {
+	p := w.Page()
+	var out strings.Builder
+	write := func(b tui.PageBox) {
+		out.WriteString(b.Title + " " + b.Tag + "\n")
+		for _, r := range b.Rows {
+			out.WriteString(spansText(r.Spans) + "  " + spansText(r.Other) + "\n")
+		}
+	}
+	if p.Popup != nil {
+		write(p.Popup.PageBox)
+	}
+	for _, c := range p.Columns {
+		for _, b := range c.Boxes {
+			write(b)
+		}
+	}
+	return out.String()
+}
+
+func spansText(spans []tui.PageSpan) string {
+	var out strings.Builder
+	for _, s := range spans {
+		out.WriteString(s.Text)
+	}
+	return out.String()
 }
 
 // waitForText waits until the screen shows text, reading the colours out:

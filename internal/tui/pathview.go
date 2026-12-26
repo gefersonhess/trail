@@ -726,6 +726,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		} else {
 			pv.visual = pv.cursor
 		}
+	case "y":
+		return r.copyLines(a, lines)
 	case "/":
 		r.openSearch()
 	case "n", "N":
@@ -777,6 +779,21 @@ func (pv *pathView) selection() (int, int) {
 		return pv.cursor, pv.cursor
 	}
 	return min(pv.visual, pv.cursor), max(pv.visual, pv.cursor)
+}
+
+func (r *review) copyLines(a *App, lines []diffLine) tea.Cmd {
+	from, to := r.pv.selection()
+	r.pv.visual = -1
+	var out []string
+	for _, l := range lines[min(from, len(lines)):min(to+1, len(lines))] {
+		if l.kind != lineFold {
+			out = append(out, l.text)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return copyText(a, strings.Join(out, "\n"), count(len(out), "line"))
 }
 
 func nextChange(lines []diffLine, from, dir int) (int, bool) {

@@ -118,6 +118,7 @@ var diffMap = join(keymap{
 	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
 	{keys: []string{"p"}, label: "p", long: "a Markdown file rendered or as source"},
 	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},
+	{keys: []string{"y"}, label: "y", long: "copy the selected lines, or the line"},
 	{keys: []string{"cc", "cb", "cq", "cn"}, label: "cc cb cq cn", long: "comment: your default kind, blocking, question, nit"},
 	{keys: []string{"gn"}, label: "gn", long: "write a note only you see, or edit the line's; saving it empty deletes it"},
 	{keys: []string{"ce", "cd"}, label: "ce cd", long: "edit or delete your comment"},

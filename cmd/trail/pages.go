@@ -25,7 +25,7 @@ func (d drawnApp) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View draws nothing: the program has no terminal.
 func (d drawnApp) View() string {
-	d.show(d.App.Page())
+	d.show(d.Page())
 	return ""
 }
 
