@@ -81,6 +81,8 @@ type ReviewState struct {
 	ReviewedHead string `json:"reviewedHead,omitempty"`
 	// LastHead is the head commit the reviewer last had open.
 	LastHead string `json:"lastHead,omitempty"`
+	// Opened is when the reviewer last opened it.
+	Opened time.Time `json:"opened,omitzero"`
 	// Findings is what the reviewer did with each AI finding, by its id.
 	Findings map[string]FindingState `json:"findings,omitempty"`
 	// AI is the agent's last answer about the review (ADR 0020).

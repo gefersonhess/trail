@@ -1282,6 +1282,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 			why = append(why, s.muted.Render(label)+l)
 		}
 	}
+	if away := r.awayLine(); away != "" {
+		why = append(why, wrapIn(s.warn, away, proseW)...)
+	}
 	for _, att := range r.attention() {
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}

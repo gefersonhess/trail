@@ -495,9 +495,11 @@ func (r *review) nameDiscussion(boxes []PageBox) {
 	}
 }
 
-// railShare is the part of a narrow page the rail takes over the diff: the
-// call tree is always in view.
-const railShare = 3
+// railShare is the most a narrow page's rail takes over the diff: as much as
+// it has to show, for the call tree is always in view.
+const railShare = 2
+
+const railRowsMax = 1000
 
 func (r *review) pageReview(a *App, height int) []PageColumn {
 	panes := r.workbenchPanes(a)
@@ -513,7 +515,9 @@ func (r *review) pageReview(a *App, height int) []PageColumn {
 	case r.wb.railHidden:
 		sideW = 0
 	case narrow:
-		sideW, railH = a.width, max(height/railShare, 6)
+		sideW = a.width
+		whole := a.capture(func() { r.renderRailBox(a, sideW, railRowsMax, railState) })
+		railH = max(min(len(whole.boxes[0].Rows)+2, height/railShare), 6)
 		rightH = height - railH
 	default:
 		rightW = max(a.width-sideW-1, 8)

@@ -76,6 +76,9 @@ func (r *review) runAI(a *App) tea.Cmd {
 		cmd := r.openDiscuss(a, askContext{label: wholeChange})
 		if r.popup != nil && r.popup.kind == popupDiscuss {
 			r.popup.text = newTextLine("Review this change and suggest comments on it.")
+			if r.awayMaterial() != "" {
+				r.popup.text = newTextLine("Write me a catch-up note: what happened here since my last visit, and what waits for me. Suggest it as the overview.")
+			}
 		}
 		return cmd
 	}
@@ -203,6 +206,7 @@ func (r *review) material(a *App) string {
 			fmt.Fprintf(&b, "\nWhat the change does to the public API and the dependencies:\n%s\n", data)
 		}
 	}
+	b.WriteString(r.awayMaterial())
 	if paths := r.pathList(); len(paths) > 0 {
 		b.WriteString("\nPaths from entry points to the changed functions:\n")
 		for _, p := range paths {

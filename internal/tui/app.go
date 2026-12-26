@@ -433,6 +433,10 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		a.keys.reset()
 		return a.folderKey()
 	}
+	if held && k == "p" && a.hasChat() && a.screen == screenReview && a.review != nil && a.review.opened != nil && !a.typing() {
+		a.keys.reset()
+		return a.review.canvasKey(a)
+	}
 	if held && a.opts.OpenChat != nil && !a.typing() {
 		switch {
 		case k == "c":

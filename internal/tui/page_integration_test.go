@@ -95,6 +95,20 @@ func TestPage_ReviewKeepsTheTreeBesideTheDiff(t *testing.T) {
 	}
 }
 
+func TestPage_ANarrowPageKeepsTheTreeAboveTheDiff(t *testing.T) {
+	t.Parallel()
+	tm := pageShop(t, tui.Options{})
+	tm.Send(tea.WindowSizeMsg{Width: 72, Height: 44})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+
+	p := pageOf(t, tm)
+
+	require.Len(t, p.Columns, 1)
+	rowWith(t, boxNamed(t, p, "review"), "files no path reaches")
+	rowWith(t, boxNamed(t, p, "diff"), "sum + sum/10")
+}
+
 func TestPage_SideBySideHasTwoHalves(t *testing.T) {
 	t.Parallel()
 	tm := pageShop(t, tui.Options{})

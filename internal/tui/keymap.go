@@ -77,6 +77,11 @@ func (a *App) everywhereKeys() keymap {
 			{keys: []string{"gf"}, label: "gf", long: "on a thread of your own pull request: have its chat's agent fix that"},
 		})
 	}
+	if a.hasChat() {
+		keys = join(keys, keymap{
+			{keys: []string{"gp"}, label: "gp", long: "have the agent draw the path on a canvas"},
+		})
+	}
 	return keys
 }
 

@@ -32,6 +32,8 @@ type review struct {
 	// early holds notifications that came before the review/open answer
 	// named the review; they are applied once it does.
 	early []notification
+	// away is the reviewer's last visit when that was long ago.
+	away visit
 
 	nodes map[string]protocol.Node
 	hunks map[string]protocol.Hunk
@@ -236,7 +238,10 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.note(a, n)
 		}
 		r.early = nil
-		r.state.LastHead = msg.result.Commits.Head
+		if away := longAgo(r.state, time.Now()); away != (visit{}) {
+			r.away = away
+		}
+		r.state.LastHead, r.state.Opened = msg.result.Commits.Head, time.Now()
 		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
 		if r.opened == nil || msg.review != r.opened.Review {
