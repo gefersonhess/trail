@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/gefersonhess/trail/internal/config"
@@ -37,6 +38,9 @@ type Person struct {
 	polled  sync.Once
 	polling sync.WaitGroup
 
+	// checkouts has a value while one of the person's checkouts is made.
+	checkouts chan struct{}
+
 	mu     sync.Mutex
 	tokens map[string]string
 	forges map[string]*forge.Client
@@ -46,6 +50,7 @@ func (t *Team) open(ctx context.Context, name string) (*Person, error) {
 	p := &Person{
 		team: t, name: name, dir: filepath.Join(t.cfg.Dir, "people", name),
 		tokens: map[string]string{}, forges: map[string]*forge.Client{}, stop: func() {},
+		checkouts: make(chan struct{}, 1),
 	}
 	db, err := store.Open(ctx, filepath.Join(p.dir, "trail.db"))
 	if err != nil {
@@ -151,19 +156,27 @@ var _ server.Pulls = (*Person)(nil)
 
 // Commits asks GitHub for the pull request as the person.
 func (p *Person) Commits(ctx context.Context, pull protocol.PullRequest) (base, head string, err error) {
+	pr, err := p.pull(ctx, pull)
+	if err != nil {
+		return "", "", err
+	}
+	return pr.BaseSHA, pr.HeadSHA, nil
+}
+
+func (p *Person) pull(ctx context.Context, pull protocol.PullRequest) (forge.PullRequest, error) {
 	pr, _, err := p.Forge(pull.Host).Pull(ctx, pull.Repo, pull.Number)
 	switch {
 	case errors.Is(err, errNoToken):
-		return "", "", protocol.NewError(protocol.NoAccess, "you have no token for "+pull.Host+": add one in Pi Roam's settings")
+		return forge.PullRequest{}, protocol.NewError(protocol.NoAccess, "you have no token for "+pull.Host+": add one in Pi Roam's settings")
 	case errors.Is(err, forge.ErrUnauthorized):
-		return "", "", protocol.NewError(protocol.NoAccess, pull.Host+" refuses your token: it may have expired")
+		return forge.PullRequest{}, protocol.NewError(protocol.NoAccess, pull.Host+" refuses your token: it may have expired")
 	case errors.Is(err, forge.ErrNotFound), errors.Is(err, forge.ErrForbidden):
-		return "", "", protocol.NewError(protocol.NoAccess,
+		return forge.PullRequest{}, protocol.NewError(protocol.NoAccess,
 			fmt.Sprintf("%s doesn't show you %s#%d: it may not exist, or your token doesn't cover it", pull.Host, pull.Repo, pull.Number))
 	case err != nil:
-		return "", "", fmt.Errorf("asking for the pull request: %w", err)
+		return forge.PullRequest{}, fmt.Errorf("asking for the pull request: %w", err)
 	}
-	return pr.BaseSHA, pr.HeadSHA, nil
+	return pr, nil
 }
 
 // Clone brings commits into the team's clone with the person's token. The
@@ -193,6 +206,39 @@ func (p *Person) Clone(ctx context.Context, pull protocol.PullRequest, commits .
 	}
 	if _, err := repo.Fetch(ctx, "origin", commits, git.Credentials{URL: "https://" + pull.Host, Token: token}); err != nil {
 		return "", fmt.Errorf("fetching: %w", err)
+	}
+	return dir, nil
+}
+
+// Checkout is a folder of the person's own with the pull request's branch
+// checked out, for an agent to work in. It moves to a new head until someone
+// changes something there.
+func (p *Person) Checkout(ctx context.Context, pull protocol.PullRequest) (string, error) {
+	select {
+	case p.checkouts <- struct{}{}:
+		defer func() { <-p.checkouts }()
+	case <-ctx.Done():
+		return "", fmt.Errorf("waiting for another checkout: %w", ctx.Err())
+	}
+	pr, err := p.pull(ctx, pull)
+	if err != nil {
+		return "", err
+	}
+	clone, err := p.Clone(ctx, pull, pr.HeadSHA)
+	if err != nil {
+		return "", err
+	}
+	repo, err := git.Open(ctx, clone)
+	if err != nil {
+		return "", fmt.Errorf("opening the clone: %w", err)
+	}
+	head, err := repo.Resolve(ctx, pr.HeadSHA)
+	if err != nil {
+		return "", fmt.Errorf("finding the head: %w", err)
+	}
+	dir := filepath.Join(p.dir, "checkouts", pull.Host, filepath.FromSlash(pull.Repo), strconv.Itoa(pull.Number))
+	if err := repo.Checkout(ctx, dir, p.team.cfg.Remote(pull.Host, pull.Repo), pr.HeadRef, head); err != nil {
+		return "", fmt.Errorf("checking out the pull request: %w", err)
 	}
 	return dir, nil
 }

@@ -56,6 +56,8 @@ type popup struct {
 	// because the session isn't private.
 	sending       bool
 	othersCanRead bool
+	// ownChat says it goes to the pull request's own chat instead.
+	ownChat bool
 
 	// For popupCompose: what the text becomes.
 	comment store.Comment

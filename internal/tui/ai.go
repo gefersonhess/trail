@@ -72,7 +72,7 @@ func (r *review) aiBlocked(a *App) string {
 // runAI asks the agent for an overview and findings, given the projections,
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
-	if a.opts.Discuss != nil {
+	if a.hasChat() {
 		cmd := r.openDiscuss(a, askContext{label: wholeChange})
 		if r.popup != nil && r.popup.kind == popupDiscuss {
 			r.popup.text = newTextLine("Review this change and suggest comments on it.")
@@ -560,7 +560,7 @@ func (r *review) openAsk(a *App) tea.Cmd {
 }
 
 func (r *review) openAskAbout(a *App, ctx askContext) tea.Cmd {
-	if a.opts.Discuss != nil {
+	if a.hasChat() {
 		return r.openDiscuss(a, ctx)
 	}
 	if why := r.aiBlocked(a); why != "" {

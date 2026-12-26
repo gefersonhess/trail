@@ -1,5 +1,6 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { type Held, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import { type Held, navigate, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -10,10 +11,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { ChatPlace } from "./chats.ts";
 import { ScreenConnection } from "./connection.ts";
 import { keyInput, pasteInput } from "./keys.ts";
 import { messages } from "./messages.ts";
 import type { MyTrail } from "./own.ts";
+import { TrailPane } from "./own.web.ts";
 import { cellsIn, Page } from "./page.tsx";
 import type { FromPage, Mouse, Parts, ToPage } from "./screen-messages.ts";
 import { show } from "./suggestions.ts";
@@ -22,6 +25,9 @@ import css from "./trail.module.css";
 const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 const WHEEL_STEP_PX = 40;
 const PROBE = "0123456789";
+
+/** The session with Trail open beside its chat, as Pi Roam's coding app writes it. */
+const chatPath = ({ pi, session }: ChatPlace) => `/w/${pi}/${session}/-/~side/${TrailPane.part}?app=${CodingApp}`;
 
 type Size = readonly [columns: number, rows: number];
 type Status = { readonly kind: "connecting" | "live" | "moved" } | { readonly kind: "ended"; readonly error?: string };
@@ -64,6 +70,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		if (message.open !== undefined && /^https?:\/\//.test(message.open)) {
 			window.open(message.open, "_blank", "noopener,noreferrer");
 		}
+		if (message.chat !== undefined) navigate(chatPath(message.chat));
 		if (message.end === true) {
 			setStatus({ kind: "ended", ...(message.error === undefined ? {} : { error: message.error }) });
 		}

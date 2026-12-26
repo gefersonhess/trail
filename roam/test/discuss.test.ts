@@ -26,7 +26,7 @@ const say = (line) => console.log(JSON.stringify(line));
 const show = (screen, text) => say({ screen, page: { notes: [{ level: "done", text }] } });
 createInterface({ input: process.stdin }).on("line", (text) => {
 	const { screen, start, input, discussed, ask } = JSON.parse(text);
-	if (start !== undefined) show(screen, "discuss " + (start.discuss === true) + " in " + start.folder);
+	if (start !== undefined) show(screen, "discuss " + (start.discuss === true) + " in " + start.folder + " on #" + start.pull?.number);
 	if (input !== undefined) say({ screen, discuss: JSON.parse(input) });
 	if (discussed !== undefined) show(screen, JSON.stringify(discussed));
 	const { id, ...asked } = ask ?? {};
@@ -163,6 +163,68 @@ describe("discussing a review", () => {
 		assert.match(JSON.stringify(answer), /may not send messages/);
 		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
 		assert.deepEqual(await bruno.discussedIn(), []);
+	});
+});
+
+describe("a pull request's own chat", () => {
+	let folder: string;
+	beforeEach(async () => {
+		folder = await realpath(await mkdtemp(join(tmpdir(), "trail-roam-checkout-")));
+	});
+	afterEach(() => rm(folder, { recursive: true, force: true }));
+
+	const chatOf = async (someone: Someone, line: object): Promise<SessionId> => {
+		const screen = await someone.open(crypto.randomUUID().slice(0, 8));
+		await screen.shows("discuss false");
+		screen.send({ input: JSON.stringify(line) });
+		await screen.shows('"id"');
+		const chat = screen.messages.find((message) => message.chat !== undefined)?.chat;
+		assert.ok(chat, screen.text);
+		return chat.session;
+	};
+	const maker = async (name: string) => {
+		const someone = await pi.join(name);
+		assert.ok(someone.principal.kind === "person");
+		const { person } = someone.principal;
+		await things.setRole(
+			{
+				workspace: things.pi,
+				party: { kind: "person", person },
+				role: "editor",
+				source: { kind: "person", person },
+				by: { kind: "person", person },
+			},
+			context,
+		);
+		return someone;
+	};
+
+	it("is private, works in the checkout, and stays the same one", async () => {
+		const [ana, bruno] = [await maker("Ana"), await maker("Bruno")];
+		const quiet = { ...said, text: "", folder };
+		const [hers, his] = [await chatOf(ana, quiet), await chatOf(bruno, quiet)];
+		assert.notEqual(hers, his);
+		assert.equal(await chatOf(ana, quiet), hers);
+		assert.notEqual(await chatOf(ana, { ...quiet, number: 8 }), hers);
+		const beside = await ana.open("beside", hers);
+		await beside.shows(`discuss true in ${folder} on #7`);
+		assert.match(JSON.stringify(await answerTo(ana, his, said)), /may not send messages/);
+	});
+
+	it("hears what was said on the way there", async () => {
+		const ana = await maker("Ana");
+		const session = await chatOf(ana, { ...said, folder });
+		const entries = await transcript(ana, session);
+		assert.ok(entries.includes("Is this <right>?"), entries);
+		assert.ok(entries.includes(`${folder} is a checkout of it`), entries);
+	});
+
+	it("is not for a person who may start no session", async () => {
+		const ana = await pi.join("Ana");
+		const screen = await ana.open("one");
+		await screen.shows("discuss false");
+		screen.send({ input: JSON.stringify({ ...said, folder }) });
+		await screen.shows("may not start a session");
 	});
 });
 

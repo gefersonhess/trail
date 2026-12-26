@@ -1,5 +1,6 @@
 import { checkValue, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
+import type { ChatPlace, Pull } from "./chats.ts";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED, FromPage, type ToPage } from "./screen-messages.ts";
 import {
 	type Ask,
@@ -30,6 +31,8 @@ export type ScreensHost<Ctx> = {
 	readonly tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
 	readonly othersRead: (session: SessionId, person: string, ctx: Ctx) => Promise<boolean>;
+	readonly pullOf: (session: SessionId, person: string) => Promise<Pull | undefined>;
+	readonly chat: (said: Discuss, folder: string, ctx: Ctx) => Promise<ChatPlace>;
 	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
 };
 
@@ -162,10 +165,12 @@ export class Screens<Ctx> {
 		try {
 			const tokens = await this.#host.tokensOf(person, ctx);
 			const folder = session === undefined ? undefined : await this.#folderOf(session, ctx);
+			const pull = session === undefined ? undefined : await this.#host.pullOf(session, person);
 			if (this.#byId.get(screen.id) === screen) {
 				const beside = {
 					...(session === undefined ? {} : ({ discuss: true } as const)),
 					...(folder === undefined ? {} : { folder }),
+					...(pull === undefined ? {} : { pull }),
 				};
 				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], tokens, ...beside });
 			}
@@ -224,13 +229,20 @@ export class Screens<Ctx> {
 	}
 
 	async #discuss(screen: Screen<Ctx>, said: Discuss): Promise<void> {
-		const { session, socket, ctx, id } = screen;
-		let answer: DiscussAnswer;
+		const { socket, ctx, id } = screen;
+		let answer: DiscussAnswer = {};
 		try {
-			answer =
-				session === undefined || socket === undefined
-					? { error: "This screen isn't shown beside a session now." }
-					: await this.#host.discuss(session, said, `${id}:${said.id}`, ctx);
+			const chat = said.folder === undefined ? undefined : await this.#host.chat(said, said.folder, ctx);
+			const session = chat?.session ?? screen.session;
+			if (session === undefined || socket === undefined) {
+				answer = { error: "This screen isn't shown beside a session now." };
+			} else if (chat === undefined || said.text !== "") {
+				answer = await this.#host.discuss(session, said, `${id}:${said.id}`, ctx);
+			}
+			const sent = answer.error === undefined && answer.othersCanRead !== true;
+			if (sent && chat !== undefined && chat.session !== screen.session) {
+				screen.socket?.send(JSON.stringify({ chat } satisfies ToPage));
+			}
 		} catch (error) {
 			answer = { error: (error as Error).message };
 		}

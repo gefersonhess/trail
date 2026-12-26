@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Static } from "@earendil-works/pi-roam/v1";
+import type { Pull } from "./chats.ts";
 import type { Suggest } from "./own.ts";
 
 const STDERR_LINES = 5;
@@ -16,6 +17,8 @@ export type Begin = {
 	readonly discuss?: true;
 	/** The folder the session's agent works in, for a person who may write to it. */
 	readonly folder?: string;
+	/** The pull request whose own chat the screen is beside. */
+	readonly pull?: Pull;
 };
 /** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
 export type Discuss = {
@@ -31,6 +34,8 @@ export type Discuss = {
 	readonly text: string;
 	/** They know that others can open the session. */
 	readonly othersMayRead?: true;
+	/** A checkout of the pull request: this is for its own chat, which opens, and hears `text` unless it is empty. */
+	readonly folder?: string;
 };
 export type DiscussAnswer = { readonly othersCanRead?: boolean; readonly error?: string };
 /** What a session's agent asks of the review on a screen (docs/adr/0043). */

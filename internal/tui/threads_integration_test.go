@@ -37,6 +37,8 @@ type fakeGitHub struct {
 	comments []string
 	// refuse has GitHub fail a request, by its path and body.
 	refuse func(path, body string) bool
+	// mine makes the pull request the reviewer's own.
+	mine bool
 }
 
 func (g *fakeGitHub) refuses(what func(path, body string) bool) {
@@ -132,6 +134,9 @@ func (g *fakeGitHub) serve(t *testing.T) *httptest.Server {
 			pull := threadsPull
 			if g.extra != "" {
 				pull = strings.Replace(pull, "\n\t\t]}", ",\n"+g.extra+"\n\t\t]}", 1)
+			}
+			if g.mine {
+				pull = strings.Replace(pull, `"login": "me"`, `"login": "marta"`, 1)
 			}
 			_, _ = w.Write([]byte(pull))
 		}

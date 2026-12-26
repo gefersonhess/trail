@@ -22,6 +22,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/team"
 	"github.com/gefersonhess/trail/internal/tui"
@@ -50,6 +51,8 @@ type start struct {
 	// Folder is the folder that agent works in, when the person may see it:
 	// whoever starts the screen has checked.
 	Folder string `json:"folder"`
+	// Pull is the pull request whose own chat the screen is beside.
+	Pull *protocol.PullRequest `json:"pull"`
 }
 
 type toScreen struct {
@@ -280,11 +283,20 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 			return nil
 		},
 	}
+	if p := begin.Pull; p != nil {
+		opts.Review = &tui.Review{Pull: &tui.PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number}}
+	}
 	talk := &talk{waiting: map[int]chan discussed{}}
+	say := func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) }
 	if begin.Discuss {
-		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error {
-			return talk.say(ctx, m, func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) })
+		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error { return talk.say(ctx, m, "", say) }
+	}
+	opts.OpenChat = func(ctx context.Context, m tui.SessionMessage) error {
+		folder, err := person.Checkout(ctx, m.Pull)
+		if err != nil {
+			return fmt.Errorf("checking out the pull request: %w", err)
 		}
+		return talk.say(ctx, m, folder, say)
 	}
 	page := &page{show: func(parts map[string]json.RawMessage) {
 		h.send(fromScreen{Screen: id, Page: parts})

@@ -206,7 +206,7 @@ func (a *App) settingRows() []settingRow {
 		rows := []settingRow{{kind: rowSignIn, host: c.host}, {kind: rowPoll, host: c.host}, {kind: rowHostAI, host: c.host}}
 		if a.opts.Shared {
 			rows = []settingRow{{kind: rowPoll, host: c.host}}
-			if a.opts.Discuss != nil {
+			if a.hasChat() {
 				rows = append(rows, settingRow{kind: rowHostAI, host: c.host})
 			}
 		}

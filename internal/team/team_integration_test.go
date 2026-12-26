@@ -24,6 +24,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/team"
@@ -239,6 +240,34 @@ func TestTeam_AMovedPullRequestIsFetched(t *testing.T) {
 	file := ana.ask(t, "review/file", `{"review":"r2","side":"head","path":"notes.txt"}`)
 	require.Nil(t, file.Error)
 	assert.Contains(t, string(file.Result), "three")
+}
+
+func TestTeam_CheckoutIsThePersonsOwn(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, "ana-token", "bruno-token")
+	people := newTeam(t, g, server.Config{})
+	ana, bruno, carla := join(t, people, "ana", "ana-token"), join(t, people, "bruno", "bruno-token"), join(t, people, "carla", "")
+	seven := protocol.PullRequest{Host: "github.test", Repo: "acme/shop", Number: 7}
+
+	hers, err := ana.Checkout(context.Background(), seven)
+	require.NoError(t, err)
+	his, err := bruno.Checkout(context.Background(), seven)
+	require.NoError(t, err)
+	assert.NotEqual(t, hers, his)
+	text, err := os.ReadFile(filepath.Join(hers, "notes.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "two\n", string(text))
+
+	g.push(t, "three\n")
+	again, err := ana.Checkout(context.Background(), seven)
+	require.NoError(t, err)
+	assert.Equal(t, hers, again)
+	text, err = os.ReadFile(filepath.Join(hers, "notes.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "three\n", string(text))
+
+	_, err = carla.Checkout(context.Background(), seven)
+	assert.ErrorContains(t, err, "no token for github.test")
 }
 
 func TestTeam_ATokenForAnotherHostIsDropped(t *testing.T) {

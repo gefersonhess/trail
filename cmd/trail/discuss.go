@@ -30,6 +30,10 @@ type discuss struct {
 	Material      string `json:"material"`
 	Text          string `json:"text"`
 	OthersMayRead bool   `json:"othersMayRead,omitempty"`
+	// Folder is a checkout of the pull request, on a message to its own chat
+	// rather than the session around the screen. That chat opens, and gets the
+	// message when Text isn't empty.
+	Folder string `json:"folder,omitempty"`
 }
 
 type discussed struct {
@@ -46,7 +50,7 @@ type talk struct {
 	waiting map[int]chan discussed
 }
 
-func (t *talk) say(ctx context.Context, m tui.SessionMessage, send func(discuss)) error {
+func (t *talk) say(ctx context.Context, m tui.SessionMessage, folder string, send func(discuss)) error {
 	answered := make(chan discussed, 1)
 	t.mu.Lock()
 	t.last++
@@ -62,7 +66,7 @@ func (t *talk) say(ctx context.Context, m tui.SessionMessage, send func(discuss)
 	send(discuss{
 		ID: id, Host: m.Pull.Host, Repo: m.Pull.Repo, Number: m.Pull.Number,
 		Title: m.Title, URL: m.URL, Head: m.Head,
-		About: m.About, Material: m.Material, Text: m.Text, OthersMayRead: m.OthersMayRead,
+		About: m.About, Material: m.Material, Text: m.Text, OthersMayRead: m.OthersMayRead, Folder: folder,
 	})
 	ctx, cancel := context.WithTimeoutCause(ctx, discussWait, errDiscussLate)
 	defer cancel()

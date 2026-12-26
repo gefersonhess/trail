@@ -31,6 +31,7 @@ import {
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { Chats } from "./chats.ts";
 import { discuss, othersRead } from "./discuss.ts";
 import { folderOf } from "./folder.ts";
 import { KeptFile } from "./kept.ts";
@@ -91,6 +92,7 @@ export default defineFacet((host, self) => {
 			join(runtime.value.stateDir, "gefersonhess.trail.sessions.json"),
 		);
 		const discussedIn = own.writable<Record<string, SessionId[]>>({});
+		const chats = new Chats(runtime.value.host, join(runtime.value.stateDir, "gefersonhess.trail.chats.json"));
 		const readDiscussions = async () => discussedIn.set((await discussions.read()) as Record<string, SessionId[]>);
 		own.open(readDiscussions, () => {});
 		const read = async () => saved.set(await tokens.saved());
@@ -106,6 +108,12 @@ export default defineFacet((host, self) => {
 					},
 					othersRead: (session, person, ctx) =>
 						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
+					pullOf: (session, person) => chats.pullOf(person as PersonId, session),
+					chat: ({ host: name, repo, number, title }, folder, ctx) => {
+						const { principal } = ctx;
+						if (principal?.kind !== "person") throw forbidden("trail: only a person has chats");
+						return chats.open({ host: name, repo, number }, title, folder, ctx, principal);
+					},
 					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
 					discuss: async (session, said, requestId, ctx) => {
 						const answer = await discuss(runtime.value.host, session, said, requestId, ctx);

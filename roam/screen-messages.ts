@@ -1,4 +1,5 @@
 import { int, obj, oneOf, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
+import type { ChatPlace } from "./chats.ts";
 
 const Cells = int({ min: 1, max: 1000 });
 const Place = int({ min: -1, max: 10_000 });
@@ -81,6 +82,8 @@ export type ToPage = {
 	readonly page?: Partial<Parts>;
 	readonly copy?: string;
 	readonly open?: string;
+	/** A pull request's own chat to go to. */
+	readonly chat?: ChatPlace;
 	readonly end?: true;
 	readonly error?: string;
 };

@@ -210,7 +210,7 @@ func TestSessions_ASizeDrawsEverythingAgain(t *testing.T) {
 	s.send(t, `{"screen":"a","size":[120,40]}`)
 	s.until(t, "a", func(_ string, line screenLine) bool {
 		names := slices.Sorted(maps.Keys(line.Page))
-		return slices.Equal(names, []string{"box0", "box1", "box2", "columns", "foot", "head", "notes", "popup"}) &&
+		return slices.Equal(names, []string{"box0", "box1", "box2", "columns", "foot", "head", "notes", "popup", "suggestions"}) &&
 			strings.Contains(line.text(t), "+ add a host")
 	})
 }

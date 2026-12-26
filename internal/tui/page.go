@@ -623,7 +623,7 @@ func (a *App) pageFoot() PageFoot {
 	if p.keys == nil {
 		p.keys = [][2]string{}
 	}
-	return PageFoot{Name: p.name, Keys: p.keys, Pending: a.keys.pending(), Global: globalKeys.edge()}
+	return PageFoot{Name: p.name, Keys: p.keys, Pending: a.keys.pending(), Global: a.everywhereKeys().edge()}
 }
 
 func (a *App) pageHead() PageHead {

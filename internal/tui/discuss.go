@@ -50,11 +50,11 @@ func (r *review) discussBlocked(a *App) string {
 	case r.target.Pull == nil:
 		return "only a pull request can be discussed"
 	}
-	if h, ok := a.opts.Config.Host(r.target.Pull.Host); !ok || !h.AI {
-		return r.target.Pull.Host + " doesn't allow its code to go to the AI: allow it in settings"
-	}
-	return ""
+	return a.chatBlocked(r.target.Pull.Host)
 }
+
+// hasChat reports whether an agent of Pi Roam's answers questions.
+func (a *App) hasChat() bool { return a.opts.Discuss != nil || a.opts.OpenChat != nil }
 
 func (r *review) openDiscuss(a *App, ctx askContext) tea.Cmd {
 	if why := r.discussBlocked(a); why != "" {
@@ -62,13 +62,14 @@ func (r *review) openDiscuss(a *App, ctx askContext) tea.Cmd {
 		return nil
 	}
 	text := newTextLine("")
-	text.Placeholder = "say something about it to this session's agent"
+	text.Placeholder = "say something about it to the agent"
 	r.popup = &popup{
 		kind:      popupDiscuss,
 		title:     "discuss",
 		text:      text,
 		askCtx:    ctx,
 		askScoped: ctx.extra != "",
+		ownChat:   a.opts.Discuss == nil,
 	}
 	return nil
 }
@@ -106,7 +107,10 @@ func (r *review) discuss(a *App) tea.Cmd {
 	p := r.popup
 	p.sending = true
 	m := r.sessionMessage(a, strings.TrimSpace(p.text.Value()))
-	scoped := p.askScoped
+	scoped, send := p.askScoped, a.discuss
+	if p.ownChat {
+		send = a.openChat
+	}
 	if scoped {
 		m.About, m.Material = p.askCtx.label, p.askCtx.extra
 	} else {
@@ -120,7 +124,7 @@ func (r *review) discuss(a *App) tea.Cmd {
 			}
 			m.Material += "\nThe diff:\n" + diffs
 		}
-		if err := a.discuss(m); err != nil {
+		if err := send(m); err != nil {
 			return discussedMsg{popup: p, err: fmt.Errorf("sending to the session's agent: %w", err)}
 		}
 		return discussedMsg{popup: p}
@@ -186,6 +190,10 @@ func (r *review) discussed(a *App, msg discussedMsg) {
 	default:
 		if r.popup == msg.popup {
 			r.popup = nil
+		}
+		if msg.popup.ownChat {
+			a.done("sent to the pull request's chat")
+			return
 		}
 		a.done("sent to this session's agent")
 	}

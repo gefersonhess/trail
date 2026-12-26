@@ -100,6 +100,10 @@ type Options struct {
 	// Discuss sends to the agent of the Pi Roam session the app is shown in;
 	// nil means it isn't shown in one.
 	Discuss func(ctx context.Context, m SessionMessage) error
+	// OpenChat shows the pull request's own chat, making it when there is none
+	// yet, and sends m there when it has text. nil means there are no such
+	// chats (ADR 0043).
+	OpenChat func(ctx context.Context, m SessionMessage) error
 }
 
 type screen int
@@ -126,6 +130,8 @@ type App struct {
 	// discuss is Options.Discuss until Close, which doesn't wait for a
 	// session that is slow to answer.
 	discuss func(m SessionMessage) error
+	// openChat is Options.OpenChat until Close, likewise.
+	openChat func(m SessionMessage) error
 	// editor is the reviewer's editor while it floats over the app or is hidden.
 	editor *floatingEditor
 	// editing is true from the key that opens an editor until it closes, so
@@ -228,6 +234,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 		return terminal.Start(open, &a.wg, args, opts)
 	}
 	a.discuss = func(m SessionMessage) error { return opts.Discuss(open, m) }
+	a.openChat = func(m SessionMessage) error { return opts.OpenChat(open, m) }
 	a.inbox.all = opts.Page
 	names, err := listThemes(opts.ThemeFiles)
 	if err != nil {
@@ -325,6 +332,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.suggested(msg)
 	case readyMsg:
 		if a.review != nil {
+			if a.opts.Folder != "" {
+				return a, tea.Batch(a.openReview(), a.folderTick())
+			}
 			return a, a.openReview()
 		}
 		if a.opts.Folder != "" {
@@ -342,6 +352,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case warningMsg:
 		a.warn(string(msg))
+		return a, nil
+	case chatOpenedMsg:
+		if msg.err != nil {
+			a.fail("open its chat", msg.err)
+		}
 		return a, nil
 	case noteMsg:
 		cmd, sizing := a.sizeNote(notification(msg))
@@ -414,6 +429,16 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 	if held && k == "w" && a.opts.Folder != "" && !a.typing() {
 		a.keys.reset()
 		return a.folderKey()
+	}
+	if held && a.opts.OpenChat != nil && !a.typing() {
+		switch {
+		case k == "c":
+			a.keys.reset()
+			return a.chatKey()
+		case k == "f" && a.screen == screenReview && a.review != nil && a.review.opened != nil:
+			a.keys.reset()
+			return a.review.fixKey(a)
+		}
 	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
