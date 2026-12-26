@@ -876,10 +876,13 @@ Trail also opens beside a session's chat:
 | `i` | Sends what the cursor is on to the session's agent, with what you type. `tab` sends the whole change instead |
 | `a` | Asks the agent for a review of the change |
 | `gw` | Opens the changes in the session's folder: what is uncommitted, then the whole branch |
-| `gc` | Opens the pull request's own chat, in the inbox or in a review. It is private, and its agent works in a checkout of the pull request |
+| `gc` | Opens the pull request's own chat beside its review, from the inbox too. It is private, and its agent works in a checkout of the pull request |
 | `gf` | On a thread of your own pull request, asks the agent of its chat to fix it |
 | `gp` | Has the agent draw the path you are on, on a canvas |
 
+- **The chat** shows the agent's answers as they arrive, and takes what you write
+  next. `esc` goes back to the review and `⇧esc` closes the chat. The same
+  conversation is a session in Pi Roam: **open in Pi Roam** goes there.
 - **What goes with `i`**: in the diff, the cursor's line or the selection; in the
   rail, the path, function or thread; in the threads pane, the thread.
 - **The agent's suggestions** show in the chat and under their lines. Keep, edit

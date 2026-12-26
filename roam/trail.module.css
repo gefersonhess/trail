@@ -1,3 +1,29 @@
+.place {
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	block-size: 100%;
+	container: trail / inline-size;
+}
+
+.beside {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+}
+
+@container trail (inline-size < 900px) {
+	.beside {
+		flex-direction: column;
+	}
+
+	.beside > .chat {
+		flex: 0 0 45%;
+		border-inline-start: 0;
+		border-block-start: 1px solid var(--semantic-color-border-secondary);
+	}
+}
+
 .screen {
 	--trail-row: 18px;
 	--trail-code: var(--semantic-font-family-code);
@@ -33,8 +59,8 @@
 	display: flex;
 	flex-direction: column;
 	flex: 1;
+	min-inline-size: 0;
 	min-block-size: 0;
-	block-size: 100%;
 	overflow: hidden;
 	background: var(--trail-bg);
 	color: var(--trail-text);
@@ -216,4 +242,79 @@
 	margin: 0 0 8px;
 	padding: 0;
 	list-style: none;
+}
+
+.chat {
+	/* Pi Roam's text, at trail's size. */
+	--semantic-typography-primary-font-size: 13px;
+	--semantic-typography-primary-line-height: 18px;
+	--semantic-typography-primary: 400 13px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-secondary-font-size: 12px;
+	--semantic-typography-secondary-line-height: 18px;
+	--semantic-typography-secondary: 400 12px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-ui-primary-font-size: 13px;
+	--semantic-typography-ui-primary-line-height: 18px;
+	--semantic-typography-ui-primary: 400 13px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-ui-secondary-font-size: 12px;
+	--semantic-typography-ui-secondary-line-height: 18px;
+	--semantic-typography-ui-secondary: 400 12px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-size: 13px;
+	--semantic-typography-prose-primary-line-height: 18px;
+	--semantic-typography-prose-primary: 400 13px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-prose-secondary-font-size: 12px;
+	--semantic-typography-prose-secondary-line-height: 18px;
+	--semantic-typography-prose-secondary: 400 12px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-code-primary-font-size: 12px;
+	--semantic-typography-code-primary-line-height: 18px;
+	--semantic-typography-code-primary: 400 12px / 18px var(--semantic-font-family-code);
+	--semantic-typography-code-secondary-font-size: 12px;
+	--semantic-typography-code-secondary-line-height: 18px;
+	--semantic-typography-code-secondary: 400 12px / 18px var(--semantic-font-family-code);
+	display: flex;
+	flex: 0 0 clamp(360px, 38%, 640px);
+	flex-direction: column;
+	min-block-size: 0;
+	border-inline-start: 1px solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+.chat > [role="alert"] {
+	margin: 0;
+	padding: 8px 12px;
+}
+
+.chatHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 14px;
+	block-size: 28px;
+	box-sizing: border-box;
+	padding-inline: 12px;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+	font: 12px / 18px var(--semantic-font-family-ui);
+	white-space: nowrap;
+}
+
+.chatHead strong {
+	flex: 1;
+	overflow: hidden;
+	color: var(--semantic-color-text-primary);
+	text-overflow: ellipsis;
+}
+
+.chatHead a,
+.chatHead button {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.chatHead kbd {
+	color: var(--semantic-color-text-link);
+	font-family: var(--semantic-font-family-code);
 }

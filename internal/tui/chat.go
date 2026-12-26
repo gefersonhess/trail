@@ -15,9 +15,10 @@ import (
 type chatOpenedMsg struct{ err error }
 
 // chatKey is gc: the chat of the pull request on screen, or under the inbox's
-// cursor.
+// cursor, whose review it opens too: the agent reads the one on screen.
 func (a *App) chatKey() tea.Cmd {
 	m := SessionMessage{}
+	var open tea.Cmd
 	switch r := a.review; {
 	case a.screen == screenReview && r != nil && r.target.Pull != nil:
 		if why := r.discussBlocked(a); why != "" {
@@ -35,13 +36,13 @@ func (a *App) chatKey() tea.Cmd {
 			a.refuse("open its chat", why)
 			return nil
 		}
-		m = chatOf(p)
+		m, open = chatOf(p), a.openPull(p)
 	default:
 		a.warn("only a pull request has a chat")
 		return nil
 	}
 	a.done(fmt.Sprintf("opening the chat of #%d", m.Pull.Number))
-	return a.do(func(context.Context) tea.Msg { return chatOpenedMsg{err: a.openChat(m)} })
+	return tea.Batch(open, a.do(func(context.Context) tea.Msg { return chatOpenedMsg{err: a.openChat(m)} }))
 }
 
 func chatOf(p store.Pull) SessionMessage {

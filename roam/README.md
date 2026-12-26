@@ -37,8 +37,10 @@ This works when the agent runs on the same machine as Pi Roam.
 
 ## Work on a pull request with an agent
 
-- `gc` on a pull request opens its own private chat, with Trail beside it. The agent works in a checkout of the pull
-  request.
+- `gc` on a pull request opens its own private chat beside the review. The agent works in a checkout of the pull request.
+- You stay in Trail: answers show there as they arrive, and you go on writing below them. `esc` goes from the message
+  box back to the review, `gc` goes to it again, and `⇧esc` closes the chat. It is an ordinary session of Pi Roam, so
+  nothing is lost: **open in Pi Roam** shows it there. To stop the agent, press the message box's Stop button.
 - `i` sends the code, path or thread you are on, with what you type. With the mouse, drag over lines and pick
   **ask agent**.
 - `a` asks for a review. The agent's comments are suggestions: keep, edit or discard each one, in the chat or under its

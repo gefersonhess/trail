@@ -100,13 +100,13 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		hosts: () => call(async (mine) => mine.hosts.value),
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
 		removeToken: (host: string) => call((mine, ctx) => mine.removeToken({ host }, ctx)),
-		open: async (tab: string, session?: SessionId) => {
+		open: async (tab: string, session?: SessionId, chat?: SessionId) => {
 			// A test's sign-in is a header: only a real one can be put in an address.
 			const { pathname } = new URL(await address(tab, session), "http://pi");
 			const screen = new Screen(`ws://127.0.0.1:${server.port}${pathname}`, server.token(principal));
 			screens.push(screen);
 			await screen.opened;
-			screen.send({ size: [120, 40] });
+			screen.send({ size: [120, 40], ...(chat === undefined ? {} : { chat }) });
 			return screen;
 		},
 	};

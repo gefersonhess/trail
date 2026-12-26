@@ -54,6 +54,8 @@ type Screen<Ctx> = {
 	readonly key: string;
 	readonly person: string;
 	readonly session: SessionId | undefined;
+	/** The pull request's chat its page showed last, whose agent may ask about the review too. */
+	chat: SessionId | undefined;
 	/** The call its page is on, as the person. */
 	ctx: Ctx;
 	socket: WebSocketHandle | undefined;
@@ -89,7 +91,7 @@ export class Screens<Ctx> {
 			}
 			if (shown === undefined) {
 				// A page says its size first: a screen without one would draw rows nobody can see.
-				if (message.size !== undefined) shown = this.#show(socket, person, place, message.size, ctx);
+				if (message.size !== undefined) shown = this.#show(socket, person, place, message.size, message.chat, ctx);
 				return;
 			}
 			void shown.then((screen) => {
@@ -109,7 +111,7 @@ export class Screens<Ctx> {
 	/** Asks the review open beside `session`'s chat, in the screen used last, for its agent. */
 	async ask(session: SessionId, ask: AgentAsk): Promise<string> {
 		const screen = [...this.#byKey.values()]
-			.filter((shown) => shown.session === session && shown.socket !== undefined)
+			.filter((shown) => (shown.session === session || shown.chat === session) && shown.socket !== undefined)
 			.sort((a, b) => b.used - a.used)[0];
 		if (screen === undefined) {
 			throw invalid(
@@ -172,6 +174,7 @@ export class Screens<Ctx> {
 		person: string,
 		{ tab, session }: Place,
 		size: readonly [number, number],
+		chat: SessionId | undefined,
 		ctx: Ctx,
 	): Promise<Screen<Ctx>> {
 		const key = JSON.stringify([person, tab, session]);
@@ -185,7 +188,16 @@ export class Screens<Ctx> {
 			this.#process?.send(there.id, { size });
 			return there;
 		}
-		const screen: Screen<Ctx> = { id: crypto.randomUUID(), key, person, session, ctx, socket, used: Date.now() };
+		const screen: Screen<Ctx> = {
+			id: crypto.randomUUID(),
+			key,
+			person,
+			session,
+			chat: undefined,
+			ctx,
+			socket,
+			used: Date.now(),
+		};
 		this.#byKey.set(key, screen);
 		this.#byId.set(screen.id, screen);
 		const theirs = [...this.#byKey.values()].filter((other) => other.person === person);
@@ -194,6 +206,8 @@ export class Screens<Ctx> {
 			const signIn = await this.#host.signInOf(person, ctx);
 			const folder = session === undefined ? undefined : await this.#folderOf(session, ctx);
 			const pull = session === undefined ? undefined : await this.#host.pullOf(session, person);
+			// Only a chat of theirs: a page could name any session.
+			if (chat !== undefined && (await this.#host.pullOf(chat, person)) !== undefined) screen.chat ??= chat;
 			if (this.#byId.get(screen.id) === screen) {
 				const beside = {
 					...(session === undefined ? {} : ({ discuss: true } as const)),
@@ -281,7 +295,9 @@ export class Screens<Ctx> {
 			}
 			const sent = answer.error === undefined && answer.othersCanRead !== true;
 			if (sent && chat !== undefined && chat.session !== screen.session) {
-				screen.socket?.send(JSON.stringify({ chat } satisfies ToPage));
+				screen.chat = chat.session;
+				const shown = { ...chat, name: `${said.repo}#${said.number}`, write: said.text === "" };
+				screen.socket?.send(JSON.stringify({ chat: shown } satisfies ToPage));
 			}
 		} catch (error) {
 			answer = { error: (error as Error).message };

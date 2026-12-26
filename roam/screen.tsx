@@ -1,6 +1,5 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
-import { type Held, navigate, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { type Held, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
@@ -11,23 +10,19 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { ChatPlace } from "./chats.ts";
+import { ChatPanel } from "./chat-panel.tsx";
 import { ScreenConnection } from "./connection.ts";
 import { keyInput, pasteInput } from "./keys.ts";
 import { messages } from "./messages.ts";
 import type { MyTrail } from "./own.ts";
-import { TrailPane } from "./own.web.ts";
 import { cellsIn, Page } from "./page.tsx";
-import type { FromPage, Mouse, Parts, ToPage } from "./screen-messages.ts";
+import type { Chat, FromPage, Mouse, Parts, ToPage } from "./screen-messages.ts";
 import { show } from "./suggestions.ts";
 import css from "./trail.module.css";
 
 const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 const WHEEL_STEP_PX = 40;
 const PROBE = "0123456789";
-
-/** The session with Trail open beside its chat, as Pi Roam's coding app writes it. */
-const chatPath = ({ pi, session }: ChatPlace) => `/w/${pi}/${session}/-/~side/${TrailPane.part}?app=${CodingApp}`;
 
 /** What trail.module.css colours the probe on a light page. */
 const LIGHT = "rgb(255, 255, 255)";
@@ -50,6 +45,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const action = useAction(mine);
 	const [parts, setParts] = useState<Partial<Parts>>({});
 	const [status, setStatus] = useState<Status>({ kind: "connecting" });
+	const [chat, setChat] = useKeptChat(session);
 	const box = useRef<HTMLDivElement>(null);
 	const probe = useRef<HTMLSpanElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
@@ -74,7 +70,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		if (message.open !== undefined && /^https?:\/\//.test(message.open)) {
 			window.open(message.open, "_blank", "noopener,noreferrer");
 		}
-		if (message.chat !== undefined) navigate(chatPath(message.chat));
+		if (message.chat !== undefined) setChat(message.chat);
 		if (message.end === true) {
 			setStatus({ kind: "ended", ...(message.error === undefined ? {} : { error: message.error }) });
 		}
@@ -86,7 +82,9 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 				action.overlap,
 				{
 					onOpen: () => {
-						if (size.current !== undefined) send({ size: [...size.current] });
+						if (size.current !== undefined) {
+							send({ size: [...size.current], ...(chat === undefined ? {} : { chat: chat.session }) });
+						}
 						send({ light: light.current });
 					},
 					onMessage: receive,
@@ -105,16 +103,21 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 
 	const { suggestions } = parts;
 	useEffect(() => {
-		if (session === undefined || suggestions === undefined || status.kind !== "live") return;
-		show(session, {
-			suggestions,
-			send: (message) => {
-				send(message);
-				if (message.finding?.do === "edit") field.current?.focus({ preventScroll: true });
-			},
-		});
-		return () => show(session, undefined);
-	}, [session, suggestions, status.kind, send]);
+		if (suggestions === undefined || status.kind !== "live") return;
+		const beside = [session, chat?.session].filter((one) => one !== undefined);
+		for (const one of beside) {
+			show(one, {
+				suggestions,
+				send: (message) => {
+					send(message);
+					if (message.finding?.do === "edit") field.current?.focus({ preventScroll: true });
+				},
+			});
+		}
+		return () => {
+			for (const one of beside) show(one, undefined);
+		};
+	}, [session, chat?.session, suggestions, status.kind, send]);
 
 	useLayoutEffect(() => {
 		const element = box.current;
@@ -254,49 +257,85 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		element.value = "";
 	};
 
+	const back = () => field.current?.focus({ preventScroll: true });
+
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: every act has a key, which the field takes.
-		<div className={css.screen} onMouseDown={press} ref={box}>
-			<span aria-hidden className={css.probe} ref={probe}>
-				{PROBE}
-			</span>
-			{whole(parts) ? (
-				<Page
-					dragging={dragging}
-					labels={{
-						send: t("sendReview"),
-						ask: t("askAgent"),
-						comment: t("comment"),
-						note: t("note"),
-						copy: t("copy"),
-					}}
-					parts={parts}
-					type={type}
-				/>
-			) : null}
-			<textarea
-				aria-label={t("screen")}
-				autoCapitalize="off"
-				autoComplete="off"
-				autoCorrect="off"
-				className={css.field}
-				onCompositionEnd={(event) => typed(event.currentTarget)}
-				onInput={(event) => {
-					if (!(event.nativeEvent as InputEvent).isComposing) typed(event.currentTarget);
-				}}
-				onKeyDown={keydown}
-				onPaste={(event) => {
-					event.preventDefault();
-					type(pasteInput(event.clipboardData.getData("text/plain")));
-				}}
-				ref={field}
-				spellCheck={false}
-			/>
-			{status.kind === "live" ? null : (
-				<Notice status={status} onAgain={onAgain} again={t(status.kind === "moved" ? "useHere" : "openAgain")} />
-			)}
+		<div className={css.place}>
+			<div className={css.beside}>
+				{/* biome-ignore lint/a11y/noStaticElementInteractions: every act has a key, which the field takes. */}
+				<div className={css.screen} onMouseDown={press} ref={box}>
+					<span aria-hidden className={css.probe} ref={probe}>
+						{PROBE}
+					</span>
+					{whole(parts) ? (
+						<Page
+							dragging={dragging}
+							labels={{
+								send: t("sendReview"),
+								ask: t("askAgent"),
+								comment: t("comment"),
+								note: t("note"),
+								copy: t("copy"),
+							}}
+							parts={parts}
+							type={type}
+						/>
+					) : null}
+					<textarea
+						aria-label={t("screen")}
+						autoCapitalize="off"
+						autoComplete="off"
+						autoCorrect="off"
+						className={css.field}
+						onCompositionEnd={(event) => typed(event.currentTarget)}
+						onInput={(event) => {
+							if (!(event.nativeEvent as InputEvent).isComposing) typed(event.currentTarget);
+						}}
+						onKeyDown={keydown}
+						onPaste={(event) => {
+							event.preventDefault();
+							type(pasteInput(event.clipboardData.getData("text/plain")));
+						}}
+						ref={field}
+						spellCheck={false}
+					/>
+					{status.kind === "live" ? null : (
+						<Notice
+							status={status}
+							onAgain={onAgain}
+							again={t(status.kind === "moved" ? "useHere" : "openAgain")}
+						/>
+					)}
+				</div>
+				{chat === undefined ? null : (
+					<ChatPanel
+						chat={chat}
+						key={chat.session}
+						onBack={back}
+						onClose={() => {
+							setChat(undefined);
+							back();
+						}}
+					/>
+				)}
+			</div>
 		</div>
 	);
+}
+
+/** The chat shown beside the screen, kept over a reload of the tab. */
+function useKeptChat(session: SessionId | undefined) {
+	const key = `gefersonhess.trail.chat/${session ?? ""}`;
+	const [chat, setChat] = useState<Chat | undefined>(() => {
+		const kept = sessionStorage.getItem(key);
+		return kept === null ? undefined : (JSON.parse(kept) as Chat);
+	});
+	const keep = (now: Chat | undefined) => {
+		if (now === undefined) sessionStorage.removeItem(key);
+		else sessionStorage.setItem(key, JSON.stringify({ ...now, write: false }));
+		setChat(now);
+	};
+	return [chat, keep] as const;
 }
 
 const whole = (parts: Partial<Parts>): parts is Parts =>

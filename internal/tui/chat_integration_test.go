@@ -55,7 +55,7 @@ func TestChat_OpensWithoutSayingAnything(t *testing.T) {
 	tm.Type("gc")
 	fromInbox := s.next(t)
 	s.answers <- nil
-	openSeven(t, tm)
+	waitForAll(t, tm, "1 path through the change", "unresolved threads")
 	tm.Type("gc")
 	fromReview := s.next(t)
 	s.answers <- nil

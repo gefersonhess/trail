@@ -129,6 +129,12 @@ pull request's branch. It moves to a new head only while nothing in it was
 changed or committed. The plugin makes the session as the person, so Pi Roam's
 rules on who may start one hold, and keeps which session is whose.
 
+The page shows it beside the review with Pi Roam's own transcript and message box,
+so it reads and writes the session itself and trail keeps no copy. The session's
+agent may ask about the review on that screen. After a reload the page names the
+chat it showed, and the server takes only a chat of that person's. Escape in the
+message box goes back to the review: in Pi Roam it would stop the agent.
+
 ### The inbox row
 
 A `follow` line has `trail sessions` tell what needs a person, without a screen:
@@ -174,7 +180,7 @@ could then run with a trail of another version.
 - The browser waits for the server on every key. On a far server you feel it.
 - The page is laid out in cells, so it isn't for a phone.
 - Text is selected with Shift and the mouse, since dragging selects lines of code.
-- An agent's suggestion needs trail open beside the chat.
+- An agent's suggestion needs trail open beside the chat, or the chat open in trail.
 - Canvas drawings are the agent's work: Pi Roam 1.11 gives plugins no way to draw
   on a board, and an agent may draw it differently each time.
 
@@ -188,6 +194,8 @@ could then run with a trail of another version.
 - **Move that state into the server first.** It would serve every client. It is a
   much larger change, and nothing here is in its way: `Page` can stay as it is
   while what is under it moves.
+- **Go to Pi Roam's own page for a chat.** Built first. The reviewer lost their
+  place in the review to read an answer.
 - **Keep the terminal in the browser.** Rejected by the people who use it.
 - **One inbox row per pull request.** Pi Roam's inbox has no sections or filters,
   and a busy day would bury everything else in it.

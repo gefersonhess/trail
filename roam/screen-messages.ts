@@ -1,4 +1,4 @@
-import { bool, int, obj, oneOf, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
+import { bool, int, obj, oneOf, opt, SessionId, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
 import type { ChatPlace } from "./chats.ts";
 
 const Cells = int({ min: 1, max: 1000 });
@@ -17,6 +17,8 @@ export type Mouse = Static<typeof Mouse>;
 /** What a page may send: how many cells it has room for, how it looks, what a terminal would send for a key or a paste, and the mouse. */
 export const FromPage = obj({
 	size: opt(tuple([Cells, Cells])),
+	/** The chat it still shows beside the screen, said with the first size. */
+	chat: opt(SessionId),
 	/** Whether the page is light. */
 	light: opt(bool()),
 	input: opt(str({ max: 512 * 1024 })),
@@ -88,12 +90,18 @@ export type Parts = {
 	readonly [pic: `pic${number}`]: Picture | null;
 };
 
+/** A pull request's own chat, to show beside the screen. */
+export type Chat = ChatPlace & {
+	readonly name: string;
+	/** The person wants to write there: nothing was said yet. */
+	readonly write: boolean;
+};
+
 export type ToPage = {
 	readonly page?: Partial<Parts>;
 	readonly copy?: string;
 	readonly open?: string;
-	/** A pull request's own chat to go to. */
-	readonly chat?: ChatPlace;
+	readonly chat?: Chat;
 	readonly end?: true;
 	readonly error?: string;
 };

@@ -244,6 +244,31 @@ it("says why trail ended, and starts it again when asked", async () => {
 	assert.equal(new URL(FakeSocket.opened[1]!.url).pathname, new URL(FakeSocket.opened[0]!.url).pathname);
 });
 
+it("shows a pull request's chat beside the review, and keeps it over a reload", async () => {
+	const chat = { pi: "p", session: SESSION, name: "acme/shop#7", write: false } as const;
+	await open(true);
+	const trail = await socket();
+	trail.says({ page: REVIEW });
+	const { href } = location;
+	trail.says({ chat });
+	const panel = await page.screen.findByRole("region", { name: "acme/shop#7" });
+	page.screen.getByText("#7 Add tax");
+	assert.equal(location.href, href, "the person stays in Trail");
+
+	const field = page.screen.getByLabelText("Trail's screen", { selector: "textarea" });
+	page.screen.getByRole("link", { name: "open in Pi Roam" }).focus();
+	await page.user.keyboard("{Escape}");
+	assert.equal(document.activeElement, field);
+	assert.ok(panel.isConnected);
+	assert.ok(!trail.sent.some((sent) => (sent as FromPage).input !== undefined), "trail doesn't hear that key");
+
+	page.render(null);
+	page.render(<Page />);
+	(await page.screen.findByRole("link", { name: "open in Pi Roam" })).focus();
+	await page.user.keyboard("{Shift>}{Escape}{/Shift}");
+	assert.equal(page.screen.queryByRole("region", { name: "acme/shop#7" }), null);
+});
+
 it("opens a screen of the session it is beside", async () => {
 	await open(true, <TrailPaneView session={SESSION} />);
 	assert.ok(new URL((await socket()).url).pathname.endsWith(`/${SESSION}`));

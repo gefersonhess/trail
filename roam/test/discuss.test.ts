@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -299,6 +299,43 @@ describe("the agent's tools", () => {
 			assert.ok(entries.includes(`asked {"suggest":${JSON.stringify(SUGGESTED)}}`), entries);
 		}
 	});
+
+	it("reach the review from a pull request's chat shown beside it", async () => {
+		const ana = await pi.join("Ana");
+		assert.ok(ana.principal.kind === "person");
+		const { person } = ana.principal;
+		const code = `return (await ${TOOLS}read({})).text;`;
+		const session = await sessionOf(ana, false, null, [callAnswer("codemode", { code }), "Done."]);
+		await writeFile(
+			join(pi.server.dataDir, "gefersonhess.trail.chats.json"),
+			JSON.stringify({ [person]: { "github.com/acme/shop#7": session } }),
+		);
+		const screen = await ana.open("one");
+		await screen.shows("discuss false");
+		screen.send({ input: JSON.stringify({ ...said, text: "", folder: tmpdir() }) });
+		await screen.shows('"id"');
+		const { pi: _, ...chat } = screen.messages.find((message) => message.chat !== undefined)?.chat ?? {};
+		assert.deepEqual(chat, { session, name: "acme/shop#7", write: true });
+		assert.match(await say(ana, session), /asked {"read":true,"othersCanRead":false}/);
+	});
+
+	for (const [name, theirs, heard] of [
+		["reach it again once the page is back with the chat", true, /asked {"read":true/],
+		["never reach a review of somebody whose chat it isn't", false, /nobody has Trail open/],
+	] as const) {
+		it(name, async () => {
+			const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
+			assert.ok(ana.principal.kind === "person");
+			const code = `return (await ${TOOLS}read({})).text;`;
+			const session = await sessionOf(ana, false, null, [callAnswer("codemode", { code }), "Done."]);
+			await writeFile(
+				join(pi.server.dataDir, "gefersonhess.trail.chats.json"),
+				JSON.stringify({ [ana.principal.person]: { "github.com/acme/shop#7": session } }),
+			);
+			await (await (theirs ? ana : bruno).open("one", undefined, session)).shows("discuss false");
+			assert.match(await say(ana, session), heard);
+		});
+	}
 
 	it("say why there is nothing to read", async () => {
 		const ana = await pi.join("Ana");
