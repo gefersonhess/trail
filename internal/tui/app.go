@@ -199,7 +199,19 @@ var _ tea.Model = (*App)(nil)
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
 	c := newClient(ctx, r, w)
 	if opts.Page {
-		opts.Theme = pageTheme()
+		if opts.Config.Theme != "" && opts.Config.Theme != "terminal" {
+			if theme, err := ThemeNamed(opts.Config.Theme, opts.ThemeFiles); err == nil {
+				opts.Theme = theme
+			} else {
+				opts.Theme = pageTheme()
+			}
+		} else {
+			opts.Theme = pageTheme()
+		}
+	}
+	stylesTheme := opts.Theme
+	if opts.Page {
+		stylesTheme = pageTheme()
 	}
 	d := newDiagrams(ctx, opts)
 	a := &App{
@@ -208,7 +220,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 		logErr: func(msg string, err error) {
 			logging.From(ctx).Error(msg, "error", err)
 		},
-		styles: newStyles(opts.Theme, d),
+		styles: newStyles(stylesTheme, d),
 		opts:   opts,
 		screen: screenInbox,
 		width:  designWidth,

@@ -12,6 +12,217 @@ import (
 	"github.com/gefersonhess/trail/internal/store"
 )
 
+// drawPageStepRow draws a call-tree row for a web page using compact
+// single-spine indentation (indenting only when a parent branches into >=2
+// children) and method-first naming with muted receiver tags.
+func (r *review) drawPageStepRow(a *App, rows []callRow, at int, added map[[2]string]bool, breaking map[string]bool, inner int, route map[int]bool, active, cursor bool) []string {
+	s := a.styles
+	c := rows[at]
+	row := c.row
+	n := r.nodes[row.Node]
+	faded := s.body.Foreground(s.p.DimText)
+	onRoute := s.body.Foreground(s.p.Info).Bold(true)
+
+	// Count actual branching ancestors so single-child pass-through chains
+	// stay on a single vertical spine instead of staircase-indenting.
+	branchDepth := pageBranchDepth(rows, at)
+	line := s.body.Render("  ")
+	if row.Depth > 0 {
+		for d := 0; d < branchDepth; d++ {
+			line += s.body.Render(" ")
+		}
+		spine := "│"
+		switch {
+		case row.Join:
+			spine = "┆"
+		case pageHasSiblings(rows, at) && nextSibling(rows, at, row.Depth) < 0:
+			spine = "└"
+		case pageHasSiblings(rows, at):
+			spine = "├"
+		}
+		edgeStyle := faded
+		switch {
+		case route[at]:
+			edgeStyle = onRoute
+		case c.kind == callRowNode && isAddedEdge(rows, at, added):
+			edgeStyle = s.ok
+		}
+		line += edgeStyle.Render(spine) + s.body.Render(" ")
+	}
+
+	avail := max(inner-4-branchDepth, 8)
+	mark, markStyle := "·", faded
+	if row.Depth == 0 {
+		mark, markStyle = "▸", s.body.Foreground(s.p.Info)
+	}
+	nameStyle := faded
+	recv, method := splitReceiver(n.Short)
+	if n.Condition != "" {
+		method += " (" + n.Condition + ")"
+	}
+	prevRecv := pageParentReceiver(r, rows, at)
+	showRecv := recv != "" && recv != prevRecv
+	showSince := false
+	finding := c.kind == callRowNode && hasFinding(n, r.openFindings())
+
+	switch c.kind {
+	case callRowGroup:
+		mark, markStyle = "⇢", s.muted
+		method = fmt.Sprintf("%d callers → %s", c.count, method)
+		showRecv = false
+	case callRowChain:
+		method = ""
+		if len(c.chain) > 0 {
+			_, method = splitReceiver(r.nodes[c.chain[0]].Short)
+		}
+		nameStyle = s.body
+		if active {
+			mark, markStyle = "▶", s.ok.Bold(true)
+		}
+		showRecv = false
+	case callRowNode:
+		if n.Status != protocol.NodeContext {
+			if r.seen(n) {
+				mark, markStyle = "●", s.ok
+			} else {
+				mark, markStyle = "○", s.ok
+			}
+		}
+		if active {
+			mark, markStyle = "●", s.ok.Bold(true)
+		}
+		switch n.Status {
+		case protocol.NodeAdded:
+			nameStyle = s.ok.Bold(true)
+		case protocol.NodeChanged:
+			nameStyle = s.body.Bold(active)
+		case protocol.NodeDeleted:
+			nameStyle = s.danger
+		case protocol.NodeContext:
+			if route[at] {
+				nameStyle = s.body
+			}
+		}
+		if breaking[n.Path+":"+n.Short] {
+			nameStyle = s.danger.Bold(true)
+		}
+		showSince = newSince(n.Since)
+	case callRowUnset:
+	}
+
+	switch {
+	case cursor:
+		label := method
+		if showRecv {
+			label = recv + "." + method
+		}
+		line += s.cursor.Render(mark + " " + clip(label, avail))
+	case active:
+		label := method
+		if showRecv {
+			label = recv + "." + method
+		}
+		line += s.activeRow.Render(mark + " " + clip(label, avail))
+	default:
+		line += markStyle.Render(mark) + s.body.Render(" ")
+		if showRecv && n.Status != protocol.NodeContext {
+			line += faded.Render(recv+".") + nameStyle.Render(method)
+		} else {
+			line += nameStyle.Render(method)
+			if showRecv {
+				line += faded.Render(" · " + recv)
+			}
+		}
+	}
+	if showSince {
+		line += s.accentBold.Render(" ●")
+	}
+	if finding {
+		line += s.body.Foreground(s.p.AIAccent).Render(" ◆")
+	}
+	line = r.withStepSize(a, line, c, inner, cursor)
+	lines := []string{line}
+	if c.kind != callRowChain || len(c.chain) < 2 {
+		return lines
+	}
+	prefix := s.body.Render("  " + spaces(branchDepth) + "│   ")
+	for _, id := range c.chain[1:] {
+		_, m := splitReceiver(r.nodes[id].Short)
+		label := clipLeft(m, avail)
+		switch {
+		case cursor:
+			lines = append(lines, prefix+s.cursor.Render(label))
+		case active:
+			lines = append(lines, prefix+s.activeRow.Render(label))
+		default:
+			lines = append(lines, prefix+faded.Render(label))
+		}
+	}
+	return lines
+}
+
+func splitReceiver(short string) (recv, method string) {
+	if i := strings.LastIndex(short, "."); i > 0 {
+		return short[:i], short[i+1:]
+	}
+	return "", short
+}
+
+func pageParentReceiver(r *review, rows []callRow, at int) string {
+	want := rows[at].row.Depth - 1
+	for i := at - 1; i >= 0; i-- {
+		if rows[i].row.Depth == want {
+			recv, _ := splitReceiver(r.nodes[rows[i].row.Node].Short)
+			return recv
+		}
+	}
+	return ""
+}
+
+func pageHasSiblings(rows []callRow, at int) bool {
+	d := rows[at].row.Depth
+	if d <= 0 {
+		return false
+	}
+	if nextSibling(rows, at, d) >= 0 {
+		return true
+	}
+	for i := at - 1; i >= 0; i-- {
+		if rows[i].row.Depth < d {
+			return false
+		}
+		if rows[i].row.Depth == d {
+			return true
+		}
+	}
+	return false
+}
+
+func pageBranchDepth(rows []callRow, at int) int {
+	branches := 0
+	d := rows[at].row.Depth
+	cur := at
+	for d > 0 {
+		if pageHasSiblings(rows, cur) {
+			branches++
+		}
+		want := d - 1
+		found := -1
+		for i := cur - 1; i >= 0; i-- {
+			if rows[i].row.Depth == want {
+				found = i
+				break
+			}
+		}
+		if found < 0 {
+			break
+		}
+		cur = found
+		d = want
+	}
+	return branches
+}
+
 // withStepSize ends a row of a page's call tree with how much its function
 // changed.
 func (r *review) withStepSize(a *App, line string, c callRow, w int, cursor bool) string {

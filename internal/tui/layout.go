@@ -46,6 +46,18 @@ func clampSidebar(side, w int) int {
 	return max(min(side, w-diffMin-1), sidebarMin)
 }
 
+// toggleRailPosition switches the review's call tree between the left sidebar
+// and the top of the review, saving the choice in config.toml.
+func (a *App) toggleRailPosition() tea.Cmd {
+	cfg := a.opts.Config
+	if cfg.Review.RailPosition == config.RailTop {
+		cfg.Review.RailPosition = config.RailSidebar
+	} else {
+		cfg.Review.RailPosition = config.RailTop
+	}
+	return a.saveConfig(cfg)
+}
+
 // resizeSidebar widens the review's sidebar by delta columns, or puts it
 // back to fit the window when delta is 0, and saves the width.
 func (a *App) resizeSidebar(delta int) tea.Cmd {

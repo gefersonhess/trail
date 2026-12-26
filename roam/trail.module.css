@@ -205,12 +205,15 @@
 }
 
 .suggestion {
-	padding-inline-start: 8px;
-	border-inline-start: 2px solid var(--semantic-color-border-primary, currentcolor);
+	padding: 8px 10px;
+	border-radius: 6px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-inline-start: 3px solid light-dark(#7a52c7, #bda4f5);
+	background: var(--semantic-color-background-fill-secondary);
 }
 
 .suggestion p {
-	margin: 0;
+	margin: 0 0 6px;
 	white-space: pre-wrap;
 }
 
@@ -221,21 +224,24 @@
 
 .answers {
 	display: flex;
-	gap: 8px;
+	gap: 6px;
 }
 
 .suggest button {
-	padding: 0;
-	border: 0;
-	background: none;
-	color: var(--semantic-color-text-accent, inherit);
+	padding: 2px 8px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 4px;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
 	font: inherit;
+	font-size: 11px;
 	cursor: pointer;
 	justify-self: start;
 }
 
 .suggest button:hover {
-	text-decoration: underline;
+	background: var(--semantic-color-background-fill-secondary);
+	border-color: var(--semantic-color-text-link);
 }
 
 .waiting ul {

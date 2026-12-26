@@ -34,6 +34,7 @@ const (
 	rowAIThinking
 	rowInstructions
 	rowLayout
+	rowRailPosition
 	rowFold
 	rowSeen
 	rowTint
@@ -219,14 +220,14 @@ func (a *App) settingRows() []settingRow {
 	case categoryAddHost:
 		return []settingRow{{kind: rowAddHost}}
 	case categoryAppearance:
-		if a.opts.Page {
-			return []settingRow{{kind: rowGraph}}
-		}
-		if a.opts.Shared {
+		if a.opts.Page || a.opts.Shared {
 			return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
 		}
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}, {kind: rowEditor}}
 	case categoryReview:
+		if a.opts.Page {
+			return []settingRow{{kind: rowLayout}, {kind: rowRailPosition}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
+		}
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
 	case categoryAI:
 		return []settingRow{{kind: rowAgent}, {kind: rowAIModel}, {kind: rowAIThinking}, {kind: rowInstructions}}
@@ -454,8 +455,15 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			return nil
 		}
 		cfg.Theme = theme.name
-		a.opts.Theme = theme
-		a.styles = newStyles(theme, a.diagrams)
+		if a.opts.Page && theme.name == "terminal" {
+			a.opts.Theme = pageTheme()
+		} else {
+			a.opts.Theme = theme
+		}
+		if !a.opts.Page {
+			a.styles = newStyles(theme, a.diagrams)
+		}
+		a.diagrams.forget()
 	case rowGraph:
 		if !activate {
 			return nil
@@ -509,6 +517,14 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 		cfg.Review.Layout = config.LayoutSideBySide
 		if cfg.Review.Layout == a.opts.Config.Review.Layout {
 			cfg.Review.Layout = config.LayoutUnified
+		}
+	case rowRailPosition:
+		if !activate {
+			return nil
+		}
+		cfg.Review.RailPosition = config.RailTop
+		if cfg.Review.RailPosition == a.opts.Config.Review.RailPosition {
+			cfg.Review.RailPosition = config.RailSidebar
 		}
 	case rowFold:
 		if !activate {
@@ -638,6 +654,19 @@ func (a *App) useConfig(cfg config.Config) {
 	a.resizeEditor()
 }
 
+func (a *App) themeName() string {
+	if a.opts.Theme.name != "" && a.opts.Theme.name != pageThemeName {
+		return a.opts.Theme.name
+	}
+	if a.opts.Config.Theme != "" {
+		return a.opts.Config.Theme
+	}
+	if a.opts.Page {
+		return "terminal"
+	}
+	return DefaultTheme
+}
+
 // nextTheme is the theme after the current one, its file read again. One that
 // doesn't load is reported and passed over, so it doesn't block the rest.
 func (a *App) nextTheme() (Theme, bool) {
@@ -647,7 +676,7 @@ func (a *App) nextTheme() (Theme, bool) {
 		return Theme{}, false
 	}
 	a.settings.themes = names
-	name := a.opts.Theme.name
+	name := a.themeName()
 	for range names {
 		name = next(names, name)
 		theme, err := ThemeNamed(name, a.opts.ThemeFiles)
@@ -822,7 +851,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 			}
 			put(i, label, "", s.muted, s.muted)
 		case rowUnset, rowHost, rowSignIn, rowPoll, rowHostAI, rowTheme, rowGraph, rowEditor, rowAgent, rowAIModel, rowAIThinking, rowInstructions,
-			rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
+			rowLayout, rowRailPosition, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 			put(i, cell(label, labelW, false)+"  ", value, s.body, a.valueStyle(row))
 		}
 	}
@@ -902,7 +931,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 		return [][2]string{{"⏎", "change"}, {"d", "default"}}
 	case rowInstructions:
 		return [][2]string{{"⏎", "edit"}, {"d", "default"}}
-	case rowUnset, rowHost, rowTheme, rowGraph, rowEditor, rowAgent, rowLayout, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
+	case rowUnset, rowHost, rowTheme, rowGraph, rowEditor, rowAgent, rowLayout, rowRailPosition, rowFold, rowSeen, rowTint, rowMarkdown, rowHints, rowCommentKind, rowIgnore:
 	}
 	return [][2]string{{"⏎", "change"}}
 }
@@ -1010,7 +1039,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 	case rowAddHost:
 		return nil, 0, "a GitHub or GitHub Enterprise host, such as github.example.com"
 	case rowTheme:
-		return a.settings.themes, index(a.settings.themes, a.opts.Theme.name), ""
+		return a.settings.themes, index(a.settings.themes, a.themeName()), ""
 	case rowGraph:
 		list := make([]string, len(graphChoices))
 		for i, n := range graphChoices {
@@ -1051,6 +1080,13 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 	case rowLayout:
 		list := []string{string(config.LayoutUnified), string(config.LayoutSideBySide)}
 		return list, index(list, string(cfg.Review.Layout)), "how a diff opens; t switches it"
+	case rowRailPosition:
+		list := []string{string(config.RailSidebar), string(config.RailTop)}
+		pos := string(cfg.Review.RailPosition)
+		if pos == "" {
+			pos = string(config.RailSidebar)
+		}
+		return list, index(list, pos), "where the call tree sits in the review; | switches it"
 	case rowFold:
 		return onOffChoices(a.foldUnchanged(), "a whole file opens with unchanged runs folded to three lines; o unfolds them")
 	case rowSeen:
@@ -1114,7 +1150,7 @@ func (a *App) settingText(row settingRow) (label, value string) {
 	case rowAddHost:
 		return "+ add a host", ""
 	case rowTheme:
-		return "theme", a.opts.Theme.name
+		return "theme", a.themeName()
 	case rowGraph:
 		return "graph", fmt.Sprintf("%d functions", cfg.GraphLimit())
 	case rowEditor:
@@ -1146,6 +1182,12 @@ func (a *App) settingText(row settingRow) (label, value string) {
 			layout = string(config.LayoutUnified)
 		}
 		return "diff layout", layout
+	case rowRailPosition:
+		pos := string(cfg.Review.RailPosition)
+		if pos == "" {
+			pos = string(config.RailSidebar)
+		}
+		return "tree position", pos
 	case rowFold:
 		return "fold unchanged", onOff(a.foldUnchanged())
 	case rowSeen:

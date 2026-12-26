@@ -11,6 +11,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/gefersonhess/trail/internal/config"
 )
 
 // Page is what a web page draws in place of the terminal's screen: the same
@@ -40,6 +42,13 @@ type PageHead struct {
 	Busy string `json:"busy,omitempty"`
 	// Send says the review can go out from here.
 	Send bool `json:"send,omitempty"`
+	// RailPosition says whether the review's call tree is in the sidebar or
+	// on top ("sidebar" or "top").
+	RailPosition string `json:"railPosition,omitempty"`
+	// Theme is the selected theme name, and Palette its colours when not
+	// using the terminal's own.
+	Theme   string            `json:"theme,omitempty"`
+	Palette map[string]string `json:"palette,omitempty"`
 }
 
 // PageColumn is boxes one over the other, W cells wide; the last column
@@ -532,11 +541,17 @@ func (r *review) pageReview(a *App, height int) []PageColumn {
 	if focus.name == "review" {
 		railState, rightState = boxFocused, boxDimmed
 	}
-	narrow := a.width < narrowBelow
+	topRail := a.opts.Config.Review.RailPosition == config.RailTop
+	narrow := a.width < narrowBelow || topRail
 	sideW, rightW, railH, rightH := a.reviewSidebar(a.width), a.width, height, height
 	switch {
 	case r.wb.railHidden:
 		sideW = 0
+	case topRail:
+		sideW = a.width
+		whole := a.capture(func() { r.renderRailBox(a, sideW, railRowsMax, railState) })
+		railH = max(min(len(whole.boxes[0].Rows)+2, max(height/3, 8)), 6)
+		rightH = max(height-railH, 6)
 	case narrow:
 		sideW = a.width
 		whole := a.capture(func() { r.renderRailBox(a, sideW, railRowsMax, railState) })
@@ -654,7 +669,7 @@ func (a *App) pageFoot() PageFoot {
 }
 
 func (a *App) pageHead() PageHead {
-	head := PageHead{Meta: []string{}}
+	head := PageHead{Meta: []string{}, Theme: a.themeName(), Palette: a.pagePalette()}
 	for i, sc := range screens {
 		head.Tabs = append(head.Tabs, sc.name())
 		if sc == a.screen {
@@ -685,8 +700,39 @@ func (a *App) pageHead() PageHead {
 	if seen, total := r.seenCount(); total > 0 {
 		head.Meta = append(head.Meta, fmt.Sprintf("%d of %d seen", seen, total))
 	}
+	pos := string(a.opts.Config.Review.RailPosition)
+	if pos == "" {
+		pos = string(config.RailSidebar)
+	}
+	head.RailPosition = pos
 	head.Send = true
 	return head
+}
+
+// pagePalette returns the hex colours of the active theme for a web page, or
+// nil when the theme uses the host's own semantic colours ("terminal").
+func (a *App) pagePalette() map[string]string {
+	t := a.opts.Theme
+	if t.name == "" || t.name == "terminal" || t.name == pageThemeName {
+		return nil
+	}
+	raw, err := json.Marshal(t.palette)
+	if err != nil {
+		return nil
+	}
+	var colors map[string]string
+	if err := json.Unmarshal(raw, &colors); err != nil {
+		return nil
+	}
+	for k, v := range colors {
+		if !hexColor.MatchString(v) {
+			delete(colors, k)
+		}
+	}
+	if len(colors) == 0 {
+		return nil
+	}
+	return colors
 }
 
 // pageMouse answers the mouse as mouse does, with the page's boxes in place

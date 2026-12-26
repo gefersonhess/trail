@@ -330,3 +330,29 @@ it("answers the agent's suggestions from the chat while Trail is open beside it"
 	while (page.screen.queryByText("Discarded") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
 	page.screen.getByText("Round up?");
 });
+
+it("toggles rail position, clicks footer key hints, and applies theme palette variables", async () => {
+	await open(true);
+	const trail = await socket();
+	trail.says({
+		page: {
+			...REVIEW,
+			head: {
+				...HEAD,
+				railPosition: "sidebar",
+				theme: "catppuccin-mocha",
+				palette: { bg: "#1E1E2E", text: "#CDD6F4" },
+			},
+		},
+	});
+	const toggle = await page.screen.findByRole("button", { name: /Tree: Sidebar/ });
+	const themed = toggle.closest("[data-theme]");
+	assert.equal(themed?.getAttribute("data-theme"), "catppuccin-mocha");
+	assert.equal((themed as HTMLElement | null)?.style.getPropertyValue("--trail-bg"), "#1E1E2E");
+
+	await page.user.click(toggle);
+	assert.deepEqual(trail.sent.at(-1), { input: "|" });
+
+	await page.user.click(page.screen.getByRole("button", { name: "cc comment" }));
+	assert.deepEqual(trail.sent.at(-1), { input: "cc" });
+});

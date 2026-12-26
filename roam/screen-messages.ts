@@ -65,6 +65,9 @@ export type Head = {
 	readonly checks?: string;
 	readonly busy?: string;
 	readonly send?: true;
+	readonly railPosition?: "sidebar" | "top";
+	readonly theme?: string;
+	readonly palette?: Readonly<Record<string, string>>;
 };
 export type Note = { readonly level: "done" | "warning" | "error"; readonly text: string; readonly why?: string };
 export type Foot = { readonly name: string; readonly keys: Keys; readonly pending?: string; readonly global: Keys };

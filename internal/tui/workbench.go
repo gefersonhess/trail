@@ -476,6 +476,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "\\":
 		return r.toggleRail(a)
+	case "|":
+		return a.toggleRailPosition()
 	case "<":
 		return a.resizeSidebar(-2)
 	case ">":
@@ -962,9 +964,11 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				}
 			}
 			onRoute := route(kept, currentAt)
-			drawn := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
+			var drawn []string
 			if s.page {
-				drawn[0] = r.withStepSize(a, drawn[0], kept[at], inner, isCur)
+				drawn = r.drawPageStepRow(a, kept, at, addedEdges(p), breaking, inner, onRoute, at == currentAt, isCur)
+			} else {
+				drawn = r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
 			}
 			rows = append(rows, drawn...)
 

@@ -700,6 +700,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		}
 	case "\\":
 		return r.toggleRail(a)
+	case "|":
+		return a.toggleRailPosition()
 	case "<":
 		return a.resizeSidebar(-2 * n)
 	case ">":

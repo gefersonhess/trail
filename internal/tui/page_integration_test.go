@@ -321,3 +321,36 @@ func TestPage_PicturesOfARepository(t *testing.T) {
 	waitForText(t, tm, imageOnPage)
 	assert.NotEmpty(t, pageOf(t, tm).Pictures)
 }
+
+func TestPage_TogglesRailPositionBetweenSidebarAndTop(t *testing.T) {
+	t.Parallel()
+	tm := pageShop(t, tui.Options{})
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	tm.Send(runes("|"))
+
+	p := pageOf(t, tm)
+
+	assert.Equal(t, "top", p.Head.RailPosition)
+	require.Len(t, p.Columns, 1)
+	require.Len(t, p.Columns[0].Boxes, 2)
+	assert.Equal(t, "review", p.Columns[0].Boxes[0].Name)
+	assert.Equal(t, "diff", p.Columns[0].Boxes[1].Name)
+}
+
+func TestPage_ConfiguredThemeSendsPalette(t *testing.T) {
+	t.Parallel()
+	tm := pageShop(t, tui.Options{})
+	tm.Send(alt("3"))
+	waitForText(t, tm, "appearance")
+	tm.Send(runes("1"))
+	waitForText(t, tm, "theme")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "tokyonight-moon")
+
+	p := pageOf(t, tm)
+
+	assert.Equal(t, "tokyonight-moon", p.Head.Theme)
+	require.NotEmpty(t, p.Head.Palette)
+	assert.Equal(t, "#222436", p.Head.Palette["bg"])
+}

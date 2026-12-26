@@ -39,6 +39,43 @@ export type PageProps = {
 	};
 };
 
+/** Translates a key hint label (such as `⏎`, `esc`, `space`, `ctrl+d/u`) into terminal input when clicked. */
+function hintInput(label: string): string | undefined {
+	const first = label.trim().split(/\s+/)[0] ?? "";
+	switch (first) {
+		case "⏎":
+		case "enter":
+			return "\r";
+		case "esc":
+			return "\x1b";
+		case "space":
+			return " ";
+		case "tab":
+			return "\t";
+		case "ctrl+d/u":
+		case "ctrl+d":
+			return "\x04";
+		case "ctrl+u":
+			return "\x15";
+		case "ctrl+s":
+			return "\x13";
+		case "ctrl+p":
+			return "\x10";
+		default:
+			return first === "" ? undefined : first;
+	}
+}
+
+/** Converts a theme palette map from `Head.palette` into `--trail-*` CSS custom properties. */
+function themeVars(palette: Readonly<Record<string, string>> | undefined): CSSProperties | undefined {
+	if (palette === undefined) return undefined;
+	const style: Record<string, string> = {};
+	for (const [token, hex] of Object.entries(palette)) {
+		if (hex !== "") style[`--trail-${token}`] = hex;
+	}
+	return style as CSSProperties;
+}
+
 /** A screen of Trail. `data-box`, `data-row` and `data-tab` say what is under the mouse. */
 export function Page({ parts, type, dragging, labels }: PageProps) {
 	const { head, columns, popup, notes, foot } = parts;
@@ -46,40 +83,46 @@ export function Page({ parts, type, dragging, labels }: PageProps) {
 	const placed = popup !== null && popup.under >= 0;
 	let box = 0;
 	const last = columns.reduce((sum, { boxes }) => sum + boxes, 0) - 1;
+	const pressHint = (key: string) => {
+		const seq = hintInput(key);
+		if (seq !== undefined) type(seq);
+	};
 	return (
 		<Pictures value={drawn}>
-			<HeadBar head={head} label={labels.send} onSend={() => type("S")} />
-			<div className={css.columns} data-dimmed={popup !== null && !placed ? "" : undefined}>
-				{columns.map(({ w, boxes }, i) => (
-					<div
-						className={css.column}
-						// biome-ignore lint/suspicious/noArrayIndexKey: a column is its place on the screen.
-						key={i}
-						style={i === columns.length - 1 ? undefined : { inlineSize: `calc(${w} * 1ch)`, flex: "none" }}
-					>
-						{Array.from({ length: boxes }, () => {
-							const at = box++;
-							const shown = parts[`box${at}`];
-							if (shown === undefined) return null;
-							const under = at === last && placed ? popup : undefined;
-							return (
-								<BoxView at={at} box={shown} key={at} under={under}>
-									{shown.selected >= 0 && popup === null && !dragging ? (
-										<Menu labels={labels} type={type} />
-									) : null}
-								</BoxView>
-							);
-						})}
-					</div>
-				))}
-			</div>
-			<NoteList notes={notes} />
-			{popup !== null && !placed ? (
-				<div className={css.over}>
-					<PopupView popup={popup} />
+			<div className={css.themed} data-theme={head.theme} style={themeVars(head.palette)}>
+				<HeadBar head={head} label={labels.send} onSend={() => type("S")} onToggleRailPosition={() => type("|")} />
+				<div className={css.columns} data-dimmed={popup !== null && !placed ? "" : undefined}>
+					{columns.map(({ w, boxes }, i) => (
+						<div
+							className={css.column}
+							// biome-ignore lint/suspicious/noArrayIndexKey: a column is its place on the screen.
+							key={i}
+							style={i === columns.length - 1 ? undefined : { inlineSize: `calc(${w} * 1ch)`, flex: "none" }}
+						>
+							{Array.from({ length: boxes }, () => {
+								const at = box++;
+								const shown = parts[`box${at}`];
+								if (shown === undefined) return null;
+								const under = at === last && placed ? popup : undefined;
+								return (
+									<BoxView at={at} box={shown} key={at} onKey={pressHint} under={under}>
+										{shown.selected >= 0 && popup === null && !dragging ? (
+											<Menu labels={labels} type={type} />
+										) : null}
+									</BoxView>
+								);
+							})}
+						</div>
+					))}
 				</div>
-			) : null}
-			<FootBar foot={foot} />
+				<NoteList notes={notes} />
+				{popup !== null && !placed ? (
+					<div className={css.over}>
+						<PopupView onKey={pressHint} popup={popup} />
+					</div>
+				) : null}
+				<FootBar foot={foot} onKey={pressHint} />
+			</div>
 		</Pictures>
 	);
 }
@@ -88,12 +131,14 @@ const HeadBar = memo(function HeadBar({
 	head,
 	label,
 	onSend,
+	onToggleRailPosition,
 }: {
 	readonly head: Head;
 	readonly label: string;
 	readonly onSend: () => void;
+	readonly onToggleRailPosition: () => void;
 }) {
-	const { title, meta, checks, busy } = head;
+	const { title, meta, checks, busy, railPosition } = head;
 	return (
 		<header className={css.head}>
 			<strong>{title}</strong>
@@ -103,9 +148,21 @@ const HeadBar = memo(function HeadBar({
 				</span>
 			)}
 			{meta.filter(Boolean).map((text) => (
-				<span key={text}>{text}</span>
+				<span className={css.metaPill} key={text}>
+					{text}
+				</span>
 			))}
 			{busy === undefined ? null : <span className={css.busy}>{busy}</span>}
+			{railPosition === undefined ? null : (
+				<button
+					className={css.railToggle}
+					onClick={onToggleRailPosition}
+					title="Switch call tree between Left Sidebar and Top Bar (|)"
+					type="button"
+				>
+					<span>{railPosition === "top" ? "⊤ Tree: Top" : "◧ Tree: Sidebar"}</span> <kbd>|</kbd>
+				</button>
+			)}
 			<nav className={css.tabs}>
 				{head.tabs.map((name, i) => (
 					<span aria-current={i === head.tab ? "page" : undefined} data-tab={i} key={name}>
@@ -114,7 +171,7 @@ const HeadBar = memo(function HeadBar({
 				))}
 			</nav>
 			{head.send === true ? (
-				<button onClick={onSend} type="button">
+				<button className={css.sendBtn} onClick={onSend} type="button">
 					<kbd>S</kbd> {label}
 				</button>
 			) : null}
@@ -127,16 +184,17 @@ type BoxViewProps = {
 	readonly box: Box;
 	/** The popup that belongs under one of its rows. */
 	readonly under: Popup | undefined;
+	readonly onKey: (key: string) => void;
 	/** What stands under the last selected row. */
 	readonly children: ReactNode;
 };
 
-function BoxView({ at, box, under, children }: BoxViewProps) {
+function BoxView({ at, box, under, onKey, children }: BoxViewProps) {
 	const rows = box.rows.map((row, i) => (
 		// biome-ignore lint/suspicious/noArrayIndexKey: a row is its place in the box.
 		<RowView at={i} key={i} row={row} />
 	));
-	if (under !== undefined) rows.splice(under.under + 1, 0, <PopupView key="popup" popup={under} />);
+	if (under !== undefined) rows.splice(under.under + 1, 0, <PopupView key="popup" onKey={onKey} popup={under} />);
 	else if (children !== null) {
 		rows.splice(box.selected + 1, 0, <div key="menu">{children}</div>);
 	}
@@ -157,14 +215,14 @@ function BoxView({ at, box, under, children }: BoxViewProps) {
 function Title({ box }: { readonly box: Box }) {
 	if (box.title === "" && box.tag === undefined) return null;
 	return (
-		<div className={css.title} data-tone={box.tone}>
+		<div className={css.title} data-focused={box.focused} data-tone={box.tone}>
 			<span>{box.title}</span>
 			<span>{box.tag}</span>
 		</div>
 	);
 }
 
-function PopupView({ popup }: { readonly popup: Popup }) {
+function PopupView({ popup, onKey }: { readonly popup: Popup; readonly onKey: (key: string) => void }) {
 	const own = useRef<HTMLDivElement>(null);
 	// Under a row near the bottom, the rows above it move up to make room.
 	useLayoutEffect(() => {
@@ -187,7 +245,7 @@ function PopupView({ popup }: { readonly popup: Popup }) {
 					<RowView at={i} key={i} row={row} />
 				))}
 			</div>
-			<KeyList keys={popup.keys ?? []} />
+			<KeyList keys={popup.keys ?? []} onKey={onKey} />
 		</div>
 	);
 }
@@ -311,24 +369,24 @@ const NoteList = memo(function NoteList({ notes }: { readonly notes: readonly No
 	);
 });
 
-const KeyList = ({ keys }: { readonly keys: Keys }) =>
+const KeyList = ({ keys, onKey }: { readonly keys: Keys; readonly onKey: (key: string) => void }) =>
 	keys.length === 0 ? null : (
 		<div className={css.keys}>
 			{keys.map(([key, does]) => (
-				<span key={`${key} ${does}`}>
+				<button className={css.keyBtn} key={`${key} ${does}`} onClick={() => onKey(key)} type="button">
 					<kbd>{key}</kbd> {does}
-				</span>
+				</button>
 			))}
 		</div>
 	);
 
-const FootBar = memo(function FootBar({ foot }: { readonly foot: Foot }) {
+const FootBar = memo(function FootBar({ foot, onKey }: { readonly foot: Foot; readonly onKey: (key: string) => void }) {
 	return (
 		<footer className={css.foot}>
-			{foot.name === "" ? null : <b>{foot.name}</b>}
-			<KeyList keys={foot.keys} />
+			{foot.name === "" ? null : <b className={css.footFocus}>{foot.name}</b>}
+			<KeyList keys={foot.keys} onKey={onKey} />
 			{foot.pending === undefined ? null : <kbd>{foot.pending}</kbd>}
-			<KeyList keys={foot.global} />
+			<KeyList keys={foot.global} onKey={onKey} />
 		</footer>
 	);
 });

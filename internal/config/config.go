@@ -81,6 +81,13 @@ const (
 	LayoutSideBySide Layout = "side-by-side"
 )
 
+type RailPosition string
+
+const (
+	RailSidebar RailPosition = "sidebar"
+	RailTop     RailPosition = "top"
+)
+
 type Config struct {
 	Theme  string `toml:"theme,omitempty"`
 	AI     AI     `toml:"ai,omitempty"`
@@ -139,8 +146,9 @@ type Editor struct {
 }
 
 type Review struct {
-	Layout        Layout `toml:"layout,omitempty"`
-	FoldUnchanged *bool  `toml:"fold_unchanged,omitempty"`
+	Layout        Layout       `toml:"layout,omitempty"`
+	RailPosition  RailPosition `toml:"rail_position,omitempty"`
+	FoldUnchanged *bool        `toml:"fold_unchanged,omitempty"`
 	SeenOnScroll  *bool  `toml:"seen_on_scroll,omitempty"`
 	// LineTint draws a changed line on a red or green background, not only
 	// its changed tokens. Off unless the config says so.
@@ -317,6 +325,11 @@ func (c Config) check() error {
 	case "", LayoutUnified, LayoutSideBySide:
 	default:
 		return fmt.Errorf("%w: review.layout must be unified or side-by-side", errInvalid)
+	}
+	switch c.Review.RailPosition {
+	case "", RailSidebar, RailTop:
+	default:
+		return fmt.Errorf("%w: review.rail_position must be sidebar or top", errInvalid)
 	}
 	if w := c.Review.SidebarWidth; w != 0 && w < SidebarMin {
 		return fmt.Errorf("%w: review.sidebar_width must be at least %d", errInvalid, SidebarMin)
