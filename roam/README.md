@@ -20,7 +20,7 @@ To follow a repository, open settings (`alt+3`, or `gt` until you're there) and 
 On the machine that runs Pi Roam, these have to be on the `PATH` it starts with:
 
 - `git`, Go and a C compiler. The plugin builds its own trail from the source it came with when it first starts, which takes
-  a minute or two. To run one you built, name it in [the settings](#settings-for-everyone).
+  a minute or two.
 - `difft`, for diffs that ignore formatting.
 - The language servers of the code you review: `gopls`, `rust-analyzer` or `jdtls`. Without its language server, a
   language has no paths.
@@ -85,7 +85,7 @@ checks with your token that you can read a pull request before it shows one, and
 
 ```jsonc
 {
-  "trail": "/usr/local/bin/trail",           // default: built from the plugin's source
+  "trail": "/usr/local/bin/trail",           // only for a copy of this folder without trail's source
   "hosts": ["github.com", "github.acme.com"], // default: github.com
   "maxLanguageServers": 4,                    // default: 4, shared by everyone
   "onePerson": true                           // the default, see below

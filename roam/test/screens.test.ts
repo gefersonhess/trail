@@ -160,17 +160,28 @@ describe("trail failing", () => {
 		assert.match((await (await ana.open("one")).ended()) ?? "", /isn't on the PATH/);
 	});
 
+	it("says that Go is missing when it has to build trail", async () => {
+		await pi.close();
+		pi = await piWithTrail({ source: true });
+		process.env.PATH = "";
+		const ana = await pi.join("Ana");
+		assert.match((await (await ana.open("one")).ended()) ?? "", /go isn't on the PATH[\s\S]*install Go/);
+	});
+
 	it("says why it stopped, with its last words", async () => {
 		await fake("trail", '#!/bin/sh\necho "usage: trail" >&2; exit 2');
 		const ana = await pi.join("Ana");
-		assert.match((await (await ana.open("one")).ended()) ?? "", /exit code 2[\s\S]*usage: trail/);
+		assert.match(
+			(await (await ana.open("one")).ended()) ?? "",
+			/^trail stopped \(exit code 2\)[\s\S]*update trail[\s\S]*usage: trail/,
+		);
 	});
 
-	it("is built from the source the plugin came with", async () => {
+	it("is built from the source the plugin came with, whatever trail the settings name", async () => {
 		await pi.close();
 		await fake("trail", "#!/bin/sh\nexit 3");
 		await fake("go", '#!/bin/sh\necho "go $*" >&2; exit 4');
-		pi = await piWithTrail({ source: true });
+		pi = await piWithTrail({ source: true, settings: { onePerson: false, trail: "trail" } });
 		const ana = await pi.join("Ana");
 		const error = (await (await ana.open("one")).ended()) ?? "";
 		assert.match(error, /exit code 4[\s\S]*go -C \S+ run \.\/cmd\/trail sessions /);

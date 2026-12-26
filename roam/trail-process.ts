@@ -4,6 +4,7 @@ import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Pull } from "./chats.ts";
 import type { Suggest } from "./own.ts";
 
+const EXIT_USAGE = 2;
 const STDERR_LINES = 5;
 const STOP_TIMEOUT_MS = 5_000;
 
@@ -84,13 +85,16 @@ export class TrailProcess {
 		child.on("error", (error: NodeJS.ErrnoException) =>
 			this.#end(
 				error.code === "ENOENT"
-					? `${command} isn't on the PATH of the Pi Roam server.`
+					? `${command} isn't on the PATH of the Pi Roam server.${command === "go" ? " Trail is built with it: install Go, then run pi-roam restart in a terminal that has it." : ""}`
 					: `${command} didn't start: ${error.message}`,
 			),
 		);
 		this.#exited = new Promise((resolve) => {
 			child.once("close", (code, signal) => {
-				this.#end([`trail stopped (${signal ?? `exit code ${code}`}).`, ...this.#stderr].join("\n"));
+				const why = [`${command} stopped (${signal ?? `exit code ${code}`}).`];
+				if (code === EXIT_USAGE)
+					why.push(`It isn't the trail this plugin needs: update ${command}, or install the plugin from git.`);
+				this.#end([...why, ...this.#stderr].join("\n"));
 				resolve(undefined);
 			});
 		});

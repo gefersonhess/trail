@@ -148,8 +148,8 @@ Pi Roam copies the whole repository. The `package.json` at its top says that the
 plugin is in `roam/`. Pi Roam runs no build of a plugin, so the plugin starts
 trail with `go run` in that copy: the app and the page are always of one commit,
 and Go keeps what it built, so only the first start is slow. A `trail` in the
-settings comes first, and without the source beside it the plugin takes the one
-on the `PATH`. The price is that the machine needs Go and a C compiler. A
+settings or on the `PATH` may be of another version, so it is only for a copy of
+the plugin without the source beside it. The price is that the machine needs Go and a C compiler. A
 released binary would need neither, but there is no release yet, and the plugin
 could then run with a trail of another version.
 

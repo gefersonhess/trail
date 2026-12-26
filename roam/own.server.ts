@@ -40,11 +40,13 @@ export const hostsOf = ({ hosts }: Settings): readonly string[] => hosts ?? ["gi
 
 export const isOnePerson = ({ onePerson }: Settings): boolean => onePerson ?? true;
 
-/** The trail to run: the settings' own, else the source this plugin was installed with, else the one on the PATH. */
-function trailOf({ trail }: Settings): Program {
-	if (trail !== undefined) return { command: trail, args: [] };
+/**
+ * The trail to run: from the source this plugin was installed with, which is the only one sure to match it. A copy of
+ * the plugin without that source has the settings' trail, else the one on the PATH.
+ */
+function trailOf({ trail = "trail" }: Settings): Program {
 	const source = dirname(dirname(pluginFile("plugin.json")));
-	if (!existsSync(join(source, "cmd", "trail"))) return { command: "trail", args: [] };
+	if (!existsSync(join(source, "cmd", "trail"))) return { command: trail, args: [] };
 	return { command: "go", args: ["-C", source, "run", "./cmd/trail"] };
 }
 
