@@ -260,7 +260,7 @@ func (a *App) pageRow(line string) (PageRow, []hit) {
 // pageSpans splits a drawn line into its styles. A background every cell
 // shares is the line's own; blank cells at the end go.
 func pageSpans(line string) ([]PageSpan, string) {
-	var spans []PageSpan
+	spans := []PageSpan{}
 	var st pageStyle
 	for len(line) > 0 {
 		seq, width, n, _ := ansi.DecodeSequence(line, ansi.NormalState, nil)

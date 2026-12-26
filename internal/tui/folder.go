@@ -287,9 +287,10 @@ func (r *review) spot(a *App) spot {
 	if st.node != nil {
 		p.node = st.node.ID
 	}
-	lines := r.lines(a)
-	for i := min(r.pv.cursor, len(lines)-1); i >= 0 && p.line == 0; i-- {
-		p.line = lines[i].new
+	for i, l := range r.lines(a) {
+		if i <= r.pv.cursor && l.new > 0 {
+			p.line = l.new
+		}
 	}
 	p.top = r.pv.cursor - r.pv.top
 	return p

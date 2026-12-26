@@ -381,7 +381,7 @@ func (a *App) screenLines(height int) []string {
 			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "Reading this session's folder.")
 		}
 		if a.review == nil {
-			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "No review open. Start one with trail main..feature")
+			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, a.noReview())
 		}
 		if a.review.target.Discussion != nil {
 			return a.review.discussionLines(a, height)
@@ -428,4 +428,14 @@ func count(n int, noun string) string {
 		return "1 " + noun
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+func (a *App) noReview() string {
+	switch {
+	case a.opts.Folder != "":
+		return "No review open. Pick a pull request in the inbox, or press gw for this session's folder"
+	case a.opts.Shared:
+		return "No review open. Pick a pull request in the inbox"
+	}
+	return "No review open. Start one with trail main..feature"
 }

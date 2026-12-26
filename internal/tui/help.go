@@ -78,15 +78,13 @@ func (a *App) helpRows(w int) []string {
 	if a.help.filter != nil {
 		text = strings.ToLower(a.help.filter.Value())
 	}
-	keyW := 0
-	for _, sec := range sections {
-		for _, b := range sec.keys {
-			keyW = max(keyW, lipgloss.Width(b.label))
-		}
-	}
 	var rows []string
 	for _, sec := range sections {
 		var keys []string
+		keyW := 0
+		for _, b := range sec.keys {
+			keyW = max(keyW, lipgloss.Width(b.label))
+		}
 		for _, b := range sec.keys {
 			if text != "" && !strings.Contains(strings.ToLower(b.label+" "+b.long), text) {
 				continue

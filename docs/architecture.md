@@ -122,12 +122,14 @@ which run the build of the code under review when a client asks for `runBuild`.
 
 ## Several people in one process
 
-`trail sessions` runs the terminal app for several people, for Pi Roam:
+`trail sessions` runs the app for several people, for Pi Roam, whose
+plugin draws each screen as a web page
+([ADR 0043](adr/0043-a-page-for-pi-roam.md)):
 
 ```
 stdin, stdout      one JSON object per line, marked with its screen
-cmd/trail          sessions.go: an app per screen, its keys in and its rows out
-internal/tui       the app, with Shared set
+cmd/trail          sessions.go: an app per screen, its keys and mouse in, its page out
+internal/tui       the app, with Shared and Page set
 internal/team      Person: settings, store, tokens, inbox polling, access
 internal/server    a session per screen, and one set of language servers
 ```
@@ -146,6 +148,14 @@ internal/server    a session per screen, and one set of language servers
   passes what the person says about the review to the plugin, which gives it to
   the session's agent
   ([ADR 0042](adr/0042-discussing-a-review-in-a-roam-session.md)).
+
+- **Pages** come from `App.Page`: boxes, rows and spans that name their style.
+  `pages.go` sends the parts that changed. The state, the keys and the rules are
+  the app's, so a web page and a terminal can't drift apart.
+- **`follow.go`** tells what needs a person without an app, for Pi Roam's inbox.
+- **`agent.go` in `internal/tui`** answers the tools of the session's agent.
+- **With `-own`**, whoever runs the server has the config, store and sign-in of
+  their terminal, through `team.JoinOwn`.
 
 ## Decisions
 

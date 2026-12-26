@@ -55,16 +55,13 @@ func (r *review) lineKeys(a *App) [][2]string {
 		return nil
 	}
 	file := r.pv.current().file
-	var hasComment, hasThread, hasFinding bool
+	var hasComment, hasThread bool
 	for _, l := range cls {
 		if len(r.lineComments(file, l)) > 0 {
 			hasComment = true
 		}
 		if l.kind != lineDel && len(r.threadsAt(file, l.new)) > 0 {
 			hasThread = true
-		}
-		if len(r.lineFindings(file, l)) > 0 {
-			hasFinding = true
 		}
 	}
 	var keys [][2]string
@@ -74,8 +71,8 @@ func (r *review) lineKeys(a *App) [][2]string {
 	if hasThread {
 		keys = append(keys, [2]string{"r", "reply"}, [2]string{"x", "resolve"})
 	}
-	if hasFinding {
-		keys = append(keys, findingKeys(r.lineFindingsUnder(file, cls)[0])...)
+	for _, f := range r.lineFindingsUnder(file, cls) {
+		return append(keys, findingKeys(f)...)
 	}
 	return keys
 }

@@ -59,6 +59,7 @@ review passes its `review` id.
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
 | `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, or a pull request (`{"host": "...", "name": "..."}` and `pull`); optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `folder/read` | `repo` (`{"path": "..."}`) | Where a work tree stands: `head`, `snapshot` (a commit of its files as they are now), `branch` and `trunk` |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -107,8 +108,10 @@ also mean it started.
 - **`repo.host`, `repo.name` and `pull`** open a pull request in place of
   `repo.path`, `base`, `head` and `fetch`:
   `"repo": {"host": "github.com", "name": "acme/api"}, "pull": 412`. Only a
-  server that several people share takes this form, and it takes no other: a
-  folder is error 1002, and so is a pull request on a server that opens folders.
+  server that several people share takes this form. There a folder is error
+  1002, unless it is the one the session was started for
+  ([ADR 0043](adr/0043-a-page-for-pi-roam.md)). A pull request is error 1002 on
+  a server that opens folders.
   The host names the two commits, asked with the person's own token before
   anything on disk is looked at. When it doesn't show them the pull request the
   answer is error 1014, and error 1011 when it can't be reached. `runBuild` is
@@ -249,6 +252,26 @@ engines.
   rows lined up by the hunks and no changed lines.
 - **Text is sent as JSON strings**, so bytes that aren't valid UTF-8 become
   U+FFFD and byte ranges on such lines may not match what the client shows.
+
+## folder/read
+
+A client that reviews code before it is committed asks for a commit of it, and
+opens a review with that as the head:
+
+```json
+{"jsonrpc": "2.0", "id": 2, "method": "folder/read", "params": {"repo": {"path": "/home/ana/shop"}}}
+{"jsonrpc": "2.0", "id": 2, "result": {"head": "7d02b1f...", "snapshot": "e91c40a...", "branch": "feat/tax", "trunk": "origin/main"}}
+```
+
+- **`snapshot`** has every file of the work tree that git doesn't ignore, with
+  new ones. It is `head` when nothing is uncommitted. No branch, index or file
+  changes: the commit hangs from no ref.
+- **`branch`** is absent when none is checked out, and **`trunk`**, the branch
+  others start from, when the repository has none.
+- Ask again to see whether the files changed: the same files give the same
+  `snapshot`.
+- A folder with no commit yet is error 1003. On a server that several people
+  share, a folder other than the session's own is error 1002.
 
 ## review/commits
 

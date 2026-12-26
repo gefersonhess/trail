@@ -1,7 +1,7 @@
 # Trail
 
-[trail](https://github.com/gefersonhess/trail) in Pi Roam: the pull requests waiting on you, reviewed by following their
-calls. It's the same app as in a terminal, with the same keys, for everyone on a Pi Roam server.
+[trail](https://github.com/gefersonhess/trail) in Pi Roam: review pull requests, and the code your agent just wrote, by
+following their calls. It has the terminal app's screens and keys, drawn as a web page.
 
 ## Install
 
@@ -17,21 +17,48 @@ npm install --ignore-scripts
 pi-roam plugin install "$PWD"
 ```
 
+If you are the only person on this Pi and use trail in your terminal, see [One person](#one-person) and skip the tokens.
+
 Each person then opens **Trail** from Home and adds a GitHub token. To follow a repository, open settings (`alt+3`, or
 `gt` until you're there) and press `a`.
 
-## Discuss a change with an agent
+## Review the code of a session
 
-In a session, press **+** next to Chat and pick **Trail**. Open a pull request there, put the cursor on a line, a
-function, a path or a review thread, and press `i`. What you type goes to the session's agent as your message, with the
-code you're on. The agent answers in the chat.
+In a session, press **+** next to Chat and pick **Trail**. It opens on the changes in the session's folder and follows
+them as the agent works. `gw` goes between what is uncommitted and the whole branch. Comment on lines as in any review,
+and send the comments to the agent from the send pane (`S`).
 
-- First allow it for the host: Trail's settings, the host, **ai allowed**.
+This works when the agent runs on the same machine as Pi Roam.
+
+## Work on a pull request with an agent
+
+- `gc` on a pull request opens its own private chat, with Trail beside it. The agent works in a checkout of the pull
+  request.
+- `i` sends the code, path or thread you are on, with what you type. With the mouse, drag over lines and pick
+  **ask agent**.
+- `a` asks for a review. The agent's comments are suggestions: keep, edit or discard each one, in the chat or under its
+  lines.
+- `gf` on a thread of your own pull request asks the agent to fix it.
+- `gp` asks the agent to draw a path on a canvas.
+
+Before any of this, allow it for the host: Trail's settings, the host, **ai allowed**.
+
 - Anyone who can open the session can read the code you send, whatever their own GitHub token allows. Trail asks before
   it sends to a session others can open, and reminds you when you share one you sent code to.
-- The agent sees only what you send. It can't comment on GitHub: you do that in Trail.
+- The agent reads the review that is open in Trail beside its chat, and no other. It can't write to GitHub: you do that in
+  Trail.
+- To start a chat, you have to be allowed to start sessions in this Pi.
 
-[ADR 0042](https://github.com/gefersonhess/trail/blob/main/docs/adr/0042-discussing-a-review-in-a-roam-session.md) has
+## Reviews in the inbox
+
+Pi Roam's inbox has one row for all the reviews that need you, and its count goes up while it waits. **Open Reviews** takes
+you there and closes it. **Tomorrow** brings it back the next morning. What makes a row is what trail notifies you about:
+set it for each repository in Trail's settings.
+
+A push that only merges the base branch, rebases or reformats doesn't count.
+
+[ADR 0043](https://github.com/gefersonhess/trail/blob/main/docs/adr/0043-a-page-for-pi-roam.md) and
+[ADR 0042](https://github.com/gefersonhess/trail/blob/main/docs/adr/0042-discussing-a-review-in-a-roam-session.md) have
 the details.
 
 ## Tokens
@@ -55,11 +82,18 @@ checks with your token that you can read a pull request before it shows one, and
 {
   "trail": "/usr/local/bin/trail",           // default: trail on the PATH
   "hosts": ["github.com", "github.acme.com"], // default: github.com
-  "maxLanguageServers": 4                     // default: 4, shared by everyone
+  "maxLanguageServers": 4,                    // default: 4, shared by everyone
+  "onePerson": false                          // see below
 }
 ```
 
 People can add tokens only for these hosts. A change takes effect after `pi-roam restart`.
+
+### One person
+
+With `"onePerson": true`, the owner of the machine has the settings, inbox and GitHub sign-in of the trail in their
+terminal, `gh` included, and needs no token here. What you do in one shows in the other. Anyone else you let in still
+adds a token of their own.
 
 ## What differs from the terminal
 
@@ -67,13 +101,13 @@ People can add tokens only for these hosts. A change takes effect after `pi-roam
   run commands on a machine you share. Without builds, Gradle and Maven projects have no paths, and Rust misses calls in
   macros and generated code.
 - Diagrams and pictures show as text.
-- Hold Shift to select text with the mouse.
+- Dragging selects lines of code. Hold Shift to select text.
 - The browser keeps some keys for itself, such as `ctrl+w` and `ctrl+t`. `ctrl+h` `ctrl+j` `ctrl+k` `ctrl+l` move between
   boxes.
-- On a phone, a row of buttons has the keys its keyboard lacks. Swipe to scroll.
+- It is made for a desktop's screen, not for a phone.
 
-Settings, drafts and progress are kept on the server, apart from those of your own terminal. A screen goes on for ten
-minutes without a page, so a reload or a phone that slept returns to where you were.
+Settings, drafts and progress are kept on the server, apart from those of your own terminal unless `onePerson` is on. A
+screen goes on for ten minutes without a page, so a reload returns to where you were.
 
 ## Develop
 
@@ -85,5 +119,5 @@ npm run test:page
 pi-roam apply       # load an edit into the running Pi
 ```
 
-Only `screen.tsx`, `keys.ts` and `sgr.ts` know that trail is a terminal app
-([ADR 0041](https://github.com/gefersonhess/trail/blob/main/docs/adr/0041-the-terminal-app-in-pi-roam.md)).
+The app itself is in Go, in `internal/tui`. It says what is on screen, and `page.tsx` draws that
+([ADR 0043](https://github.com/gefersonhess/trail/blob/main/docs/adr/0043-a-page-for-pi-roam.md)).
