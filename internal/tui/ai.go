@@ -15,6 +15,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -51,6 +52,11 @@ type askedMsg struct {
 func (r *review) aiBlocked(a *App) string {
 	cfg := a.opts.Config
 	switch {
+	case a.opts.Shared:
+		if a.opts.Discuss != nil {
+			return "trail runs no agent here: i discusses this with the session's agent"
+		}
+		return "open Trail beside a session's chat to discuss this with its agent"
 	case a.opts.Agent == nil || cfg.AI.Agent == config.AgentNone:
 		return "no AI agent: choose one in settings"
 	case r.target.Pull != nil:
@@ -66,6 +72,16 @@ func (r *review) aiBlocked(a *App) string {
 // runAI asks the agent for an overview and findings, given the projections,
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
+	if a.hasChat() {
+		cmd := r.openDiscuss(a, askContext{label: wholeChange})
+		if r.popup != nil && r.popup.kind == popupDiscuss {
+			r.popup.text = newTextLine("Review this change and suggest comments on it.")
+			if r.awayMaterial() != "" {
+				r.popup.text = newTextLine("Write me a catch-up note: what happened here since my last visit, and what waits for me. Suggest it as the overview.")
+			}
+		}
+		return cmd
+	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("run the AI", why)
 		return nil
@@ -94,6 +110,8 @@ func (r *review) runAI(a *App) tea.Cmd {
 		return aiMsg{answer: answer, err: err}
 	})
 }
+
+const wholeChange = "whole change"
 
 type askContext struct {
 	// label is the short chip shown in the palette and saved on store.Asked.
@@ -188,18 +206,24 @@ func (r *review) material(a *App) string {
 			fmt.Fprintf(&b, "\nWhat the change does to the public API and the dependencies:\n%s\n", data)
 		}
 	}
+	b.WriteString(r.awayMaterial())
 	if paths := r.pathList(); len(paths) > 0 {
 		b.WriteString("\nPaths from entry points to the changed functions:\n")
 		for _, p := range paths {
-			var names []string
-			for _, row := range p.Rows {
-				n := r.nodes[row.Node]
-				names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
-			}
-			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), strings.Join(names, "\n"))
+			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), r.pathTree(p))
 		}
 	}
 	return b.String()
+}
+
+// pathTree is p's calls as text, each function under its caller.
+func (r *review) pathTree(p protocol.Path) string {
+	names := make([]string, 0, len(p.Rows))
+	for _, row := range p.Rows {
+		n := r.nodes[row.Node]
+		names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
+	}
+	return strings.Join(names, "\n")
 }
 
 // diffText asks for each changed file's diff and writes it as unified lines.
@@ -217,23 +241,29 @@ func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("reading a diff for the agent: %w", err)
 		}
-		fmt.Fprintf(&b, "\n--- %s\n", f.Path)
-		for _, l := range newDiffDoc(f.Path, result).lines {
-			switch l.kind {
-			case lineAdd:
-				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-			case lineDel:
-				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-			case lineSame:
-				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-			case lineFold, lineUnset:
-			}
-		}
+		fmt.Fprintf(&b, "\n--- %s\n%s", f.Path, unified(newDiffDoc(f.Path, result).lines))
 	}
 	if cut > 0 {
 		fmt.Fprintf(&b, "\n(%d more files are left out: the change is too big for one prompt.)\n", cut)
 	}
 	return b.String(), nil
+}
+
+// unified writes diff lines as unified ones with their line numbers.
+func unified(lines []diffLine) string {
+	var b strings.Builder
+	for _, l := range lines {
+		switch l.kind {
+		case lineAdd:
+			fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
+		case lineDel:
+			fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
+		case lineSame:
+			fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
+		case lineFold, lineUnset:
+		}
+	}
+	return b.String()
 }
 
 // defaultInstructions open the review prompt unless config.toml's
@@ -332,16 +362,9 @@ func parseAnswer(out, head, nonce string) (store.AIAnswer, error) {
 	}
 	answer := store.AIAnswer{Head: head, Overview: strings.TrimSpace(raw.Overview)}
 	for _, f := range raw.Findings {
-		kind := store.CommentKind(f.Severity)
-		switch kind {
-		case store.KindBlocking, store.KindQuestion, store.KindNit:
-		case store.KindNote:
-		default:
-			kind = store.KindQuestion
-		}
 		sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d\x00%s", head, f.Path, f.Line, f.Text)))
 		answer.Findings = append(answer.Findings, store.Finding{
-			ID: hex.EncodeToString(sum[:8]), Severity: kind, Path: f.Path, Line: f.Line, Function: f.Function, Text: f.Text,
+			ID: hex.EncodeToString(sum[:8]), Severity: findingKind(f.Severity), Path: f.Path, Line: f.Line, Function: f.Function, Text: f.Text,
 		})
 	}
 	return answer, nil
@@ -361,17 +384,34 @@ func (r *review) openFindings() []store.Finding {
 	return out
 }
 
-// keep writes finding f into a draft comment of the reviewer's, to edit
-// before it is theirs.
+// keep makes finding f a draft comment of the reviewer's: in its own words
+// when it was written as a comment, else in the comment box, to edit first.
 func (r *review) keep(a *App, f store.Finding) tea.Cmd {
-	r.markFinding(f, store.FindingKept)
-	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, Kind: f.Severity}
-	if d := r.diffs[f.Path]; d != nil && f.Line > 0 && f.Line <= len(d.newText) {
-		c.Anchor = strings.TrimSpace(d.newText[f.Line-1])
+	if f.Suggested {
+		return r.keepAsIs(a, f)
 	}
+	return r.keepEditing(a, f)
+}
+
+func (r *review) keepEditing(a *App, f store.Finding) tea.Cmd {
+	r.markFinding(f, store.FindingKept)
+	c := r.commentOf(f)
 	r.openCompose(commentTitle(c), c, -1, f.Text)
 	r.popup.text.Edit()
 	return a.save()
+}
+
+func (r *review) commentOf(f store.Finding) store.Comment {
+	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, EndLine: f.EndLine, Kind: f.Severity}
+	if t, ok := r.threadByID(f.Thread); ok && len(t.Comments) > 0 {
+		c.ReplyTo = replyTo(t)
+		return c
+	}
+	last := max(f.Line, f.EndLine)
+	if d := r.diffs[f.Path]; d != nil && last > 0 && last <= len(d.newText) {
+		c.Anchor = strings.TrimSpace(d.newText[last-1])
+	}
+	return c
 }
 
 // shownKind is the kind finding f shows: its comment's, once the reviewer
@@ -407,6 +447,10 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
 	r.ai.undo = r.ai.undo[:len(r.ai.undo)-1]
+	r.state.Comments = slices.DeleteFunc(r.state.Comments, func(c store.Comment) bool {
+		f, ok := r.findingByID(last.id)
+		return ok && f.Suggested && c.Finding == last.id && !c.Sent && c.Body == f.Text
+	})
 	if last.hadPrev {
 		if r.state.Findings == nil {
 			r.state.Findings = map[string]store.FindingState{}
@@ -431,7 +475,7 @@ func (r *review) currentAskContext(a *App) askContext {
 		dl := r.lines(a)
 		st := r.pv.current()
 		if len(dl) == 0 || st.file == "" {
-			return askContext{label: "whole change"}
+			return askContext{label: wholeChange}
 		}
 		from, to := r.pv.selection()
 		from = max(0, min(from, len(dl)-1))
@@ -453,26 +497,17 @@ func (r *review) currentAskContext(a *App) askContext {
 			lo = max(0, from-5)
 			hi = min(len(dl)-1, to+5)
 		}
-		var b strings.Builder
-		for i := lo; i <= hi; i++ {
-			l := dl[i]
-			switch l.kind {
-			case lineAdd:
-				fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-			case lineDel:
-				fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-			case lineSame:
-				fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-			case lineFold, lineUnset:
-			}
+		extra := strings.TrimRight(unified(dl[lo:hi+1]), "\n")
+		if fs := r.lineFindingsUnder(st.file, dl[from:to+1]); len(fs) > 0 && fs[0].Suggested {
+			extra += "\n\nYour suggestion there: " + fs[0].Text
 		}
-		return askContext{label: label, extra: strings.TrimSpace(b.String())}
+		return askContext{label: label, extra: extra}
 	}
 	cur := r.currentRailItem()
 	if cur.kind == railFinding {
 		f, ok := r.findingByID(cur.findingID)
 		if !ok {
-			return askContext{label: "whole change"}
+			return askContext{label: wholeChange}
 		}
 		label := "finding · " + findingWhere(f)
 		if f.Function != "" {
@@ -484,31 +519,58 @@ func (r *review) currentAskContext(a *App) askContext {
 			target := findingLineIndex(doc.lines, f.Line)
 			lo := max(0, target-5)
 			hi := min(len(doc.lines)-1, target+5)
-			b.WriteString("\nCode around the finding:\n")
-			for i := lo; i <= hi; i++ {
-				l := doc.lines[i]
-				switch l.kind {
-				case lineAdd:
-					fmt.Fprintf(&b, "+%5d %s\n", l.new, l.text)
-				case lineDel:
-					fmt.Fprintf(&b, "-%5d %s\n", l.old, l.text)
-				case lineSame:
-					fmt.Fprintf(&b, " %5d %s\n", l.new, l.text)
-				case lineFold, lineUnset:
-				}
-			}
+			b.WriteString("\nCode around the finding:\n" + unified(doc.lines[lo:hi+1]))
 		}
 		return askContext{label: label, extra: strings.TrimSpace(b.String())}
 	}
-	return askContext{label: "whole change"}
+	return r.railAskContext(a, cur)
+}
+
+func (r *review) railAskContext(a *App, cur railItem) askContext {
+	paths := r.pathList()
+	switch {
+	case cur.kind == railThread:
+		if t, ok := r.threadByID(cur.threadID); ok {
+			return threadAskContext(t)
+		}
+	case cur.kind == railPath && cur.path < len(paths):
+		p := paths[cur.path]
+		return askContext{label: "path · " + r.pathName(p), extra: r.pathTree(p)}
+	case cur.kind == railStep:
+		st := r.pv.current()
+		if st.node == nil {
+			break
+		}
+		own := slices.DeleteFunc(slices.Clone(r.lines(a)), func(l diffLine) bool { return l.dim })
+		return askContext{label: st.file + " · " + st.node.Short, extra: strings.TrimRight(unified(own), "\n")}
+	}
+	return askContext{label: wholeChange}
+}
+
+func threadAskContext(t forge.Thread) askContext {
+	label := "thread · " + t.Path
+	if t.Line > 0 {
+		label += fmt.Sprintf(":%d", t.Line)
+	}
+	said := make([]string, 0, len(t.Comments))
+	for _, c := range t.Comments {
+		said = append(said, c.Author+": "+strings.TrimSpace(strings.ReplaceAll(c.Body, "\r\n", "\n")))
+	}
+	return askContext{label: label, extra: strings.Join(said, "\n\n")}
 }
 
 func (r *review) openAsk(a *App) tea.Cmd {
+	return r.openAskAbout(a, r.currentAskContext(a))
+}
+
+func (r *review) openAskAbout(a *App, ctx askContext) tea.Cmd {
+	if a.hasChat() {
+		return r.openDiscuss(a, ctx)
+	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("ask the AI", why)
 		return nil
 	}
-	ctx := r.currentAskContext(a)
 	r.popup = &popup{
 		kind:      popupAsk,
 		title:     "ask ai",
@@ -553,7 +615,7 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			a.warn("wait for the current AI run to finish")
 			return nil
 		}
-		ctx := askContext{label: "whole change"}
+		ctx := askContext{label: wholeChange}
 		if p.askScoped {
 			ctx = p.askCtx
 		}
@@ -647,7 +709,7 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 		history = history[p.top:min(p.top+maxHist, len(history))]
 	}
 
-	ctxLabel := "whole change"
+	ctxLabel := wholeChange
 	if p.askScoped && p.askCtx.label != "" {
 		ctxLabel = p.askCtx.label
 	}

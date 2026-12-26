@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,6 +152,44 @@ func TestRun_ForgetsRemovedHosts(t *testing.T) {
 	require.Eventually(t, func() bool {
 		polls, err := db.Polls(ctx)
 		return err == nil && len(polls) == 1 && polls[0].Host == "github.acme.internal"
+	}, 5*time.Second, 20*time.Millisecond)
+	cancel()
+	wg.Wait()
+	require.ErrorIs(t, <-done, context.Canceled)
+}
+
+// A repository added in settings shows its pull requests at once, not on the
+// host's next round.
+func TestRun_PollsAgainWhenTheConfigChanges(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	db, err := store.Open(ctx, filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	var added atomic.Bool
+	w := &watch.Watcher{
+		Store: db, Forge: fakeGitHub(t, 200, answer),
+		Config: func() (config.Config, error) {
+			host := config.Host{Name: "github.acme.internal", Poll: config.Duration{Duration: time.Hour}}
+			if added.Load() {
+				host.Repos = []config.Repo{{Name: "accounts/api"}}
+			}
+			return config.Config{Hosts: []config.Host{host}}, nil
+		},
+	}
+	done := make(chan error, 1)
+	var wg sync.WaitGroup
+	guard.Go(ctx, &wg, func() { done <- w.Run(ctx) })
+	require.Eventually(t, func() bool {
+		polls, err := db.Polls(ctx)
+		return err == nil && len(polls) == 1
+	}, 5*time.Second, 20*time.Millisecond)
+
+	added.Store(true)
+	assert.Eventually(t, func() bool {
+		pulls, err := db.Pulls(ctx)
+		return err == nil && len(pulls) > 0
 	}, 5*time.Second, 20*time.Millisecond)
 	cancel()
 	wg.Wait()

@@ -805,7 +805,7 @@ A `mermaid` block in a discussion, a description, a thread, a comment, an AI
 answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
 the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
 Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
-nothing to install. `▣ diagram · drawing` stands in its place for a moment.
+nothing to install. In Pi Roam the page draws them. `▣ diagram · drawing` stands in its place for a moment.
 Selecting its rows with `V` copies or quotes the Mermaid source.
 
 In any other terminal, or with `images = false`, flowcharts, sequence
@@ -857,6 +857,47 @@ findings still parse. Questions asked with `i` keep their own prompt.
 
 Below 80 columns one box shows at a time: `⏎` opens a category and `esc`,
 `-`, `q` or `h` comes back.
+
+## In Pi Roam
+
+A [Pi Roam](https://pi.dev/roam) server can run trail in the browser, for you or
+for a team. It is the same app with the same keys, drawn as a web page.
+[`roam/README.md`](../roam/README.md) says how to install it and what differs
+from the terminal.
+
+**The mouse.** Drag over lines of code to select them. A menu under them asks the
+agent, comments, writes a note or copies. Hold Shift to select text as on any
+page.
+
+Trail also opens beside a session's chat:
+
+| Key | What it does |
+| --- | --- |
+| `i` | Sends what the cursor is on to the session's agent, with what you type. `tab` sends the whole change instead |
+| `a` | Asks the agent for a review of the change |
+| `gw` | Opens the changes in the session's folder: what is uncommitted, then the whole branch |
+| `gc` | Opens the pull request's own chat beside its review, from the inbox too. It is private, and its agent works in a checkout of the pull request |
+| `gf` | On a thread of your own pull request, asks the agent of its chat to fix it |
+| `gp` | Has the agent draw the path you are on, on a canvas |
+
+- **The chat** shows the agent's answers as they arrive, and takes what you write
+  next. `esc` goes back to the review and `⇧esc` closes the chat. The same
+  conversation is a session in Pi Roam: **open in Pi Roam** goes there.
+- **What goes with `i`**: in the diff, the cursor's line or the selection; in the
+  rail, the path, function or thread; in the threads pane, the thread.
+- **The agent's suggestions** show in the chat and under their lines. Keep, edit
+  or discard them in either place. A kept one is a draft, and nothing goes to
+  GitHub until you send your review.
+- **Your comments on a session's folder** go to its agent from the send pane.
+- **After a week away**, the overview says what came since, and `a` asks for a
+  catch-up note, which lands in the overview.
+- **Pi Roam's inbox** has one row for all the reviews that need you. It closes when
+  you open Reviews, and **Tomorrow** puts it off.
+
+Turn on **ai allowed** for the host in settings before you send code from a pull
+request. If other people can open the session, trail tells you before it sends
+anything, and `⏎` sends it anyway. On Home, `i` and `a` go to the pull request's
+own chat.
 
 ## Layout
 

@@ -15,6 +15,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -36,6 +37,8 @@ type inbox struct {
 	// folded are the owners whose repositories the repositories box hides,
 	// by host and owner.
 	folded map[[2]string]bool
+	// all lists every section but done at once, as a page's inbox starts.
+	all bool
 	// allRepos shows the repositories box's lines without open pull requests too.
 	allRepos bool
 	err      error
@@ -150,7 +153,20 @@ func sectionOf(p store.Pull) store.Section {
 
 func (a *App) sectionPulls() []store.Pull {
 	in := &a.inbox
-	want := store.Sections[in.section]
+	if in.all {
+		var out []store.Pull
+		for i, sec := range store.Sections {
+			if sec != store.SectionDone {
+				out = append(out, a.pullsIn(store.Sections[i])...)
+			}
+		}
+		return out
+	}
+	return a.pullsIn(store.Sections[in.section])
+}
+
+func (a *App) pullsIn(want store.Section) []store.Pull {
+	in := &a.inbox
 	var out []store.Pull
 	for _, p := range in.pulls {
 		if sectionOf(p) != want || !a.inRepo(p) {
@@ -167,7 +183,7 @@ func (a *App) sectionPulls() []store.Pull {
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
-	cmd, _, done := a.keys.feed(k, inboxMap.commands(), false)
+	cmd, _, done := a.keys.feed(k, a.inboxKeys().commands(), false)
 	if !done {
 		return nil, true
 	}
@@ -197,6 +213,20 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	case focus.name == "repositories" && cmd == "a":
 		in.allRepos = !in.allRepos
 		return nil, true
+	}
+	if a.opts.Page {
+		switch cmd {
+		case "0", "1", "2", "3", "4", "5":
+			n, _ := strconv.Atoi(cmd)
+			in.pickSection(n)
+			return nil, true
+		case "]":
+			in.stepSection(1)
+			return nil, true
+		case "[":
+			in.stepSection(-1)
+			return nil, true
+		}
 	}
 	switch cmd {
 	case "J":
@@ -273,25 +303,47 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 				return nil
 			}))
 	}
-	if a.opts.ClonePath == nil {
+	target, ok := a.reviewOf(p, "open")
+	if !ok {
 		return nil
 	}
-	dir := a.opts.ClonePath(p.Host, p.Repo)
-	if _, err := os.Stat(dir); err != nil {
-		a.refuse(fmt.Sprintf("open #%d", p.Number), noClone(p.Repo))
-		return nil
-	}
-	target := Review{
-		Repo: dir, Pull: &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number},
-		RunBuild: a.opts.Config.RunsBuild(p.Host, p.Repo),
-	}
-	target.Base, target.Head, target.Fetch = pullRevisions(p)
 	return tea.Batch(a.startReview(target), a.do(func(ctx context.Context) tea.Msg {
 		if err := a.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, p.HeadSHA); err != nil {
 			return failedMsg{what: fmt.Sprintf("mark #%d seen", p.Number), err: err}
 		}
 		return nil
 	}))
+}
+
+// reviewOf is p as a review the server can open. Without a clone of its
+// repository it says that it can't do what.
+func (a *App) reviewOf(p store.Pull, what string) (target Review, ok bool) {
+	target.Pull = &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number}
+	if a.opts.Shared {
+		return target, true
+	}
+	if a.opts.ClonePath == nil {
+		return target, false
+	}
+	target.Repo = a.opts.ClonePath(p.Host, p.Repo)
+	if _, err := os.Stat(target.Repo); err != nil {
+		a.refuse(fmt.Sprintf("%s #%d", what, p.Number), noClone(p.Repo))
+		return target, false
+	}
+	target.RunBuild = a.opts.Config.RunsBuild(p.Host, p.Repo)
+	target.Base, target.Head, target.Fetch = pullRevisions(p)
+	return target, true
+}
+
+// params ask the server for the review.
+func (r Review) params(ignore []string, previous string) protocol.OpenParams {
+	params := protocol.OpenParams{Ignore: ignore, Previous: previous, RunBuild: r.RunBuild}
+	if r.Repo == "" && r.Pull != nil {
+		params.Pull = &protocol.PullRequest{Host: r.Pull.Host, Repo: r.Pull.Repo, Number: r.Pull.Number}
+		return params
+	}
+	params.RepoPath, params.Fetch, params.Base, params.Head = r.Repo, r.Fetch, r.Base, r.Head
+	return params
 }
 
 // pullRevisions are the commits GitHub compares for p, so the review matches
@@ -310,17 +362,11 @@ func pullRevisions(p store.Pull) (base, head, fetch string) {
 func (a *App) startReview(target Review) tea.Cmd {
 	var closing tea.Cmd
 	if old := a.review; old != nil && old.opened != nil {
-		id := old.opened.Review
-		closing = a.do(func(ctx context.Context) tea.Msg {
-			if err := a.request(ctx, "review/close", map[string]any{"review": id}, nil); err != nil {
-				a.logErr("review.close", err)
-			}
-			return nil
-		})
+		closing = a.closeReview(old.opened.Review)
 	}
 	a.diagrams.forget()
 	clear(a.styles.mdCache)
-	a.review = newReview(target, a.opts.Config.GraphLimit())
+	a.review = newReview(target, a.opts)
 	a.switchScreen(screenReview)
 	a.entering = false
 	return tea.Batch(closing, a.openReview())
@@ -394,8 +440,12 @@ func (a *App) inboxLines(height int) []string {
 	case !in.loaded:
 		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
-		rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
-			s.muted.Render("  trail watch install    or    trail watch poll"))
+		if a.opts.Shared {
+			rows = append(rows, s.muted.Render("Nothing yet. Add the repositories you review in settings."))
+		} else {
+			rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
+				s.muted.Render("  trail watch install    or    trail watch poll"))
+		}
 	case len(pulls) == 0:
 		rows = append(rows, s.muted.Render("nothing here"))
 	}
@@ -810,6 +860,9 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 		bar = s.p.Danger
 	}
 	edge := "▌"
+	if s.page {
+		edge = " "
+	}
 	if p.Muted {
 		edge = "◌"
 	}
@@ -869,20 +922,31 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 
 // openURL opens a page in the browser.
 func openURL(a *App, url string) tea.Cmd {
+	browse := a.opts.OpenURL
+	if browse == nil {
+		browse = systemBrowser
+	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return failedMsg{what: "open the link", err: errors.New("not a web page: " + url)}
 		}
-		name := "xdg-open"
-		if runtime.GOOS == "darwin" {
-			name = "open"
-		}
-		//nolint:gosec // G204: the program is xdg-open or open, with one argument checked above to be a web address; no shell runs.
-		if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
+		if err := browse(ctx, url); err != nil {
 			return failedMsg{what: "open " + url, err: err}
 		}
 		return nil
 	})
+}
+
+func systemBrowser(ctx context.Context, url string) error {
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	//nolint:gosec // G204: the program is xdg-open or open, with one argument its caller checked to be a web address; no shell runs.
+	if err := exec.CommandContext(ctx, name, url).Run(); err != nil {
+		return fmt.Errorf("running %s: %w", name, err)
+	}
+	return nil
 }
 
 func ago(t time.Time) string {

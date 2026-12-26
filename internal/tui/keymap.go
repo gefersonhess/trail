@@ -63,6 +63,28 @@ var globalKeys = keymap{
 	{label: "mouse", long: "click selects, double click opens, drag selects lines, the wheel scrolls"},
 }
 
+// everywhereKeys are globalKeys, and the ones for what is around the app.
+func (a *App) everywhereKeys() keymap {
+	keys := globalKeys
+	if a.opts.Folder != "" {
+		keys = join(keys, keymap{
+			{keys: []string{"gw"}, label: "gw", long: "the changes in this session's folder: uncommitted, or the whole branch"},
+		})
+	}
+	if a.opts.OpenChat != nil {
+		keys = join(keys, keymap{
+			{keys: []string{"gc"}, label: "gc", short: "chat", long: "the pull request's own chat, whose agent works in a checkout of it"},
+			{keys: []string{"gf"}, label: "gf", long: "on a thread of your own pull request: have its chat's agent fix that"},
+		})
+	}
+	if a.hasChat() {
+		keys = join(keys, keymap{
+			{keys: []string{"gp"}, label: "gp", long: "have the agent draw the path on a canvas"},
+		})
+	}
+	return keys
+}
+
 // typingKeys are what the text boxes answer. The boxes read their keys
 // themselves; this only lists them in the keys overlay.
 var typingKeys = keymap{

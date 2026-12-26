@@ -9,6 +9,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,8 +17,8 @@ import (
 	"io"
 	"os/exec"
 	"sync"
+	"time"
 
-	"github.com/gefersonhess/trail/internal/git"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -36,25 +37,79 @@ type Config struct {
 	// MaxLanguageServers is how many language servers may run at once;
 	// past it, the least recently used idle one stops. 0 means 4.
 	MaxLanguageServers int
+	// Recheck is how long after GitHub showed a pull request to a person
+	// their open review of it is checked again; 0 means 15 minutes.
+	Recheck time.Duration
 }
 
-// Serve runs one session until in ends or ctx is cancelled. Either way it
+// Client is who a session is for.
+type Client struct {
+	// GitHubToken is as in Config.
+	GitHubToken string
+	// Pulls makes the session one person's on a server they share: it opens
+	// pull requests through Pulls, no folder but Folder, and runs no build.
+	Pulls  Pulls
+	Folder string
+}
+
+// Server is what every session of a process shares: the language servers and
+// the walks they finished, so people reviewing one repository don't each start
+// their own.
+type Server struct {
+	version    string
+	maxReviews int
+	recheck    time.Duration
+	languages  []language
+	walkCache  *walkCache
+	servers    *pool
+	reaper     sync.WaitGroup
+	stop       context.CancelFunc
+}
+
+// New starts a server with no sessions. Close it once they have all ended.
+func New(ctx context.Context, cfg Config) *Server {
+	ctx, stop := context.WithCancel(ctx)
+	s := &Server{
+		version:    cfg.Version,
+		maxReviews: cfg.MaxReviews,
+		recheck:    cmp.Or(cfg.Recheck, defaultRecheck),
+		languages:  builtinLanguages(),
+		walkCache:  newWalkCache(),
+		servers:    newPool(cfg.MaxLanguageServers),
+		stop:       stop,
+	}
+	s.servers.reap(ctx, &s.reaper)
+	return s
+}
+
+// Close stops the language servers.
+func (s *Server) Close(ctx context.Context) {
+	s.stop()
+	s.reaper.Wait()
+	s.servers.closeAll(ctx)
+}
+
+// Serve runs a server with one session until in ends or ctx is cancelled.
+func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
+	s := New(ctx, cfg)
+	defer s.Close(ctx)
+	return s.Session(ctx, in, out, Client{GitHubToken: cfg.GitHubToken})
+}
+
+// Session runs one session until in ends or ctx is cancelled. Either way it
 // cancels the requests still running, writes their answers and returns; after
 // a cancellation the error wraps ctx.Err().
 //
 // Reading in can't be interrupted, so after a cancellation the goroutine
-// reading it ends only at the next line or at EOF. Serve doesn't wait for it.
-func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
+// reading it ends only at the next line or at EOF. Session doesn't wait for it.
+func (s *Server) Session(ctx context.Context, in io.Reader, out io.Writer, client Client) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	s := &session{
-		version:    cfg.Version,
-		languages:  builtinLanguages(),
-		reviews:    newReviews(cfg.MaxReviews),
-		walkCache:  newWalkCache(),
-		servers:    newPool(cfg.MaxLanguageServers),
-		fetchAs:    credentials(cfg.GitHubToken),
+	ss := &session{
+		server:     s,
+		reviews:    newReviews(s.maxReviews),
+		client:     client,
 		phase:      phaseStarting,
 		outbox:     make(chan []byte),
 		writerDone: make(chan struct{}),
@@ -63,12 +118,9 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 	var writer sync.WaitGroup
 	var writeErr error
 	guard.Go(ctx, &writer, func() {
-		defer close(s.writerDone)
-		writeErr = writeLines(out, s.outbox)
+		defer close(ss.writerDone)
+		writeErr = writeLines(out, ss.outbox)
 	})
-
-	var reaper sync.WaitGroup
-	s.servers.reap(ctx, &reaper)
 
 	var reader sync.WaitGroup
 	lines := make(chan []byte)
@@ -78,18 +130,16 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, cfg Config) error {
 		readErr = readLines(ctx, in, lines)
 	})
 
-	err := s.loop(ctx, lines)
+	err := ss.loop(ctx, lines)
 	if err == nil {
 		reader.Wait()
 		err = readErr
 	}
 
 	cancel()
-	s.requests.Wait()
-	s.walks.Wait()
-	reaper.Wait()
-	s.servers.closeAll(ctx)
-	close(s.outbox)
+	ss.requests.Wait()
+	ss.walks.Wait()
+	close(ss.outbox)
 	writer.Wait()
 	return errors.Join(err, writeErr)
 }
@@ -103,12 +153,9 @@ const (
 )
 
 type session struct {
-	version    string
-	languages  []language
+	server     *Server
 	reviews    *reviews
-	walkCache  *walkCache
-	servers    *pool
-	fetchAs    git.Credentials
+	client     Client
 	phase      phase
 	outbox     chan []byte
 	writerDone chan struct{}
@@ -190,7 +237,7 @@ func (s *session) initialize(ctx context.Context, raw json.RawMessage) (protocol
 	logging.From(ctx).Info("session.initialized", "client", params.Client.Name, "client_version", params.Client.Version)
 	return protocol.InitializeResult{
 		ProtocolVersion: protocol.Current,
-		Server:          protocol.Peer{Name: serverName, Version: s.version},
+		Server:          protocol.Peer{Name: serverName, Version: s.server.version},
 		Languages:       s.describeLanguages(),
 	}, nil
 }
@@ -251,8 +298,8 @@ func writeLines(out io.Writer, lines <-chan []byte) error {
 // installed. Until the language-server client lands, ready means the command
 // is on PATH, not that it has started.
 func (s *session) describeLanguages() []protocol.Language {
-	described := make([]protocol.Language, 0, len(s.languages))
-	for _, lang := range s.languages {
+	described := make([]protocol.Language, 0, len(s.server.languages))
+	for _, lang := range s.server.languages {
 		state := protocol.LanguageServerState{State: protocol.ServerReady}
 		spec := lang.Server()
 		if spec.Command == "" && spec.RunBuild != nil {

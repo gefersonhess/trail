@@ -1,165 +1,120 @@
-import { type AppProps, type Held, useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { type FormEvent, useEffect, useEffectEvent, useState } from "react";
-import { FileDiffView } from "./file-diff-view.tsx";
+import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
+import { RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
+import type { EntryRendererProps, SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect, useEffectEvent, useState } from "react";
 import { messages } from "./messages.ts";
-import { type OpenedReview, Reviewer } from "./own.ts";
-import type { Range, TrailRoute } from "./route.ts";
+import { type DiscussedData, MyTrail } from "./own.ts";
+import { Screen } from "./screen.tsx";
+import { TokenForm } from "./token-form.tsx";
 import css from "./trail.module.css";
 
-const NO_READ = [] as const;
+const HOSTS = ["hosts", "terminal"] as const;
+const WAITING = ["waiting"] as const;
 
-export function TrailAppView({ route }: AppProps<TrailRoute>) {
+export function TrailAppView() {
+	const hold = useHeld(MyTrail, {}, WAITING);
+	const mine = hold.kind === "ready" ? hold.held : undefined;
+	const waiting = mine?.data.waiting;
+	const saw = useEffectEvent(() => {
+		if (document.visibilityState === "visible") mine?.plain.sawReviews(BACKGROUND_CONTEXT).catch(() => {});
+	});
+	// Whoever looks at the reviews needs no inbox row about them, also when more come.
+	useEffect(() => {
+		if (waiting === undefined) return;
+		saw();
+		const again = () => saw();
+		document.addEventListener("visibilitychange", again);
+		return () => document.removeEventListener("visibilitychange", again);
+	}, [waiting]);
+	return <Trail />;
+}
+
+/** Trail beside a session's chat, where the person can discuss the review with the session's agent. */
+export const TrailPaneView = ({ session }: Pick<SidePartProps<undefined>, "session">) => (
+	<Trail key={session} session={session} />
+);
+
+function Trail({ session }: { readonly session?: SessionId }) {
 	const { t } = useMessages(messages);
-	const hold = useHeld(Reviewer, {}, NO_READ);
+	const hold = useHeld(MyTrail, {}, HOSTS);
+	const [without, setWithout] = useState(false);
+	const [opened, setOpened] = useState(0);
 	if (hold.kind === "loading") return null;
-	if (hold.kind !== "ready") {
+	if (hold.kind !== "ready") return <p className={css.said}>{t("peopleOnly")}</p>;
+	const { hosts, terminal } = hold.held.data;
+	// A session's own changes need no token.
+	if (!terminal && !without && session === undefined && !hosts.some(({ saved }) => saved)) {
 		return (
-			<div className={css.app}>
-				<p className={css.notice}>{t("ownerOnly")}</p>
+			<div className={css.first}>
+				<h1>{t("app")}</h1>
+				<p>{t("tokensNeeded")}</p>
+				<TokenForm hosts={hosts} mine={hold.held} />
+				<button onClick={() => setWithout(true)} type="button">
+					{t("start")}
+				</button>
 			</div>
 		);
 	}
-	if (route.value === null) return <OpenForm onOpen={(range) => route.go({ range })} />;
-	const { range, path } = route.value;
 	return (
-		<Review
-			key={JSON.stringify(range)}
-			reviewer={hold.held}
-			range={range}
-			path={path}
-			onPick={(next) => route.go({ range, path: next })}
-			onLeave={() => route.go(null)}
-		/>
+		<Screen key={opened} mine={hold.held} onAgain={() => setOpened(opened + 1)} session={session} tab={tabId()} />
 	);
 }
 
-function OpenForm({ onOpen }: { readonly onOpen: (range: Range) => void }) {
+/** The person's section under Your preferences. */
+export function TokensSection() {
 	const { t } = useMessages(messages);
-	const [range, setRange] = useState<Range>({ repo: "", base: "main", head: "HEAD" });
-	const submit = (event: FormEvent) => {
-		event.preventDefault();
-		onOpen({ repo: range.repo.trim(), base: range.base.trim(), head: range.head.trim() });
-	};
-	return (
-		<div className={css.app}>
-			<form className={css.form} onSubmit={submit}>
-				<h1>{t("app")}</h1>
-				{(["repo", "base", "head"] as const).map((field) => (
-					<label key={field}>
-						{t(field)}
-						<input
-							required
-							value={range[field]}
-							placeholder={field === "repo" ? "/home/you/work/api" : undefined}
-							onChange={(event) => setRange({ ...range, [field]: event.target.value })}
-						/>
-					</label>
-				))}
-				<button type="submit">{t("open")}</button>
-			</form>
-		</div>
-	);
+	const hold = useHeld(MyTrail, {}, HOSTS);
+	if (hold.kind === "loading") return null;
+	if (hold.kind !== "ready") return <p>{t("peopleOnly")}</p>;
+	if (hold.held.data.terminal) return <p>{t("terminalSignIn")}</p>;
+	return <TokenForm hosts={hold.held.data.hosts} mine={hold.held} />;
 }
 
-type ReviewProps = {
-	readonly reviewer: Held<typeof Reviewer>;
-	readonly range: Range;
-	readonly path: string | undefined;
-	readonly onPick: (path: string) => void;
-	readonly onLeave: () => void;
-};
+const DISCUSSED_IN = ["discussedIn"] as const;
 
-function Review({ reviewer, range, path, onPick, onLeave }: ReviewProps) {
+/** Atop a session's Share, once the person has sent code there. */
+export function SharedCodeNote({ workspace, thing }: SharePartProps) {
 	const { t } = useMessages(messages);
-	const action = useAction(reviewer);
-	const [opened, setOpened] = useState<OpenedReview>();
-	const open = useEffectEvent(async (current: () => boolean) => {
-		const result = await action.overlap((ctx) => reviewer.plain.open(range, ctx));
-		if (result.kind === "done" && current()) setOpened(result.value);
-	});
-	const [attempt, setAttempt] = useState(0);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a new attempt opens the review again.
-	useEffect(() => {
-		let current = true;
-		void open(() => current);
-		return () => {
-			current = false;
-		};
-	}, [attempt]);
-	const openAgain = () => {
-		setOpened(undefined);
-		setAttempt((n) => n + 1);
-	};
+	const hold = useHeld(MyTrail, {}, DISCUSSED_IN);
+	if (hold.kind !== "ready") return null;
+	const sent: readonly string[] = hold.held.data.discussedIn;
+	return thing === undefined && sent.includes(workspace) ? <RowNote>{t("sharedCode")}</RowNote> : null;
+}
 
-	const file = opened?.files.find((changed) => changed.path === path);
+/** A message sent from trail, in the session's transcript. */
+export function DiscussedBody({ entry }: Pick<EntryRendererProps<DiscussedData>, "entry">) {
+	const { t } = useMessages(messages);
+	const { pull, title, url, about, material, text } = entry.data;
+	const name = `${pull} ${title}`.trim();
 	return (
-		<div className={css.app}>
-			<header className={css.header}>
-				<strong>{t("app")}</strong>
-				<span className={css.range}>
-					{range.repo} {range.base}..{range.head}
-				</span>
-				<button type="button" onClick={onLeave}>
-					{t("newReview")}
-				</button>
-			</header>
-			{opened === undefined ? (
-				action.error === undefined ? (
-					<p className={css.notice}>{t("opening")}</p>
+		<div className={css.discussed}>
+			<p className={css.about}>
+				{url !== undefined && /^https?:\/\//.test(url) ? (
+					<a href={url} rel="noopener noreferrer" target="_blank">
+						{name}
+					</a>
 				) : (
-					<Failure text={action.error} onRetry={openAgain} />
-				)
-			) : (
-				<main className={css.panes}>
-					<nav className={css.files}>
-						<h2>{opened.files.length === 0 ? t("noFiles") : t("files", opened.files.length)}</h2>
-						<ul>
-							{opened.files.map((changed) => (
-								<li key={changed.path}>
-									<button
-										type="button"
-										aria-current={changed.path === path}
-										title={
-											changed.oldPath === undefined ? changed.path : `${changed.oldPath} → ${changed.path}`
-										}
-										onClick={() => onPick(changed.path)}
-									>
-										<span className={css.status}>{changed.status[0]!.toUpperCase()}</span>
-										<span className={css.path}>{changed.path}</span>
-									</button>
-								</li>
-							))}
-						</ul>
-					</nav>
-					<section className={css.diff} aria-label={path}>
-						{file === undefined ? (
-							opened.files.length > 0 && <p className={css.notice}>{t("pickFile")}</p>
-						) : file.binary ? (
-							<p className={css.notice}>{t("binaryFile")}</p>
-						) : (
-							<FileDiffView
-								key={`${opened.review} ${file.path}`}
-								reviewer={reviewer}
-								review={opened.review}
-								path={file.path}
-								onOpenAgain={openAgain}
-							/>
-						)}
-					</section>
-				</main>
-			)}
+					name
+				)}
+				{` · ${about}`}
+			</p>
+			<p>{text}</p>
+			<details>
+				<summary>{t("sentCode")}</summary>
+				<pre>{material}</pre>
+			</details>
 		</div>
 	);
 }
 
-export function Failure({ text, onRetry }: { readonly text: string; readonly onRetry: () => void }) {
-	const { t } = useMessages(messages);
-	return (
-		<div className={css.failure} role="alert">
-			<pre>{text}</pre>
-			<button type="button" onClick={onRetry}>
-				{t("openAgain")}
-			</button>
-		</div>
-	);
+const TAB_KEY = "gefersonhess.trail.tab";
+
+/** This tab's name for its screen, the same after a reload. */
+function tabId(): string {
+	const kept = sessionStorage.getItem(TAB_KEY);
+	if (kept !== null) return kept;
+	const made = crypto.randomUUID();
+	sessionStorage.setItem(TAB_KEY, made);
+	return made;
 }

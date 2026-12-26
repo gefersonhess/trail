@@ -145,6 +145,9 @@ func (a *App) crumbs() []string {
 	}
 	in := a.inbox
 	out := []string{sectionNames[store.Sections[in.section]]}
+	if in.all {
+		out = []string{}
+	}
 	if in.repo != (repoChoice{}) {
 		out = append(out, a.repoName())
 	}

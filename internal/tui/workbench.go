@@ -53,8 +53,10 @@ type railItem struct {
 }
 
 type workbench struct {
-	cursor     int
-	unfolded   map[string]bool
+	cursor   int
+	unfolded map[string]bool
+	// allOpen unfolds what the reviewer hasn't folded: a page has the room.
+	allOpen    bool
 	previewTop int
 	railHidden bool
 	inDiff     bool
@@ -183,6 +185,9 @@ func (r *review) rightPaneKeys() [][2]string {
 	case railCommits:
 		return [][2]string{{"⏎", "review it"}, {"V", "range"}, {"a", "all"}, {"esc", "rail"}}
 	case railAI:
+		if fs := r.paneFindings(); r.aiPane.at < len(fs) && fs[r.aiPane.at].Suggested {
+			return append(findingKeys(fs[r.aiPane.at]), [2]string{"⏎", "open line"})
+		}
 		return [][2]string{{"y", "draft"}, {"n", "dismiss"}, {"⏎", "open line"}, {"a", "rerun"}, {"i", "ask"}}
 	case railSend:
 		return [][2]string{{"v", "verdict"}, {"b", "comment"}, {"space", "include"}, {"d", "remove"}, {"S", "send"}, {"esc", "rail"}}
@@ -231,7 +236,7 @@ func (r *review) visiblePathRows() (map[int][]callRow, int) {
 		if r.sinceOnly && !r.pathSince(p) {
 			continue
 		}
-		if !r.wb.unfolded[p.ID] {
+		if !r.pathOpen(p.ID) {
 			continue
 		}
 		byPath[i] = trimCallRows(r.callRows(p), limit, drawn, skipped)
@@ -257,7 +262,7 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 			continue
 		}
 		items = append(items, railItem{kind: railPath, path: i})
-		if r.wb.unfolded[p.ID] {
+		if r.pathOpen(p.ID) {
 			for k, c := range byPath[i] {
 				items = append(items, railItem{kind: railStep, path: i, row: c.at, targetRow: c.targetAt, stepAt: k})
 			}
@@ -323,6 +328,9 @@ func (r *review) needsYouItems() []railItem {
 }
 
 func (r *review) hasDelta() bool {
+	if r.quietPush() {
+		return false
+	}
 	if r.hasSince() {
 		return true
 	}
@@ -608,6 +616,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				r.wb.cursor = 0
 			}
 			return tea.Batch(saveCmd, r.syncPreview(a))
+		case "e":
+			return r.keepEditing(a, f)
 		case "n":
 			saveCmd := r.dismiss(a, f)
 			if len(r.needsYouItems()) == 0 {
@@ -708,7 +718,7 @@ func (r *review) railOut(cur railItem) {
 			}
 		}
 	case railPath:
-		if paths := r.pathList(); cur.path < len(paths) && r.wb.unfolded[paths[cur.path].ID] {
+		if paths := r.pathList(); cur.path < len(paths) && r.pathOpen(paths[cur.path].ID) {
 			r.toggleFold(cur)
 		}
 	case railFiles:
@@ -730,6 +740,13 @@ func (r *review) visiblePathIndices() []int {
 	return out
 }
 
+func (r *review) pathOpen(id string) bool {
+	if open, ok := r.wb.unfolded[id]; ok {
+		return open
+	}
+	return r.wb.allOpen
+}
+
 func (r *review) toggleFold(cur railItem) {
 	if r.wb.unfolded == nil {
 		r.wb.unfolded = map[string]bool{}
@@ -741,7 +758,7 @@ func (r *review) toggleFold(cur railItem) {
 			return
 		}
 		key := paths[cur.path].ID
-		r.wb.unfolded[key] = !r.wb.unfolded[key]
+		r.wb.unfolded[key] = !r.pathOpen(key)
 		if cur.kind == railStep && !r.wb.unfolded[key] {
 			for i, it := range r.railItems() {
 				if it.kind == railPath && it.path == cur.path {
@@ -881,7 +898,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThread, railSince, railFinding:
 			if !needsHeaderDrawn {
 				needsHeaderDrawn = true
-				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
+				rows = append(rows, "", s.railHeading(s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount))))
 			}
 			first = len(rows)
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
@@ -889,7 +906,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThreads, railCommits, railSend, railAI:
 			if !groupDrawn {
 				groupDrawn = true
-				rows = append(rows, "", s.accentBold.Render("review"))
+				rows = append(rows, "", s.railHeading(s.accentBold.Render("review")))
 			}
 			first = len(rows)
 			name, info := r.paneRow(it.kind)
@@ -908,7 +925,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			p := r.pathList()[it.path]
 			done, all := r.pathProgress(p)
 			fold := "▸"
-			if r.wb.unfolded[p.ID] {
+			if r.pathOpen(p.ID) {
 				fold = "▾"
 			}
 			info := fmt.Sprintf(" %d/%d", done, all)
@@ -945,7 +962,11 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				}
 			}
 			onRoute := route(kept, currentAt)
-			rows = append(rows, r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)...)
+			drawn := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
+			if s.page {
+				drawn[0] = r.withStepSize(a, drawn[0], kept[at], inner, isCur)
+			}
+			rows = append(rows, drawn...)
 
 		case railFiles:
 			if !pathsHeaderDrawn {
@@ -1063,7 +1084,7 @@ func (r *review) pathsHeader(a *App, inner int) []string {
 	} else if n := len(r.visiblePathIndices()); n > 0 {
 		label = fmt.Sprintf("paths (%d)", n)
 	}
-	rows := []string{"", s.accentBold.Render(clip(label, inner))}
+	rows := []string{"", s.railHeading(s.accentBold.Render(clip(label, inner)))}
 	if r.paths != nil {
 		for _, f := range r.paths.Failed {
 			rows = append(rows, s.body.Render("  ")+s.failed(clip(noPaths(f), inner-4)))
@@ -1233,6 +1254,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
 	}
+	if why := r.folderEmpty(); why != "" {
+		head = append(head, "", s.body.Render(why))
+	}
 	b := sectioned{s: s, w: inner, rows: head}
 
 	var checks []string
@@ -1258,6 +1282,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 			why = append(why, s.muted.Render(label)+l)
 		}
 	}
+	if away := r.awayLine(); away != "" {
+		why = append(why, wrapIn(s.warn, away, proseW)...)
+	}
 	for _, att := range r.attention() {
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
@@ -1282,7 +1309,9 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		b.add("≡", "description", "", s.markdown(body, inner))
 	}
 
-	if since := r.sinceLines(a, inner); len(since) > 0 {
+	if r.quietPush() {
+		b.add("Δ", "since your review", "", []string{s.muted.Render(clip("  new commits, but nothing this review changes: a merge, a rebase or formatting", inner))})
+	} else if since := r.sinceLines(a, inner); len(since) > 0 {
 		headLabel := "last review"
 		if r.state.ReviewedHead != "" {
 			headLabel = short(r.state.ReviewedHead)

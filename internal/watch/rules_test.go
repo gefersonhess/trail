@@ -98,6 +98,20 @@ func TestClassify(t *testing.T) {
 			section: store.SectionWaiting, badge: "1 new", reason: "1 commit since your review: Backfill emails",
 		},
 		{
+			name:    "a push after my review that only merged main",
+			pull:    func(p *forge.PullRequest) { p.Reviews = []forge.Review{myReview("CHANGES_REQUESTED", "c1", 10)} },
+			seen:    watch.Seen{Head: "c1", Same: func(head string) bool { return head == "c1" }},
+			section: store.SectionWatching, reason: "by marta",
+		},
+		{
+			name: "asked again after a push that only merged main",
+			pull: func(p *forge.PullRequest) {
+				p.Reviews, p.Requested = []forge.Review{myReview("CHANGES_REQUESTED", "c1", 10)}, []string{me}
+			},
+			seen:    watch.Seen{Same: func(string) bool { return true }},
+			section: store.SectionWaiting, badge: "again", reason: "marta asked for your review again",
+		},
+		{
 			name:    "pushes after I approved wait on no one",
 			pull:    func(p *forge.PullRequest) { p.Reviews = []forge.Review{myReview("APPROVED", "c1", 10)} },
 			section: store.SectionWatching, badge: "updated", reason: "by marta",

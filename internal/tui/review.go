@@ -32,6 +32,8 @@ type review struct {
 	// early holds notifications that came before the review/open answer
 	// named the review; they are applied once it does.
 	early []notification
+	// away is the reviewer's last visit when that was long ago.
+	away visit
 
 	nodes map[string]protocol.Node
 	hunks map[string]protocol.Hunk
@@ -107,7 +109,7 @@ type review struct {
 	lastSaved uint64
 }
 
-func newReview(target Review, graphLimit int) *review {
+func newReview(target Review, opts Options) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
@@ -115,12 +117,19 @@ func newReview(target Review, graphLimit int) *review {
 	if d := target.Discussion; d != nil {
 		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
 	}
-	return &review{
-		target: target, stateKey: key, graphLimit: graphLimit,
-		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
-		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
-		adrift: map[string]bool{},
+	if target.scope != scopeNone {
+		key = target.folderKey()
 	}
+	r := &review{target: target, stateKey: key, graphLimit: opts.Config.GraphLimit(), wb: workbench{allOpen: opts.Page}}
+	r.forget()
+	return r
+}
+
+// forget drops what the server said of the change.
+func (r *review) forget() {
+	r.opened, r.progress, r.paths, r.failed = nil, nil, nil, nil
+	r.nodes, r.hunks, r.files = map[string]protocol.Node{}, map[string]protocol.Hunk{}, map[string]protocol.File{}
+	r.diffs, r.loading, r.missing, r.adrift = map[string]*diffDoc{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 }
 
 func (r *review) limit() int {
@@ -139,6 +148,8 @@ type (
 		stored   *store.Pull
 	}
 	diffMsg struct {
+		// review is the server's name for the review it was asked of.
+		review protocol.ReviewID
 		path   string
 		result protocol.FileDiffResult
 		err    error
@@ -177,11 +188,7 @@ func (a *App) openReview() tea.Cmd {
 				}
 			}
 		}
-		var result protocol.OpenResult
-		err := a.request(ctx, protocol.MethodReviewOpen, protocol.OpenParams{
-			RepoPath: r.target.Repo, Fetch: r.target.Fetch, Base: r.target.Base, Head: r.target.Head,
-			Ignore: a.opts.Config.Review.Ignore, Previous: state.ReviewedHead, RunBuild: r.target.RunBuild,
-		}, &result)
+		result, err := a.openOnServer(ctx, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead))
 		if err != nil {
 			return failedMsg{what: "open the review", err: err}
 		}
@@ -231,9 +238,15 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.note(a, n)
 		}
 		r.early = nil
-		r.state.LastHead = msg.result.Commits.Head
+		if away := longAgo(r.state, time.Now()); away != (visit{}) {
+			r.away = away
+		}
+		r.state.LastHead, r.state.Opened = msg.result.Commits.Head, time.Now()
 		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
+		if r.opened == nil || msg.review != r.opened.Review {
+			return nil
+		}
 		delete(r.loading, msg.path)
 		var answer protocol.ErrorObject
 		if errors.As(msg.err, &answer) && answer.Code == protocol.FileNotFound {
@@ -251,7 +264,8 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.pv.clamp(a)
 		var saved tea.Cmd
-		if r.placeComments(msg.path, r.diffs[msg.path]) {
+		drafts, suggestions := r.placeComments(msg.path, r.diffs[msg.path]), r.placeFindings(msg.path, r.diffs[msg.path])
+		if drafts || suggestions {
 			saved = a.save()
 		}
 		return tea.Batch(saved, r.markSeen(a), r.loadPictures(a, msg.path))
@@ -268,6 +282,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case aiMsg, askedMsg:
 		return r.updateAI(a, msg)
+	case discussedMsg:
+		r.discussed(a, msg)
+		return nil
 	case projectionsMsg:
 		if msg.err != nil {
 			a.fail("load the projections", msg.err)
@@ -410,13 +427,13 @@ func (a *App) loadDiff(path string) tea.Cmd {
 		return a.do(func(ctx context.Context) tea.Msg {
 			var res protocol.FileResult
 			err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": protocol.SideHead, "path": path}, &res)
-			return diffMsg{path: path, result: unchanged(res.Lines), err: err}
+			return diffMsg{review: id, path: path, result: unchanged(res.Lines), err: err}
 		})
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.FileDiffResult
 		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": id, "path": path}, &result)
-		return diffMsg{path: path, result: result, err: err}
+		return diffMsg{review: id, path: path, result: result, err: err}
 	})
 }
 
@@ -536,6 +553,8 @@ func newCommentID() string {
 
 func (r *review) title() string {
 	switch {
+	case r.target.scope != scopeNone:
+		return r.folderTitle()
 	case r.pull != nil:
 		return r.pull.Title
 	case r.stored != nil && r.stored.Title != "":
@@ -547,7 +566,7 @@ func (r *review) title() string {
 func (r *review) label() string {
 	p := r.target.Pull
 	if p == nil {
-		return r.target.Base + ".." + r.target.Head
+		return r.title()
 	}
 	if r.pull == nil && (r.stored == nil || r.stored.Title == "") {
 		return fmt.Sprintf("#%d %s", p.Number, p.Repo)

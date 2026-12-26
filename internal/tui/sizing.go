@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -55,12 +54,11 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 		return nil
 	}
 	sz := &a.sizes
-	if sz.busy[pullID(p)] || a.opts.ClonePath == nil {
+	if sz.busy[pullID(p)] {
 		return nil
 	}
-	dir := a.opts.ClonePath(p.Host, p.Repo)
-	if _, err := os.Stat(dir); err != nil {
-		a.refuse(fmt.Sprintf("measure #%d", p.Number), noClone(p.Repo))
+	target, ok := a.reviewOf(p, "measure")
+	if !ok {
 		return nil
 	}
 	if sz.busy == nil {
@@ -68,11 +66,7 @@ func (a *App) sizePull(p store.Pull) tea.Cmd {
 	}
 	sz.busy[pullID(p)] = true
 	sz.opening++
-	base, head, fetch := pullRevisions(p)
-	params := protocol.OpenParams{
-		RepoPath: dir, Fetch: fetch, Base: base, Head: head,
-		Ignore: a.opts.Config.Review.Ignore, RunBuild: a.opts.Config.RunsBuild(p.Host, p.Repo),
-	}
+	params := target.params(a.opts.Config.Review.Ignore, "")
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.OpenResult
 		err := a.request(ctx, protocol.MethodReviewOpen, params, &result)

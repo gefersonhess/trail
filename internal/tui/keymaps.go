@@ -24,6 +24,15 @@ var inboxMap = join(keymap{
 	{keys: []string{"/"}, label: "/", long: "filter by title, repository or author"},
 }, moveKeys)
 
+// inboxKeys are the inbox's keys; a page's inbox can show every section at
+// once.
+func (a *App) inboxKeys() keymap {
+	if !a.opts.Page {
+		return inboxMap
+	}
+	return join(keymap{{keys: []string{"0"}, label: "0", long: "every section but done"}}, inboxMap)
+}
+
 var settingsMap = join(keymap{
 	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open that category, from either box"},
 	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next category"},
@@ -85,7 +94,7 @@ var railMap = join(keymap{
 	{keys: []string{"gs"}, label: "gs", long: "only what changed since your last review, or everything"},
 	{keys: []string{"r", "R"}, label: "r R", long: "reply on a thread, or resume; R reviews all from the start"},
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve a thread; undo the last resolve or finding triage"},
-	{keys: []string{"y", "n"}, label: "y n", long: "make an AI finding your draft comment, or dismiss it"},
+	{keys: []string{"y", "n"}, label: "y e n", long: "make an AI finding your draft comment, edit it first, or dismiss it"},
 	{keys: []string{"a", "A", "i"}, label: "a A i", long: "run an AI review, jump to open findings, ask the AI"},
 	{keys: []string{"N", "e"}, label: "N e", long: "write why you're here"},
 	{keys: []string{"o", "Y"}, label: "o Y", long: "open a failing check or the pull request on GitHub; copy its link"},
@@ -109,6 +118,7 @@ var diffMap = join(keymap{
 	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
 	{keys: []string{"p"}, label: "p", long: "a Markdown file rendered or as source"},
 	{keys: []string{"V", "/", "n", "N"}, label: "V / n N", long: "select lines; search, next and previous match"},
+	{keys: []string{"y"}, label: "y", long: "copy the selected lines, or the line"},
 	{keys: []string{"cc", "cb", "cq", "cn"}, label: "cc cb cq cn", long: "comment: your default kind, blocking, question, nit"},
 	{keys: []string{"gn"}, label: "gn", long: "write a note only you see, or edit the line's; saving it empty deletes it"},
 	{keys: []string{"ce", "cd"}, label: "ce cd", long: "edit or delete your comment"},
@@ -135,6 +145,7 @@ var threadsMap = join(keymap{
 	{keys: []string{"r"}, label: "r", long: "reply: ctrl+s keeps it for the review, ctrl+y posts it now"},
 	{keys: []string{"x", "u"}, label: "x u", long: "resolve or reopen the thread; undo that"},
 	{keys: []string{"f"}, label: "f", long: "open, outdated, resolved or all threads"},
+	{keys: []string{"i"}, label: "i", long: "ask the AI about the thread"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, outdated, resolved"},
 	{keys: []string{"o"}, label: "o", long: "open the pull request on GitHub"},
 	{keys: []string{"l", "right"}, label: "l", long: "move into the conversation: j k move a line, esc comes back"},
@@ -144,7 +155,7 @@ var threadsMap = join(keymap{
 }, moveKeys, paneMap)
 
 var aiMap = join(keymap{
-	{keys: []string{"y", "n", "u"}, label: "y n u", long: "make the finding your draft comment, dismiss it; undo that"},
+	{keys: []string{"y", "e", "n", "u"}, label: "y e n u", long: "make the finding your draft comment, edit it first, dismiss it; undo that"},
 	{keys: []string{"enter", "l", "right"}, label: "⏎ l", long: "open the finding at its line"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous group: open, kept, dismissed"},
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "scroll the finding's code"},
@@ -170,7 +181,7 @@ var sendMap = join(keymap{
 	{keys: []string{"enter"}, label: "⏎", long: "go to the comment's line"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous kind: blocking, questions, nits, replies"},
 	{keys: []string{"y"}, label: "y", long: "copy the review as markdown"},
-	{keys: []string{"S"}, label: "S", long: "send it to GitHub as one review"},
+	{keys: []string{"S"}, label: "S", long: "send it: to GitHub as one review, or your folder's to the session's agent"},
 	{keys: []string{"T", "C"}, label: "T C", long: "the threads and commits panes"},
 	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
 }, moveKeys, widthKeys)

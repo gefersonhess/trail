@@ -18,6 +18,8 @@ func (s *session) route(method string) handler {
 		return s.shutdown
 	case protocol.MethodReviewOpen:
 		return s.open
+	case protocol.MethodFolderRead:
+		return s.folder
 	case protocol.MethodReviewClose:
 		return s.close
 	case protocol.MethodReviewFileDiff:

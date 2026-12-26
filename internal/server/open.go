@@ -51,10 +51,15 @@ func (s *session) open(ctx context.Context, raw json.RawMessage) (any, error) {
 		return nil, fmt.Errorf("reading ignore patterns: %w", err)
 	}
 
+	params, allowed, err := s.locate(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("finding the review: %w", stopped(ctx, err))
+	}
 	rv, err := s.read(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("reading the review: %w", stopped(ctx, err))
 	}
+	rv.access = allowed
 	var kept []core.File
 	var skipped []string
 	for _, file := range rv.files {
@@ -135,7 +140,7 @@ func (s *session) read(ctx context.Context, params protocol.OpenParams) (*review
 	}
 	baseRev, headRev := params.Base, params.Head
 	if params.Fetch != "" {
-		fetched, err := repo.Fetch(ctx, params.Fetch, []string{params.Base, params.Head}, s.fetchAs)
+		fetched, err := repo.Fetch(ctx, params.Fetch, []string{params.Base, params.Head}, credentials(s.client.GitHubToken))
 		if errors.Is(err, git.ErrUnknownRemote) || errors.Is(err, git.ErrFetchFailed) {
 			return nil, protocol.NewError(protocol.FetchFailed, fmt.Sprintf("fetching from %s: %v", params.Fetch, err))
 		}
@@ -226,12 +231,12 @@ func detect(languages []language, file core.File) language {
 
 func (s *session) pick(ids []string) ([]language, error) {
 	if len(ids) == 0 {
-		return s.languages, nil
+		return s.server.languages, nil
 	}
 	var picked []language
 	for _, id := range ids {
 		found := false
-		for _, lang := range s.languages {
+		for _, lang := range s.server.languages {
 			if lang.ID() == id {
 				picked = append(picked, lang)
 				found = true

@@ -58,7 +58,8 @@ review passes its `review` id.
 | --- | --- | --- |
 | `initialize` | `protocolVersion`, `client` (name, version) | `protocolVersion`, `server` (name, version), `languages`: each with its id and its language server's state (`ready`, `missing`, `failed` with a message) |
 | `shutdown` | none | `null`; the session's reviews are released |
-| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `review/open` | `repo` (`{"path": "..."}`), `base`, `head`, or a pull request (`{"host": "...", "name": "..."}` and `pull`); optional `fetch` (a remote to fetch `base` and `head` from first), `languages` (narrow to these), `ignore` patterns, `previous` (`{"head": ...}`, the last reviewed head) and `runBuild` | `review` id, `commits` (base, head, merge base), `files`, `hunks`, `nodes`, `ignored`. Answers as soon as the diff is read; paths follow as notifications. Edges come only from the language server. |
+| `folder/read` | `repo` (`{"path": "..."}`) | Where a work tree stands: `head`, `snapshot` (a commit of its files as they are now), `branch` and `trunk` |
 | `review/close` | `review` | `null`; cancels the review's running work |
 | `review/fileDiff` | `review`, `path` | Both versions lined up row by row, changed tokens marked, and the engine that produced it (difftastic or line diff) |
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
@@ -104,6 +105,21 @@ also mean it started.
   directory (or one inside it), such as the clones trail watch keeps
   ([ADR 0016](adr/0016-trail-watch.md)). Everything is read from commits, so
   a work tree is never needed.
+- **`repo.host`, `repo.name` and `pull`** open a pull request in place of
+  `repo.path`, `base`, `head` and `fetch`:
+  `"repo": {"host": "github.com", "name": "acme/api"}, "pull": 412`. Only a
+  server that several people share takes this form. There a folder is error
+  1002, unless it is the one the session was started for
+  ([ADR 0043](adr/0043-a-page-for-pi-roam.md)). A pull request is error 1002 on
+  a server that opens folders.
+  The host names the two commits, asked with the person's own token before
+  anything on disk is looked at. When it doesn't show them the pull request the
+  answer is error 1014, and error 1011 when it can't be reached. `runBuild` is
+  error -32602 there.
+  The host is asked again on the first request about the review more than 15
+  minutes later. A refusal closes the review and answers 1014. When the host
+  can't be reached the request is error 1011 and the review stays open
+  ([ADR 0041](adr/0041-the-terminal-app-in-pi-roam.md)).
 - **The diff runs from the merge base to the head**, so the review shows what
   the head adds, not what the base gained since they forked.
 - **`fetch`**, optional, names a remote of the repository, such as `origin`.
@@ -122,7 +138,10 @@ also mean it started.
   `new` (not there at the previous head), `changed` (different text) or
   `unchanged`. A node is compared by its declaration's text, a file by its
   content, so a rebase onto a newer base in between doesn't count
-  ([ADR 0018](adr/0018-since-a-previous-review.md)). A deleted node is
+  ([ADR 0018](adr/0018-since-a-previous-review.md)). A file and its nodes are
+  also `unchanged` when the review changes the same lines of it as at the
+  previous head, or when its two versions differ in formatting only
+  ([ADR 0043](adr/0043-a-page-for-pi-roam.md)). A deleted node is
   `changed` if it still existed at the previous head. An unknown previous head
   is error 1003. Without `previous`, no `since` appears.
 - **`runBuild`**, optional and false when absent, lets a language server run
@@ -233,6 +252,26 @@ engines.
   rows lined up by the hunks and no changed lines.
 - **Text is sent as JSON strings**, so bytes that aren't valid UTF-8 become
   U+FFFD and byte ranges on such lines may not match what the client shows.
+
+## folder/read
+
+A client that reviews code before it is committed asks for a commit of it, and
+opens a review with that as the head:
+
+```json
+{"jsonrpc": "2.0", "id": 2, "method": "folder/read", "params": {"repo": {"path": "/home/ana/shop"}}}
+{"jsonrpc": "2.0", "id": 2, "result": {"head": "7d02b1f...", "snapshot": "e91c40a...", "branch": "feat/tax", "trunk": "origin/main"}}
+```
+
+- **`snapshot`** has every file of the work tree that git doesn't ignore, with
+  new ones. It is `head` when nothing is uncommitted. No branch, index or file
+  changes: the commit hangs from no ref.
+- **`branch`** is absent when none is checked out, and **`trunk`**, the branch
+  others start from, when the repository has none.
+- Ask again to see whether the files changed: the same files give the same
+  `snapshot`.
+- A folder with no commit yet is error 1003. On a server that several people
+  share, a folder other than the session's own is error 1002.
 
 ## review/commits
 
@@ -570,6 +609,7 @@ Every error has a message a client can show, and details in `data`.
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
 | 1012 | Language server failed | In `review/failed`: the language server of every changed language didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
 | 1013 | Not an image | `review/image` names a file that isn't a PNG, JPEG or GIF, or one over 4096×4096 pixels |
+| 1014 | No access | The host doesn't show the pull request to this session's person: no token for it, a refused one, or nothing there |
 
 A WebSocket connection from an origin not on the allowlist is refused before any
 JSON-RPC, with HTTP 403.

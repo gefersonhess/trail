@@ -394,6 +394,9 @@ func (pv *pathView) firstChange(a *App, r *review) {
 // bodyHeight is the lines the diff has: the window less the tab bar, the
 // status line and the diff box's top and bottom edges.
 func (a *App) bodyHeight() int {
+	if a.opts.Page && a.bodyRows > 0 {
+		return a.bodyRows
+	}
 	return max(a.height-4, 1)
 }
 
@@ -723,6 +726,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		} else {
 			pv.visual = pv.cursor
 		}
+	case "y":
+		return r.copyLines(a, lines)
 	case "/":
 		r.openSearch()
 	case "n", "N":
@@ -774,6 +779,21 @@ func (pv *pathView) selection() (int, int) {
 		return pv.cursor, pv.cursor
 	}
 	return min(pv.visual, pv.cursor), max(pv.visual, pv.cursor)
+}
+
+func (r *review) copyLines(a *App, lines []diffLine) tea.Cmd {
+	from, to := r.pv.selection()
+	r.pv.visual = -1
+	var out []string
+	for _, l := range lines[min(from, len(lines)):min(to+1, len(lines))] {
+		if l.kind != lineFold {
+			out = append(out, l.text)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return copyText(a, strings.Join(out, "\n"), count(len(out), "line"))
 }
 
 func nextChange(lines []diffLine, from, dir int) (int, bool) {
@@ -1240,6 +1260,10 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
 	}
 	sep := s.border.Render("│")
+	if a.drawing != nil {
+		blank := s.body.Background(s.p.Border).Render(" ")
+		sep, leftFiller, rightFiller = otherHalf, blank, blank
+	}
 
 	renderPair := func(p pair) entry {
 		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor

@@ -10,6 +10,7 @@ import (
 	_ "image/gif"  // registers GIF for image.Decode
 	_ "image/jpeg" // registers JPEG for image.Decode
 	"image/png"
+	"math"
 	"net/url"
 	"path"
 	"strings"
@@ -319,7 +320,7 @@ func pictureSource(file, dest string) (src, remote string, ok bool) {
 // terminal's graphics, or a line naming each and why it isn't drawn. With
 // no graphics the renderer writes the alt text.
 func (r *review) mdImage(a *App, file string, side protocol.Side, base lipgloss.Style) func(dest, alt string, w int) ([]string, bool) {
-	if a.opts.Graphics == nil {
+	if a.diagrams.out == nil {
 		return func(dest, _ string, _ int) ([]string, bool) {
 			if _, _, ok := pictureSource(file, dest); ok {
 				a.diagrams.miss()
@@ -350,25 +351,24 @@ func (r *review) mdImage(a *App, file string, side protocol.Side, base lipgloss.
 	}
 }
 
-// pictureMaxCols is the most columns an image takes. cellWidth is a cell's
-// width in pixels and cellAspect the ratio of its height to it, which the
-// terminal doesn't say.
+// pictureMaxCols is the most columns an image takes, and cellWidth a cell's
+// width in pixels.
 const (
 	pictureMaxCols = 80
 	cellWidth      = 8
-	cellAspect     = 2
 )
 
 // loadPictures asks the server for the images a Markdown file shows at
 // either side, once each.
 func (r *review) loadPictures(a *App, file string) tea.Cmd {
 	doc := r.diffs[file]
-	if a.opts.Graphics == nil || doc == nil || !isMarkdown(file) || r.opened == nil {
+	if a.diagrams.out == nil || doc == nil || !isMarkdown(file) || r.opened == nil {
 		return nil
 	}
 	if r.pictures == nil {
 		r.pictures = map[pictureKey]*picture{}
 	}
+	aspect := a.diagrams.out.aspect()
 	avail := min(max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10), pictureMaxCols)
 	id := r.opened.Review
 	var cmds []tea.Cmd
@@ -395,7 +395,7 @@ func (r *review) loadPictures(a *App, file string) tea.Cmd {
 				if err := a.request(ctx, protocol.MethodReviewImage, map[string]any{"review": id, "side": k.side, "path": k.path}, &res); err != nil {
 					return pictureMsg{key: k, err: err}
 				}
-				png, cols, rows, err := fitPicture(res, avail)
+				png, cols, rows, err := fitPicture(res, avail, aspect)
 				return pictureMsg{key: k, png: png, cols: cols, rows: rows, err: err}
 			}))
 		}
@@ -405,7 +405,7 @@ func (r *review) loadPictures(a *App, file string) tea.Cmd {
 
 // fitPicture makes an image a PNG, as the protocol takes it, and sizes it
 // to fit avail columns.
-func fitPicture(res protocol.ImageResult, avail int) ([]byte, int, int, error) {
+func fitPicture(res protocol.ImageResult, avail int, aspect float64) ([]byte, int, int, error) {
 	if res.Width <= 0 || res.Height <= 0 {
 		return nil, 0, 0, errors.New("an image with no pixels")
 	}
@@ -421,18 +421,19 @@ func fitPicture(res protocol.ImageResult, avail int) ([]byte, int, int, error) {
 		}
 		data = buf.Bytes()
 	}
-	cols, rows := fit(res.Width, res.Height, avail, maxImageRows)
+	cols, rows := fit(res.Width, res.Height, avail, maxImageRows, aspect)
 	return data, cols, rows, nil
 }
 
 // fit sizes a picture of width×height pixels to at most avail columns and
-// maxRows rows, never stretched past one cell per cellWidth pixels.
-func fit(width, height, avail, maxRows int) (cols, rows int) {
+// maxRows rows of cells aspect times as high as wide, never stretched past
+// one cell per cellWidth pixels.
+func fit(width, height, avail, maxRows int, aspect float64) (cols, rows int) {
 	cols = max(min(avail, (width+cellWidth-1)/cellWidth), 1)
-	rows = max((cols*height+width*cellAspect/2)/(width*cellAspect), 1)
+	rows = max(int(math.Round(float64(cols*height)/(float64(width)*aspect))), 1)
 	if rows > maxRows {
 		rows = maxRows
-		cols = max(min(avail, rows*cellAspect*width/height), 1)
+		cols = max(min(avail, int(float64(rows*width)*aspect/float64(height))), 1)
 	}
 	return cols, rows
 }
@@ -443,8 +444,10 @@ func (r *review) gotPicture(a *App, msg pictureMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		r.pictures[msg.key] = &picture{why: errorText(msg.err)}
-	} else if a.opts.Graphics != nil {
-		id := a.opts.Graphics.send(msg.png, msg.cols, msg.rows)
+	} else if _, onPage := a.diagrams.out.(*pagePictures); onPage && len(msg.png) > maxPagePicture {
+		r.pictures[msg.key] = &picture{why: "too large to show here"}
+	} else if a.diagrams.out != nil {
+		id := a.diagrams.out.send(msg.png, msg.cols, msg.rows)
 		r.pictures[msg.key] = &picture{id: id, cols: msg.cols, rows: msg.rows}
 	}
 	r.imagesLoaded++

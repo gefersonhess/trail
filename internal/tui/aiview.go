@@ -35,6 +35,9 @@ func (r *review) findingPreview(a *App, f store.Finding, w, room int, scroll *in
 		sevStyle.Bold(true).Render(mark+" "+string(kind)) + s.muted.Render("  "+where),
 	}
 	rows = append(rows, s.markdown(f.Text, w)...)
+	if f.Checked != "" {
+		rows = append(rows, wrapIn(s.muted, "checked: "+f.Checked, w)...)
+	}
 	rows = append(rows, s.border.Render(strings.Repeat("─", max(w, 4))))
 
 	codeRoom := max(room-len(rows), 4)
@@ -93,6 +96,9 @@ func findingLineIndex(lines []diffLine, targetLine int) int {
 }
 
 func findingWhere(f store.Finding) string {
+	if f.EndLine > f.Line {
+		return fmt.Sprintf("%s:%d-%d", f.Path, f.Line, f.EndLine)
+	}
 	if f.Line > 0 {
 		return fmt.Sprintf("%s:%d", f.Path, f.Line)
 	}

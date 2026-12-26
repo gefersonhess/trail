@@ -1,54 +1,116 @@
 import {
 	arr,
 	bool,
+	described,
 	int,
 	method,
-	nullable,
 	obj,
 	oneOf,
 	opt,
+	PersonId,
 	Server,
+	SessionId,
 	type Static,
 	str,
-	tuple,
+	viewer,
 } from "@earendil-works/pi-roam/v1";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { messages } from "./messages.ts";
 import { trailPlugin } from "./plugin.ts";
 
 export const TrailApp = trailPlugin.app("app");
 
-const ChangedFile = obj({
-	path: str(),
-	oldPath: opt(str()),
-	status: oneOf("added", "modified", "deleted", "renamed", "copied"),
-	binary: bool(),
+/** A browser tab's own name for its screen, kept over a reload. It picks among one person's screens only. */
+export const TabId = str({ pattern: "^[a-z0-9-]{1,64}$" });
+
+/** Where a screen is shown: in that tab, and beside a session's chat or as the app of its own. */
+export const ScreenPlace = obj({ tab: TabId, session: opt(SessionId) });
+
+const Host = obj({ host: str(), saved: bool() });
+export type Host = Static<typeof Host>;
+
+/** The pull requests that need a person, the first few by name. */
+export const Waiting = obj({ count: int(), first: arr(obj({ name: str(), title: str(), reason: str() })) });
+
+/** The one row of a person's inbox that says pull requests need them. */
+export const ReviewsWaiting = trailPlugin.request("reviews-waiting", {
+	version: 1,
+	input: obj({ count: int({ min: 1 }) }),
+	answer: obj({ tomorrow: bool() }),
+	answeredBy: { atLeast: viewer },
+	notice: false,
+	title: messages.message("waitingTitle"),
+	describe: ({ count }) => (count === 1 ? "Trail: 1 review needs you" : `Trail: ${count} reviews need you`),
 });
-export type ChangedFile = Static<typeof ChangedFile>;
 
-const OpenedReview = obj({ review: str(), files: arr(ChangedFile) });
-export type OpenedReview = Static<typeof OpenedReview>;
-
-const LineChange = obj({ line: int(), spans: arr(tuple([int(), int()])) });
-const FileDiff = obj({
-	oldLines: arr(str()),
-	newLines: arr(str()),
-	rows: arr(tuple([nullable(int()), nullable(int())])),
-	oldChanges: arr(LineChange),
-	newChanges: arr(LineChange),
-});
-export type FileDiff = Static<typeof FileDiff>;
-
-const methods = {
-	open: method(obj({ repo: str(), base: str(), head: str() }), OpenedReview),
-	fileDiff: method(obj({ review: str(), path: str() }), FileDiff),
-};
-
-export const TrailProcess = trailPlugin.local("process", { version: 1, params: {}, members: methods });
-
-export const Reviewer = trailPlugin.remote("reviewer", {
+/** What a signed-in person may do with trail: open a screen of their own, and keep their GitHub tokens. */
+export const MyTrail = trailPlugin.remote("mine", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
-	admission: obj({}),
-	state: {},
-	methods,
+	admission: obj({ person: PersonId }),
+	state: {
+		hosts: arr(Host),
+		/** They have the sign-in of the `trail` in their terminal, and need no token here. */
+		terminal: bool(),
+		/** The sessions whose agent they sent code to from trail. */
+		discussedIn: arr(SessionId),
+		waiting: Waiting,
+	},
+	methods: {
+		screen: method(ScreenPlace, obj({ url: str() })),
+		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
+		removeToken: method(obj({ host: str() })),
+		/** Closes their inbox row: they are on the Reviews page. */
+		sawReviews: method(),
+	},
 });
+
+/** The agents' tools, each the last part of its name (docs/adr/0043). */
+export const TOOL_SWITCHES = ["read", "diff", "suggest"] as const;
+export const TrailTools = trailPlugin.thing("tools", toolSwitches(TOOL_SWITCHES, "Trail"));
+
+export const FilePath = str({ min: 1, max: 4_096 });
+export const Said = obj({ text: str() });
+const Line = int({ min: 1 });
+export const Suggest = obj({
+	review: described(str({ min: 1, max: 500 }), "The review's name, from `read`."),
+	overview: opt(described(str({ max: 4_000 }), "Two or three sentences on what the change does to the system.")),
+	comments: arr(
+		obj({
+			path: opt(described(FilePath, "The file. Leave it out in a reply.")),
+			line: opt(described(Line, "The first line, in the file's new version.")),
+			endLine: opt(described(Line, "The last line, when there are several.")),
+			thread: opt(described(str({ min: 1, max: 200 }), "The id of an open thread, to suggest a reply in it.")),
+			severity: opt(oneOf("blocking", "question", "nit", "note")),
+			text: described(str({ min: 1, max: 8_000 }), "The comment, in Markdown."),
+			checked: opt(described(str({ max: 500 }), "What you did to be sure: a test you ran, code you read.")),
+		}),
+	),
+});
+
+/** The review a session's agents may read and comment on: the one a person has open in Trail beside its chat. */
+export const TrailAgent = trailPlugin.remote("agent", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ session: SessionId }),
+	state: {},
+	methods: {
+		read: method(obj({}), Said),
+		diff: method(obj({ path: FilePath }), Said),
+		suggest: method(Suggest, Said),
+	},
+});
+
+/** What the transcript shows of a message a person sent from trail. */
+export type DiscussedData = {
+	readonly pull: string;
+	readonly title: string;
+	readonly url?: string;
+	readonly about: string;
+	readonly material: string;
+	readonly text: string;
+};
+
+export const Discussed = trailPlugin.entry<DiscussedData>("discussed");

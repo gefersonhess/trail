@@ -46,6 +46,7 @@ const usage = `usage: trail [base..head | #number | pull request URL]
   trail '#123'          review pull request 123 of this repository's origin
   trail https://github.example.com/owner/repo/pull/123
   trail watch ...       follow pull requests in the background: trail watch help
+  trail sessions ...    run the app for several people at once, for Pi Roam
   trail --version       print the version
 
 Settings live in $XDG_CONFIG_HOME/trail/config.toml, and your own themes in
@@ -68,13 +69,16 @@ func run(args []string) int {
 		}
 		return exitOK
 	}
-	if len(args) > 0 && args[0] == "watch" {
+	if len(args) > 0 && (args[0] == "watch" || args[0] == "sessions") {
 		log, logFile, err := openLog(os.Getenv("TRAIL_LOG"))
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 			return exitFailed
 		}
 		defer closeLog(logFile)
+		if args[0] == "sessions" {
+			return runSessions(args[1:], log)
+		}
 		return runWatch(args[1:], log)
 	}
 	arg, err := parseArgs(args)
@@ -160,7 +164,7 @@ func run(args []string) int {
 	opts := tui.Options{Theme: theme, ThemeFiles: themeFiles, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath,
 		Agent: runAgent,
 	}
-	if err := serveAndRun(ctx, version, token, opts); err != nil {
+	if err := runInTerminal(ctx, version, token, opts); err != nil {
 		log.Error("app.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitFailed
@@ -227,30 +231,43 @@ func chooseTheme(env, configured string, files fs.FS) (tui.Theme, error) {
 	return theme, nil
 }
 
-// serveAndRun connects the app to a server over two pipes and runs the app
-// until the reviewer quits, then lets the server finish what it was doing.
-func serveAndRun(ctx context.Context, version, token string, opts tui.Options) error {
+// runInTerminal runs the app in this process's terminal, with a server of its
+// own.
+func runInTerminal(ctx context.Context, version, token string, opts tui.Options) error {
+	progOpts := []tea.ProgramOption{}
+	if g := graphics(ctx, opts.Config); g != nil {
+		opts.Graphics = g
+		opts.Diagrams = mermaid.New(cacheDir(ctx))
+		progOpts = append(progOpts, tea.WithOutput(g))
+	}
+	return serveAndRun(ctx, opts, func(ctx context.Context, in io.Reader, out io.Writer) error {
+		return server.Serve(ctx, in, out, server.Config{Version: version, GitHubToken: token})
+	}, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
+		return tea.NewProgram(app, append(common, progOpts...)...)
+	})
+}
+
+// serveAndRun connects the app to a session over two pipes and runs the app
+// until the reviewer quits, then lets the session finish what it was doing.
+func serveAndRun(ctx context.Context, opts tui.Options,
+	serve func(ctx context.Context, in io.Reader, out io.Writer) error,
+	program func(app *tui.App, common ...tea.ProgramOption) *tea.Program,
+) error {
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
 
 	var wg sync.WaitGroup
 	var serveErr error
 	guard.Go(ctx, &wg, func() {
-		serveErr = server.Serve(ctx, toServer, fromServer, server.Config{Version: version, GitHubToken: token})
+		serveErr = serve(ctx, toServer, fromServer)
 		// The app reads until the server's output ends.
 		if err := fromServer.Close(); err != nil {
 			logging.From(ctx).Warn("server.output", "error", err)
 		}
 	})
 
-	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
-	if g := graphics(ctx, opts.Config); g != nil {
-		opts.Graphics = g
-		opts.Diagrams = mermaid.New(cacheDir(ctx))
-		progOpts = append(progOpts, tea.WithOutput(g))
-	}
 	app := tui.New(ctx, toApp, fromApp, opts)
-	_, runErr := tea.NewProgram(app, progOpts...).Run()
+	_, runErr := program(app, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
 	if opts.Graphics != nil {
 		if err := opts.Graphics.Clear(); err != nil {
 			logging.From(ctx).Warn("graphics.clear", "error", err)

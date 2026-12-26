@@ -44,6 +44,10 @@ func (g *Graphics) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// aspect is the ratio of a cell's height to its width, which the terminal
+// doesn't say.
+func (g *Graphics) aspect() float64 { return 2 }
+
 func (g *Graphics) Fd() uintptr { return g.f.Fd() }
 
 // Close leaves the terminal open: the program doesn't own it.
@@ -169,8 +173,13 @@ func imageOn(row string) (uint32, bool) {
 	if !ok || at < 0 {
 		return 0, false
 	}
+	return imageNamed(before[at:])
+}
+
+// imageNamed is the image an imageColor sequence names.
+func imageNamed(seq string) (uint32, bool) {
 	var r, g, b uint32
-	if _, err := fmt.Sscanf(before[at:], imageColor, &r, &g, &b); err != nil {
+	if _, err := fmt.Sscanf(seq, imageColor, &r, &g, &b); err != nil {
 		return 0, false
 	}
 	return r<<16 | g<<8 | b, true

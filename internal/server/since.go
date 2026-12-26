@@ -14,24 +14,43 @@ import (
 
 // markSince says, for each file and node of a review, what changed since the
 // previous head: a file by its content, a node by its declaration's text, so
-// a rebase in between doesn't count (ADR 0018).
+// a rebase in between doesn't count (ADR 0018). Nor does merging the base into
+// a file the review changes, or formatting it (ADR 0043).
 func markSince(ctx context.Context, rv *review, prev core.Commit, languages []language, result *protocol.OpenResult) error {
 	byFile := map[string][]int{}
 	for i, n := range result.Nodes {
 		byFile[n.Path] = append(byFile[n.Path], i)
 	}
+	was, err := changeAt(ctx, rv.repo, rv.base, prev)
+	if errors.Is(err, git.ErrNoMergeBase) {
+		was = changeOf(rv.repo, prev, nil)
+	} else if err != nil {
+		return err
+	}
+	now := changeOf(rv.repo, rv.head, rv.files)
 	for i, f := range result.Files {
+		same, err := sameFile(ctx, was, now, f.Path)
+		if err != nil {
+			return err
+		}
+		if same {
+			result.Files[i].Since = protocol.SinceUnchanged
+			for _, idx := range byFile[f.Path] {
+				result.Nodes[idx].Since = protocol.SinceUnchanged
+			}
+			continue
+		}
 		path := f.Path
 		if f.Status == protocol.FileDeleted && f.OldPath != "" {
 			path = f.OldPath
 		}
-		before, err := readAt(ctx, rv, prev, path)
+		before, err := readAt(ctx, rv.repo, prev, path)
 		if err != nil {
 			return err
 		}
 		var after []byte
 		if f.Status != protocol.FileDeleted {
-			if after, err = readAt(ctx, rv, rv.head, f.Path); err != nil {
+			if after, err = readAt(ctx, rv.repo, rv.head, f.Path); err != nil {
 				return err
 			}
 		}
@@ -78,13 +97,13 @@ func markSince(ctx context.Context, rv *review, prev core.Commit, languages []la
 }
 
 // readAt reads a file at a commit, or nil when it isn't there.
-func readAt(ctx context.Context, rv *review, at core.Commit, path string) ([]byte, error) {
-	if _, err := rv.repo.Stat(ctx, at, path); errors.Is(err, git.ErrFileNotFound) {
+func readAt(ctx context.Context, repo *git.Repo, at core.Commit, path string) ([]byte, error) {
+	if _, err := repo.Stat(ctx, at, path); errors.Is(err, git.ErrFileNotFound) {
 		return nil, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("checking a file since the previous review: %w", err)
 	}
-	src, err := rv.repo.ReadFile(ctx, at, path)
+	src, err := repo.ReadFile(ctx, at, path)
 	if err != nil {
 		return nil, fmt.Errorf("reading a file since the previous review: %w", err)
 	}

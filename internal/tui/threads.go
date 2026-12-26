@@ -185,6 +185,8 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 		return r.reply(t, "")
 	case "x":
 		return r.resolve(a, t)
+	case "i":
+		return r.openAskAbout(a, threadAskContext(t))
 	}
 	return nil
 }
@@ -481,6 +483,9 @@ func (r *review) talkLines(a *App, t forge.Thread, w, room int) []string {
 // rule is a line w wide that names what follows it: ─ name ───.
 func (a *App) rule(name string, w int) string {
 	s := a.styles
+	if s.page {
+		return kindRule.row(s.title.Render(name))
+	}
 	label := s.title.Render(clip(name, max(w-4, 1)))
 	return s.border.Render("─ ") + label + s.border.Render(" "+strings.Repeat("─", max(w-lipgloss.Width(label)-3, 0)))
 }

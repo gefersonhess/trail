@@ -90,7 +90,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 		if len(byLanguage[lang.ID()]) == 0 {
 			continue
 		}
-		cached, ok := s.walkCache.get(newWalkKey(rv, lang.ID()))
+		cached, ok := s.server.walkCache.get(newWalkKey(rv, lang.ID()))
 		if !ok {
 			toWalk = append(toWalk, lang)
 			continue
@@ -111,7 +111,7 @@ func (s *session) impact(ctx context.Context, id protocol.ReviewID, rv *review) 
 			return reviewImpact{}, fmt.Errorf("walking %s: %w", lang.ID(), err)
 		}
 		if len(found.buildErrors) == 0 {
-			s.walkCache.put(newWalkKey(rv, lang.ID()), found)
+			s.server.walkCache.put(newWalkKey(rv, lang.ID()), found)
 		}
 		all.add(lang, found)
 	}
@@ -149,7 +149,7 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 	}
 	report := s.reporter(ctx, id, lang.ID())
 	report(protocol.PhaseLoading, 0, 0)
-	l, err := s.servers.acquire(ctx, rv, lang)
+	l, err := s.server.servers.acquire(ctx, rv, lang)
 	if err != nil {
 		return walked{}, err
 	}
@@ -163,6 +163,10 @@ func (s *session) walkLanguage(ctx context.Context, id protocol.ReviewID, rv *re
 		}
 		l.release(ctx, broken)
 	}()
+	if cached, ok := s.server.walkCache.get(newWalkKey(rv, lang.ID())); ok {
+		logging.From(ctx).Info("walk.cached", "language", lang.ID())
+		return cached, nil
+	}
 	nodes, unread, err := readByServer(ctx, l.client, nodes)
 	if err != nil {
 		return walked{}, fmt.Errorf("%w stopped answering: %w", errLanguageServer, err)

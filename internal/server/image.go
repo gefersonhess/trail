@@ -29,9 +29,9 @@ func (s *session) image(ctx context.Context, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, protocol.NewError(protocol.InvalidParams, err.Error())
 	}
-	rv, ok := s.reviews.get(params.Review)
-	if !ok {
-		return nil, protocol.NewError(protocol.ReviewNotFound, "no open review "+string(params.Review))
+	rv, err := s.review(ctx, params.Review)
+	if err != nil {
+		return nil, err
 	}
 	at := rv.head
 	if params.Side == protocol.SideBase {

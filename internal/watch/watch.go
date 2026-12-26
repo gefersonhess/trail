@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/gefersonhess/trail/internal/config"
@@ -29,13 +31,21 @@ type Watcher struct {
 	Token  func(host string) forge.Token
 	// Clones keeps bare clones; nil keeps none.
 	Clones *Clones
+	// SameChange reports whether a pull request on base changes the same thing
+	// at two heads, in the clone at dir (ADR 0043). Nil calls every push news.
+	SameChange func(ctx context.Context, dir, base, before, after string) (bool, error)
 	// Notify shows notices; nil shows none.
 	Notify Notifier
+
+	// same keeps SameChange's answers, which never change for two commits.
+	// Only the loop that polls uses it.
+	same map[[2]string]bool
 }
 
-// Run polls each host when it is due, until ctx is done.
+// Run polls each host when it is due or its settings change, until ctx is
+// done.
 func (w *Watcher) Run(ctx context.Context) error {
-	next := map[string]time.Time{}
+	next, polled := map[string]time.Time{}, map[string]settings{}
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -59,13 +69,21 @@ func (w *Watcher) Run(ctx context.Context) error {
 			logging.From(ctx).Error("watch.forget_polls", "error", err)
 		}
 		for _, h := range cfg.Hosts {
-			if now.Before(next[h.Name]) {
+			current := settings{host: h, inbox: cfg.Inbox}
+			if now.Before(next[h.Name]) && reflect.DeepEqual(polled[h.Name], current) {
 				continue
 			}
+			polled[h.Name] = current
 			next[h.Name] = now.Add(w.pollHost(ctx, cfg.Inbox, h))
 		}
 		timer.Reset(tick)
 	}
+}
+
+// settings are what a host's poll depends on.
+type settings struct {
+	host  config.Host
+	inbox config.Inbox
 }
 
 // pollHost polls one host and returns how long to wait before the next.
@@ -133,17 +151,24 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 		}
 	}
 	var after []store.Pull
-	moved := false
+	moved, updated := false, false
+	var cloneErr error
+	if w.SameChange != nil && pushedTo(read.Pulls, seen) && w.Clones.has(h.Name, repo.Name) {
+		updated, cloneErr = true, w.updateClone(ctx, h.Name, repo.Name)
+	}
 	for _, p := range read.Pulls {
 		if p.Draft && !repo.ListsDrafts() || ignore.Drops(p.Title, p.Author, p.Labels) {
 			continue
 		}
 		old := seen[p.Number]
-		pull, ok := Classify(h.Name, repo.Name, read.Viewer, repo.WatchWhat(), p, Seen{Head: old.SeenHead})
+		pull, ok := Classify(h.Name, repo.Name, read.Viewer, repo.WatchWhat(), p, Seen{
+			Head: old.SeenHead, Same: func(head string) bool { return w.sameChange(ctx, h.Name, repo.Name, p, head) },
+		})
 		if !ok {
 			continue
 		}
 		pull.Muted = old.Muted
+		w.keepQuiet(ctx, h.Name, repo.Name, p, old, &pull)
 		after = append(after, pull)
 		moved = moved || old.HeadSHA != p.HeadSHA
 	}
@@ -179,16 +204,61 @@ func (w *Watcher) pollRepo(ctx context.Context, gh *forge.Client, h config.Host,
 			}
 		}
 	}
-	if w.Clones != nil && (moved || len(before) == 0) && pulls > 0 {
-		token, err := w.Token(h.Name)(ctx)
-		if err != nil {
-			return remaining, errors.Join(discErr, fmt.Errorf("getting the token for the clone: %w", err))
-		}
-		if err := w.Clones.Update(ctx, h.Name, repo.Name, token); err != nil {
-			return remaining, errors.Join(discErr, err)
-		}
+	if w.Clones != nil && !updated && (moved || len(before) == 0) && pulls > 0 {
+		cloneErr = w.updateClone(ctx, h.Name, repo.Name)
 	}
-	return remaining, discErr
+	return remaining, errors.Join(discErr, cloneErr)
+}
+
+func (w *Watcher) updateClone(ctx context.Context, host, repo string) error {
+	token, err := w.Token(host)(ctx)
+	if err != nil {
+		return fmt.Errorf("getting the token for the clone: %w", err)
+	}
+	return w.Clones.Update(ctx, host, repo, token)
+}
+
+func pushedTo(pulls []forge.PullRequest, seen map[int]store.Pull) bool {
+	return slices.ContainsFunc(pulls, func(p forge.PullRequest) bool {
+		old, known := seen[p.Number]
+		return known && old.HeadSHA != p.HeadSHA
+	})
+}
+
+func (w *Watcher) sameChange(ctx context.Context, host, repo string, p forge.PullRequest, before string) bool {
+	if w.SameChange == nil || w.Clones == nil || before == "" {
+		return false
+	}
+	key := [2]string{before, p.HeadSHA}
+	if same, known := w.same[key]; known {
+		return same
+	}
+	same, err := w.SameChange(ctx, w.Clones.Path(host, repo), p.BaseSHA, before, p.HeadSHA)
+	if err != nil {
+		// The older head may be from before the clone was made.
+		logging.From(ctx).Debug("watch.same_change", "repo", repo, "number", p.Number, "error", err)
+		return false
+	}
+	if w.same == nil {
+		w.same = map[[2]string]bool{}
+	}
+	w.same[key] = same
+	return same
+}
+
+// keepQuiet leaves a pull request where it was in the inbox, done included,
+// when all that happened is a push that changed nothing of it.
+func (w *Watcher) keepQuiet(ctx context.Context, host, repo string, p forge.PullRequest, old store.Pull, now *store.Pull) {
+	if old.HeadSHA == "" {
+		return
+	}
+	quiet := p.UpdatedAt.Equal(old.QuietAt)
+	if old.HeadSHA != p.HeadSHA {
+		quiet = old.Section == now.Section && old.Badge == now.Badge && old.Reason == now.Reason && w.sameChange(ctx, host, repo, p, old.HeadSHA)
+	}
+	if quiet {
+		now.QuietAt, now.UpdatedAt = p.UpdatedAt, old.UpdatedAt
+	}
 }
 
 // discussions reads a repository's discussions into inbox rows (ADR 0026).

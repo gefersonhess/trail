@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -41,6 +42,13 @@ func (r *review) hasSince() bool {
 		}
 	}
 	return false
+}
+
+// quietPush reports whether every push since the last review left the change
+// as it was, such as one that merged the base.
+func (r *review) quietPush() bool {
+	return r.hasSince() && r.state.ReviewedHead != "" && r.state.ReviewedHead != r.opened.Commits.Head &&
+		!slices.ContainsFunc(r.opened.Files, func(f protocol.File) bool { return newSince(f.Since) })
 }
 
 // newSince reports whether a node or file changed since the previous review.
@@ -408,6 +416,9 @@ func (r *review) allScope() string {
 // what gs switches to.
 func (r *review) scopeLine(a *App) string {
 	s := a.styles
+	if other := r.otherFolderScope(); other != "" {
+		return s.accentBold.Render("scope  ") + s.body.Render(r.title()) + s.muted.Render(" · gw → "+other)
+	}
 	label := r.scope()
 	if r.sinceOnly {
 		if n := r.sinceCount(); n >= 0 {
@@ -431,6 +442,8 @@ func (r *review) scopeLine(a *App) string {
 // shortScope is scope in the few cells the rail's top edge has.
 func (r *review) shortScope() string {
 	switch {
+	case r.target.scope == scopeUncommitted && r.reopened == "":
+		return "uncommitted"
 	case r.sinceOnly && r.sinceCount() >= 0:
 		return fmt.Sprintf("Δ %d", r.sinceCount())
 	case r.sinceOnly:

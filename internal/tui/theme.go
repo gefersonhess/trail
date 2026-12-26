@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -189,6 +190,34 @@ func readThemeFile(files fs.FS, path string, builtin map[string]themeColors) (th
 	}
 	return colors, nil
 }
+
+// pageColorBase is the first number pageTheme gives a color: the 16 before it
+// have escape sequences of their own.
+const pageColorBase = 16
+
+// pageThemeName can't be a file's name, so no theme of the reviewer's has it.
+const pageThemeName = "/page"
+
+// pageTheme numbers the colors instead of naming them, so a page can read back
+// from a drawn line which of them each part has. It draws them its own way.
+func pageTheme() Theme {
+	var p palette
+	v := reflect.ValueOf(&p).Elem()
+	for i := range v.NumField() {
+		v.Field(i).SetString(strconv.Itoa(pageColorBase + i))
+	}
+	return Theme{name: pageThemeName, palette: p}
+}
+
+// pageColors are the palette's names by the numbers pageTheme gives them.
+var pageColors = func() map[string]string {
+	names := map[string]string{}
+	t := reflect.TypeFor[palette]()
+	for i := range t.NumField() {
+		names[strconv.Itoa(pageColorBase+i)] = t.Field(i).Tag.Get("json")
+	}
+	return names
+}()
 
 func isColor(value string) bool {
 	if value == "" || hexColor.MatchString(value) {

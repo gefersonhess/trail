@@ -41,6 +41,7 @@ Arrows point from a package to what it imports.
 | `internal/logging` | Carrying a logger in a `context.Context`. |
 | `internal/guard` | Recovering panics. The only package that starts goroutines. |
 | `internal/server` | Transports, sessions, review handles, the per-request goroutines, and wiring adapters into core. Maps errors to protocol codes. |
+| `internal/team` | Several people on one machine: each one's settings, store, tokens and inbox, and what GitHub lets them open. |
 | `cmd/trail-server` | Builds the server, sets up logging, and runs it on stdio. |
 
 Go rejects import cycles. golangci-lint's `depguard` stops `internal/core` and
@@ -104,17 +105,57 @@ nothing outside test files calls: `main`, an HTTP handler, a background job.
   dereferences, and tests run with the race detector.
 - **stdout is the protocol.** Logs go through `log/slog` to stderr.
 - **Long jobs** can be cancelled, and a finished walk is cached for the
-  session by repository, merge base, head, language and `ignore` patterns
+  server, across its sessions, by repository, merge base, head, language and
+  `ignore` patterns
   ([ADR 0015](adr/0015-reuse-language-servers-and-cache-walks.md)).
 
 ## Where it runs
 
 Locally, next to the reviewer's repositories, but nothing assumes the client and
 server share a filesystem: repositories are named by a `repo` object, and every
-file a client shows comes through the protocol. The WebSocket transport listens
+file a client shows comes through the protocol. The exception is a session that
+belongs to a person ([ADR 0041](adr/0041-the-terminal-app-in-pi-roam.md)): it
+names pull requests, and the server clones them. The WebSocket transport listens
 on loopback only and checks the `Origin` header. A remote deployment would add
 authentication, isolation between users, and sandboxing for language servers,
 which run the build of the code under review when a client asks for `runBuild`.
+
+## Several people in one process
+
+`trail sessions` runs the app for several people, for Pi Roam, whose
+plugin draws each screen as a web page
+([ADR 0043](adr/0043-a-page-for-pi-roam.md)):
+
+```
+stdin, stdout      one JSON object per line, marked with its screen
+cmd/trail          sessions.go: an app per screen, its keys and mouse in, its page out
+internal/tui       the app, with Shared and Page set
+internal/team      Person: settings, store, tokens, inbox polling, access
+internal/server    a session per screen, and one set of language servers
+```
+
+- **A screen** is one app. A person can have several, and they share the
+  person's settings and store.
+- **Nothing under `cmd/trail` knows there is a terminal.** `Person.Serve` is a
+  protocol v1 session and `Person` hands out the settings, the store and
+  GitHub, so a web UI needs those and not the app.
+- **Access** is asked of GitHub with the person's own token by
+  `Person.Commits`, before a clone or a cached path is looked at. A token is
+  taken only for the hosts `-hosts` lists, and is kept in memory.
+- **Files** are in `$XDG_STATE_HOME/trail/team`: `people/<person>/` has each
+  one's `config.toml` and `trail.db`, and `clones/` what they share.
+- **Beside a session's chat** a screen starts with `discuss`, and `discuss.go`
+  passes what the person says about the review to the plugin, which gives it to
+  the session's agent
+  ([ADR 0042](adr/0042-discussing-a-review-in-a-roam-session.md)).
+
+- **Pages** come from `App.Page`: boxes, rows and spans that name their style.
+  `pages.go` sends the parts that changed. The state, the keys and the rules are
+  the app's, so a web page and a terminal can't drift apart.
+- **`follow.go`** tells what needs a person without an app, for Pi Roam's inbox.
+- **`agent.go` in `internal/tui`** answers the tools of the session's agent.
+- **With `-own`**, whoever runs the server has the config, store and sign-in of
+  their terminal, through `team.JoinOwn`.
 
 ## Decisions
 
