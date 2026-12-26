@@ -52,7 +52,10 @@ type PageBox struct {
 	Tone    string      `json:"tone"`
 	Focused bool        `json:"focused,omitempty"`
 	Keys    [][2]string `json:"keys,omitempty"`
-	Rows    []PageRow   `json:"rows"`
+	// Height is how many rows the box has room for; Rows leaves out the blank
+	// ones at the end.
+	Height int       `json:"h"`
+	Rows   []PageRow `json:"rows"`
 	// Selected is the last row of the lines selected in the box, or -1.
 	Selected int `json:"selected"`
 
@@ -175,7 +178,7 @@ var toneNames = map[tone]string{
 // lines as a terminal's box has, for callers that mark them.
 func (a *App) pageRender(b box, w int, state boxState) []string {
 	out := PageBox{
-		Title: b.title, Tag: b.tag, Tone: toneNames[b.tone], Focused: state == boxFocused, Keys: b.keys, Selected: -1,
+		Title: b.title, Tag: b.tag, Tone: toneNames[b.tone], Focused: state == boxFocused, Keys: b.keys, Selected: -1, Height: len(b.rows),
 		Rows: make([]PageRow, len(b.rows)), hits: make([][]hit, len(b.rows)),
 	}
 	for i, line := range b.rows {
@@ -464,7 +467,7 @@ func (a *App) pageColumns(height int) []PageColumn {
 		after = a.settingsFooter(d.width[last])
 	}
 	if len(after) > 0 {
-		foot := PageBox{Name: "choices", Tone: toneNames[toneNeutral], Selected: -1}
+		foot := PageBox{Name: "choices", Tone: toneNames[toneNeutral], Selected: -1, Height: len(after)}
 		for _, l := range after {
 			row, hits := a.pageRow(l)
 			foot.Rows, foot.hits = append(foot.Rows, row), append(foot.hits, hits)
@@ -525,6 +528,9 @@ func (r *review) pageReview(a *App, height int) []PageColumn {
 		return nil
 	}
 	d.boxes[0].Name = "review"
+	if !r.wb.railHidden {
+		fillRows(d.boxes[0].Rows)
+	}
 	d.boxes[last].Name = r.rightName()
 	if r.showsDiff() {
 		d.boxes[last].Selected = r.selectedRow(d.boxes[last].hits)
@@ -533,6 +539,17 @@ func (r *review) pageReview(a *App, height int) []PageColumn {
 		return []PageColumn{{W: a.width, Boxes: d.boxes}}
 	}
 	return []PageColumn{{W: sideW, Boxes: d.boxes[:1]}, {W: rightW, Boxes: d.boxes[1:]}}
+}
+
+// fillRows gives a row whose name is marked that background from edge to edge.
+func fillRows(rows []PageRow) {
+	for i := range rows {
+		for _, s := range rows[i].Spans {
+			if back := backOf(s.Class); back != "" && rows[i].Back == "" {
+				rows[i].Back = back
+			}
+		}
+	}
 }
 
 // selectedRow is the drawn row of the last selected line, or -1 without a

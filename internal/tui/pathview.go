@@ -1261,7 +1261,8 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 	}
 	sep := s.border.Render("│")
 	if a.drawing != nil {
-		sep = otherHalf
+		blank := s.body.Background(s.p.Border).Render(" ")
+		sep, leftFiller, rightFiller = otherHalf, blank, blank
 	}
 
 	renderPair := func(p pair) entry {

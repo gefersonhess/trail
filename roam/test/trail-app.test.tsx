@@ -5,7 +5,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import { Discussed, MyTrail, TrailApp } from "../own.ts";
-import type { ToPage } from "../screen-messages.ts";
+import type { Box, FromPage, Parts, Row, ToPage } from "../screen-messages.ts";
 import { DiscussedBody, SharedCodeNote, TrailPaneView } from "../trail-app.tsx";
 import trailWeb from "../web.tsx";
 
@@ -111,24 +111,75 @@ it("asks for a token first, sends it once and opens the screen", async () => {
 	assert.deepEqual(calls, [{ host: "github.com", token: "github_pat_1" }]);
 });
 
-it("draws the rows that changed and keeps the rest", async () => {
+const HEAD = { tabs: ["inbox", "review"], tab: 1, title: "#7 Add tax", meta: ["marta"], send: true } as const;
+const FOOT = { name: "diff", keys: [["cc", "comment"]], global: [["?", "keys"]] } as const;
+const box = (name: string, rows: readonly Row[], selected = -1): Box => ({
+	name,
+	title: name,
+	tone: "neutral",
+	h: 10,
+	rows,
+	selected,
+});
+const REVIEW = {
+	head: HEAD,
+	foot: FOOT,
+	notes: [],
+	popup: null,
+	columns: [
+		{ w: 30, boxes: 1 },
+		{ w: 90, boxes: 1 },
+	],
+	box0: box("review", [{ s: [["total", ""]] }]),
+	box1: box("diff", [{ s: [["old", "del-text"]] }, { s: [["new", "add-text bold"]] }]),
+} satisfies Parts;
+
+it("draws the parts that changed and keeps the rest", async () => {
 	await open(true);
 	const trail = await socket();
-	trail.says({
-		height: 2,
-		rows: {
-			0: [
-				["trail", "1"],
-				["⏎", "", 1],
-			],
-			1: [["old", ""]],
-		},
-	});
+	trail.says({ page: REVIEW });
 	await page.screen.findByText("old");
-	trail.says({ height: 2, rows: { 1: [["new", "38;2;1;2;3"]] } });
-	assert.equal((await page.screen.findByText("new")).style.color, "rgb(1, 2, 3)");
-	assert.equal(page.screen.getByText("trail").style.fontWeight, "700");
+	page.screen.getByText("#7 Add tax");
+	trail.says({ page: { box1: box("diff", [{ s: [["newer", "add-text"]] }]) } });
+	assert.equal((await page.screen.findByText("newer")).dataset.style, "add-text");
+	page.screen.getByText("total");
 	assert.equal(page.screen.queryByText("old"), null);
+});
+
+it("says which row of which box the mouse is on", async () => {
+	await open(true);
+	const trail = await socket();
+	trail.says({ page: REVIEW });
+	await page.user.pointer([
+		{ keys: "[MouseLeft>]", target: await page.screen.findByText("old") },
+		{ target: page.screen.getByText("new") },
+		{ keys: "[/MouseLeft]" },
+	]);
+	const mouse = trail.sent.flatMap((sent) => (sent as FromPage).mouse ?? []);
+	assert.deepEqual(
+		mouse.map(({ did, box, row }) => [did, box, row]),
+		[
+			["press", 1, 0],
+			["drag", 1, 1],
+		],
+	);
+	await page.user.click(page.screen.getByText("inbox"));
+	assert.equal((trail.sent.at(-1) as FromPage).mouse?.tab, 0);
+});
+
+it("offers what can be done with the selected lines, under them", async () => {
+	await open(true);
+	const trail = await socket();
+	const rows: readonly Row[] = [{ s: [["one", ""]] }, { s: [["two", ""]] }, { s: [["three", ""]] }];
+	trail.says({ page: { ...REVIEW, box1: box("diff", rows, 1) } });
+	const menu = await page.screen.findByRole("menu");
+	const text = page.screen.getByText("one").closest("section")?.textContent ?? "";
+	assert.ok(text.indexOf("two") < text.indexOf("ask agent") && text.indexOf("ask agent") < text.indexOf("three"));
+	await page.user.click(page.screen.getByRole("menuitem", { name: "c comment" }));
+	assert.deepEqual(trail.sent.at(-1), { input: "cc" });
+	trail.says({ page: { popup: { ...box("comment", [{ s: [["why", ""]] }]), under: 1, w: 60 } } });
+	await page.screen.findByRole("dialog", { name: "comment" });
+	assert.equal(menu.isConnected, false, "the box takes the menu's place");
 });
 
 it("sends what is typed and pasted", async () => {

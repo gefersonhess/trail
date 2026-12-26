@@ -1,69 +1,54 @@
 .screen {
-	--trail-row: 17px;
-	--trail-page: light-dark(#fdf6e3, #002b36);
-	--trail-text: light-dark(#657b83, #839496);
+	--trail-row: 18px;
+	--trail-code: var(--semantic-font-family-code);
+	--trail-bg: var(--semantic-color-background-canvas);
+	--trail-panel: var(--semantic-color-background-fill-secondary);
+	--trail-border: var(--semantic-color-border-secondary);
+	--trail-text: var(--semantic-color-text-primary);
+	--trail-muted: var(--semantic-color-text-secondary);
+	--trail-faint: color-mix(in srgb, var(--trail-muted) 65%, transparent);
+	--trail-accent: var(--semantic-color-text-link);
+	--trail-info: var(--trail-accent);
+	--trail-on-accent: var(--trail-bg);
+	--trail-accent-soft: color-mix(in srgb, var(--trail-accent) 22%, var(--trail-bg));
+	--trail-warn: var(--semantic-color-text-warning);
+	--trail-chg-text: var(--trail-warn);
+	--trail-warn-soft: color-mix(in srgb, var(--trail-warn) 18%, var(--trail-bg));
+	--trail-add-text: var(--semantic-color-text-positive);
+	--trail-ok: var(--trail-add-text);
+	--trail-add-soft: color-mix(in srgb, var(--trail-add-text) 16%, var(--trail-bg));
+	--trail-del-text: var(--semantic-color-text-negative);
+	--trail-danger: var(--trail-del-text);
+	--trail-del-soft: color-mix(in srgb, var(--trail-del-text) 16%, var(--trail-bg));
+	--trail-danger-soft: var(--trail-del-soft);
+	/* Roam has no colour that means "an agent wrote this". */
+	--trail-ai-accent: light-dark(#7a52c7, #bda4f5);
+	--trail-ai-bg: color-mix(in srgb, var(--trail-ai-accent) 12%, var(--trail-bg));
+	--trail-ai-text: var(--trail-text);
+	--trail-ai-muted: var(--trail-muted);
+	--trail-dim-text: color-mix(in srgb, var(--trail-text) 48%, transparent);
+	--trail-dim-add: color-mix(in srgb, var(--trail-add-text) 55%, transparent);
+	--trail-dim-del: color-mix(in srgb, var(--trail-del-text) 55%, transparent);
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	flex: 1;
 	min-block-size: 0;
 	block-size: 100%;
-	background: var(--trail-page);
-	color: var(--trail-text);
-}
-
-.box {
-	position: relative;
-	flex: 1;
-	min-block-size: 0;
 	overflow: hidden;
-	font:
-		13px / 18px ui-monospace,
-		"SF Mono",
-		"Cascadia Mono",
-		Menlo,
-		Consolas,
-		"DejaVu Sans Mono",
-		monospace;
+	background: var(--trail-bg);
+	color: var(--trail-text);
+	font: 12px / var(--trail-row) var(--trail-code);
 	font-variant-ligatures: none;
 	cursor: default;
-	touch-action: none;
 }
 
 .probe {
-	block-size: var(--trail-row);
 	position: absolute;
 	visibility: hidden;
 }
 
-.rows {
-	user-select: text;
-	-webkit-user-select: text;
-}
-
-.row {
-	block-size: var(--trail-row);
-	white-space: pre;
-	overflow: hidden;
-}
-
-.row span {
-	display: inline-block;
-	block-size: var(--trail-row);
-	vertical-align: top;
-}
-
-.line {
-	font-weight: inherit;
-	text-shadow:
-		0 3px,
-		0 -3px;
-}
-
-.wide {
-	overflow: hidden;
-}
-
-/* The field takes the keys. It is there for the browser and for a phone's keyboard, and never seen. */
+/* The field takes the keys, and is never seen. */
 .field {
 	position: absolute;
 	inset-block-end: 0;
@@ -74,8 +59,6 @@
 	border: 0;
 	opacity: 0;
 	resize: none;
-	/* Below 16px, iOS zooms the page into a field that gets the focus. */
-	font-size: 16px;
 }
 
 .connecting,
@@ -89,7 +72,7 @@
 	max-inline-size: min(90%, 72ch);
 	border: 1px solid currentcolor;
 	border-radius: 8px;
-	background: var(--trail-page);
+	background: var(--trail-bg);
 }
 
 .notice pre {
@@ -97,7 +80,7 @@
 	white-space: pre-wrap;
 }
 
-.screen button,
+.notice button,
 .first button,
 .tokens button {
 	padding: 6px 12px;
@@ -107,31 +90,6 @@
 	color: inherit;
 	font: inherit;
 	cursor: pointer;
-}
-
-.keys {
-	display: none;
-}
-
-@media (pointer: coarse) {
-	.keys {
-		display: flex;
-		gap: 4px;
-		padding: 4px;
-		padding-block-end: max(4px, env(safe-area-inset-bottom));
-	}
-
-	.keys button {
-		flex: 1;
-		min-inline-size: 0;
-		min-block-size: 44px;
-		padding: 0;
-	}
-
-	.keys button[aria-pressed="true"] {
-		background: var(--trail-text);
-		color: var(--trail-page);
-	}
 }
 
 .first {
@@ -189,7 +147,7 @@
 
 .token [role="alert"] {
 	flex-basis: 100%;
-	color: light-dark(#dc322f, #dc322f);
+	color: var(--semantic-color-text-negative);
 }
 
 .quiet {

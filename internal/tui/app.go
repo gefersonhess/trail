@@ -228,7 +228,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	a.settings.themes = names
 	if opts.Review != nil {
 		a.screen = screenReview
-		a.review = newReview(*opts.Review, opts.Config.GraphLimit())
+		a.review = newReview(*opts.Review, opts)
 	}
 	return a
 }

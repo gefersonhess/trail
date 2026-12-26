@@ -107,7 +107,7 @@ type review struct {
 	lastSaved uint64
 }
 
-func newReview(target Review, graphLimit int) *review {
+func newReview(target Review, opts Options) *review {
 	key := store.LocalKey(target.Repo, target.Base, target.Head)
 	if target.Pull != nil {
 		key = store.PullKey(target.Pull.Host, target.Pull.Repo, target.Pull.Number)
@@ -116,7 +116,7 @@ func newReview(target Review, graphLimit int) *review {
 		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
 	}
 	return &review{
-		target: target, stateKey: key, graphLimit: graphLimit,
+		target: target, stateKey: key, graphLimit: opts.Config.GraphLimit(), wb: workbench{allOpen: opts.Page},
 		nodes: map[string]protocol.Node{}, hunks: map[string]protocol.Hunk{}, files: map[string]protocol.File{},
 		diffs: map[string]*diffDoc{}, loading: map[string]bool{}, missing: map[string]bool{},
 		adrift: map[string]bool{},

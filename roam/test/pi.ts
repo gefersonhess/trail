@@ -15,7 +15,7 @@ import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MyTrail } from "../own.ts";
-import type { FromPage, ToPage } from "../screen-messages.ts";
+import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -95,13 +95,15 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 	};
 }
 
+const textOf = (spans: readonly Span[]) => spans.map(([text]) => text).join("");
+
 /** A page's end of a screen: what it was told, and the text it shows now. */
 export class Screen {
 	readonly socket: WebSocket;
 	readonly opened: Promise<void>;
 	readonly closed: Promise<number>;
 	readonly messages: ToPage[] = [];
-	#rows: string[] = [];
+	#page: Partial<Parts> = {};
 	#heard: (() => void)[] = [];
 
 	constructor(url: string, token?: string) {
@@ -118,16 +120,19 @@ export class Screen {
 		this.socket.onmessage = ({ data }) => {
 			const message = JSON.parse(String(data)) as ToPage;
 			this.messages.push(message);
-			for (const [at, row] of Object.entries(message.rows ?? {})) {
-				this.#rows[Number(at)] = row.map(([text]) => text).join("");
-			}
-			if (message.height !== undefined) this.#rows.length = message.height;
+			this.#page = { ...this.#page, ...message.page };
 			for (const heard of this.#heard.splice(0)) heard();
 		};
 	}
 
 	get text(): string {
-		return this.#rows.join("\n");
+		const { columns = [], popup, notes = [] } = this.#page;
+		const count = columns.reduce((sum, { boxes }) => sum + boxes, 0);
+		const boxes = Array.from({ length: count }, (_, i) => this.#page[`box${i}`]);
+		return [popup, ...boxes]
+			.flatMap((box) => [box?.title, ...(box?.rows ?? []).map(({ s = [], o = [] }) => textOf([...s, ...o]))])
+			.concat(notes.map(({ text }) => text))
+			.join("\n");
 	}
 
 	send(message: FromPage): void {

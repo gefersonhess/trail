@@ -10,7 +10,7 @@ import (
 // right set at its end: ── ⇄ PUBLIC API ──────── 3 changed ──.
 func sectionHeader(s styles, icon, title, right string, w int) string {
 	if s.page {
-		return kindHead.row(s.accentBold.Render(strings.TrimSpace(icon+" "+title)) + otherHalf + s.muted.Render(right))
+		return kindHead.row(s.accentBold.Render(title) + otherHalf + s.muted.Render(right))
 	}
 	head := "── " + icon + " " + strings.ToUpper(title) + " "
 	tail := ""
@@ -40,6 +40,14 @@ func (b *sectioned) add(icon, title, right string, body []string) {
 	b.starts = append(b.starts, len(b.rows))
 	b.rows = append(b.rows, sectionHeader(b.s, icon, title, right, b.w))
 	b.rows = append(b.rows, body...)
+}
+
+// railHeading marks a heading of the rail for a page, which draws it as one.
+func (s styles) railHeading(line string) string {
+	if s.page {
+		return kindHead.row(line)
+	}
+	return line
 }
 
 // nextSection is the first start after top, or top when none is.

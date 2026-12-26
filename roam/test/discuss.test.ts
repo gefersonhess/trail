@@ -17,7 +17,7 @@ const PATH = process.env.PATH ?? "";
 const TRAIL = `#!${process.execPath}
 const { createInterface } = require("node:readline");
 const say = (line) => console.log(JSON.stringify(line));
-const show = (screen, text) => say({ screen, height: 1, rows: { 0: [[text, ""]] } });
+const show = (screen, text) => say({ screen, page: { notes: [{ level: "done", text }] } });
 createInterface({ input: process.stdin }).on("line", (text) => {
 	const { screen, start, input, discussed } = JSON.parse(text);
 	if (start !== undefined) show(screen, "discuss " + (start.discuss === true));

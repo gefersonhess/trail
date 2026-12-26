@@ -61,11 +61,3 @@ export function keyInput(event: Key, apple: boolean): string | undefined {
 }
 
 export const pasteInput = (text: string): string => `${ESC}[200~${text.replaceAll(ESC, "")}${ESC}[201~`;
-
-export type Pointer = "press" | "move" | "release" | "wheelUp" | "wheelDown";
-
-/** A mouse event at a cell counted from 0, for the left button. */
-export function mouseInput(kind: Pointer, column: number, row: number): string {
-	const button = { press: 0, release: 0, move: 32, wheelUp: 64, wheelDown: 65 }[kind];
-	return `${ESC}[<${button};${column + 1};${row + 1}${kind === "release" ? "m" : "M"}`;
-}

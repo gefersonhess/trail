@@ -3,8 +3,6 @@ import { type Held, useAction, useMessages } from "@earendil-works/pi-roam/v1/we
 import {
 	type KeyboardEvent,
 	type MouseEvent,
-	memo,
-	type TouchEvent,
 	useCallback,
 	useEffect,
 	useEffectEvent,
@@ -13,16 +11,16 @@ import {
 	useState,
 } from "react";
 import { ScreenConnection } from "./connection.ts";
-import { type Key, keyInput, mouseInput, pasteInput } from "./keys.ts";
+import { keyInput, pasteInput } from "./keys.ts";
 import { messages } from "./messages.ts";
 import type { MyTrail } from "./own.ts";
-import type { FromPage, Stretch, ToPage } from "./screen-messages.ts";
-import { cssOf } from "./sgr.ts";
+import { cellsIn, Page } from "./page.tsx";
+import type { FromPage, Mouse, Parts, ToPage } from "./screen-messages.ts";
 import css from "./trail.module.css";
 
 const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
-const onTouch = () => window.matchMedia("(pointer: coarse)").matches;
 const WHEEL_STEP_PX = 40;
+const PROBE = "0123456789";
 
 type Size = readonly [columns: number, rows: number];
 type Status = { readonly kind: "connecting" | "live" | "moved" } | { readonly kind: "ended"; readonly error?: string };
@@ -36,11 +34,11 @@ export type ScreenProps = {
 	readonly onAgain: () => void;
 };
 
-/** Trail's terminal app, drawn as rows of text. Everything that knows it is a terminal is here. */
+/** One screen of Trail: draws the pages the app sends, and sends it the keys and the mouse. */
 export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const { t } = useMessages(messages);
 	const action = useAction(mine);
-	const [rows, setRows] = useState<readonly (readonly Stretch[])[]>([]);
+	const [parts, setParts] = useState<Partial<Parts>>({});
 	const [status, setStatus] = useState<Status>({ kind: "connecting" });
 	const box = useRef<HTMLDivElement>(null);
 	const probe = useRef<HTMLSpanElement>(null);
@@ -48,14 +46,17 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const size = useRef<Size | undefined>(undefined);
 	const connection = useRef<ScreenConnection | undefined>(undefined);
 	const send = useCallback((message: FromPage) => connection.current?.send(message), []);
-	const type = (input: string | undefined) => {
-		if (input !== undefined && input !== "") send({ input });
-	};
+	const type = useCallback(
+		(input: string | undefined) => {
+			if (input !== undefined && input !== "") send({ input });
+		},
+		[send],
+	);
 
 	const receive = useEffectEvent((message: ToPage) => {
-		const { rows: changed, height } = message;
-		if (changed !== undefined || height !== undefined) {
-			setRows((now) => Array.from({ length: height ?? now.length }, (_, i) => changed?.[String(i)] ?? now[i] ?? []));
+		const { page } = message;
+		if (page !== undefined) {
+			setParts((now) => ({ ...now, ...page }));
 			setStatus((now) => (now.kind === "live" ? now : { kind: "live" }));
 		}
 		if (message.copy !== undefined) void navigator.clipboard?.writeText(message.copy);
@@ -85,7 +86,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		const made = connect();
 		connection.current = made;
 		made.start();
-		if (!onTouch()) field.current?.focus({ preventScroll: true });
+		field.current?.focus({ preventScroll: true });
 		return () => made.stop();
 	}, []);
 
@@ -95,10 +96,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		const measure = () => {
 			const cell = probe.current?.getBoundingClientRect();
 			if (cell === undefined || cell.width === 0) return;
-			const next: Size = [
-				Math.max(20, Math.floor(element.clientWidth / (cell.width / PROBE.length))),
-				Math.max(5, Math.floor(element.clientHeight / cell.height)),
-			];
+			const next = cellsIn(element.clientWidth, element.clientHeight, cell.width / PROBE.length);
 			if (size.current?.[0] === next[0] && size.current[1] === next[1]) return;
 			size.current = next;
 			send({ size: [...next] });
@@ -111,57 +109,73 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		return () => watched.disconnect();
 	}, [send]);
 
-	const cellAt = (event: { readonly clientX: number; readonly clientY: number }): readonly [number, number] => {
-		const at = box.current!.getBoundingClientRect();
-		const cell = probe.current!.getBoundingClientRect();
-		const [columns, lines] = size.current ?? [1, 1];
-		const within = (value: number, limit: number) => Math.min(Math.max(Math.floor(value), 0), limit - 1);
-		return [
-			within((event.clientX - at.left) / (cell.width / PROBE.length), columns),
-			within((event.clientY - at.top) / cell.height, lines),
-		];
+	const under = (event: { readonly target: EventTarget | null; readonly clientX: number }): Omit<Mouse, "did"> => {
+		const element = event.target instanceof Element ? event.target : box.current!;
+		const place = (name: string) => element.closest<HTMLElement>(`[data-${name}]`);
+		const number = (from: HTMLElement | null, name: string) => Number(from?.dataset[name] ?? -1);
+		const row = place("row");
+		const inside = row === null ? null : (element.closest<HTMLElement>("[data-half]") ?? row);
+		const width = probe.current!.getBoundingClientRect().width / PROBE.length;
+		const from =
+			inside === null
+				? 0
+				: inside.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(inside).paddingLeft);
+		const before =
+			inside === row || row === null
+				? 0
+				: (inside!.getBoundingClientRect().left - row.getBoundingClientRect().left) / width;
+		return {
+			box: number(place("box"), "box"),
+			row: number(row, "row"),
+			cell: Math.min(Math.max(Math.floor(before + (event.clientX - from) / width), 0), 1000),
+		};
 	};
 	const dragged = useRef<string | undefined>(undefined);
+	const [dragging, setDragging] = useState(false);
 	const wheeled = useRef(0);
-	// Shift leaves the mouse to the browser, so text can be selected as in a terminal.
+	// Shift leaves the mouse to the browser, so any text can be selected.
 	const press = (event: MouseEvent) => {
 		if (event.button !== 0 || event.shiftKey) return;
 		event.preventDefault();
-		// The focus opens a phone's keyboard, which its own button is for.
-		if (!onTouch()) field.current?.focus({ preventScroll: true });
-		const [column, row] = cellAt(event);
-		dragged.current = `${column} ${row}`;
-		type(mouseInput("press", column, row));
+		field.current?.focus({ preventScroll: true });
+		const element = event.target as Element;
+		if (element.closest("button") !== null) return;
+		const tabbed = element.closest<HTMLElement>("[data-tab]");
+		if (tabbed !== null) {
+			send({ mouse: { did: "press", tab: Number(tabbed.dataset.tab), box: -1, row: -1, cell: 0 } });
+			return;
+		}
+		if (element.closest("[data-notes]") !== null) {
+			send({ mouse: { did: "notes", box: -1, row: -1, cell: 0 } });
+			return;
+		}
+		if (element.closest("[data-box]") === null) return;
+		const at = under(event);
+		dragged.current = `${at.box} ${at.row}`;
+		send({ mouse: { did: "press", ...at } });
 	};
 	const drag = useEffectEvent((event: globalThis.MouseEvent) => {
 		if (dragged.current === undefined) return;
-		const [column, row] = cellAt(event);
-		const cell = `${column} ${row}`;
 		if (event.type === "mouseup") {
 			dragged.current = undefined;
-			type(mouseInput("release", column, row));
-		} else if (cell !== dragged.current) {
-			dragged.current = cell;
-			type(mouseInput("move", column, row));
+			setDragging(false);
+			return;
 		}
+		const at = under(event);
+		const row = `${at.box} ${at.row}`;
+		if (at.row < 0 || row === dragged.current) return;
+		dragged.current = row;
+		setDragging(true);
+		send({ mouse: { did: "drag", ...at } });
 	});
-	const scroll = (event: { readonly clientX: number; readonly clientY: number }, pixels: number) => {
-		wheeled.current += pixels;
-		const steps = Math.trunc(wheeled.current / WHEEL_STEP_PX);
-		wheeled.current -= steps * WHEEL_STEP_PX;
-		const [column, row] = cellAt(event);
-		type(mouseInput(steps > 0 ? "wheelDown" : "wheelUp", column, row).repeat(Math.abs(steps)));
-	};
 	const wheel = useEffectEvent((event: WheelEvent) => {
 		event.preventDefault();
-		scroll(event, event.deltaMode === event.DOM_DELTA_LINE ? event.deltaY * WHEEL_STEP_PX : event.deltaY);
+		wheeled.current += event.deltaMode === event.DOM_DELTA_LINE ? event.deltaY * WHEEL_STEP_PX : event.deltaY;
+		const steps = Math.trunc(wheeled.current / WHEEL_STEP_PX);
+		wheeled.current -= steps * WHEEL_STEP_PX;
+		const at = under(event);
+		for (let i = 0; i < Math.abs(steps); i++) send({ mouse: { did: steps > 0 ? "down" : "up", ...at } });
 	});
-	const finger = useRef<number | undefined>(undefined);
-	const swipe = (event: TouchEvent) => {
-		const touch = event.touches.item(0) ?? undefined;
-		if (touch !== undefined && finger.current !== undefined) scroll(touch, finger.current - touch.clientY);
-		finger.current = touch?.clientY;
-	};
 	useEffect(() => {
 		const element = box.current!;
 		const move = (event: globalThis.MouseEvent) => drag(event);
@@ -177,145 +191,72 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 		};
 	}, []);
 
-	const [ctrl, setCtrl] = useState(false);
-	const pressKey = (key: Key): boolean => {
-		const input = keyInput(ctrl ? { ...key, ctrlKey: true } : key, APPLE);
-		if (input === undefined) return false;
-		setCtrl(false);
-		type(input);
-		return true;
-	};
 	const keydown = (event: KeyboardEvent) => {
-		// What an on-screen or composing keyboard types arrives in the field instead.
 		if (event.key === "Enter" && (status.kind === "ended" || status.kind === "moved")) {
 			event.preventDefault();
 			onAgain();
 			return;
 		}
+		// What a composing keyboard types arrives in the field instead.
 		if (event.nativeEvent.isComposing || event.key === "Unidentified" || event.key === "Process") return;
-		if (!pressKey(event)) return;
+		const input = keyInput(event, APPLE);
+		if (input === undefined) return;
+		type(input);
 		event.preventDefault();
 		event.stopPropagation();
 	};
 	const typed = (element: HTMLTextAreaElement) => {
-		if (element.value === "") return;
-		if (ctrl) pressKey({ key: element.value });
-		else type(element.value);
+		type(element.value);
 		element.value = "";
 	};
 
 	return (
-		<div className={css.screen}>
-			<div
-				className={css.box}
-				ref={box}
-				onMouseDown={press}
-				onTouchStart={swipe}
-				onTouchMove={swipe}
-				onTouchEnd={swipe}
-				role="application"
-				aria-label={t("screen")}
-			>
-				<span aria-hidden className={css.probe} ref={probe}>
-					{PROBE}
-				</span>
-				<div className={css.rows} data-trail-rows>
-					{rows.map((row, i) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: a row is its place on the screen.
-						<Row key={i} row={row} />
-					))}
-				</div>
-				<textarea
-					aria-label={t("screen")}
-					autoCapitalize="off"
-					autoComplete="off"
-					autoCorrect="off"
-					className={css.field}
-					onCompositionEnd={(event) => typed(event.currentTarget)}
-					onInput={(event) => {
-						if (!(event.nativeEvent as InputEvent).isComposing) typed(event.currentTarget);
+		// biome-ignore lint/a11y/noStaticElementInteractions: every act has a key, which the field takes.
+		<div className={css.screen} onMouseDown={press} ref={box}>
+			<span aria-hidden className={css.probe} ref={probe}>
+				{PROBE}
+			</span>
+			{whole(parts) ? (
+				<Page
+					dragging={dragging}
+					labels={{
+						send: t("sendReview"),
+						ask: t("askAgent"),
+						comment: t("comment"),
+						note: t("note"),
+						copy: t("copy"),
 					}}
-					onKeyDown={keydown}
-					onPaste={(event) => {
-						event.preventDefault();
-						type(pasteInput(event.clipboardData.getData("text/plain")));
-					}}
-					ref={field}
-					spellCheck={false}
+					parts={parts}
+					type={type}
 				/>
-				{status.kind === "live" ? null : (
-					<Notice status={status} onAgain={onAgain} again={t(status.kind === "moved" ? "useHere" : "openAgain")} />
-				)}
-			</div>
-			<div className={css.keys}>
-				{TOUCH_KEYS.map(({ label, key, glyph }) => (
-					<button
-						aria-label={t(label)}
-						key={label}
-						onClick={() => pressKey({ key })}
-						onPointerDown={keepFocus}
-						type="button"
-					>
-						{glyph ?? t(label)}
-					</button>
-				))}
-				<button aria-pressed={ctrl} onClick={() => setCtrl(!ctrl)} onPointerDown={keepFocus} type="button">
-					{t("keyCtrl")}
-				</button>
-				<button aria-label={t("keyKeyboard")} onClick={() => field.current?.focus()} type="button">
-					⌨
-				</button>
-			</div>
+			) : null}
+			<textarea
+				aria-label={t("screen")}
+				autoCapitalize="off"
+				autoComplete="off"
+				autoCorrect="off"
+				className={css.field}
+				onCompositionEnd={(event) => typed(event.currentTarget)}
+				onInput={(event) => {
+					if (!(event.nativeEvent as InputEvent).isComposing) typed(event.currentTarget);
+				}}
+				onKeyDown={keydown}
+				onPaste={(event) => {
+					event.preventDefault();
+					type(pasteInput(event.clipboardData.getData("text/plain")));
+				}}
+				ref={field}
+				spellCheck={false}
+			/>
+			{status.kind === "live" ? null : (
+				<Notice status={status} onAgain={onAgain} again={t(status.kind === "moved" ? "useHere" : "openAgain")} />
+			)}
 		</div>
 	);
 }
 
-const PROBE = "0123456789";
-
-const TOUCH_KEYS = [
-	{ label: "keyEsc", key: "Escape", glyph: undefined },
-	{ label: "keyTab", key: "Tab", glyph: undefined },
-	{ label: "keyLeft", key: "ArrowLeft", glyph: "←" },
-	{ label: "keyDown", key: "ArrowDown", glyph: "↓" },
-	{ label: "keyUp", key: "ArrowUp", glyph: "↑" },
-	{ label: "keyRight", key: "ArrowRight", glyph: "→" },
-	{ label: "keyEnter", key: "Enter", glyph: "⏎" },
-] as const;
-
-/** A button that takes the focus closes the phone's keyboard. */
-const keepFocus = (event: { preventDefault(): void }) => event.preventDefault();
-
-const Row = memo(function Row({ row }: { readonly row: readonly Stretch[] }) {
-	return (
-		<div className={css.row}>
-			{row.map(([text, style, width], i) => (
-				<span
-					className={width === undefined ? undefined : css.wide}
-					// biome-ignore lint/suspicious/noArrayIndexKey: a stretch is its place in the row.
-					key={i}
-					style={width === undefined ? cssOf(style) : { ...cssOf(style), inlineSize: `${width}ch` }}
-				>
-					{joined(text)}
-				</span>
-			))}
-		</div>
-	);
-});
-
-/** Vertical lines reach from row to row, whatever height the font draws them at. */
-const joined = (text: string) =>
-	/[│┃]/.test(text)
-		? text.split(/([│┃])/).map((part, i) =>
-				i % 2 === 1 ? (
-					// biome-ignore lint/suspicious/noArrayIndexKey: a part is its place in the text.
-					<b className={css.line} key={i}>
-						{part}
-					</b>
-				) : (
-					part
-				),
-			)
-		: text;
+const whole = (parts: Partial<Parts>): parts is Parts =>
+	parts.head !== undefined && parts.columns !== undefined && parts.foot !== undefined;
 
 type NoticeProps = { readonly status: Status; readonly again: string; readonly onAgain: () => void };
 

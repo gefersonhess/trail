@@ -1,17 +1,74 @@
-import { int, obj, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
+import { int, obj, oneOf, opt, type Static, str, tuple } from "@earendil-works/pi-roam/v1";
 
 const Cells = int({ min: 1, max: 1000 });
+const Place = int({ min: -1, max: 10_000 });
 
-/** What a page may send: how large it is, and what a terminal would send for a key, a paste or a click. */
-export const FromPage = obj({ size: opt(tuple([Cells, Cells])), input: opt(str({ max: 512 * 1024 })) });
+/** What the mouse did: over a tab of the header, or a cell of a box's row. Box -1 is the popup. */
+const Mouse = obj({
+	tab: opt(Place),
+	did: oneOf("press", "drag", "up", "down", "notes"),
+	box: Place,
+	row: Place,
+	cell: Place,
+});
+export type Mouse = Static<typeof Mouse>;
+
+/** What a page may send: how many cells it has room for, what a terminal would send for a key or a paste, and the mouse. */
+export const FromPage = obj({
+	size: opt(tuple([Cells, Cells])),
+	input: opt(str({ max: 512 * 1024 })),
+	mouse: opt(Mouse),
+});
 export type FromPage = Static<typeof FromPage>;
 
-/** Cells in one style: their text, the style's SGR parameters, and the width where a font may not know it. */
-export type Stretch = readonly [text: string, style: string, width?: number];
+/** Text in one style: the names of its colours and weights, and its width in cells where a font may not know it. */
+export type Span = readonly [text: string, style: string, cells?: number];
+
+/** `internal/tui/page.go` says what each of these is. */
+export type Row = {
+	readonly k?: "head" | "rule" | "inline" | "inline ai" | "inline you";
+	readonly b?: string;
+	readonly s?: readonly Span[];
+	readonly o?: readonly Span[];
+	readonly ob?: string;
+};
+export type Keys = readonly (readonly [key: string, does: string])[];
+export type Box = {
+	readonly name: string;
+	readonly title: string;
+	readonly tag?: string;
+	readonly tone: "neutral" | "structure" | "attention" | "ai" | "context";
+	readonly focused?: true;
+	readonly keys?: Keys;
+	readonly h: number;
+	readonly rows: readonly Row[];
+	readonly selected: number;
+};
+export type Popup = Box & { readonly under: number; readonly w: number };
+export type Head = {
+	readonly tabs: readonly string[];
+	readonly tab: number;
+	readonly title: string;
+	readonly meta: readonly string[];
+	readonly checks?: string;
+	readonly busy?: string;
+	readonly send?: true;
+};
+export type Note = { readonly level: "done" | "warning" | "error"; readonly text: string; readonly why?: string };
+export type Foot = { readonly name: string; readonly keys: Keys; readonly pending?: string; readonly global: Keys };
+
+/** The parts of a page, each sent when it changes. */
+export type Parts = {
+	readonly head: Head;
+	readonly columns: readonly { readonly w: number; readonly boxes: number }[];
+	readonly popup: Popup | null;
+	readonly notes: readonly Note[];
+	readonly foot: Foot;
+	readonly [box: `box${number}`]: Box;
+};
 
 export type ToPage = {
-	readonly rows?: Readonly<Record<string, readonly Stretch[]>>;
-	readonly height?: number;
+	readonly page?: Partial<Parts>;
 	readonly copy?: string;
 	readonly open?: string;
 	readonly end?: true;

@@ -15,7 +15,7 @@ func (r *review) groupOpen(group string) bool {
 	if open, ok := r.wb.unfolded[group]; ok {
 		return open
 	}
-	return group != "hidden" && len(r.pathList()) == 0
+	return group != "hidden" && (r.wb.allOpen || len(r.pathList()) == 0)
 }
 
 // treeLess orders paths as a file tree lists them: each folder's

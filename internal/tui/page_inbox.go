@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,7 +115,7 @@ func (a *App) inboxList(pulls []store.Pull, counts map[store.Section]int, w int)
 			if i > 0 {
 				rows = append(rows, "")
 			}
-			rows = append(rows, sectionHeader(s, "", shortSections[sec], strconv.Itoa(counts[sec]), w))
+			rows = append(rows, sectionHeader(s, "", fmt.Sprintf("%d %s", slices.Index(store.Sections, sec)+1, shortSections[sec]), strconv.Itoa(counts[sec]), w))
 		}
 		if i == in.cursor {
 			cursorRow = len(rows)
