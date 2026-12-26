@@ -14,7 +14,8 @@ To follow a repository, open settings (`alt+3`, or `gt` until you're there) and 
 
 - Git signs in as it does in your terminal. With an ssh key, install `git@github.com:gefersonhess/trail` instead.
 - For a branch, add its name: `git:github.com/gefersonhess/trail@some-branch`.
-- `pi-roam plugin update` gets the newest version.
+- To get the newest version, name what you installed: `pi-roam plugin update git:github.com/gefersonhess/trail`. Without
+  a name, Pi Roam updates only what its daily check already found, and often says "nothing to update".
 - An older Trail has to go first: `pi-roam plugin sources` lists it, and `pi-roam plugin remove <source>` removes it.
 
 On the machine that runs Pi Roam, these have to be on the `PATH` it starts with:

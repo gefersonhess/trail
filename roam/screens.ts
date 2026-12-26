@@ -254,6 +254,8 @@ export class Screens<Ctx> {
 	}
 
 	#receive(line: Line, text: string): void {
+		// Trail's last words come while it stops, when nothing here may be told any more.
+		if (this.#closed) return;
 		const followed = this.#following.get(line.screen);
 		if (followed !== undefined) {
 			if (line.waiting !== undefined) this.#host.waiting(followed, line.waiting);

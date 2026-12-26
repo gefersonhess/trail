@@ -17,6 +17,7 @@ createInterface({ input: process.stdin }).on("line", (text) => {
 	const count = Number(follow.tokens[0].token);
 	const first = [{ name: "acme/shop#7", title: "Add tax", reason: "review requested" }];
 	say({ screen, waiting: { count, first, news: true } });
+	process.stdin.on("end", () => say({ screen, waiting: { count, first } }));
 });
 `;
 
@@ -55,6 +56,13 @@ const oneRow = async (): Promise<RequestId> => {
 };
 
 describe("the inbox row", () => {
+	it("lets Pi Roam go on when trail still speaks while the plugin stops", async () => {
+		await ana.saveToken("github.com", "3");
+		await oneRow();
+		await pi.close();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	});
+
 	it("is one at a time, and counts up", async () => {
 		await ana.saveToken("github.com", "3");
 		const row = await oneRow();
