@@ -95,6 +95,9 @@ type Options struct {
 	// (ADR 0041). The server then finds pull requests itself, nothing of the
 	// reviewer's runs there, and signing in happens outside the app.
 	Shared bool
+	// Own says that the config and the store are the ones the reviewer's
+	// terminal app uses, though the app is Shared.
+	Own bool
 	// Page has the app drawn by a web page, through App.Page.
 	Page bool
 	// Discuss sends to the agent of the Pi Roam session the app is shown in;

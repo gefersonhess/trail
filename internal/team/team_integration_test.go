@@ -278,6 +278,41 @@ func TestTeam_FollowTellsWhatNeedsThePerson(t *testing.T) {
 	require.ErrorIs(t, <-done, context.Canceled)
 }
 
+func TestTeam_WhoeverRunsItUsesTheirTerminalsFiles(t *testing.T) {
+	t.Parallel()
+	g, dir := newGitHub(t, "gh-token"), t.TempDir()
+	cfgPath, dbPath := filepath.Join(dir, "config.toml"), filepath.Join(dir, "trail.db")
+	require.NoError(t, config.Save(cfgPath, config.Config{Hosts: []config.Host{{
+		Name: "github.test", Repos: []config.Repo{{Name: "acme/shop"}},
+	}}}))
+	people := team.New(context.Background(), team.Config{
+		Dir: t.TempDir(), Server: server.Config{Version: "test"},
+		Endpoints: func(string) forge.Endpoints { return forge.Endpoints{REST: g.url, GraphQL: g.url} },
+		Remote:    func(string, string) string { return g.remote },
+		Own: &team.Own{
+			ConfigPath: cfgPath, StorePath: dbPath,
+			Token: func(string) forge.Token { return func(context.Context) (string, error) { return "gh-token", nil } },
+			Lock:  func() (func(), error) { return func() {}, nil },
+		},
+	})
+	t.Cleanup(func() { people.Close(context.Background()) })
+	own, err := people.JoinOwn(context.Background())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, own.Leave()) })
+
+	terminal, err := store.Open(context.Background(), dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, terminal.Close()) })
+	require.Eventually(t, func() bool {
+		pulls, err := terminal.Pulls(context.Background())
+		return err == nil && len(pulls) == 1
+	}, 40*time.Second, 50*time.Millisecond, "polled as the terminal, into its store")
+
+	bruno := join(t, people, "bruno", "")
+	_, _, err = bruno.Commits(context.Background(), protocol.PullRequest{Host: "github.test", Repo: "acme/shop", Number: 7})
+	require.Error(t, err, "nobody else has the terminal's sign-in")
+}
+
 func TestTeam_CheckoutIsThePersonsOwn(t *testing.T) {
 	t.Parallel()
 	g := newGitHub(t, "ana-token", "bruno-token")

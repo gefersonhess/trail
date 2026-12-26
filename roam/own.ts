@@ -51,6 +51,8 @@ export const MyTrail = trailPlugin.remote("mine", {
 	admission: obj({ person: PersonId }),
 	state: {
 		hosts: arr(Host),
+		/** They have the sign-in of the `trail` in their terminal, and need no token here. */
+		terminal: bool(),
 		/** The sessions whose agent they sent code to from trail. */
 		discussedIn: arr(SessionId),
 		waiting: Waiting,

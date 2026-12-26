@@ -13,6 +13,8 @@ export type Begin = {
 	readonly cols: number;
 	readonly rows: number;
 	readonly tokens: readonly Token[];
+	/** They own the machine, and have what the `trail` in their terminal has. */
+	readonly own?: true;
 	/** The screen is beside a session's chat, so it may send `Discuss` lines. */
 	readonly discuss?: true;
 	/** The folder the session's agent works in, for a person who may write to it. */
@@ -109,8 +111,8 @@ export class TrailProcess {
 	}
 
 	/** Tells what needs a person on `screen`, which shows nothing, until it ends. */
-	follow(screen: string, person: string, tokens: readonly Token[]): void {
-		this.#send({ screen, follow: { person, tokens } });
+	follow(screen: string, begin: Pick<Begin, "person" | "tokens" | "own">): void {
+		this.#send({ screen, follow: begin });
 	}
 
 	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {

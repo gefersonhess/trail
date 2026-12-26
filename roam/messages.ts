@@ -16,6 +16,8 @@ export const messages = trailPlugin.messages({
 		tokensNeeded: "Trail reads pull requests with a GitHub token of yours. Add one to start.",
 		tokensHint:
 			"Use a fine-grained token for the repositories you review, with Contents set to read-only. Set Pull requests to read and write to comment and submit reviews, or read-only just to read. Your tokens are encrypted, and nobody can read them back here, you included.",
+		terminalSignIn:
+			"Trail has the settings, inbox and GitHub sign-in of the trail in your terminal, so it needs no token here.",
 		tokenFor: (host: string) => `Token for ${host}`,
 		tokenSaved: (host: string) => `Trail has your token for ${host}.`,
 		createToken: "Create a token on GitHub",

@@ -68,6 +68,7 @@ const open = async (saved: boolean, shown = <Page />) => {
 								const hosts = own.writable([{ host: "github.com", saved }]);
 								return {
 									hosts: own.derive([hosts], ([now]) => now),
+									terminal: constant(false),
 									discussedIn: constant([SESSION]),
 									screen: async ({ tab, session }) => ({
 										url: `/x/gefersonhess.trail/screen/${tab}${session === undefined ? "" : `/${session}`}?once=${calls.length}`,

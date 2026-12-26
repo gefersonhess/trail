@@ -15,6 +15,7 @@ const waitingShown = 5
 
 type follow struct {
 	Person string      `json:"person"`
+	Own    bool        `json:"own"`
 	Tokens []hostToken `json:"tokens"`
 }
 
@@ -32,7 +33,7 @@ type waitingPull struct {
 
 // follow tells what needs a person until its screen is ended.
 func (h *hub) follow(ctx context.Context, id string, begin follow, queue <-chan toScreen) (err error) {
-	person, err := h.people.Join(ctx, begin.Person, byHost(begin.Tokens))
+	person, err := h.join(ctx, begin.Person, begin.Own, begin.Tokens)
 	if err != nil {
 		return fmt.Errorf("following: %w", err)
 	}

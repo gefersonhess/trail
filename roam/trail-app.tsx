@@ -9,7 +9,7 @@ import { Screen } from "./screen.tsx";
 import { TokenForm } from "./token-form.tsx";
 import css from "./trail.module.css";
 
-const HOSTS = ["hosts"] as const;
+const HOSTS = ["hosts", "terminal"] as const;
 const WAITING = ["waiting"] as const;
 
 export function TrailAppView() {
@@ -42,9 +42,9 @@ function Trail({ session }: { readonly session?: SessionId }) {
 	const [opened, setOpened] = useState(0);
 	if (hold.kind === "loading") return null;
 	if (hold.kind !== "ready") return <p className={css.said}>{t("peopleOnly")}</p>;
-	const { hosts } = hold.held.data;
+	const { hosts, terminal } = hold.held.data;
 	// A session's own changes need no token.
-	if (!without && session === undefined && !hosts.some(({ saved }) => saved)) {
+	if (!terminal && !without && session === undefined && !hosts.some(({ saved }) => saved)) {
 		return (
 			<div className={css.first}>
 				<h1>{t("app")}</h1>
@@ -67,6 +67,7 @@ export function TokensSection() {
 	const hold = useHeld(MyTrail, {}, HOSTS);
 	if (hold.kind === "loading") return null;
 	if (hold.kind !== "ready") return <p>{t("peopleOnly")}</p>;
+	if (hold.held.data.terminal) return <p>{t("terminalSignIn")}</p>;
 	return <TokenForm hosts={hold.held.data.hosts} mine={hold.held} />;
 }
 

@@ -1,4 +1,4 @@
-import { arr, int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
+import { arr, bool, int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { type ConfigState, defineConfigFile } from "@earendil-works/pi-roam/v1/server";
 import { trailPlugin } from "./plugin.ts";
 import type { Program } from "./screens.ts";
@@ -10,6 +10,8 @@ const Settings = obj({
 	trail: opt(str({ min: 1 })),
 	hosts: opt(arr(str({ pattern: "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$" }))),
 	maxLanguageServers: opt(int({ min: 1, max: 64 })),
+	/** The machine's owner has the settings, inbox and sign-in of the `trail` in their terminal. */
+	onePerson: opt(bool()),
 });
 type Settings = Static<typeof Settings>;
 
@@ -34,13 +36,14 @@ export function settingsOf(state: ConfigState<Settings, Settings>): Settings {
 export const hostsOf = ({ hosts }: Settings): readonly string[] => hosts ?? ["github.com"];
 
 export function programOf(settings: Settings): Program {
-	const { trail = "trail", maxLanguageServers } = settings;
+	const { trail = "trail", maxLanguageServers, onePerson } = settings;
 	return {
 		command: trail,
 		args: [
 			"-hosts",
 			hostsOf(settings).join(","),
 			...(maxLanguageServers === undefined ? [] : ["-max-language-servers", String(maxLanguageServers)]),
+			...(onePerson === true ? ["-own"] : []),
 		],
 	};
 }

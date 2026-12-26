@@ -5,10 +5,10 @@ import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED, FromPage, type ToPage } from "
 import {
 	type Ask,
 	type AskAnswer,
+	type Begin,
 	type Discuss,
 	type DiscussAnswer,
 	type Line,
-	type Token,
 	TrailProcess,
 	type Waiting,
 } from "./trail-process.ts";
@@ -29,15 +29,18 @@ export type Program = { readonly command: string; readonly args: readonly string
 /** Where a page shows a screen: its tab's own name, and the session it is beside, if any. */
 export type Place = { readonly tab: string; readonly session?: SessionId };
 
+/** What a person's trail asks GitHub with. */
+export type SignIn = Pick<Begin, "tokens" | "own">;
+
 export type ScreensHost<Ctx> = {
 	readonly program: () => Program;
-	readonly tokensOf: (person: string, ctx: Ctx) => Promise<readonly Token[]>;
+	readonly signInOf: (person: string, ctx: Ctx) => Promise<SignIn>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
 	readonly othersRead: (session: SessionId, person: string, ctx: Ctx) => Promise<boolean>;
 	readonly pullOf: (session: SessionId, person: string) => Promise<Pull | undefined>;
 	readonly chat: (said: Discuss, folder: string, ctx: Ctx) => Promise<ChatPlace>;
 	/** The people whose pull requests are followed when they have no screen too, with their tokens. */
-	readonly followed: () => Promise<readonly { readonly person: string; readonly tokens: readonly Token[] }[]>;
+	readonly followed: () => Promise<readonly (SignIn & { readonly person: string })[]>;
 	readonly waiting: (person: string, waiting: Waiting) => void;
 	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
 };
@@ -140,10 +143,10 @@ export class Screens<Ctx> {
 		this.#following.clear();
 		if (people.length === 0) return;
 		const trail = this.#running();
-		for (const { person, tokens } of people) {
+		for (const followed of people) {
 			const id = crypto.randomUUID();
-			this.#following.set(id, person);
-			trail?.follow(id, person, tokens);
+			this.#following.set(id, followed.person);
+			trail?.follow(id, followed);
 		}
 	}
 
@@ -188,7 +191,7 @@ export class Screens<Ctx> {
 		const theirs = [...this.#byKey.values()].filter((other) => other.person === person);
 		if (theirs.length > MAX_SCREENS) this.#process?.endScreen(theirs[0]!.id);
 		try {
-			const tokens = await this.#host.tokensOf(person, ctx);
+			const signIn = await this.#host.signInOf(person, ctx);
 			const folder = session === undefined ? undefined : await this.#folderOf(session, ctx);
 			const pull = session === undefined ? undefined : await this.#host.pullOf(session, person);
 			if (this.#byId.get(screen.id) === screen) {
@@ -197,7 +200,7 @@ export class Screens<Ctx> {
 					...(folder === undefined ? {} : { folder }),
 					...(pull === undefined ? {} : { pull }),
 				};
-				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], tokens, ...beside });
+				this.#running()?.start(screen.id, { person, cols: size[0], rows: size[1], ...signIn, ...beside });
 			}
 		} catch (error) {
 			this.#end(screen, { end: true, error: `Your saved tokens can't be read now: ${(error as Error).message}` });

@@ -30,6 +30,7 @@ import {
 	configFile,
 	Http,
 	type HttpRequest,
+	People,
 	ServerRuntime,
 	serveRequestTypes,
 	type WebSocketHandle,
@@ -72,6 +73,8 @@ const Everyone = trailPlugin.local("everyone", {
 		hosts: arr(str()),
 		/** The hosts each person has a token for, never the tokens. */
 		saved: map(arr(str())),
+		/** Who has their terminal's sign-in; empty for nobody. */
+		terminal: str(),
 		/** The sessions each person sent code to. */
 		discussedIn: map(arr(SessionId)),
 		/** What needs each person. */
@@ -109,6 +112,16 @@ export default defineFacet((host, self) => {
 			},
 		});
 		const saved = own.writable<Record<string, string[]>>({});
+		const owner = own.open(
+			(context) =>
+				runtime.value.host.root(async (root) => {
+					const people = await root.get(People, {});
+					return (await people.owner({}, root)).person;
+				}, context),
+			() => {},
+		);
+		/** Whoever has their terminal's sign-in here; nobody when it is empty. */
+		const terminal = () => (settingsOf(state.value).onePerson === true ? owner.value : "");
 		const discussions = new KeptFile<Record<string, SessionId[]>>(
 			join(runtime.value.stateDir, "gefersonhess.trail.sessions.json"),
 		);
@@ -127,19 +140,22 @@ export default defineFacet((host, self) => {
 			async () =>
 				new Screens<Ctx<PiRoamPrincipal>>({
 					program: () => programOf(settingsOf(state.value)),
-					tokensOf: async (person, ctx) => {
+					signInOf: async (person, ctx) => {
+						if (person === terminal()) return OWN;
 						const theirs = await tokens.of(person, ctx);
 						await read();
-						return theirs;
+						return { tokens: theirs };
 					},
 					othersRead: (session, person, ctx) =>
 						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
 					followed: () =>
 						runtime.value.host.root(async (root) => {
-							const people = Object.entries(await tokens.saved()).filter(([, hosts]) => hosts.length > 0);
-							return Promise.all(
-								people.map(async ([person]) => ({ person, tokens: await tokens.of(person, root) })),
+							const mine = terminal();
+							const people = Object.entries(await tokens.saved()).filter(
+								([person, hosts]) => hosts.length > 0 && person !== mine,
 							);
+							const others = people.map(async ([person]) => ({ person, tokens: await tokens.of(person, root) }));
+							return [...(mine === "" ? [] : [{ person: mine, ...OWN }]), ...(await Promise.all(others))];
 						}, BACKGROUND_CONTEXT),
 					waiting: (person, { count, first, news }) => {
 						waiting.set({ ...waiting.value, [person]: { count, first: [...first] } });
@@ -168,7 +184,7 @@ export default defineFacet((host, self) => {
 			(running) => running.close(),
 		);
 		const follow = async () => screens.value.follow();
-		own.open(follow, () => {});
+		own.on(state, follow);
 		const attach = async (socket: WebSocketHandle, { params: { tab, session } }: HttpRequest, connection: Ctx) => {
 			const ctx = connection as Ctx<PiRoamPrincipal>;
 			const caller = ctx.principal;
@@ -183,6 +199,7 @@ export default defineFacet((host, self) => {
 		return {
 			hosts: own.derive([state], ([now]) => [...hostsOf(settingsOf(now))]),
 			saved: own.derive([saved], ([now]) => now),
+			terminal: own.derive([state], () => terminal()),
 			discussedIn: own.derive([discussedIn], ([now]) => now),
 			saveToken: async ({ person, host: name, token }, ctx) => {
 				if (!hostsOf(settingsOf(state.value)).includes(name)) {
@@ -236,6 +253,7 @@ export default defineFacet((host, self) => {
 				hosts: own.derive([everyone.hosts, everyone.saved], ([hosts, saved]) =>
 					hosts.map((name) => ({ host: name, saved: saved[person]?.includes(name) ?? false })),
 				),
+				terminal: own.derive([everyone.terminal], ([owner]) => owner === person),
 				discussedIn: own.derive([everyone.discussedIn], ([sessions]) => sessions[person] ?? []),
 				screen: async ({ tab, session }, ctx) => {
 					const caller = ctx.principal;
@@ -271,5 +289,6 @@ export default defineFacet((host, self) => {
 	);
 });
 
+const OWN = { tokens: [], own: true } as const;
 const NOT_AN_AGENT = deny("trail: only a session's agents use its tools");
 const NOT_A_PERSON = deny("trail: only a person has a screen");

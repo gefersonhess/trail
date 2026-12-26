@@ -15,6 +15,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/store"
 )
 
 // patience is long because SQLite compiles itself when a program first opens
@@ -88,8 +91,13 @@ type sessions struct {
 
 func startSessions(t *testing.T, env ...string) *sessions {
 	t.Helper()
+	return startSessionsWith(t, nil, env...)
+}
+
+func startSessionsWith(t *testing.T, args []string, env ...string) *sessions {
+	t.Helper()
 	s := &sessions{lines: make(chan screenLine, 4096), state: t.TempDir(), done: make(chan error, 1), raw: &strings.Builder{}}
-	cmd := exec.Command(binary, "sessions", "-hosts", "github.test")
+	cmd := exec.Command(binary, append([]string{"sessions", "-hosts", "github.test"}, args...)...)
 	cmd.Env = append(os.Environ(), append([]string{"XDG_STATE_HOME=" + s.state, "XDG_CONFIG_HOME=" + t.TempDir()}, env...)...)
 	in, err := cmd.StdinPipe()
 	require.NoError(t, err)
@@ -286,6 +294,32 @@ func TestSessions_FollowsAnInboxWithoutAnApp(t *testing.T) {
 	})
 	s.send(t, `{"screen":"f","end":true}`)
 	s.until(t, "f", ended)
+}
+
+func TestSessions_WhoeverRunsItHasTheirTerminalsInbox(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	require.NoError(t, config.Save(filepath.Join(home, "trail", "config.toml"), config.Config{Hosts: []config.Host{{Name: "work.test"}}}))
+	db, err := store.Open(t.Context(), filepath.Join(home, "trail", "trail.db"))
+	require.NoError(t, err)
+	require.NoError(t, db.PutPulls(t.Context(), "work.test", "acme/shop", []store.Pull{{
+		Host: "work.test", Repo: "acme/shop", Number: 7, Title: "Retry failed payments", Section: store.SectionRequested, UpdatedAt: time.Now(),
+	}}))
+	require.NoError(t, db.Close())
+	files := []string{"XDG_STATE_HOME=" + home, "XDG_CONFIG_HOME=" + home}
+
+	t.Run("with -own", func(t *testing.T) {
+		s := startSessionsWith(t, []string{"-own"}, files...)
+		s.send(t, `{"screen":"o","start":{"person":"ana","own":true,"cols":120,"rows":40}}`)
+		s.until(t, "o", drew("Retry failed payments"))
+		s.send(t, `{"screen":"b","start":{"person":"bruno","cols":120,"rows":40}}`)
+		s.until(t, "b", drew("Nothing yet"))
+	})
+	t.Run("never without -own", func(t *testing.T) {
+		s := startSessionsWith(t, nil, files...)
+		s.send(t, `{"screen":"o","start":{"person":"ana","own":true,"cols":120,"rows":40}}`)
+		s.until(t, "o", func(_ string, line screenLine) bool { return line.End && line.Error != "" })
+	})
 }
 
 // Whoever starts the server has sign-ins of their own, and none of them may

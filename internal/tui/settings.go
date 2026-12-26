@@ -930,6 +930,8 @@ func (a *App) settingsFooter(w int) []string {
 	switch {
 	case where == "":
 		where = "no config file: changes last until you quit"
+	case a.opts.Own:
+		where += " · the same as your terminal app's"
 	case a.opts.Shared:
 		where = "saved for you on the server, not in your terminal's config"
 	default:

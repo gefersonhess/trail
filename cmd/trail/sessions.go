@@ -20,18 +20,22 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
+	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/server"
+	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/team"
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
-const sessionsUsage = `usage: trail sessions [-hosts github.com,...] [-max-language-servers 4]
+const sessionsUsage = `usage: trail sessions [-hosts github.com,...] [-max-language-servers 4] [-own]
 
 Runs the app for several people at once over stdin and stdout, one JSON object
-per line (ADR 0041). The Pi Roam plugin starts it.`
+per line (ADR 0041). The Pi Roam plugin starts it. With -own, whoever runs it
+has the settings, inbox and sign-in of their own trail.`
 
 // screenQueue is how many lines a screen may be behind before the next are
 // dropped: its app is stuck then, and must not hold up everyone else's.
@@ -43,7 +47,10 @@ type hostToken struct {
 }
 
 type start struct {
-	Person string      `json:"person"`
+	Person string `json:"person"`
+	// Own says that the person runs this server: whoever starts the screen has
+	// checked.
+	Own    bool        `json:"own"`
 	Cols   int         `json:"cols"`
 	Rows   int         `json:"rows"`
 	Tokens []hostToken `json:"tokens"`
@@ -98,6 +105,7 @@ func runSessions(args []string, log *slog.Logger) int {
 	flags := flag.NewFlagSet("sessions", flag.ContinueOnError)
 	flags.Usage = func() { fmt.Fprintln(os.Stderr, sessionsUsage) }
 	hosts := flags.String("hosts", "github.com", "")
+	own := flags.Bool("own", false, "")
 	servers := flags.Int("max-language-servers", 0, "")
 	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
 		if err == nil {
@@ -123,8 +131,15 @@ func runSessions(args []string, log *slog.Logger) int {
 	lipgloss.SetColorProfile(termenv.TrueColor)
 	lipgloss.SetHasDarkBackground(true)
 	version := buildVersion()
+	var terminal *team.Own
+	if *own {
+		if terminal, err = terminalFiles(); err != nil {
+			fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
+			return exitFailed
+		}
+	}
 	people := team.New(ctx, team.Config{
-		Dir: filepath.Join(state, "team"), Hosts: strings.Split(*hosts, ","),
+		Dir: filepath.Join(state, "team"), Hosts: strings.Split(*hosts, ","), Own: terminal,
 		Server: server.Config{Version: version, MaxLanguageServers: *servers},
 	})
 	defer people.Close(ctx)
@@ -261,6 +276,48 @@ func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen)
 	log.Info("screen.ended")
 }
 
+// terminalFiles are what trail uses in the terminal of whoever runs this.
+func terminalFiles() (*team.Own, error) {
+	cfgPath, err := config.Path()
+	if err != nil {
+		return nil, fmt.Errorf("finding your settings: %w", err)
+	}
+	dbPath, err := store.Path()
+	if err != nil {
+		return nil, fmt.Errorf("finding your inbox: %w", err)
+	}
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", cfgPath, err)
+	}
+	env, err := takeEnvTokens(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &team.Own{
+		ConfigPath: cfgPath, StorePath: dbPath,
+		// The settings may have changed since, such as a host's sign-in.
+		Token: func(host string) forge.Token {
+			return func(ctx context.Context) (string, error) {
+				cfg, err := config.Load(cfgPath)
+				if err != nil {
+					return "", fmt.Errorf("%s: %w", cfgPath, err)
+				}
+				return tokenFor(cfg, host, env)(ctx)
+			}
+		},
+		Lock: func() (func(), error) { return lock(dbPath + ".watch.lock") },
+	}, nil
+}
+
+// join gives a person their part of trail, or whoever runs this theirs.
+func (h *hub) join(ctx context.Context, name string, own bool, tokens []hostToken) (*team.Person, error) {
+	if own {
+		return h.people.JoinOwn(ctx)
+	}
+	return h.people.Join(ctx, name, byHost(tokens))
+}
+
 func byHost(tokens []hostToken) map[string]string {
 	out := map[string]string{}
 	for _, t := range tokens {
@@ -270,7 +327,7 @@ func byHost(tokens []hostToken) map[string]string {
 }
 
 func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan toScreen) (err error) {
-	person, err := h.people.Join(ctx, begin.Person, byHost(begin.Tokens))
+	person, err := h.join(ctx, begin.Person, begin.Own, begin.Tokens)
 	if err != nil {
 		return fmt.Errorf("starting: %w", err)
 	}
@@ -288,7 +345,7 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	// The app stops reading when it ends, and a key on its way must not wait.
 	defer func() { _ = keys.Close() }()
 	opts := tui.Options{
-		Page: true, Version: h.version, Shared: true, Folder: begin.Folder,
+		Page: true, Version: h.version, Shared: true, Own: begin.Own, Folder: begin.Folder,
 		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
 		Clipboard: func(_ context.Context, text string) error {
 			h.send(fromScreen{Screen: id, Copy: text})

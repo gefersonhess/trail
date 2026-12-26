@@ -29,10 +29,22 @@ type Config struct {
 	// Hosts are the only ones a person's token is taken for.
 	Hosts  []string
 	Server server.Config
+	// Own are the files of whoever runs the server, for JoinOwn; nil for none.
+	Own *Own
 	// Endpoints and Remote are where a host's APIs and repositories live; nil
 	// means GitHub's own addresses.
 	Endpoints func(host string) forge.Endpoints
 	Remote    func(host, repo string) string
+}
+
+// Own is the terminal app of whoever runs the server: its settings, its store
+// and its sign-in, so that they have one inbox in both places.
+type Own struct {
+	ConfigPath, StorePath string
+	Token                 func(host string) forge.Token
+	// Lock keeps two programs from polling into one store. It fails while
+	// trail watch runs, which polls then.
+	Lock func() (unlock func(), err error)
 }
 
 type Team struct {
@@ -94,6 +106,25 @@ func (t *Team) Join(ctx context.Context, name string, tokens map[string]string) 
 		return nil, errors.Join(err, p.Leave())
 	}
 	// Only now that the person's tokens and hosts are there to poll with.
+	p.polled.Do(func() { p.poll(ctx) })
+	return p, nil
+}
+
+// ownName is no person's: their names hold no space.
+const ownName = "the terminal's"
+
+var errNoOwn = errors.New("the terminal app's files aren't for sharing here: -own is off")
+
+// JoinOwn is Join for whoever runs the server, with the terminal app's files.
+// The caller has checked that it is them.
+func (t *Team) JoinOwn(ctx context.Context) (*Person, error) {
+	if t.cfg.Own == nil {
+		return nil, errNoOwn
+	}
+	p, err := t.enter(ctx, ownName)
+	if err != nil {
+		return nil, err
+	}
 	p.polled.Do(func() { p.poll(ctx) })
 	return p, nil
 }

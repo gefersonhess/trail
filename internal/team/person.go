@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gefersonhess/trail/internal/config"
@@ -32,12 +33,20 @@ type Person struct {
 	name  string
 	dir   string
 	store *store.Store
+	// config is the path of the person's config.toml.
+	config string
+	// own is set for whoever runs the server, who signs in as their terminal
+	// app does.
+	own *Own
 	// joined counts the Joins not yet matched by a Leave. The team's lock
 	// guards it.
 	joined  int
 	stop    context.CancelFunc
 	polled  sync.Once
 	polling sync.WaitGroup
+	// polledElsewhere says that trail watch fills the store, whose news only
+	// it hears of.
+	polledElsewhere atomic.Bool
 
 	// checkouts has a value while one of the person's checkouts is made.
 	checkouts chan struct{}
@@ -52,12 +61,18 @@ type Person struct {
 }
 
 func (t *Team) open(ctx context.Context, name string) (*Person, error) {
+	dir := filepath.Join(t.cfg.Dir, "people", name)
 	p := &Person{
-		team: t, name: name, dir: filepath.Join(t.cfg.Dir, "people", name),
+		team: t, name: name, dir: dir, config: filepath.Join(dir, "config.toml"),
 		tokens: map[string]string{}, forges: map[string]*forge.Client{}, stop: func() {},
 		checkouts: make(chan struct{}, 1), noticed: make(chan struct{}, 1),
 	}
-	db, err := store.Open(ctx, filepath.Join(p.dir, "trail.db"))
+	path := filepath.Join(dir, "trail.db")
+	if name == ownName {
+		p.dir, p.own = filepath.Join(t.cfg.Dir, "own"), t.cfg.Own
+		p.config, path = p.own.ConfigPath, p.own.StorePath
+	}
+	db, err := store.Open(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("opening a person's store: %w", err)
 	}
@@ -71,7 +86,7 @@ func (p *Person) Leave() error { return p.team.leave(p) }
 func (p *Person) Store() *store.Store { return p.store }
 
 // ConfigPath is the person's config.toml.
-func (p *Person) ConfigPath() string { return filepath.Join(p.dir, "config.toml") }
+func (p *Person) ConfigPath() string { return p.config }
 
 func (p *Person) Config() (config.Config, error) {
 	cfg, err := config.Load(p.ConfigPath())
@@ -95,6 +110,16 @@ func (p *Person) Forge(host string) *forge.Client {
 // token reads the person's token when a request needs it, so a new one is
 // used at once. It never falls back to a sign-in of whoever runs the server.
 func (p *Person) token(host string) forge.Token {
+	if p.own != nil {
+		token := p.own.Token(host)
+		return func(ctx context.Context) (string, error) {
+			value, err := token(ctx)
+			if err != nil {
+				return "", fmt.Errorf("%w: %s: %w", errNoToken, host, err)
+			}
+			return value, nil
+		}
+	}
 	return func(context.Context) (string, error) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -141,10 +166,39 @@ func (p *Person) poll(ctx context.Context) {
 	ctx, p.stop = context.WithCancel(ctx)
 	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones, SameChange: server.SameChange, Notify: p.notice}
 	guard.Go(ctx, &p.polling, func() {
+		unlock, ok := p.lock(ctx)
+		if !ok {
+			return
+		}
+		defer unlock()
 		if err := w.Run(ctx); err != nil && ctx.Err() == nil {
 			logging.From(ctx).Error("team.poll", "error", err)
 		}
 	})
+}
+
+// lockEvery is how often the server looks whether trail watch has stopped.
+const lockEvery = time.Minute
+
+// lock waits until nobody else polls into the person's store, or ctx is
+// cancelled.
+func (p *Person) lock(ctx context.Context) (unlock func(), ok bool) {
+	if p.own == nil {
+		return func() {}, true
+	}
+	for {
+		unlock, err := p.own.Lock()
+		if err == nil {
+			p.polledElsewhere.Store(false)
+			return unlock, true
+		}
+		p.polledElsewhere.Store(true)
+		select {
+		case <-ctx.Done():
+			return nil, false
+		case <-time.After(lockEvery):
+		}
+	}
 }
 
 func (p *Person) notice(context.Context, watch.Notice) error {
@@ -190,6 +244,11 @@ func (p *Person) Follow(ctx context.Context, tell func(Waiting)) error {
 		pulls = slices.DeleteFunc(pulls, func(pull store.Pull) bool {
 			return pull.Done || pull.Muted || pull.Section != store.SectionWaiting && pull.Section != store.SectionRequested
 		})
+		if p.polledElsewhere.Load() && !first {
+			news = slices.ContainsFunc(pulls, func(pull store.Pull) bool {
+				return !slices.ContainsFunc(last, func(old store.Pull) bool { return sameRow(old, pull) })
+			})
+		}
 		if first || news || !slices.EqualFunc(pulls, last, sameRow) {
 			tell(Waiting{Pulls: pulls, News: news})
 		}
@@ -225,6 +284,8 @@ func (p *Person) Commits(ctx context.Context, pull protocol.PullRequest) (base, 
 func (p *Person) pull(ctx context.Context, pull protocol.PullRequest) (forge.PullRequest, error) {
 	pr, _, err := p.Forge(pull.Host).Pull(ctx, pull.Repo, pull.Number)
 	switch {
+	case errors.Is(err, errNoToken) && p.own != nil:
+		return forge.PullRequest{}, protocol.NewError(protocol.NoAccess, "trail in your terminal isn't signed in to "+pull.Host+": run gh auth login --hostname "+pull.Host)
 	case errors.Is(err, errNoToken):
 		return forge.PullRequest{}, protocol.NewError(protocol.NoAccess, "you have no token for "+pull.Host+": add one in Pi Roam's settings")
 	case errors.Is(err, forge.ErrUnauthorized):

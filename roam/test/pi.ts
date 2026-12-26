@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { owner, person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MyTrail } from "../own.ts";
 import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
@@ -34,6 +34,8 @@ export type Pi = {
 	/** Where trail keeps its files. */
 	readonly state: string;
 	readonly join: (name: string) => Promise<Someone>;
+	/** Whoever the machine belongs to. */
+	readonly owner: () => Promise<Someone>;
 	readonly close: () => Promise<void>;
 };
 
@@ -59,6 +61,7 @@ export async function piWithTrail({
 		server,
 		state,
 		join: async (name) => someone(server, await person(server, { name }, context), screens),
+		owner: async () => someone(server, await owner(server, context), screens),
 		close: async () => {
 			for (const screen of screens) screen.socket.close();
 			await server.close(context);
@@ -81,6 +84,7 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		discussedIn: () => call(async (mine) => mine.discussedIn.value),
 		address,
 		waiting: () => call(async (mine) => mine.waiting.value),
+		terminal: () => call(async (mine) => mine.terminal.value),
 		sawReviews: () => call((mine, ctx) => mine.sawReviews(ctx)),
 		hosts: () => call(async (mine) => mine.hosts.value),
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
