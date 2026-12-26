@@ -40,6 +40,15 @@ export const messages = trailPlugin.messages({
 		open: "Open",
 		kept: "Kept as a draft",
 		discarded: "Discarded",
+		waitingTitle: "Trail",
+		waiting: (count: number) =>
+			count === 0
+				? "Trail: nothing needs you now"
+				: count === 1
+					? "Trail: 1 review needs you"
+					: `Trail: ${count} reviews need you`,
+		openReviews: "Open Reviews",
+		tomorrow: "Tomorrow",
 		toolsTitle: "Trail",
 		toolsNote: "What the agents may do with the review open in Trail beside their chat. Nothing goes to GitHub.",
 		toolsHidden: "Agents have no Trail tools here.",

@@ -80,6 +80,8 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		principal,
 		discussedIn: () => call(async (mine) => mine.discussedIn.value),
 		address,
+		waiting: () => call(async (mine) => mine.waiting.value),
+		sawReviews: () => call((mine, ctx) => mine.sawReviews(ctx)),
 		hosts: () => call(async (mine) => mine.hosts.value),
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
 		removeToken: (host: string) => call((mine, ctx) => mine.removeToken({ host }, ctx)),

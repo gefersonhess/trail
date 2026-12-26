@@ -1,8 +1,8 @@
-import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
 import { RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
 import type { EntryRendererProps, SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { messages } from "./messages.ts";
 import { type DiscussedData, MyTrail } from "./own.ts";
 import { Screen } from "./screen.tsx";
@@ -10,8 +10,25 @@ import { TokenForm } from "./token-form.tsx";
 import css from "./trail.module.css";
 
 const HOSTS = ["hosts"] as const;
+const WAITING = ["waiting"] as const;
 
-export const TrailAppView = () => <Trail />;
+export function TrailAppView() {
+	const hold = useHeld(MyTrail, {}, WAITING);
+	const mine = hold.kind === "ready" ? hold.held : undefined;
+	const waiting = mine?.data.waiting;
+	const saw = useEffectEvent(() => {
+		if (document.visibilityState === "visible") mine?.plain.sawReviews(BACKGROUND_CONTEXT).catch(() => {});
+	});
+	// Whoever looks at the reviews needs no inbox row about them, also when more come.
+	useEffect(() => {
+		if (waiting === undefined) return;
+		saw();
+		const again = () => saw();
+		document.addEventListener("visibilitychange", again);
+		return () => document.removeEventListener("visibilitychange", again);
+	}, [waiting]);
+	return <Trail />;
+}
 
 /** Trail beside a session's chat, where the person can discuss the review with the session's agent. */
 export const TrailPaneView = ({ session }: Pick<SidePartProps<undefined>, "session">) => (

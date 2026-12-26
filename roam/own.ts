@@ -12,8 +12,10 @@ import {
 	SessionId,
 	type Static,
 	str,
+	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { messages } from "./messages.ts";
 import { trailPlugin } from "./plugin.ts";
 
 export const TrailApp = trailPlugin.app("app");
@@ -27,6 +29,20 @@ export const ScreenPlace = obj({ tab: TabId, session: opt(SessionId) });
 const Host = obj({ host: str(), saved: bool() });
 export type Host = Static<typeof Host>;
 
+/** The pull requests that need a person, the first few by name. */
+export const Waiting = obj({ count: int(), first: arr(obj({ name: str(), title: str(), reason: str() })) });
+
+/** The one row of a person's inbox that says pull requests need them. */
+export const ReviewsWaiting = trailPlugin.request("reviews-waiting", {
+	version: 1,
+	input: obj({ count: int({ min: 1 }) }),
+	answer: obj({ tomorrow: bool() }),
+	answeredBy: { atLeast: viewer },
+	notice: false,
+	title: messages.message("waitingTitle"),
+	describe: ({ count }) => (count === 1 ? "Trail: 1 review needs you" : `Trail: ${count} reviews need you`),
+});
+
 /** What a signed-in person may do with trail: open a screen of their own, and keep their GitHub tokens. */
 export const MyTrail = trailPlugin.remote("mine", {
 	version: 1,
@@ -37,11 +53,14 @@ export const MyTrail = trailPlugin.remote("mine", {
 		hosts: arr(Host),
 		/** The sessions whose agent they sent code to from trail. */
 		discussedIn: arr(SessionId),
+		waiting: Waiting,
 	},
 	methods: {
 		screen: method(ScreenPlace, obj({ url: str() })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
 		removeToken: method(obj({ host: str() })),
+		/** Closes their inbox row: they are on the Reviews page. */
+		sawReviews: method(),
 	},
 });
 

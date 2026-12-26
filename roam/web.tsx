@@ -1,5 +1,5 @@
 import { agentTool, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
-import { appView, CheckRow, CodeIcon, homePath, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { appView, CheckRow, CodeIcon, homePath, requestForm, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
@@ -7,11 +7,12 @@ import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
 import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
 import { messages } from "./messages.ts";
-import { Discussed, TOOL_SWITCHES, TrailApp, TrailTools } from "./own.ts";
+import { Discussed, ReviewsWaiting, TOOL_SWITCHES, TrailApp, TrailTools } from "./own.ts";
 import { TrailPane } from "./own.web.ts";
 import { trailPlugin } from "./plugin.ts";
 import { SUGGEST_CARD } from "./suggest-card.tsx";
 import { DiscussedBody, SharedCodeNote, TokensSection, TrailAppView, TrailPaneView } from "./trail-app.tsx";
+import { WaitingCount, WaitingForm } from "./waiting.tsx";
 
 export default defineFacet((_host, self) => {
 	appView(self, {
@@ -34,6 +35,11 @@ export default defineFacet((_host, self) => {
 		{ slot: "share", part: trailPlugin.id("shared-code"), order: 20, component: SharedCodeNote },
 		{ slot: "invite", part: trailPlugin.id("invited-to-code"), order: 20, component: SharedCodeNote },
 	]);
+	requestForm(self, ReviewsWaiting, WaitingForm, {
+		icon: CodeIcon,
+		title: messages.message("waitingTitle"),
+		description: WaitingCount,
+	});
 	entryRenderer(self, Discussed, DiscussedBody);
 	toolCard(self, agentTool(TrailTools.name, "suggest"), SUGGEST_CARD);
 	switchesPage(self, TrailTools, {

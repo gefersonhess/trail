@@ -77,6 +77,8 @@ const open = async (saved: boolean, shown = <Page />) => {
 										hosts.set([{ host: "github.com", saved: true }]);
 										return null;
 									},
+									waiting: constant({ count: 0, first: [] }),
+									sawReviews: async () => null,
 									removeToken: async () => null,
 								};
 							},

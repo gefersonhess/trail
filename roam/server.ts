@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
 	allow,
 	arr,
+	BACKGROUND_CONTEXT,
 	type Context,
 	type Ctx,
 	checkValue,
@@ -13,10 +14,14 @@ import {
 	invalid,
 	map,
 	method,
+	nullable,
 	obj,
-	type PersonId,
+	PersonId,
 	type PiRoamPrincipal,
+	Request,
+	type RequestId,
 	SessionId,
+	type Static,
 	str,
 } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
@@ -26,18 +31,30 @@ import {
 	Http,
 	type HttpRequest,
 	ServerRuntime,
+	serveRequestTypes,
 	type WebSocketHandle,
 } from "@earendil-works/pi-roam/v1/server";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { Secrets, valueUnavailable } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { Alerts } from "./alerts.ts";
 import { Chats } from "./chats.ts";
 import { discuss, othersRead } from "./discuss.ts";
 import { folderOf } from "./folder.ts";
 import { KeptFile } from "./kept.ts";
 import { messages } from "./messages.ts";
 import { hostsOf, programOf, SETTINGS_REPORTER, settingsOf, TrailFile } from "./own.server.ts";
-import { MyTrail, Said, ScreenPlace, Suggest, TOOL_SWITCHES, TrailAgent, TrailTools } from "./own.ts";
+import {
+	MyTrail,
+	ReviewsWaiting,
+	Said,
+	ScreenPlace,
+	Suggest,
+	TOOL_SWITCHES,
+	TrailAgent,
+	TrailTools,
+	Waiting,
+} from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
 import { type Place, Screens } from "./screens.ts";
@@ -57,6 +74,10 @@ const Everyone = trailPlugin.local("everyone", {
 		saved: map(arr(str())),
 		/** The sessions each person sent code to. */
 		discussedIn: map(arr(SessionId)),
+		/** What needs each person. */
+		waiting: map(Waiting),
+		/** Their open inbox row. */
+		rowOf: method(obj({ person: PersonId }), nullable(str())),
 		saveToken: method(obj({ person: str(), host: str(), token: str() })),
 		removeToken: method(obj({ person: str(), host: str() })),
 		readReview: method(obj({ session: SessionId }), Said),
@@ -97,6 +118,11 @@ export default defineFacet((host, self) => {
 		own.open(readDiscussions, () => {});
 		const read = async () => saved.set(await tokens.saved());
 		own.open(read, () => {});
+		const waiting = own.writable<Record<string, Static<typeof Waiting>>>({});
+		const alerts = own.open(
+			async () => new Alerts(runtime.value.host, join(runtime.value.stateDir, "gefersonhess.trail.alerts.json")),
+			(running) => running.close(),
+		);
 		const screens = own.open(
 			async () =>
 				new Screens<Ctx<PiRoamPrincipal>>({
@@ -108,6 +134,17 @@ export default defineFacet((host, self) => {
 					},
 					othersRead: (session, person, ctx) =>
 						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
+					followed: () =>
+						runtime.value.host.root(async (root) => {
+							const people = Object.entries(await tokens.saved()).filter(([, hosts]) => hosts.length > 0);
+							return Promise.all(
+								people.map(async ([person]) => ({ person, tokens: await tokens.of(person, root) })),
+							);
+						}, BACKGROUND_CONTEXT),
+					waiting: (person, { count, first, news }) => {
+						waiting.set({ ...waiting.value, [person]: { count, first: [...first] } });
+						alerts.value.told(person, { count, first, ...(news === undefined ? {} : { news }) });
+					},
 					pullOf: (session, person) => chats.pullOf(person as PersonId, session),
 					chat: ({ host: name, repo, number, title }, folder, ctx) => {
 						const { principal } = ctx;
@@ -130,6 +167,8 @@ export default defineFacet((host, self) => {
 				}),
 			(running) => running.close(),
 		);
+		const follow = async () => screens.value.follow();
+		own.open(follow, () => {});
 		const attach = async (socket: WebSocketHandle, { params: { tab, session } }: HttpRequest, connection: Ctx) => {
 			const ctx = connection as Ctx<PiRoamPrincipal>;
 			const caller = ctx.principal;
@@ -154,19 +193,24 @@ export default defineFacet((host, self) => {
 				await tokens.save(person, name, token.trim(), ctx);
 				await read();
 				screens.value.restart(person);
+				await follow();
 				return null;
 			},
 			removeToken: async ({ person, host: name }) => {
 				await tokens.remove(person, name);
 				await read();
 				screens.value.restart(person);
+				await follow();
 				return null;
 			},
+			waiting: own.derive([waiting], ([now]) => now),
+			rowOf: ({ person }) => alerts.value.rowOf(person),
 			readReview: async ({ session }) => ({ text: await screens.value.ask(session, { read: true }) }),
 			readDiff: async ({ session, path }) => ({ text: await screens.value.ask(session, { diff: path }) }),
 			suggest: async ({ session, suggest }) => ({ text: await screens.value.ask(session, { suggest }) }),
 		};
 	});
+	serveRequestTypes(self, [ReviewsWaiting]);
 	serveToolSwitches(host, TrailTools, TOOL_SWITCHES, ToolSwitches);
 	host.serve(
 		TrailAgent,
@@ -207,6 +251,16 @@ export default defineFacet((host, self) => {
 					);
 				},
 				saveToken: (given, ctx) => everyone.saveToken({ person, ...given }, ctx),
+				waiting: own.derive([everyone.waiting], ([now]) => now[person] ?? { count: 0, first: [] }),
+				sawReviews: async (ctx) => {
+					const request = await everyone.rowOf({ person }, ctx);
+					if (request !== null)
+						await (await ctx.get(Request, { request: request as RequestId })).answer?.(
+							{ answer: { tomorrow: false } },
+							ctx,
+						);
+					return null;
+				},
 				removeToken: (given, ctx) => everyone.removeToken({ person, ...given }, ctx),
 			};
 		},

@@ -96,7 +96,7 @@ func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve to a Repository"}]}`)
 		return
 	}
-	pull := fmt.Sprintf(`{"number":7,"title":"Two notes","url":"https://github.test/acme/shop/pull/7","author":{"login":"marta"},
+	pull := fmt.Sprintf(`{"number":7,"title":"Two notes","url":"https://github.test/acme/shop/pull/7","author":{"login":"marta"},"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ana"}}]},
 		"updatedAt":"2026-12-25T08:00:00Z","baseRefName":"main","headRefName":"x","baseRefOid":%q,"headRefOid":%q}`, g.rev("main"), g.rev("refs/pull/7/head"))
 	repository := `{"pullRequests":{"nodes":[` + pull + `]}}`
 	if strings.Contains(string(body), `"number":7`) {
@@ -240,6 +240,42 @@ func TestTeam_AMovedPullRequestIsFetched(t *testing.T) {
 	file := ana.ask(t, "review/file", `{"review":"r2","side":"head","path":"notes.txt"}`)
 	require.Nil(t, file.Error)
 	assert.Contains(t, string(file.Result), "three")
+}
+
+func TestTeam_FollowTellsWhatNeedsThePerson(t *testing.T) {
+	t.Parallel()
+	ana := join(t, newTeam(t, newGitHub(t, "ana-token"), server.Config{}), "ana", "ana-token")
+	ctx, cancel := context.WithCancel(context.Background())
+	told, done := make(chan team.Waiting, 16), make(chan error, 1)
+	go func() { done <- ana.Follow(ctx, func(w team.Waiting) { told <- w }) }()
+	next := func() team.Waiting {
+		t.Helper()
+		select {
+		case w := <-told:
+			return w
+		case <-time.After(40 * time.Second):
+			t.Fatal("nothing was told")
+			return team.Waiting{}
+		}
+	}
+	assert.Empty(t, next().Pulls)
+
+	require.NoError(t, config.Save(ana.ConfigPath(), config.Config{Hosts: []config.Host{{
+		Name: "github.test", Repos: []config.Repo{{Name: "acme/shop"}},
+	}}}))
+	asked := next()
+	for !asked.News {
+		asked = next()
+	}
+	require.Len(t, asked.Pulls, 1)
+	assert.Equal(t, "Two notes", asked.Pulls[0].Title)
+
+	require.NoError(t, ana.Store().MarkDone(ctx, "github.test", "acme/shop", 7, true))
+	after := next()
+	assert.Empty(t, after.Pulls)
+	assert.False(t, after.News, "what the person did is no news to them")
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
 }
 
 func TestTeam_CheckoutIsThePersonsOwn(t *testing.T) {

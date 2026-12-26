@@ -10,6 +10,7 @@ import {
 	type Line,
 	type Token,
 	TrailProcess,
+	type Waiting,
 } from "./trail-process.ts";
 
 /** How long a screen goes on without a page: over a reload, or while a phone sleeps. */
@@ -20,6 +21,8 @@ const MAX_SCREENS = 8;
 const MAX_BACKLOG = 8 * 1024 * 1024;
 /** How long an agent waits for a review's answer, such as a file whose diff takes long. */
 const ASK_MS = 60_000;
+/** How long after trail stopped by itself it starts again to follow people's pull requests. */
+const FOLLOW_AGAIN_MS = 60_000;
 
 export type Program = { readonly command: string; readonly args: readonly string[] };
 
@@ -33,6 +36,9 @@ export type ScreensHost<Ctx> = {
 	readonly othersRead: (session: SessionId, person: string, ctx: Ctx) => Promise<boolean>;
 	readonly pullOf: (session: SessionId, person: string) => Promise<Pull | undefined>;
 	readonly chat: (said: Discuss, folder: string, ctx: Ctx) => Promise<ChatPlace>;
+	/** The people whose pull requests are followed when they have no screen too, with their tokens. */
+	readonly followed: () => Promise<readonly { readonly person: string; readonly tokens: readonly Token[] }[]>;
+	readonly waiting: (person: string, waiting: Waiting) => void;
 	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
 };
 
@@ -59,6 +65,9 @@ export class Screens<Ctx> {
 	readonly #byKey = new Map<string, Screen<Ctx>>();
 	readonly #byId = new Map<string, Screen<Ctx>>();
 	readonly #asked = new Map<string, (answer: AskAnswer) => void>();
+	/** The person each line of the process that only follows is about. */
+	readonly #following = new Map<string, string>();
+	#again: ReturnType<typeof setTimeout> | undefined;
 	#process: TrailProcess | undefined;
 	#closed = false;
 
@@ -123,6 +132,21 @@ export class Screens<Ctx> {
 		return answer.text ?? "";
 	}
 
+	/** Follows the pull requests of everyone with a token, with the tokens they have now. */
+	async follow(): Promise<void> {
+		clearTimeout(this.#again);
+		const people = await this.#host.followed();
+		for (const id of this.#following.keys()) this.#process?.endScreen(id);
+		this.#following.clear();
+		if (people.length === 0) return;
+		const trail = this.#running();
+		for (const { person, tokens } of people) {
+			const id = crypto.randomUUID();
+			this.#following.set(id, person);
+			trail?.follow(id, person, tokens);
+		}
+	}
+
 	/** Ends `person`'s screens, so their pages start new ones with the tokens they have now. */
 	restart(person: string): void {
 		for (const screen of [...this.#byKey.values()]) {
@@ -135,6 +159,7 @@ export class Screens<Ctx> {
 
 	async close(): Promise<void> {
 		this.#closed = true;
+		clearTimeout(this.#again);
 		for (const screen of this.#byKey.values()) clearTimeout(screen.timer);
 		await this.#process?.stop();
 	}
@@ -198,13 +223,25 @@ export class Screens<Ctx> {
 				onLine: (line, text) => this.#receive(line, text),
 				onEnd: (reason) => {
 					for (const screen of [...this.#byKey.values()]) this.#end(screen, { end: true, error: reason });
+					if (this.#following.size === 0 || this.#closed) return;
+					this.#following.clear();
+					this.#again = setTimeout(() => this.#followAgain(), FOLLOW_AGAIN_MS);
 				},
 			});
 		}
 		return this.#process;
 	}
 
+	#followAgain(): void {
+		this.follow().catch((error: unknown) => console.error("gefersonhess.trail: nobody's inbox is followed", error));
+	}
+
 	#receive(line: Line, text: string): void {
+		const followed = this.#following.get(line.screen);
+		if (followed !== undefined) {
+			if (line.waiting !== undefined) this.#host.waiting(followed, line.waiting);
+			return;
+		}
 		if (line.answer !== undefined) {
 			this.#asked.get(line.answer.id)?.(line.answer);
 			return;

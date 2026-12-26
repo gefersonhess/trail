@@ -44,7 +44,15 @@ export type Ask =
 	| { readonly diff: string; readonly othersCanRead: boolean }
 	| { readonly suggest: Static<typeof Suggest> };
 export type AskAnswer = { readonly id: string; readonly text?: string; readonly error?: string };
+/** What needs a person, for their inbox (docs/adr/0043). */
+export type Waiting = {
+	readonly count: number;
+	readonly first: readonly { readonly name: string; readonly title: string; readonly reason: string }[];
+	/** Some came or changed in a way they asked to hear about. */
+	readonly news?: true;
+};
 export type Line = {
+	readonly waiting?: Waiting;
 	readonly screen: string;
 	readonly end?: true;
 	readonly error?: string;
@@ -98,6 +106,11 @@ export class TrailProcess {
 
 	start(screen: string, begin: Begin): void {
 		this.#send({ screen, start: begin });
+	}
+
+	/** Tells what needs a person on `screen`, which shows nothing, until it ends. */
+	follow(screen: string, person: string, tokens: readonly Token[]): void {
+		this.#send({ screen, follow: { person, tokens } });
 	}
 
 	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {

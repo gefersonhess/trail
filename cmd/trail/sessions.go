@@ -37,14 +37,16 @@ per line (ADR 0041). The Pi Roam plugin starts it.`
 // dropped: its app is stuck then, and must not hold up everyone else's.
 const screenQueue = 1024
 
+type hostToken struct {
+	Host  string `json:"host"`
+	Token string `json:"token"`
+}
+
 type start struct {
-	Person string `json:"person"`
-	Cols   int    `json:"cols"`
-	Rows   int    `json:"rows"`
-	Tokens []struct {
-		Host  string `json:"host"`
-		Token string `json:"token"`
-	} `json:"tokens"`
+	Person string      `json:"person"`
+	Cols   int         `json:"cols"`
+	Rows   int         `json:"rows"`
+	Tokens []hostToken `json:"tokens"`
 	// Discuss says the screen is shown beside an agent that Discuss lines
 	// reach.
 	Discuss bool `json:"discuss"`
@@ -56,8 +58,10 @@ type start struct {
 }
 
 type toScreen struct {
-	Screen string  `json:"screen"`
-	Start  *start  `json:"start"`
+	Screen string `json:"screen"`
+	Start  *start `json:"start"`
+	// Follow starts no app: it tells what needs the person until it ends.
+	Follow *follow `json:"follow"`
 	Size   *[2]int `json:"size"`
 	Input  string  `json:"input"`
 	// Mouse is what the mouse did on the page.
@@ -80,8 +84,10 @@ type fromScreen struct {
 	// Discuss goes to the session's agent.
 	Discuss *discuss         `json:"discuss,omitempty"`
 	Answer  *tui.AgentAnswer `json:"answer,omitempty"`
-	End     bool             `json:"end,omitempty"`
-	Error   string           `json:"error,omitempty"`
+	// Waiting is what needs the person, on a Follow line's screen.
+	Waiting *waiting `json:"waiting,omitempty"`
+	End     bool     `json:"end,omitempty"`
+	Error   string   `json:"error,omitempty"`
 }
 
 func runSessions(args []string, log *slog.Logger) int {
@@ -206,21 +212,21 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 			}
 			queue, open := screens[msg.Screen]
 			switch {
-			case !open && msg.Start == nil:
+			case !open && msg.Start == nil && msg.Follow == nil:
 				h.send(fromScreen{Screen: msg.Screen, End: true, Error: "this screen isn't open"})
 			case !open:
 				queue = make(chan toScreen, screenQueue)
 				screens[msg.Screen] = queue
 				guard.Go(ctx, &h.running, func() {
 					defer func() { ended <- msg.Screen }()
-					h.screen(ctx, msg.Screen, *msg.Start, queue)
+					h.screen(ctx, msg, queue)
 				})
 			case msg.End:
 				if queue != nil {
 					close(queue)
 					screens[msg.Screen] = nil
 				}
-			case msg.Start != nil:
+			case msg.Start != nil || msg.Follow != nil:
 				logging.From(ctx).Warn("sessions.started_twice", "screen", msg.Screen)
 			default:
 				select {
@@ -233,13 +239,19 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 	}
 }
 
-// screen runs the app for one person until they quit, the screen is ended or
-// the queue is closed.
-func (h *hub) screen(ctx context.Context, id string, begin start, queue <-chan toScreen) {
-	log := logging.From(ctx).With("screen", id, "person", begin.Person)
+// screen runs the app for one person, or follows their inbox, until they quit,
+// the screen is ended or the queue is closed.
+func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen) {
+	id, person, run := first.Screen, "", func(context.Context) error { return nil }
+	if begin := first.Start; begin != nil {
+		person, run = begin.Person, func(ctx context.Context) error { return h.runApp(ctx, id, *begin, queue) }
+	} else if begin := first.Follow; begin != nil {
+		person, run = begin.Person, func(ctx context.Context) error { return h.follow(ctx, id, *begin, queue) }
+	}
+	log := logging.From(ctx).With("screen", id, "person", person)
 	ctx = logging.With(ctx, log)
 	log.Info("screen.started")
-	_, err := guard.Call(func() (struct{}, error) { return struct{}{}, h.runApp(ctx, id, begin, queue) })
+	_, err := guard.Call(func() (struct{}, error) { return struct{}{}, run(ctx) })
 	last := fromScreen{Screen: id, End: true}
 	if err != nil {
 		log.Error("screen.failed", "error", err)
@@ -249,12 +261,16 @@ func (h *hub) screen(ctx context.Context, id string, begin start, queue <-chan t
 	log.Info("screen.ended")
 }
 
-func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan toScreen) (err error) {
-	tokens := map[string]string{}
-	for _, t := range begin.Tokens {
-		tokens[t.Host] = t.Token
+func byHost(tokens []hostToken) map[string]string {
+	out := map[string]string{}
+	for _, t := range tokens {
+		out[t.Host] = t.Token
 	}
-	person, err := h.people.Join(ctx, begin.Person, tokens)
+	return out
+}
+
+func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan toScreen) (err error) {
+	person, err := h.people.Join(ctx, begin.Person, byHost(begin.Tokens))
 	if err != nil {
 		return fmt.Errorf("starting: %w", err)
 	}

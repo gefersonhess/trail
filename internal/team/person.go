@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
@@ -41,6 +42,10 @@ type Person struct {
 	// checkouts has a value while one of the person's checkouts is made.
 	checkouts chan struct{}
 
+	// noticed has a value after a poll found something the person asked to
+	// hear about, until Follow hears of it.
+	noticed chan struct{}
+
 	mu     sync.Mutex
 	tokens map[string]string
 	forges map[string]*forge.Client
@@ -50,7 +55,7 @@ func (t *Team) open(ctx context.Context, name string) (*Person, error) {
 	p := &Person{
 		team: t, name: name, dir: filepath.Join(t.cfg.Dir, "people", name),
 		tokens: map[string]string{}, forges: map[string]*forge.Client{}, stop: func() {},
-		checkouts: make(chan struct{}, 1),
+		checkouts: make(chan struct{}, 1), noticed: make(chan struct{}, 1),
 	}
 	db, err := store.Open(ctx, filepath.Join(p.dir, "trail.db"))
 	if err != nil {
@@ -134,12 +139,66 @@ func (p *Person) addHosts(tokens map[string]string) error {
 // poll keeps the person's inbox current until they leave.
 func (p *Person) poll(ctx context.Context) {
 	ctx, p.stop = context.WithCancel(ctx)
-	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones, SameChange: server.SameChange}
+	w := &watch.Watcher{Config: p.Config, Store: p.store, Forge: p.Forge, Token: p.token, Clones: p.team.clones, SameChange: server.SameChange, Notify: p.notice}
 	guard.Go(ctx, &p.polling, func() {
 		if err := w.Run(ctx); err != nil && ctx.Err() == nil {
 			logging.From(ctx).Error("team.poll", "error", err)
 		}
 	})
+}
+
+func (p *Person) notice(context.Context, watch.Notice) error {
+	select {
+	case p.noticed <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+// followEvery is how often Follow looks whether the person has dealt with
+// something in the inbox.
+const followEvery = 2 * time.Second
+
+// Waiting are the pull requests and discussions that need the person.
+type Waiting struct {
+	Pulls []store.Pull
+	// News says that some came or changed in a way the person asked to hear
+	// about.
+	News bool
+}
+
+// Follow tells what needs the person now and after each change, until ctx is
+// cancelled. One Follow a person hears of the news.
+func (p *Person) Follow(ctx context.Context, tell func(Waiting)) error {
+	timer := time.NewTicker(followEvery)
+	defer timer.Stop()
+	var last []store.Pull
+	for first, news := true, false; ; first, news = false, false {
+		if !first {
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("following the inbox: %w", ctx.Err())
+			case <-timer.C:
+			case <-p.noticed:
+				news = true
+			}
+		}
+		pulls, err := p.store.Pulls(ctx)
+		if err != nil {
+			return fmt.Errorf("reading the inbox: %w", err)
+		}
+		pulls = slices.DeleteFunc(pulls, func(pull store.Pull) bool {
+			return pull.Done || pull.Muted || pull.Section != store.SectionWaiting && pull.Section != store.SectionRequested
+		})
+		if first || news || !slices.EqualFunc(pulls, last, sameRow) {
+			tell(Waiting{Pulls: pulls, News: news})
+		}
+		last = pulls
+	}
+}
+
+func sameRow(a, b store.Pull) bool {
+	return a.Host == b.Host && a.Repo == b.Repo && a.Number == b.Number && a.Title == b.Title && a.Reason == b.Reason
 }
 
 // Serve runs a protocol v1 session as the person until in ends or ctx is

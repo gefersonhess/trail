@@ -23,12 +23,15 @@ import (
 const patience = 2 * time.Minute
 
 type screenLine struct {
-	Screen string                     `json:"screen"`
-	Page   map[string]json.RawMessage `json:"page"`
-	Copy   string                     `json:"copy"`
-	Open   string                     `json:"open"`
-	End    bool                       `json:"end"`
-	Error  string                     `json:"error"`
+	Screen  string                     `json:"screen"`
+	Page    map[string]json.RawMessage `json:"page"`
+	Copy    string                     `json:"copy"`
+	Open    string                     `json:"open"`
+	End     bool                       `json:"end"`
+	Waiting *struct {
+		Count int `json:"count"`
+	} `json:"waiting"`
+	Error string `json:"error"`
 }
 
 // drawnBox is a box of the page: rows of spans, each its text, its style and
@@ -272,6 +275,17 @@ func TestSessions_ALineThatMakesNoSenseHurtsNobody(t *testing.T) {
 	s.until(t, "c", func(_ string, line screenLine) bool { return line.End && line.Error != "" })
 	s.send(t, `{"screen":"a","input":"?"}`)
 	s.until(t, "a", drew("next and previous screen"))
+}
+
+func TestSessions_FollowsAnInboxWithoutAnApp(t *testing.T) {
+	t.Parallel()
+	s := startSessions(t)
+	s.send(t, `{"screen":"f","follow":{"person":"ana","tokens":[]}}`)
+	s.until(t, "f", func(_ string, line screenLine) bool {
+		return line.Waiting != nil && line.Waiting.Count == 0 && line.Page == nil
+	})
+	s.send(t, `{"screen":"f","end":true}`)
+	s.until(t, "f", ended)
 }
 
 // Whoever starts the server has sign-ins of their own, and none of them may
