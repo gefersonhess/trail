@@ -126,6 +126,8 @@ func (r *review) paneKey(a *App, cmd string) (tea.Cmd, bool) {
 		return nil, true
 	case "\\":
 		return r.toggleRail(a), true
+	case "|h", "|k", "|j":
+		return r.putPath(a, pathKeys[cmd]), true
 	case "<":
 		return a.resizeSidebar(-2), true
 	case ">":

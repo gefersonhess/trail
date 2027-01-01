@@ -242,6 +242,8 @@ line_tint = false          # true puts changed lines on a red or green backgroun
 render_markdown = true     # open Markdown files rendered; p switches to the source
 images = true              # draw diagrams and a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
+path_at = "left"           # where the rail is: left, top or bottom; |h |k |j move it
+path_at_side_by_side = "top"  # the same, for side by side
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
@@ -912,6 +914,8 @@ own chat.
 Every screen sizes its boxes the same way. A sidebar is about a quarter of
 the window, between 24 and 40 columns. Below 80 columns a screen shows one
 box at a time and `tab` moves between them; from 80 columns the review rail
-and its preview or diff sit side by side (`\` hides the rail on demand).
+and its preview or diff share the window. `|h` puts the rail on the left, `|k`
+on top and `|j` at the bottom, and `\` hides it. Side by side starts with it on
+top, where the code keeps the whole width, and each layout remembers its own.
 Paragraphs wrap at 100 columns however wide the window is
 ([ADR 0021](adr/0021-one-layout-for-every-screen.md)).

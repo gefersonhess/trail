@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -58,6 +59,52 @@ func (a *App) resizeSidebar(delta int) tea.Cmd {
 		return nil
 	}
 	return a.saveConfig(cfg)
+}
+
+const (
+	// bandMin and bandMax are the rows of a path above or below the code,
+	// with its border: a quarter of the window between them.
+	bandMin = 7
+	bandMax = 14
+)
+
+// pathAt is where the call path is in the layout on screen.
+func (a *App) pathAt(side bool) config.Place {
+	if side {
+		return cmp.Or(a.opts.Config.Review.PathAtSideBySide, config.PlaceTop)
+	}
+	return cmp.Or(a.opts.Config.Review.PathAt, config.PlaceLeft)
+}
+
+// bandRows are the rows the call path takes above or below the code, 0 when
+// it is beside it, hidden, or alone in a narrow window.
+func (r *review) bandRows(a *App, height int) int {
+	if r.wb.railHidden || a.width < narrowBelow || a.pathAt(r.pv.side) == config.PlaceLeft {
+		return 0
+	}
+	return min(max(height/4, bandMin), bandMax)
+}
+
+// pathKeys are the keys that say where the call path goes.
+var pathKeys = map[string]config.Place{"|h": config.PlaceLeft, "|k": config.PlaceTop, "|j": config.PlaceBottom}
+
+// putPath moves the call path, for the layout on screen only, and keeps
+// the choice.
+func (r *review) putPath(a *App, at config.Place) tea.Cmd {
+	var shown tea.Cmd
+	if r.wb.railHidden {
+		shown = r.toggleRail(a)
+	}
+	if at == a.pathAt(r.pv.side) {
+		return shown
+	}
+	cfg := a.opts.Config
+	if r.pv.side {
+		cfg.Review.PathAtSideBySide = at
+	} else {
+		cfg.Review.PathAt = at
+	}
+	return tea.Batch(shown, a.saveConfig(cfg))
 }
 
 // split divides w into columns by weight, gap cells apart, so the columns

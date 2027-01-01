@@ -431,7 +431,11 @@ func (a *App) bodyHeight() int {
 	if a.opts.Page && a.bodyRows > 0 {
 		return a.bodyRows
 	}
-	return max(a.height-4, 1)
+	height := a.height - 2
+	if a.review != nil {
+		height -= a.review.bandRows(a, height)
+	}
+	return max(height-2, 1)
 }
 
 // center scrolls a step's function into view once the cursor is in it:
@@ -696,6 +700,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		}
 	case "\\":
 		return r.toggleRail(a)
+	case "|h", "|k", "|j":
+		return r.putPath(a, pathKeys[cmd])
 	case "<":
 		return a.resizeSidebar(-2 * n)
 	case ">":
@@ -704,6 +710,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return a.resizeSidebar(0)
 	case "t":
 		pv.side = !pv.side
+		r.wb.railHidden, r.wb.otherHidden = r.wb.otherHidden, r.wb.railHidden
+		a.setFocus("workbench", r.workbenchPanes(a), "diff")
 	case "p":
 		if isMarkdown(pv.current().file) && pv.current().node == nil {
 			r.mdSource = !r.mdSource

@@ -57,6 +57,7 @@ var messagesMap = keymap{
 // widthKeys hide the rail and size the sidebar, in every pane of the review.
 var widthKeys = keymap{
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail"},
+	{keys: []string{"|h", "|k", "|j"}, label: "|h |k |j", long: "put the rail on the left, on top or at the bottom; each layout keeps its own"},
 	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or fit the sidebar"},
 }
 

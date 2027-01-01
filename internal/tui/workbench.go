@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/reviewing"
@@ -60,8 +61,10 @@ type workbench struct {
 	allOpen    bool
 	previewTop int
 	railHidden bool
-	inDiff     bool
-	diffExact  bool
+	// otherHidden is railHidden of the layout that is not on screen.
+	otherHidden bool
+	inDiff      bool
+	diffExact   bool
 	// sections are the rows the right pane's sections start on, for } and {.
 	sections []int
 	// from is the pane of the review group the diff was opened from, which
@@ -70,14 +73,23 @@ type workbench struct {
 }
 
 func (r *review) workbenchPanes(a *App) []pane {
+	rail := pane{name: "review", row: 0, col: 0, keys: r.railPaneKeys()}
+	row, col := 0, 1
+	switch a.pathAt(r.pv.side) {
+	case config.PlaceTop:
+		row, col = 1, 0
+	case config.PlaceBottom:
+		rail.row, col = 2, 0
+	case config.PlaceLeft:
+	}
 	var panes []pane
 	if !r.wb.railHidden {
-		panes = append(panes, pane{name: "review", row: 0, col: 0, keys: r.railPaneKeys()})
+		panes = append(panes, rail)
 	}
-	panes = append(panes, pane{name: r.rightName(), row: 0, col: 1, keys: r.rightPaneKeys()})
+	panes = append(panes, pane{name: r.rightName(), row: row, col: col, keys: r.rightPaneKeys()})
 	if r.showsDiff() {
 		if keys := r.lineKeys(a); len(keys) > 0 {
-			panes = append(panes, pane{name: "this line", row: 1, col: 1, keys: keys})
+			panes = append(panes, pane{name: "this line", row: row + 1, col: col, keys: keys})
 		}
 	}
 	return panes
@@ -477,6 +489,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "\\":
 		return r.toggleRail(a)
+	case "|h", "|k", "|j":
+		return r.putPath(a, pathKeys[cmd])
 	case "<":
 		return a.resizeSidebar(-2)
 	case ">":
@@ -839,8 +853,6 @@ func (r *review) workbenchLines(a *App, height int) []string {
 		return out
 	}
 
-	sideW := a.reviewSidebar(a.width)
-	rightW := max(a.width-sideW-1, 8)
 	railState := boxDimmed
 	rightState := boxFocused
 	if railFocused {
@@ -849,6 +861,17 @@ func (r *review) workbenchLines(a *App, height int) []string {
 	} else if !rightFocused {
 		rightState = boxPlain
 	}
+	if band := r.bandRows(a, height); band > 0 {
+		rail := r.renderRailBox(a, a.width, band, railState)
+		code := r.renderRightBox(a, a.width, height-band, rightState, focus.name == "this line")
+		if a.pathAt(r.pv.side) == config.PlaceTop {
+			return append(rail, code...)
+		}
+		return append(code, rail...)
+	}
+
+	sideW := a.reviewSidebar(a.width)
+	rightW := max(a.width-sideW-1, 8)
 	railBox := r.renderRailBox(a, sideW, height, railState)
 	rightBox := r.renderRightBox(a, rightW, height, rightState, focus.name == "this line")
 	r.wb.diffExact = r.showsDiff() && rightW >= 20

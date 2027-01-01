@@ -135,11 +135,11 @@ func TestMouse_CommentOnAClickedLine(t *testing.T) {
 		t.Run(string(layout), func(t *testing.T) {
 			t.Parallel()
 			m := longFile(t, config.Review{Layout: layout})
-			row := m.rows()[12]
+			row := m.rows()[20]
 			n := regexp.MustCompile(`(\d+)\s*[+-]?\s+\S[^│┃]*┃$`).FindStringSubmatch(row)
 			require.NotNil(t, n, "%s", m.screen())
 
-			m.clickAt(140, 12)
+			m.clickAt(140, 20)
 			m.keys(runes("c"), runes("c"))
 
 			assert.Contains(t, m.screen(), fmt.Sprintf("big.go:%s", n[1]))

@@ -245,6 +245,61 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 	}
 }
 
+// |h, |k and |j put the rail on the left, above the code or under it. Each
+// layout has a place of its own, which config.toml keeps.
+func TestPathView_PutPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys string
+		want string
+	}{
+		{name: "unified starts on the left", want: "left"},
+		{name: "on top", keys: "|k", want: "top"},
+		{name: "at the bottom", keys: "|j", want: "bottom"},
+		{name: "back to the left", keys: "|j|h", want: "left"},
+		{name: "side by side starts on top", keys: "t", want: "top"},
+		{name: "side by side has its own place", keys: "t|jt", want: "left"},
+		{name: "a place brings a hidden rail back", keys: `\|k`, want: "top"},
+		{name: "hidden in one layout only", keys: `\t`, want: "top"},
+		{name: "hidden", keys: `t\`, want: "hidden"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, config.Save(path, config.Config{}))
+			var keys []tea.KeyMsg
+			for _, k := range tt.keys {
+				keys = append(keys, runes(string(k)))
+			}
+
+			view := ansi.Strip(openLongFileAt(t, path, keys...).View())
+
+			lines := strings.Split(view, "\n")
+			assert.Equal(t, tt.want, railPlace(lines), view)
+			if strings.HasPrefix(tt.keys, "|") {
+				again := strings.Split(ansi.Strip(openLongFileAt(t, path).View()), "\n")
+				assert.Equal(t, tt.want, railPlace(again), "the next review opens the same way")
+			}
+		})
+	}
+}
+
+// railPlace is where the rail's box is among the lines of the screen.
+func railPlace(lines []string) string {
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "─ review ") || strings.Contains(l, "━ review ") })
+	switch {
+	case at < 0:
+		return "hidden"
+	case strings.Contains(lines[at], "╮") && strings.Contains(lines[at], "┏"):
+		return "left"
+	case at < 3:
+		return "top"
+	}
+	return "bottom"
+}
+
 // The function being reviewed marks the calls ]] enters: each call into a
 // step of the path underlined, the cursor's line naming them in the order
 // they are made, ]] for the first and 2]] for the second, and ]s the next
