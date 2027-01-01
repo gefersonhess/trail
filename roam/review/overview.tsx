@@ -2,7 +2,7 @@ import { Markdown } from "@earendil-works/elanor-markdown/react";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { About, Ai } from "../trail/review-messages.ts";
+import type { About, Ai, Note } from "../trail/review-messages.ts";
 import { Blocked, useAsking } from "./agent.tsx";
 import { AgentOverview, isOn } from "./ai-section.tsx";
 import type { ReviewClient } from "./client.ts";
@@ -14,12 +14,14 @@ export type OverviewProps = {
 	readonly about: About;
 	readonly ai: Ai | undefined;
 	readonly empty: boolean;
+	readonly notes: readonly Note[];
+	readonly onNote: (note: Note) => void;
 	readonly onStart: () => void;
 	readonly onScope: (scope: "uncommitted" | "branch") => void;
 };
 
 /** What the change is, before any of its code. */
-export function Overview({ client, about, ai, empty, onStart, onScope }: OverviewProps) {
+export function Overview({ client, about, ai, empty, notes, onNote, onStart, onScope }: OverviewProps) {
 	const { t } = useMessages(messages);
 	const { pull, folder, title, problems } = about;
 	return (
@@ -63,6 +65,19 @@ export function Overview({ client, about, ai, empty, onStart, onScope }: Overvie
 			))}
 			{ai?.missed === undefined ? null : <Missed ai={ai} client={client} missed={ai.missed} />}
 			{ai?.overview === undefined ? null : <AgentOverview ai={ai} />}
+			{notes.length === 0 ? null : (
+				<section aria-label={t("yourNotes")} className={css.missed}>
+					<h3>{t("yourNotes")}</h3>
+					{notes.map((note) => (
+						<button className={css.entry} key={note.id} onClick={() => onNote(note)} type="button">
+							<span>
+								{note.path} · {note.line}
+							</span>
+							<span className={css.first}>{note.body}</span>
+						</button>
+					))}
+				</section>
+			)}
 			{empty ? (
 				<p>{t("nothing")}</p>
 			) : (

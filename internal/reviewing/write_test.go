@@ -106,6 +106,7 @@ func server(t *testing.T, text []string) (io.Reader, io.WriteCloser) {
 				protocol.MethodReviewOpen: `{"review":"r` + opened.Head + `","commits":{"base":"` + opened.Base + `","head":"` + opened.Head + `","mergeBase":"m"},
 					"files":[{"path":"a.go","status":"modified","hunks":["h1"]}],"hunks":[{"id":"h1","path":"a.go","old":{"start":1,"count":1},"new":{"start":1,"count":3}}],"nodes":[],"ignored":[]}`,
 				protocol.MethodReviewFileDiff: string(diff),
+				protocol.MethodReviewImage:    `{"format":"png","data":"aGk=","width":1,"height":1}`,
 				protocol.MethodReviewCommits: `{"commits":[{"id":"c1","subject":"first"},{"id":"c2","subject":"second"},
 					{"id":"c3","subject":"Merge branch 'main'","merge":true}]}`,
 			}[req.Method]

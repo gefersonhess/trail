@@ -664,3 +664,92 @@ it("reviews a run of the commits, and then the whole change again", async () => 
 	await press("a");
 	await eventually(() => assert.deepEqual(calls("commits").at(-1)?.params, {}));
 });
+
+const readme = {
+	outline: {
+		...shop.outline,
+		files: [{ path: "README.md", status: "modified" as const, hunks: ["r1"] }, ...shop.outline.files],
+		hunks: { ...shop.outline.hunks, r1: { old: { start: 3, count: 1 }, new: { start: 3, count: 1 } } },
+	},
+	lines: {
+		review: "r",
+		engine: "line",
+		lines: [
+			{ k: "same", o: 1, n: 1, t: "# The shop", r: 0 },
+			{ k: "same", o: 2, n: 2, t: "", r: 1 },
+			{ k: "del", o: 3, t: "It **sells**.", r: 2 },
+			{ k: "add", n: 3, t: "It **sells** and refunds.", r: 2 },
+			{ k: "same", o: 4, n: 4, t: "", r: 3 },
+			{ k: "same", o: 5, n: 5, t: "![logo](logo.png) ![badge](https://img.test/b.png)", r: 4 },
+		],
+	},
+};
+const openReadme = async () => {
+	await open({ outline: readme.outline });
+	Trail.answers = {
+		lines: readme.lines,
+		names: { review: "r", names: {}, calls: [] },
+		image: { format: "png", data: "aGk=" },
+	};
+	await started();
+	await page.user.keyboard("{Control>}p{/Control}README{Enter}");
+};
+
+it("reads a Markdown file as a page, the old words over the new ones, and as source with p", async () => {
+	await openReadme();
+	const region = await code();
+	await page.screen.findByRole("heading", { name: "The shop" });
+	const kinds = [...region.querySelectorAll("[data-block]")].map((one) => (one as HTMLElement).dataset.kind);
+	assert.deepEqual(kinds, ["same", "del", "add", "same"]);
+	await eventually(() => assert.equal(region.querySelector("img")?.getAttribute("src"), "data:image/png;base64,aGk="));
+	assert.deepEqual(calls("image"), [{ method: "image", params: { path: "logo.png", side: "head" } }]);
+	assert.match(region.textContent, /badge is on img\.test, not loaded/);
+	assert.equal(region.querySelector("[data-block][data-cursor]")?.textContent.includes("refunds"), true);
+	await press("cc");
+	await page.user.keyboard("why?{Control>}s{/Control}");
+	await eventually(() =>
+		assert.deepEqual(calls("draft")[0]?.params, {
+			path: "README.md",
+			side: "head",
+			line: 3,
+			kind: "blocking",
+			body: "why?",
+		}),
+	);
+	await press("{Escape}p");
+	assert.match(await cursorLine(), /It \*\*sells\*\* and refunds/);
+});
+
+it("finds text in the file, and goes on with n and N", async () => {
+	await open();
+	await started();
+	await press("]s/charge{Enter}");
+	const first = await cursorLine();
+	assert.match(first, /charge/);
+	await press("n");
+	assert.notEqual(await cursorLine(), first);
+	await press("N");
+	assert.equal(await cursorLine(), first);
+});
+
+it("finds a function by some of its letters", async () => {
+	await open();
+	await started();
+	await page.user.keyboard("{Control>}p{/Control}plaor{Enter}");
+	assert.match(await cursorLine(), /func placeOrder/);
+});
+
+it("keeps a note on a line that nobody else gets", async () => {
+	await open();
+	await started();
+	await press("]sgn");
+	await page.user.keyboard("ask bo{Control>}s{/Control}");
+	await eventually(() => assert.equal((calls("note")[0]?.params as { body?: string })?.body, "ask bo"));
+	const { path, side, line } = calls("note")[0]!.params as { path: string; side: "head"; line: number };
+	Trail.last!.says({ parts: { notes: [{ id: "n1", path, side, line, body: "ask bo" }] } });
+	await page.screen.findByRole("button", { name: "✎ ask bo" });
+	await press("gn");
+	await page.user.click(await page.screen.findByRole("button", { name: "Delete it" }));
+	await eventually(() => assert.deepEqual(calls("note").at(-1)?.params, { id: "n1", body: "" }));
+	assert.deepEqual(calls("draft", "post"), []);
+});

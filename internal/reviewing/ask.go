@@ -49,6 +49,15 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		return ask(params, func(p commitRun) (any, error) { return s.changeRun(ctx, p) })
 	case "draft":
 		return ask(params, func(p draftPart) (any, error) { return s.draft(ctx, p) })
+	case "note":
+		return ask(params, func(p notePart) (any, error) { return s.writeNote(ctx, p) })
+	case "image":
+		return ask(params, func(p struct {
+			Path string
+			Side store.Side
+		}) (any, error) {
+			return s.image(ctx, p.Path, p.Side)
+		})
 	case "undraft":
 		return ask(params, func(p struct{ IDs []string }) (any, error) { return s.undraft(ctx, p.IDs) })
 	case "summary":

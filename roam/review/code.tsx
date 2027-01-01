@@ -320,6 +320,13 @@ export function Code(props: CodeProps) {
 	);
 }
 
+export const Chips = ({ of }: { readonly of: readonly Chip[] }) =>
+	of.map(({ key, text, tone, go }) => (
+		<button className={css.chip} data-tone={tone} key={key} onClick={go} tabIndex={-1} type="button">
+			{text}
+		</button>
+	));
+
 type LineProps = {
 	readonly line: CodeLine | undefined;
 	readonly side: Side;
@@ -358,11 +365,7 @@ const Line = memo(function Line({ line, side, cursor, marks = [], hints = [], ch
 					<kbd>{keys}</kbd> {name}
 				</button>
 			))}
-			{chips.map(({ key, text, tone, go }) => (
-				<button className={css.chip} data-tone={tone} key={key} onClick={go} tabIndex={-1} type="button">
-					{text}
-				</button>
-			))}
+			<Chips of={chips} />
 		</div>
 	);
 });

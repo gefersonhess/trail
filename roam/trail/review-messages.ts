@@ -187,6 +187,13 @@ export type Drafts = {
 	readonly reviewed: boolean;
 };
 
+/** What the person wrote on a line for themselves. */
+export type Note = Omit<Written, "thread" | "kind" | "leftOut"> & {
+	readonly id: string;
+	/** Its line's text is gone. */
+	readonly gone?: boolean;
+};
+
 /** What the agent thinks is worth a look. It is a comment only once the person makes it one. */
 export type Finding = {
 	readonly id: string;
@@ -245,6 +252,7 @@ export type ReviewParts = {
 	readonly commits: Commits;
 	readonly threads: Threads;
 	readonly drafts: Drafts;
+	readonly notes: readonly Note[];
 	readonly ai: Ai;
 	readonly settings: Settings;
 };
@@ -312,6 +320,8 @@ export type Answers = {
 	readonly refresh: object;
 	readonly draft: { readonly id: string };
 	readonly undraft: object;
+	readonly note: object;
+	readonly image: { readonly format: "png" | "jpeg" | "gif"; readonly data: string };
 	readonly summary: object;
 	readonly send: { readonly url: string; readonly sent: number };
 	readonly post: object;

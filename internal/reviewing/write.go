@@ -128,7 +128,7 @@ func (f *file) side(side store.Side) []string {
 	return f.diff.NewLines
 }
 
-// draftPaths are the files with drafts that follow their line's text.
+// draftPaths are the files with drafts and notes that follow their line's text.
 func (s *Session) draftPaths() []string {
 	paths := map[string]bool{}
 	for _, c := range s.state.Comments {
@@ -138,6 +138,9 @@ func (s *Session) draftPaths() []string {
 	}
 	for _, c := range anchored(s.state.AI) {
 		paths[c.Path] = true
+	}
+	for _, n := range s.state.Notes {
+		paths[n.Path] = true
 	}
 	return slices.Sorted(maps.Keys(paths))
 }

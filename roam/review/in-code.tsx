@@ -3,6 +3,7 @@ import type { About, CodeLine, Kind } from "../trail/review-messages.ts";
 import { Quick, Suggested } from "./agent.tsx";
 import type { ReviewClient } from "./client.ts";
 import { messages } from "./messages.ts";
+import { NoteBox } from "./note.tsx";
 import { Composer, Mine, Talk } from "./talk.tsx";
 import { type Lines, lastOf, saidAt } from "./writing.ts";
 
@@ -19,6 +20,8 @@ export type Open = {
 	/** The thread whose reply is being written, and the comment that is being changed. */
 	readonly replying?: string | undefined;
 	readonly editing?: string | undefined;
+	/** The note that is written or changed: its id, empty for a new one. */
+	readonly noting?: string | undefined;
 };
 
 /** `open` where its last line's text is now, so a renewed review doesn't move what is being written. */
@@ -61,6 +64,10 @@ export function InCode({ client, open, pull, onOpen, onClose, onChat, onWrite }:
 	const { t } = useMessages(messages);
 	const { lines, writing, replying, editing } = open;
 	const onGitHub = pull !== undefined;
+	if (open.noting !== undefined) {
+		const note = client.known().notes?.find(({ id }) => id === open.noting);
+		return <NoteBox client={client} key={open.noting} lines={lines} note={note} onClose={onClose} />;
+	}
 	if (writing !== undefined) {
 		return (
 			<Composer

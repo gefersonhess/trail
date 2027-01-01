@@ -16,6 +16,10 @@ export const KEYS = {
 	previousChange: { keys: ["[c"], group: "move", about: "previous changed line" },
 	nextSaid: { keys: ["]t"], group: "move", about: "next thread or comment of yours" },
 	previousSaid: { keys: ["[t"], group: "move", about: "previous thread or comment" },
+	find: { keys: ["ctrl+p"], group: "move", about: "find a changed function or a file by its name" },
+	search: { keys: ["/"], group: "move", about: "find text in the file" },
+	nextFound: { keys: ["n"], group: "move", about: "next place that has it" },
+	previousFound: { keys: ["N"], group: "move", about: "previous place that has it" },
 	overview: { keys: ["go"], group: "move", about: "the overview" },
 
 	peekNextStop: { keys: ["}s"], group: "window", about: "next change" },
@@ -47,6 +51,7 @@ export const KEYS = {
 	center: { keys: ["zz"], group: "cursor", about: "put the line in the middle" },
 
 	split: { keys: ["t"], group: "view", about: "side by side, or one column" },
+	source: { keys: ["p"], group: "view", about: "a Markdown file as it reads, or as it is written" },
 	fold: { keys: ["o"], group: "view", about: "fold away the code around the change, or show it" },
 	open: {
 		keys: ["enter"],
@@ -70,6 +75,7 @@ export const KEYS = {
 	comment: { keys: ["cc", "cb"], group: "write", about: "comment on the line or the selected ones, as blocking" },
 	commentQuestion: { keys: ["cq"], group: "write", about: "comment, as a question" },
 	commentNit: { keys: ["cn"], group: "write", about: "comment, as a nit" },
+	note: { keys: ["gn"], group: "write", about: "a note on the line that only you see" },
 	edit: { keys: ["ce"], group: "write", about: "edit your comment on the line" },
 	drop: { keys: ["cd"], group: "write", about: "drop your comment on the line" },
 	reply: { keys: ["r"], group: "write", about: "reply to the thread on the line" },

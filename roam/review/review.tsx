@@ -14,28 +14,44 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import type { CodeLine, Commits, Finding, Kind, Side } from "../trail/review-messages.ts";
+import type { CodeLine, Commits, Finding, Kind, Note, Side } from "../trail/review-messages.ts";
 import { Listening } from "./agent.tsx";
 import { AiSection } from "./ai-section.tsx";
+import { amongBlocks, blockAt, blocksOf, isMarkdown, linesOfBlocks } from "./blocks.ts";
 import { type AskedAbout, Chat, useSuggestions } from "./chat.tsx";
 import { LIBRARY, type ReviewClient } from "./client.ts";
 import type { Chip, CodeHandle } from "./code.tsx";
 import { CommitsSection, sizeOfRun } from "./commits.tsx";
+import { type Findable, nextFound } from "./find.ts";
+import { Finder, SearchBar } from "./finder.tsx";
 import { InCode, type Open, placed } from "./in-code.tsx";
 import { useKept } from "./kept.ts";
 import { KeyPage } from "./key-page.tsx";
 import { type Command, KEYS, PEEKS, press } from "./keys.ts";
 import { useLookup } from "./lookup.tsx";
 import { messages } from "./messages.ts";
-import { atFile, atRow, fileName, hunksOf, nameOf, type Spot, seenOf, stopAt, stopName, stopSeen } from "./model.ts";
+import {
+	atFile,
+	atNode,
+	atRow,
+	fileName,
+	hunksOf,
+	nameOf,
+	type Spot,
+	seenOf,
+	stopAt,
+	stopName,
+	stopSeen,
+} from "./model.ts";
 import { beside, goTo, howNext, type Nav, renewed, START } from "./moves.ts";
 import { Overview } from "./overview.tsx";
 import { PathMenu, PLACES, usePathPlace } from "./path-place.tsx";
 import { useRailSlot } from "./rail-slot.ts";
 import { Reading, useReading } from "./reading.tsx";
+import { Rendered } from "./rendered.tsx";
 import css from "./review.module.css";
 import { hunkAt, isInside, lineOfRow, type Row, rowOfLine } from "./rows.ts";
-import { CommentsSection, type SectionHandle, ThreadsSection } from "./section.tsx";
+import { CommentsSection, firstWords, type SectionHandle, ThreadsSection } from "./section.tsx";
 import { useSections } from "./sections.ts";
 import { prefill } from "./talk.tsx";
 import { indexOf, toRow, travel, type View } from "./travel.ts";
@@ -52,6 +68,7 @@ const WINDOW = 264;
 const NO_LINES: readonly CodeLine[] = [];
 const WIDTHS = { least: 160, most: 640 };
 const NONE: ReadonlySet<number> = new Set();
+const inside = (line: number | undefined, from: number, to: number) => line !== undefined && line >= from && line <= to;
 
 const toggled = (set: ReadonlySet<number>, one: number): ReadonlySet<number> => {
 	const now = new Set(set);
@@ -72,7 +89,7 @@ export type ReviewProps = {
 export function Review({ client, thing, onAgain, beside: besideChat = false }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about, commits, threads, drafts, ai, settings } = known;
+	const { outline, marks, files, about, commits, threads, drafts, notes, ai, settings } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
 	const split = settings?.layout === "side-by-side";
@@ -90,6 +107,9 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	const [section, setSection] = useSections(thing);
 	const [open, setOpen] = useState<Open>();
 	const [chat, setChat] = useState<{ readonly about?: AskedAbout }>();
+	const [source, setSource] = useState(false);
+	const [query, setQuery] = useState("");
+	const [looking, setLooking] = useState<"text" | "name">();
 	const inSection = useRef<SectionHandle>(null);
 	const root = useRef<HTMLDivElement>(null);
 	const code = useRef<CodeHandle>(null);
@@ -106,11 +126,41 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 
 	const seen = useMemo(() => seenOf(marks), [marks]);
 	const read = useReading(outline, files, nav, split);
-	const { now, here, node, lines, rows, row } = read;
+	const { now, here, node, lines, rows } = read;
+	const canRead = here !== undefined && node === undefined && isMarkdown(here.file) && lines.length > 0;
+	const isRendered = canRead && !source;
+	const blocks = useMemo(() => (isRendered ? blocksOf(lines) : []), [isRendered, lines]);
+	const row = isRendered ? blockAt(blocks, here) : read.row;
 	const items = useMemo(() => (outline === undefined ? [] : treeOf(outline, tree)), [outline, tree]);
 	const selected = anchor === undefined ? undefined : ([Math.min(anchor, row), Math.max(anchor, row)] as const);
 	const ground = outline === undefined ? undefined : { outline, files, seen };
-	const view = (): View => ({ lines, rows, row, split, screen: code.current?.shown() ?? [row, row] });
+	const view = (): View => ({
+		lines,
+		rows,
+		row: read.row,
+		split,
+		screen: (isRendered ? undefined : code.current?.shown()) ?? [read.row, read.row],
+	});
+	/** The selected lines, or the cursor's. */
+	const pickedLines = () => {
+		const [first, last] = selected ?? [row, row];
+		if (isRendered) return linesOfBlocks(blocks.slice(first, last + 1));
+		return linesOf(rows.slice(first, last + 1), lines, split && here !== undefined ? here.side : "head");
+	};
+	const pickedText = () => {
+		const [first, last] = selected ?? [row, row];
+		if (isRendered)
+			return blocks
+				.slice(first, last + 1)
+				.map(({ block }) => block.source.trimEnd())
+				.join("\n\n");
+		return textOf(rows.slice(first, last + 1), lines, here?.side ?? "head");
+	};
+	const toBlock = (to: number, from = now): Nav => {
+		const one = blocks[to];
+		if (one === undefined || from.here === undefined) return from;
+		return { ...from, say: "", here: { ...from.here, side: one.side, line: one.line, at: 0 } };
+	};
 
 	const wanted = [here?.file, peek?.nav.here?.file];
 	const [path, peeked] = wanted;
@@ -178,13 +228,41 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	const talk = (start: Pick<Open, "replying" | "editing"> = {}, on = { side: side!, line: line! }) => {
 		if (here === undefined) return;
 		const all = Object.values(saidAt(threads, drafts, ai, here.file, on.side, on.line));
-		if (all.some((some) => some.length > 0)) setOpen({ lines: { path: here.file, ...on }, ...start });
+		if (all.some((some) => some.length > 0)) return setOpen({ lines: { path: here.file, ...on }, ...start });
+		const [note] = notesOn(on.side, on.line);
+		if (note !== undefined) openNote(note);
+	};
+	const notesOn = (of: Side, line: number | undefined) =>
+		notes?.filter((one) => one.path === here?.file && one.side === of && lastOf(one) === line) ?? [];
+	const openNote = ({ id, path, side, line, endLine }: Note) =>
+		setOpen({ lines: { path, side, line, ...(endLine === undefined ? {} : { endLine }) }, noting: id });
+	const writeNote = () => {
+		if (here === undefined || side === undefined) return;
+		if (here.file.startsWith(LIBRARY)) return setNav({ ...now, say: t("inLibrary") });
+		const on = pickedLines();
+		const before = anchor === undefined && on !== undefined ? notesOn(on.side, lastOf(on))[0] : undefined;
+		if (before !== undefined) return openNote(before);
+		if (on !== undefined) setOpen({ lines: { path: here.file, ...on }, noting: "" });
+	};
+	/** To the next place in the file that has what is looked for. */
+	const goFound = (way: 1 | -1) => {
+		if (here === undefined || query === "") return;
+		const found = nextFound(lines, { index: indexOf(lines, here), at: here.at }, query, way);
+		if (found === undefined) return setNav({ ...now, say: t("notFound", query) });
+		const one = lines[found.index]!;
+		const spot = { side: one.n === undefined ? ("base" as const) : ("head" as const), line: (one.n ?? one.o)! };
+		setNav({ ...now, say: "", here: { ...here, ...spot, at: found.at } });
+		const fold = rowOfLine(rows, lines, spot.side, spot.line);
+		if (rows[fold]?.kind === "fold") read.unfold(fold);
+	};
+	const stopLooking = () => {
+		setLooking(undefined);
+		root.current?.focus({ preventScroll: true });
 	};
 	const write = (kind: Kind, focus: boolean) => {
 		if (here === undefined) return;
 		if (here.file.startsWith(LIBRARY)) return setNav({ ...now, say: t("inLibrary") });
-		const [first, last] = selected ?? [row, row];
-		const on = linesOf(rows.slice(first, last + 1), lines, split ? here.side : "head");
+		const on = pickedLines();
 		if (on === undefined) return;
 		const text = lines.find((one) => (on.side === "head" ? one.n : one.o) === lastOf(on))?.t ?? "";
 		setOpen({ lines: { path: here.file, ...on }, writing: { kind, text, focus } });
@@ -212,6 +290,14 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 					text: `◆ ${t(answer === undefined && failed !== true ? "asking" : "asked")}`,
 					tone: "agent",
 					go,
+				}),
+			),
+			...notesOn(of, line).map(
+				(note): Chip => ({
+					key: note.id,
+					text: `✎ ${firstWords(note.body)}`,
+					tone: "quiet",
+					go: () => openNote(note),
 				}),
 			),
 		];
@@ -248,10 +334,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	const openChat = () => {
 		if (besideChat) return;
 		if (ai?.blocked !== undefined) return setSection("ai");
-		const on =
-			selected === undefined || here === undefined
-				? undefined
-				: linesOf(rows.slice(selected[0], selected[1] + 1), lines, split ? here.side : "head");
+		const on = selected === undefined ? undefined : pickedLines();
 		const about =
 			on === undefined || here === undefined || outline === undefined
 				? undefined
@@ -259,12 +342,17 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 						name: placeName(outline, { path: here.file, ...on }),
 						path: here.file,
 						...on,
-						code: textOf(rows.slice(selected![0], selected![1] + 1), lines, here.side),
+						code: pickedText(),
 					};
 		setChat(about === undefined ? {} : { about });
 	};
 	useSuggestions(client, editFinding);
-	const openRow = showing === undefined ? -1 : rowOfLine(rows, lines, showing.lines.side, lastOf(showing.lines));
+	const openRow =
+		showing === undefined
+			? -1
+			: isRendered
+				? blockAt(blocks, { side: showing.lines.side, line: lastOf(showing.lines) })
+				: rowOfLine(rows, lines, showing.lines.side, lastOf(showing.lines));
 
 	const mark = (hunks: readonly string[]) => client.mark(hunks, !hunks.every((id) => seen.has(id)));
 	const pick = (item: TreeItem, inWindow: boolean) => {
@@ -307,6 +395,17 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			})
 			.catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
 
+	const goNamed = ({ node, file }: Findable) => {
+		stopLooking();
+		if (outline === undefined) return;
+		const on = outline.paths.findIndex(({ rows }) =>
+			rows.some((row) => row.node === node || row.chain?.includes(node ?? "") === true),
+		);
+		const spot = node === undefined ? atFile(outline, file) : atNode(outline, node, on);
+		go(goTo(now, spot, files));
+		setSection("code");
+	};
+
 	const run = (command: Command, count: number | undefined) => {
 		if (help) {
 			setHelp(false);
@@ -330,6 +429,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			setPeek(undefined);
 			return setSection(section === command ? "code" : command);
 		}
+		if (command === "find" && ground !== undefined) return setLooking("name");
 		if (command === "allCommits") return commits?.run === undefined ? undefined : showCommits();
 		if (section !== "code" && treeCursor === undefined) {
 			if (inSection.current?.run(command) === true) return;
@@ -337,7 +437,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			if (KEYS[command].group !== "move" && command !== "split" && command !== "tree") return;
 		}
 		if (peek !== undefined) return window.current?.run(command, count);
-		if (section === "code" && treeCursor === undefined && lookup.run(command)) return;
+		if (section === "code" && treeCursor === undefined && !isRendered && lookup.run(command)) return;
 		if (command === "split") return toggleSplit();
 		if (inTree(command) || ground === undefined) return;
 		if (command === "tree") {
@@ -351,6 +451,13 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			const spot = to && atLine(ground.outline, to);
 			return spot === undefined ? setNav({ ...now, say: t("nothingSaid") }) : go(goTo(now, spot, files));
 		}
+		if (command === "search") return here === undefined ? undefined : setLooking("text");
+		if (command === "nextFound" || command === "previousFound") return goFound(command === "nextFound" ? 1 : -1);
+		if (isRendered) {
+			const to = amongBlocks(command, count, blocks, row, code.current?.shown() ?? [row, row]);
+			if (to !== undefined) return go(toBlock(to));
+			if (KEYS[command].group === "cursor" && command !== "center") return;
+		}
 		const inWindow = PEEKS[command];
 		const to = travel(inWindow ?? command, count, now, ground, view());
 		if (to !== undefined) return inWindow === undefined ? go(to) : openWindow(to);
@@ -358,10 +465,16 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		switch (command) {
 			case "center":
 				return code.current?.center(row);
+			case "source":
+				if (!canRead) return;
+				setAnchor(undefined);
+				return setSource(!source);
+			case "note":
+				return writeNote();
 			case "fold":
 				return read.fold();
 			case "open":
-				if (rows[row]?.kind === "fold") return read.unfold(row);
+				if (!isRendered && rows[row]?.kind === "fold") return read.unfold(row);
 				return showing === undefined ? talk() : close();
 			case "unfold":
 				return read.unfold(row);
@@ -385,8 +498,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			case "select":
 				return setAnchor(anchor === undefined ? row : undefined);
 			case "copy": {
-				const picked = selected ?? [row, row];
-				void navigator.clipboard?.writeText(textOf(rows.slice(picked[0], picked[1] + 1), lines, here.side));
+				void navigator.clipboard?.writeText(pickedText());
 				return setAnchor(undefined);
 			}
 			case "seenHunk": {
@@ -432,7 +544,16 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	const look = useEffectEvent((first: number, last: number) => {
 		if (document.visibilityState !== "visible" || settings?.seenOnScroll === false) return;
 		if (looked.current.lines !== lines) looked.current = { lines, at: new Set() };
-		for (const one of rows.slice(first, last + 1)) {
+		if (isRendered) {
+			const shown = blocks.slice(first, last + 1);
+			lines.forEach(({ k, o, n, t }, i) => {
+				const [of, line] = k === "del" ? ["base", o!] : ["head", n!];
+				const isShown = shown.some(({ side, from, to }) => side === of && line >= from && line <= to);
+				// An empty line is in no block.
+				if (isShown || t.trim() === "") looked.current.at.add(i);
+			});
+		}
+		for (const one of isRendered ? [] : rows.slice(first, last + 1)) {
 			if (one.dim || one.kind === "fold") continue;
 			for (const i of one.kind === "line" ? [one.line] : [one.left, one.right])
 				if (i !== undefined) looked.current.at.add(i);
@@ -444,7 +565,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				true,
 			);
 	});
-	const looking = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const lookTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	/** A button can go away with its click, and the keys must keep working. */
 	const keepFocus = (event: MouseEvent) => {
 		if ((event.target as Element).closest("button") === null) return;
@@ -454,10 +575,10 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	};
 
 	const onShown = useCallback((first: number, last: number) => {
-		clearTimeout(looking.current);
-		looking.current = setTimeout(() => look(first, last), SEEN_MS);
+		clearTimeout(lookTimer.current);
+		lookTimer.current = setTimeout(() => look(first, last), SEEN_MS);
 	}, []);
-	useEffect(() => () => clearTimeout(looking.current), []);
+	useEffect(() => () => clearTimeout(lookTimer.current), []);
 
 	const problem =
 		known.link === "ended" ? (known.error ?? t("ended")) : about?.status === "failed" ? about.error : undefined;
@@ -508,6 +629,28 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		run(command, undefined);
 	};
 
+	const under =
+		showing === undefined
+			? undefined
+			: {
+					row: openRow,
+					what: (
+						<InCode
+							client={client}
+							onChat={openChat}
+							onClose={close}
+							onOpen={(to) => {
+								setOpen(to);
+								setAnchor(undefined);
+								if (to.writing === undefined) root.current?.focus({ preventScroll: true });
+							}}
+							onWrite={writeWith}
+							open={showing}
+							pull={about.pull}
+						/>
+					),
+				};
+
 	const counts = countsOf(threads, drafts, ai);
 	const Section = {
 		ai: AiSection,
@@ -543,6 +686,11 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				<span aria-live="polite" className={css.busy}>
 					{known.link === "connecting" ? t("connecting") : progress}
 				</span>
+				{canRead && section === "code" ? (
+					<button onClick={() => run("source", undefined)} type="button">
+						{t(source ? "asRead" : "asSource")} <kbd>p</kbd>
+					</button>
+				) : null}
 				{section === "code" ? (
 					<button onClick={toggleSplit} type="button">
 						{t(split ? "unified" : "sideBySide")}
@@ -642,58 +790,73 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 							ai={ai}
 							client={client}
 							empty={count === 0}
+							notes={notes ?? []}
+							onNote={(note) => {
+								const spot = atLine(outline, { ...note, line: lastOf(note) });
+								if (spot === undefined) return;
+								go(goTo(now, spot, files));
+								openNote(note);
+							}}
 							onScope={(scope) => void client.ask("scope", { scope }).catch(() => {})}
 							onStart={() => run("nextStop", 1)}
 						/>
 					) : (
 						<div className={css.stage}>
-							<Reading
-								chipsOf={chipsOf}
-								files={files}
-								focused={treeCursor === undefined && peek === undefined}
-								jumped={`${moves} ${lines.length}`}
-								label={t("code")}
-								onCursor={(to) => {
-									setAnchor(undefined);
-									setTreeCursor(undefined);
-									setPeek(undefined);
-									go(to);
-								}}
-								onDrag={(to) => {
-									setAnchor(anchor ?? row);
-									go(toRow(now, view(), to));
-								}}
-								onNav={moved}
-								onSelected={() => write("blocking", false)}
-								onShown={onShown}
-								outline={outline}
-								read={read}
-								ref={code}
-								seen={seen}
-								selected={selected}
-								under={
-									showing === undefined
-										? undefined
-										: {
-												row: openRow,
-												what: (
-													<InCode
-														client={client}
-														onChat={openChat}
-														onClose={close}
-														onOpen={(to) => {
-															setOpen(to);
-															setAnchor(undefined);
-															if (to.writing === undefined) root.current?.focus({ preventScroll: true });
-														}}
-														onWrite={writeWith}
-														open={showing}
-														pull={about.pull}
-													/>
-												),
-											}
-								}
-							/>
+							{isRendered ? (
+								<Rendered
+									blocks={blocks}
+									chipsOf={({ side, from, to }) =>
+										lines
+											.filter((one) => inside(side === "head" ? one.n : one.o, from, to))
+											.flatMap((one) => chipsOf(one, side))
+									}
+									client={client}
+									cursor={row}
+									focused={treeCursor === undefined && peek === undefined}
+									jumped={`${moves} ${lines.length}`}
+									key={here.file}
+									label={t("code")}
+									onCursor={(to) => {
+										setAnchor(undefined);
+										setTreeCursor(undefined);
+										setPeek(undefined);
+										go(toBlock(to));
+									}}
+									onShown={onShown}
+									path={here.file}
+									ref={code}
+									selected={selected}
+									under={under}
+								/>
+							) : (
+								<Reading
+									chipsOf={chipsOf}
+									files={files}
+									focused={treeCursor === undefined && peek === undefined}
+									jumped={`${moves} ${lines.length}`}
+									label={t("code")}
+									onCursor={(to) => {
+										setAnchor(undefined);
+										setTreeCursor(undefined);
+										setPeek(undefined);
+										go(to);
+									}}
+									onDrag={(to) => {
+										setAnchor(anchor ?? row);
+										go(toRow(now, view(), to));
+									}}
+									onNav={moved}
+									onSelected={() => write("blocking", false)}
+									onShown={onShown}
+									outline={outline}
+									read={read}
+									query={query}
+									ref={code}
+									seen={seen}
+									selected={selected}
+									under={under}
+								/>
+							)}
 							{lookup.card}
 							{peek === undefined ? null : (
 								<Window
@@ -729,6 +892,21 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				)}
 			</div>
 			{where === "bottom" ? band : null}
+			{looking === "text" ? (
+				<SearchBar
+					onClose={() => {
+						setQuery("");
+						stopLooking();
+					}}
+					onGo={() => {
+						goFound(1);
+						stopLooking();
+					}}
+					onQuery={setQuery}
+					query={query}
+				/>
+			) : null}
+			{looking === "name" ? <Finder onClose={stopLooking} onPick={goNamed} outline={outline} /> : null}
 			<footer className={css.foot}>
 				{FOOT.map(([command, keys]) => (
 					<button key={command} onClick={() => run(command, undefined)} tabIndex={-1} type="button">

@@ -53,15 +53,14 @@ type diffDoc struct {
 	newRow  map[int]int
 	oldText []string
 	newText []string
-	// noteAt is the line each note's text was found on, by the note's id, or
-	// 0 when the file no longer has it: looked up once, not on every draw.
-	noteAt map[string]int
+	// noteAt are the notes on the file as placed, by the note's id.
+	noteAt map[string]placedNote
 }
 
 func newDiffDoc(path string, fd protocol.FileDiffResult) *diffDoc {
 	d := &diffDoc{
 		path: path, engine: fd.Engine, rows: fd.Rows, oldText: fd.OldLines, newText: fd.NewLines,
-		oldRow: map[int]int{}, newRow: map[int]int{}, noteAt: map[string]int{},
+		oldRow: map[int]int{}, newRow: map[int]int{}, noteAt: map[string]placedNote{},
 	}
 	for i, r := range fd.Rows {
 		if r.Old != 0 {

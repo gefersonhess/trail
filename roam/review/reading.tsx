@@ -2,6 +2,7 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type Ref, useMemo, useState } from "react";
 import type { CodeLine, Outline } from "../trail/review-messages.ts";
 import { type Chip, Code, type CodeHandle, type CodeProps, type Hint } from "./code.tsx";
+import { foundIn } from "./find.ts";
 import { messages } from "./messages.ts";
 import { type Files, landed, nameOf, nodeOf } from "./model.ts";
 import { callsOn, into, type Nav, out, ways } from "./moves.ts";
@@ -60,6 +61,8 @@ export type ReadingProps = {
 	readonly files: Files;
 	readonly seen: ReadonlySet<string>;
 	readonly focused: boolean;
+	/** The text that is looked for, marked wherever it is. */
+	readonly query?: string;
 	readonly selected?: readonly [first: number, last: number] | undefined;
 	readonly jumped: unknown;
 	readonly label: string;
@@ -78,7 +81,7 @@ const NO_CHIPS: readonly Chip[] = [];
 const noChips = () => NO_CHIPS;
 
 /** A file of the review: its code, or why it can't show. */
-export function Reading({ read, outline, files, seen, onNav, onCursor, ...rest }: ReadingProps) {
+export function Reading({ read, outline, files, seen, query = "", onNav, onCursor, ...rest }: ReadingProps) {
 	const { t } = useMessages(messages);
 	const { here, file, lines, rows, row, split, now } = read;
 	if (here === undefined) return null;
@@ -90,8 +93,10 @@ export function Reading({ read, outline, files, seen, onNav, onCursor, ...rest }
 	const ground = { outline, files, seen };
 	const view: View = { lines, rows, row, split, screen: [row, row] };
 	const calls = (one: CodeLine) => (one.n === undefined ? [] : callsOn(files, { ...here, side: "head", line: one.n }));
-	const marksOf = (one: CodeLine): readonly Mark[] =>
-		calls(one).flatMap(({ at, end }) => (at < 0 ? [] : [{ from: at, to: end, as: "call" }]));
+	const marksOf = (one: CodeLine): readonly Mark[] => [
+		...calls(one).flatMap(({ at, end }) => (at < 0 ? [] : [{ from: at, to: end, as: "call" }])),
+		...foundIn(one.t, query),
+	];
 	const named = here.node === undefined ? undefined : file.names?.[here.node];
 	const isNamed = (one: CodeLine) =>
 		named !== undefined &&

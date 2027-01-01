@@ -30,6 +30,7 @@ export type Known = Linked &
 /** One review as trail tells it, and what the page asks of it (docs/sessions.md). */
 export class ReviewClient extends PageClient<ReviewParts, Answers, Known> {
 	#wanted: string | undefined;
+	readonly #pictures = new Map<string, Promise<string>>();
 	readonly #libraries = new Map<string, FileView>();
 	/** What was typed in a box that was closed, or left with its section, by where it stood. */
 	readonly typed = new Map<string, string>();
@@ -54,6 +55,16 @@ export class ReviewClient extends PageClient<ReviewParts, Answers, Known> {
 		this.#libraries.set(path, { lines });
 		this.set({ files: { ...this.known().files, [path]: { lines } } });
 		return { ...found, path };
+	}
+
+	/** A picture of the repository, as an address the page can show. */
+	picture(path: string, side: Side): Promise<string> {
+		const key = `${this.known().outline?.review} ${side} ${path}`;
+		const asked =
+			this.#pictures.get(key) ??
+			this.ask("image", { path, side }).then(({ format, data }) => `data:image/${format};base64,${data}`);
+		this.#pictures.set(key, asked);
+		return asked;
 	}
 
 	/** Has `path` read, when it wasn't, and kept up to date from now on. */

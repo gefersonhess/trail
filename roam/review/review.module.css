@@ -1032,7 +1032,8 @@
 	padding-inline-start: 2.5ch;
 }
 
-.chat {
+.chat,
+.rendered {
 	/* Pi Roam's text, at trail's size. */
 	--semantic-typography-primary-font-size: 13px;
 	--semantic-typography-primary-line-height: 18px;
@@ -1125,4 +1126,136 @@
 	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
 	--semantic-typography-code-primary: 400 12px / 18px var(--semantic-font-family-code);
 	font: 13px / 18px var(--semantic-font-family-ui);
+}
+
+.rendered {
+	flex: 1;
+	min-block-size: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding-block: 8px 24px;
+}
+
+.block {
+	display: flex;
+	align-items: baseline;
+	gap: 2ch;
+	padding-block: 4px;
+	border-inline-start: 3px solid transparent;
+}
+
+.block[data-kind="add"] {
+	border-color: var(--added);
+}
+
+.block[data-kind="del"] {
+	border-color: var(--removed);
+	opacity: 0.65;
+}
+
+.block[data-selected] {
+	background: color-mix(in srgb, var(--accent) 14%, var(--canvas));
+}
+
+.block[data-cursor] {
+	outline: 1px solid var(--accent);
+	outline-offset: -1px;
+}
+
+.prose {
+	flex: 1;
+	min-inline-size: 0;
+	max-inline-size: 100ch;
+}
+
+.prose :is(h1, h2, h3, h4, h5, h6) {
+	margin: 0;
+	font: 600 1.05em / 1.4 var(--semantic-font-family-ui);
+}
+
+.prose h1 {
+	font-size: 1.4em;
+}
+
+.prose h2 {
+	font-size: 1.2em;
+}
+
+.underBlock {
+	padding: 0 16px 12px 7ch;
+}
+
+.picture {
+	max-inline-size: 100%;
+	block-size: auto;
+}
+
+.noPicture {
+	color: var(--muted);
+}
+
+.searchBar {
+	display: flex;
+	flex: none;
+	gap: 1ch;
+	padding: 4px 14px;
+	border-block-start: 1px solid var(--border);
+}
+
+.look .searchBar input,
+.look .finder input {
+	flex: 1;
+	border: 0;
+	outline: 0;
+	background: none;
+	color: var(--ink);
+	font: inherit;
+}
+
+.finder {
+	position: absolute;
+	inset-block-start: 48px;
+	inset-inline: max(16px, 50% - 36ch);
+	z-index: 3;
+	display: flex;
+	flex-direction: column;
+	max-block-size: 60%;
+	border: 1px solid var(--accent);
+	border-radius: 6px;
+	background: var(--canvas);
+}
+
+.look .finder input {
+	flex: none;
+	padding: 8px 14px;
+	border-block-end: 1px solid var(--border);
+}
+
+.finder > div {
+	overflow-y: auto;
+}
+
+.look .finder button {
+	display: flex;
+	gap: 1ch;
+	inline-size: 100%;
+	padding: 3px 14px;
+	color: var(--muted);
+	white-space: nowrap;
+}
+
+.look .finder button[aria-current] {
+	background: color-mix(in srgb, var(--accent) 22%, var(--canvas));
+}
+
+.finder button strong {
+	color: var(--ink);
+}
+
+.finder .quiet {
+	margin: 8px 14px;
+}
+
+.text [data-as~="found"] {
+	background: color-mix(in srgb, var(--warn) 40%, transparent);
 }
