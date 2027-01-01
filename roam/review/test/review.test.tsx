@@ -396,6 +396,9 @@ it("lists the threads by who waits for whom, and shows one in the code", async (
 		["waiting on you 1", "waiting on them 1", "resolved 1"],
 	);
 	assert.match(list.querySelector("[aria-current]")?.textContent ?? "", /charge · 30/);
+	await press("fff");
+	assert.equal(list.querySelectorAll("h3").length, 1);
+	await press("f");
 	await press("x");
 	assert.deepEqual(calls("resolve")[0]?.params, { thread: "answered", resolved: true });
 	await press("j{Enter}");

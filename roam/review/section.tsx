@@ -18,7 +18,18 @@ import { fileName, type Spot } from "./model.ts";
 import css from "./review.module.css";
 import { Composer, Resolve, Talk, useAsked } from "./talk.tsx";
 import { TextBox, type TextBoxHandle } from "./text-box.tsx";
-import { atLine, draftGroups, excerpt, type Lines, type Listed, placeName, threadGroups, toSend } from "./writing.ts";
+import {
+	atLine,
+	draftGroups,
+	excerpt,
+	FILTERS,
+	type Filter,
+	type Lines,
+	type Listed,
+	placeName,
+	threadGroups,
+	toSend,
+} from "./writing.ts";
 
 export type SectionHandle = {
 	/** Does what a command means in the section, or says that it means nothing there. */
@@ -66,11 +77,12 @@ type ListProps<T> = {
 	readonly onPick: (id: string) => void;
 	readonly onNew: () => void;
 	readonly newLabel: string;
+	readonly extra?: ReactNode;
 	readonly none: string;
 	readonly row: (item: T) => { readonly name: string; readonly end: ReactNode; readonly text: string };
 };
 
-function List<T extends Named>({ title, groups, picked, onPick, onNew, newLabel, none, row }: ListProps<T>) {
+function List<T extends Named>({ title, groups, picked, onPick, onNew, newLabel, extra, none, row }: ListProps<T>) {
 	const { t } = useMessages(messages);
 	const list = useRef<HTMLElement>(null);
 	useEffect(() => {
@@ -81,6 +93,7 @@ function List<T extends Named>({ title, groups, picked, onPick, onNew, newLabel,
 		<nav aria-label={title} className={css.list} ref={list}>
 			<header>
 				<strong>{title}</strong>
+				{extra}
 				<button onClick={onNew} type="button">
 					{newLabel}
 				</button>
@@ -173,7 +186,10 @@ function On({ client, outline, lines, about, onShow, children }: OnProps) {
 export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: SectionProps) {
 	const { t } = useMessages(messages);
 	const { threads } = useSyncExternalStore(client.subscribe, client.known);
-	const { picked, pick, move } = usePicked<Thread>(threadGroups(threads));
+	const [filter, setFilter] = useState<Filter>("all");
+	const groups = threadGroups(threads, filter);
+	const { picked, pick, move } = usePicked<Thread>(groups);
+	const nextFilter = () => setFilter(FILTERS[(FILTERS.indexOf(filter) + 1) % FILTERS.length]!);
 	const reply = useRef<TextBoxHandle>(null);
 	const { run } = useAsked();
 	useImperativeHandle(ref, () => ({
@@ -183,6 +199,7 @@ export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: 
 				const spot = atLine(outline, picked);
 				if (spot !== undefined) onShow(spot);
 			} else if (command === "reply") reply.current?.focus();
+			else if (command === "filter") nextFilter();
 			else if (command === "resolve" && picked !== undefined)
 				void run(() => client.ask("resolve", { thread: picked.id, resolved: picked.resolved !== true }));
 			else return false;
@@ -192,7 +209,12 @@ export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: 
 	return (
 		<div className={css.section}>
 			<List
-				groups={threadGroups(threads)}
+				extra={
+					<button onClick={nextFilter} type="button">
+						{t(`only_${filter}`)} <kbd>f</kbd>
+					</button>
+				}
+				groups={groups}
 				newLabel={t("newThreadButton")}
 				none={t("noThreads")}
 				onNew={onNew}

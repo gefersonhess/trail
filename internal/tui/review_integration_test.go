@@ -108,7 +108,7 @@ func TestReview_CommentAndSend(t *testing.T) {
 	waitForText(t, tm, "● your question · line")
 	tm.Send(runes("-"))
 	tm.Send(runes("S"))
-	waitForText(t, tm, "┏━ send  1 of 1 comment")
+	waitForText(t, tm, "┏━ comments  1 of 1 comment")
 	view := quit(t, tm)
 
 	assert.Contains(t, view, "☑ question")
@@ -487,6 +487,38 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 	quit(t, tm)
 }
 
+// The box under a line asks the agent too: what was typed goes to it, about
+// that line, and no comment is kept.
+func TestReview_AsksTheAgentFromTheCommentBox(t *testing.T) {
+	t.Parallel()
+	repo := shopRepo(t)
+	prompts := make(chan string, 1)
+	agent := func(_ context.Context, _ config.AI, prompt string) (string, error) {
+		prompts <- prompt
+		return "Integer division truncates fractional cents.", nil
+	}
+	tm := run(t, tui.Options{
+		Theme: themeNamed(t, "solarized-dark"), Version: "test", Agent: agent,
+		Config: config.Config{AI: config.AI{Agent: config.AgentPi}},
+		Review: &tui.Review{Repo: repo, Base: "main", Head: "feature"},
+	})
+	waitForText(t, tm, "1 path through the change")
+	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
+	waitForText(t, tm, "sum + sum/10")
+	keys(tm, "]", "c")
+	tm.Type("cc")
+	waitForText(t, tm, "ctrl+e ask the agent")
+	tm.Type("does this truncate?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlE})
+	waitForText(t, tm, "Integer division truncates fractional cents.")
+	view := ansi.Strip(quit(t, tm))
+
+	prompt := <-prompts
+	assert.Contains(t, prompt, "Focused context (shop.go:14 · Total)")
+	assert.Contains(t, prompt, "Their question: does this truncate?")
+	assert.Contains(t, view, "comments         0 to send")
+}
+
 // Pressing i inside a path opens the floating Ask AI palette anchored to the
 // current file, line, and function, and tab toggles back to the whole change.
 func TestReview_AskAIFromPathWithContext(t *testing.T) {
@@ -746,9 +778,9 @@ func TestReview_SendPane(t *testing.T) {
 	waitForText(t, tm, "1 path through the change")
 
 	tm.Send(runes("S"))
-	waitForText(t, tm, "┏━ send  0 of 0 comments · comment")
+	waitForText(t, tm, "┏━ comments  0 of 0 comments · comment")
 	tm.Send(runes("v"))
-	waitForText(t, tm, "┏━ send  0 of 0 comments · approve")
+	waitForText(t, tm, "┏━ comments  0 of 0 comments · approve")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "no comments waiting to be sent")
@@ -778,7 +810,7 @@ func TestReview_SendPaneEnterOpensTheLineAndEscComesBack(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
-	waitForText(t, tm, "┏━ send")
+	waitForText(t, tm, "┏━ comments")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "▸ ☑ question", "the same comment is selected")
@@ -1269,8 +1301,8 @@ func TestReview_CommitsPaneGroups(t *testing.T) {
 	}
 }
 
-// The send pane sets the verdict, the overall comment and each kind of draft
-// apart, blocking first, and } and { jump between the kinds.
+// The comments pane keeps what goes out, blocking first, apart from what is
+// left out, and the review is sent from its end.
 func TestReview_SendPaneSections(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -1288,23 +1320,22 @@ func TestReview_SendPaneSections(t *testing.T) {
 	})
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(runes("S"))
-	waitForText(t, tm, "── ! BLOCKING")
-	tm.Send(runes("}"))
-	waitForText(t, tm, "▸ ☑ question")
-	tm.Send(runes("}"))
-	waitForText(t, tm, "▸ ☑ nit")
+	waitForText(t, tm, "▸ ☑ blocking")
+	tm.Send(runes(" "))
+	waitForText(t, tm, "▸ ☐ blocking")
 	tm.Send(runes("{"))
 	waitForText(t, tm, "▸ ☑ question")
+	tm.Send(runes("}"))
+	waitForText(t, tm, "▸ ☐ blocking")
 	view := ansi.Strip(quit(t, tm))
 
-	order := []string{"── ◉ VERDICT", "── ≡ OVERALL", "── ! BLOCKING", "── ? QUESTIONS", "── · NITS"}
+	order := []string{"── ☑ TO SEND", "☑ question", "☑ nit", "── ☐ LEFT OUT, ONLY FOR YOU", "☐ blocking", "── ↑ SEND 2 COMMENTS AS ONE REVIEW", "request-changes"}
 	last := -1
 	for _, w := range order {
 		at := strings.Index(view, w)
 		assert.Greater(t, at, last, w)
 		last = at
 	}
-	assert.NotContains(t, view, "REPLIES", "no section without comments")
 }
 
 // twoPathRepo changes Total and Refund, which nothing shares, so gopls finds
@@ -1502,7 +1533,7 @@ func TestReview_SendPaneRemoves(t *testing.T) {
 		{name: "d asks, y removes the one", keys: []string{"d"}, ask: "remove 1 comment? y", left: []string{"round down?", "rename"}, gone: []string{"overflow"}},
 		{name: "d then n keeps it", keys: []string{"d", "n"}, left: []string{"overflow", "round down?", "rename"}},
 		{name: "d then esc keeps it", keys: []string{"d", "esc"}, left: []string{"overflow", "round down?", "rename"}},
-		{name: "D removes the left-out ones", keys: []string{" ", "j", " ", "D"}, ask: "remove 2 left-out comments? y", left: []string{"rename"}, gone: []string{"overflow", "round down?"}},
+		{name: "D removes the left-out ones", keys: []string{" ", "g", "g", " ", "D"}, ask: "remove 2 left-out comments? y", left: []string{"rename"}, gone: []string{"overflow", "round down?"}},
 		{name: "V marks a run, d removes it", keys: []string{"V", "j", "d"}, ask: "remove 2 comments? y", left: []string{"rename"}, gone: []string{"overflow", "round down?"}},
 		{name: "u brings them back", keys: []string{"V", "j", "d", "y", "u"}, left: []string{"overflow", "round down?", "rename"}},
 	}
@@ -1524,7 +1555,7 @@ func TestReview_SendPaneRemoves(t *testing.T) {
 			})
 			waitForText(t, tm, "1 path through the change")
 			tm.Send(runes("S"))
-			waitForText(t, tm, "── ! BLOCKING")
+			waitForText(t, tm, "── ☑ TO SEND")
 			for _, k := range tt.keys {
 				if k == "esc" {
 					tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
@@ -1538,7 +1569,7 @@ func TestReview_SendPaneRemoves(t *testing.T) {
 				waitForText(t, tm, fmt.Sprintf("of %s", count(len(tt.left), "comment")))
 			}
 			view := ansi.Strip(quit(t, tm))
-			assert.Contains(t, view, "┏━ send", "the pane stays open")
+			assert.Contains(t, view, "┏━ comments", "the pane stays open")
 			assert.NotContains(t, view, "y removes", "the question is gone")
 			for _, w := range tt.left {
 				assert.Contains(t, view, w)

@@ -209,7 +209,16 @@ func (r *review) removeComments(ids []string) {
 	r.send.move(0, len(r.unsent()))
 }
 
-var sendSections = [4][2]string{{"!", "blocking"}, {"?", "questions"}, {"·", "nits"}, {"↩", "replies"}}
+// sendGroup is the group an unsent comment is listed under: 0 to send, 1
+// left out.
+func sendGroup(c store.Comment) int {
+	if c.Unselected {
+		return 1
+	}
+	return 0
+}
+
+var sendSections = [2][2]string{{"☑", "to send"}, {"☐", "left out, only for you"}}
 
 func (r *review) verdict() store.Verdict {
 	return reviewing.VerdictOf(r.State)
@@ -236,7 +245,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 	case "G":
 		r.send.at = max(len(unsent)-1, 0)
 	case "}", "{":
-		group := func(i int) int { return reviewing.SendGroup(r.State.Comments[unsent[i]]) }
+		group := func(i int) int { return sendGroup(r.State.Comments[unsent[i]]) }
 		r.send.at = jumpGroup(groupStarts(len(unsent), group), r.send.at, cmd == "}")
 	case "v":
 		i := slices.Index(verdicts, r.verdict())
@@ -250,6 +259,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		if r.send.at < len(unsent) {
 			c := &r.State.Comments[unsent[r.send.at]]
 			c.Unselected = !c.Unselected
+			r.send.at = slices.Index(r.unsent(), unsent[r.send.at])
 			return a.save()
 		}
 	case "V":
@@ -378,15 +388,15 @@ func systemClipboard(ctx context.Context, text string) error {
 	return errNoClipboard
 }
 
-// renderSendPane is the send pane: the verdict and the overall comment as
-// labelled rows, then the comments waiting to be sent.
+// renderSendPane is the comments pane: what goes out with the review, what
+// stays with the reviewer, and at its end the review itself.
 func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2]string) []string {
 	s := a.styles
 	room := max(height-2, 1)
 	inner := max(w-4, 8)
 	unsent := r.unsent()
 	b := box{
-		title: "send", tone: toneAttention, keys: keys,
+		title: "comments", tone: toneAttention, keys: keys,
 		tag: fmt.Sprintf("%d of %s · %s", len(r.selected()), count(len(unsent), "comment"), r.verdict()),
 	}
 	verdict := r.verdict()
@@ -402,12 +412,13 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	if r.State.Body == "" {
 		body = s.muted.Render("no overall comment")
 	}
-	rows := []string{
-		sectionHeader(s, "◉", "verdict", "", inner), "  " + strings.Join(vs, ""), "",
-		sectionHeader(s, "≡", "overall", "", inner), "  " + body,
+	end := []string{
+		"", sectionHeader(s, "↑", "send "+count(len(r.selected()), "comment")+" as one review", "", inner),
+		"  " + body, "  " + strings.Join(vs, ""),
 	}
+	var rows []string
 	if len(unsent) == 0 {
-		rows = append(rows, "", s.muted.Render("no comments waiting to be sent"))
+		rows = append(rows, s.muted.Render("no comments waiting to be sent"))
 	}
 	cells := make([][]string, 0, len(unsent))
 	for _, idx := range unsent {
@@ -429,15 +440,18 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	widths := columns(cells, inner-2, 3, 2)
 	cursorRow := 0
 	for i, row := range cells {
-		g := reviewing.SendGroup(r.State.Comments[unsent[i]])
-		if i == 0 || g != reviewing.SendGroup(r.State.Comments[unsent[i-1]]) {
+		g := sendGroup(r.State.Comments[unsent[i]])
+		if i == 0 || g != sendGroup(r.State.Comments[unsent[i-1]]) {
 			n := 0
 			for _, idx := range unsent[i:] {
-				if reviewing.SendGroup(r.State.Comments[idx]) == g {
+				if sendGroup(r.State.Comments[idx]) == g {
 					n++
 				}
 			}
-			rows = append(rows, "", sectionHeader(s, sendSections[g][0], sendSections[g][1], strconv.Itoa(n), inner))
+			if i > 0 {
+				rows = append(rows, "")
+			}
+			rows = append(rows, sectionHeader(s, sendSections[g][0], sendSections[g][1], strconv.Itoa(n), inner))
 		}
 		if i == r.send.at {
 			cursorRow = len(rows)
@@ -460,16 +474,20 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		rows = append(rows, drawn...)
 	}
 	if s.page && r.sentURL == "" {
-		rows = append(rows, r.lastCheck(a, inner)...)
+		end = append(end, r.lastCheck(a, inner)...)
 	}
 	switch {
 	case r.sending:
-		rows = append(rows, "", s.muted.Render("sending"))
+		end = append(end, s.muted.Render("sending"))
 	case r.sentURL != "":
-		rows = append(rows, "", s.ok.Render("sent: "+r.sentURL))
+		end = append(end, s.ok.Render("sent: "+r.sentURL))
 	}
 	if r.send.marking {
 		b.tag += fmt.Sprintf(" · marking %d", abs(r.send.at-r.send.mark)+1)
+	}
+	listRoom := max(room-len(end), min(room, 3))
+	list := func(room int) []string {
+		return append(slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room), end...)
 	}
 	if ids := r.send.asking; ids != nil {
 		what := count(len(ids), "comment")
@@ -477,11 +495,10 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 			what = count(len(ids), "left-out comment")
 		}
 		ask := a.callout("remove "+what+"? y removes, any other key keeps", nil, inner)
-		room = max(room-len(ask), 1)
-		b.rows = append(ask, slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)...)
+		b.rows = slicePreview(append(ask, list(max(listRoom-len(ask), 1))...), 0, room)
 		return a.render(b, w, state)
 	}
-	b.rows = slicePreview(a.scrollList("send", rows, cursorRow, room), 0, room)
+	b.rows = slicePreview(list(listRoom), 0, room)
 	return a.render(b, w, state)
 }
 

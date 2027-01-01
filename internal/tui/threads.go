@@ -90,24 +90,30 @@ func (r *review) allThreads() []forge.Thread {
 	return r.Pull.Threads
 }
 
-// shownThreads are the threads the filter lets through: open, then
-// outdated, then resolved.
+// shownThreads are the threads the filter lets through: waiting on the
+// reviewer, on somebody else, then resolved.
 func (r *review) shownThreads() []forge.Thread {
 	groups := make([][]forge.Thread, 3)
 	for _, t := range r.allThreads() {
-		g := reviewing.ThreadGroup(t)
-		groups[g] = append(groups[g], t)
-	}
-	switch r.threads.filter {
-	case threadsOpen:
-		return append(groups[0], groups[1]...)
-	case threadsOutdated:
-		return groups[1]
-	case threadsResolved:
-		return groups[2]
-	case threadsAll, threadFilters:
+		if r.threads.filter == threadsAll || r.threads.filter == filterOf(t) || r.threads.filter == threadsOpen && !t.Resolved {
+			g := r.threadGroup(t)
+			groups[g] = append(groups[g], t)
+		}
 	}
 	return append(append(groups[0], groups[1]...), groups[2]...)
+}
+
+func (r *review) threadGroup(t forge.Thread) int { return reviewing.ThreadGroup(t, r.viewer) }
+
+// filterOf is the narrowest filter that shows t.
+func filterOf(t forge.Thread) threadFilter {
+	switch {
+	case t.Resolved:
+		return threadsResolved
+	case t.Outdated:
+		return threadsOutdated
+	}
+	return threadsOpen
 }
 
 func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
@@ -132,7 +138,7 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	case "ctrl+u":
 		r.threads.top = max(r.threads.top-10, 0)
 	case "}", "{":
-		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return reviewing.ThreadGroup(threads[i]) }), r.threads.at, cmd == "}")
+		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return r.threadGroup(threads[i]) }), r.threads.at, cmd == "}")
 	case "f":
 		r.threads.filter = (r.threads.filter + 1) % threadFilters
 		r.threads.at, r.threads.top = 0, 0
@@ -375,11 +381,11 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 		return one("reading the pull request")
 	}
 	all := r.allThreads()
-	var n [3]int
+	n := map[threadFilter]int{}
 	for _, t := range all {
-		n[reviewing.ThreadGroup(t)]++
+		n[filterOf(t)]++
 	}
-	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[0], n[1], n[2], r.threads.filter)
+	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[threadsOpen], n[threadsOutdated], n[threadsResolved], r.threads.filter)
 	if c := r.threads.talk; c.on && c.selecting {
 		from, to := c.selected()
 		b.tag = count(to-from+1, "line") + " selected · y copies · r quotes"
@@ -505,16 +511,16 @@ func threadTone(t forge.Thread) tone {
 // cursor is on.
 func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, int) {
 	s := a.styles
-	icons := [3][2]string{{"●", "open"}, {"◌", "outdated"}, {"✓", "resolved"}}
+	icons := [3][2]string{{"●", "waiting on you"}, {"○", "waiting on them"}, {"✓", "resolved"}}
 	var rows []string
 	cursorRow := 0
 	group := -1
 	for i, t := range threads {
-		g := reviewing.ThreadGroup(t)
+		g := r.threadGroup(t)
 		if g != group {
 			n := 0
 			for _, o := range threads[i:] {
-				if reviewing.ThreadGroup(o) == g {
+				if r.threadGroup(o) == g {
 					n++
 				}
 			}
@@ -530,6 +536,10 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 			who = t.Comments[0].Author
 		}
 		extra := fmt.Sprintf("  %s · %d", who, len(t.Comments))
+		if t.Outdated && !t.Resolved {
+			mark = "◌"
+			extra += " · outdated"
+		}
 		if r.unsentReplies(t) > 0 {
 			extra += " · ✎"
 		}

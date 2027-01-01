@@ -97,7 +97,11 @@ func TestChat_FixThisSendsTheThreadAndItsCode(t *testing.T) {
 			tm, s := runWithChats(t, &fakeGitHub{mine: tt.mine}, true)
 			openSeven(t, tm)
 			tm.Send(runes("T"))
-			waitForAll(t, tm, "1 resolved · open", "return sum + sum/10")
+			waitForText(t, tm, "1 resolved · open")
+			if tt.mine {
+				tm.Send(runes("}"))
+			}
+			waitForText(t, tm, "return sum + sum/10")
 			tm.Type("gf")
 			if !tt.mine {
 				waitForText(t, tm, "only your own pull requests")

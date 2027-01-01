@@ -76,13 +76,21 @@ export type Listed<T> = { readonly group: string; readonly items: readonly T[] }
 
 const filled = <T>(groups: readonly Listed<T>[]) => groups.filter(({ items }) => items.length > 0);
 
-export function threadGroups(of: Threads | undefined) {
-	const open = of?.threads.filter(({ resolved }) => resolved !== true) ?? [];
+export const FILTERS = ["all", "open", "outdated", "resolved"] as const;
+export type Filter = (typeof FILTERS)[number];
+
+export function threadGroups(of: Threads | undefined, filter: Filter = "all") {
+	const shown =
+		of?.threads.filter(
+			({ resolved = false, outdated = false }) =>
+				filter === "all" || (filter === "resolved" ? resolved : !resolved && (filter === "open" || outdated)),
+		) ?? [];
+	const open = shown.filter(({ resolved }) => resolved !== true);
 	const isYours = (thread: Thread) => waitsOnYou(thread, of?.viewer ?? "");
 	return filled([
 		{ group: "waitingOnYou", items: open.filter(isYours) },
 		{ group: "waitingOnThem", items: open.filter((thread) => !isYours(thread)) },
-		{ group: "resolved", items: of?.threads.filter(({ resolved }) => resolved === true) ?? [] },
+		{ group: "resolved", items: shown.filter(({ resolved }) => resolved === true) },
 	]);
 }
 

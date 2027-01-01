@@ -601,11 +601,15 @@ leaving the `●` in the gutter and `comments folded` on the diff box's top
 edge; the cursor's line still shows its boxes, so `]t` lands on one to read
 it. AI findings stay unfolded. `za` again unfolds them.
 
+The comment box offers three things for what you typed: `ctrl+s` keeps it as
+a comment for the review, `ctrl+y` starts a thread on GitHub at once, and
+`ctrl+e` asks the agent, which only you see.
+
 To suggest other code, press `ctrl+g` in the comment box. It adds a
 ` ```suggestion ` block with the comment's line, or the lines `V` selected, and
 puts you on its first line in normal mode to edit it. GitHub shows the author a
 button that applies it. A comment takes one suggestion, on lines of the new
-version only, and what `y` copies from **send** keeps the block as it is.
+version only, and what `y` copies from **comments** keeps the block as it is.
 
 A suggestion replaces every line its comment is on. When new commits change any
 of them, it can't be applied safely: the comment says `its line changed` and is
@@ -645,7 +649,7 @@ when that text is gone, the note stays near where it was and says
 | `E` | The same, with the whole screen for the editor |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Open the ai pane, run an AI review in the background |
-| `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or send pane you came from |
+| `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or comments pane you came from |
 | `-` `q` | Leave the diff at once, skipping the layers `esc` peels; `q` never quits from here |
 
 `h` isn't a back key in the diff: it stays free for scrolling sideways.
@@ -717,10 +721,11 @@ The **ai** pane lists the AI's overview and its findings grouped under
 
 `T`, or `threads` in the rail, lists the pull request's threads in the right
 box, its top edge counting the open, outdated and resolved ones and naming
-the filter. It starts on the threads still open: `── ● OPEN` for those on
-current code, then `── ◌ OUTDATED` for those whose line later commits
-changed. `f` shows only the outdated, only the resolved (`── ✓ RESOLVED`),
-or all of them, and `}` `{` jump between the groups. Each thread shows its
+the filter. It starts on the threads still open: `── ● WAITING ON YOU` for
+those where somebody else spoke last, then `── ○ WAITING ON THEM`. `◌` marks
+one whose line later commits changed. `f` shows only the outdated, only the
+resolved (`── ✓ RESOLVED`), or all of them, and `}` `{` jump between the
+groups. Each thread shows its
 first author and how many comments it has; `✎` marks one with your reply
 not sent yet. Under a rule naming it, the thread under the cursor: its line of code,
 every comment with its kind (`question`, `nit`, `blocking`) and your unsent
@@ -779,15 +784,14 @@ or a run of them reopens the review on that range, and the header names it
 | `esc` | Stop marking; then back to the rail |
 | `-` `q` `h` | Back to the rail |
 
-### Send
+### Comments
 
-`S`, or `send` in the rail, shows the review to send in the right box: the
-verdict and the overall comment, each under a ruled header, then your
-draft comments by kind: `── ! BLOCKING`, `── ? QUESTIONS`, `── · NITS`
-(nits and notes) and `── ↩ REPLIES`, each only when it has any. `}` `{`
-jump between the kinds.
+`S`, or `comments` in the rail, lists your comments that are not sent, the
+blocking ones first: those `to send`, then those `left out, only for you`.
+The review goes out from the end of the list, where its overall comment and
+its verdict are.
 Its top edge counts the comments that go and names the verdict
-(`send  2 of 3 comments · approve`). Once GitHub has it, the header says
+(`comments  2 of 3 comments · approve`). Once GitHub has it, the header says
 `sent · approve · 2 comments` and the rail's count drops. A comment stays a
 draft until GitHub has it, here and with `ctrl+y`, so after a failure `S` sends
 only what is left.
@@ -795,7 +799,7 @@ only what is left.
 | Keys | What they do |
 | --- | --- |
 | `j` `k` `gg` `G` | Move through the comments |
-| `}` `{` | The first comment of the next or previous kind |
+| `}` `{` | The first comment to send, and the first left out |
 | `v` | Cycle the verdict: comment, approve, request changes, draft |
 | `b` | Write the overall comment |
 | `space` | Include the comment or leave it out |
@@ -898,7 +902,7 @@ Trail also opens beside a session's chat:
 - **The agent's suggestions** show in the chat and under their lines. Keep, edit
   or discard them in either place. A kept one is a draft, and nothing goes to
   GitHub until you send your review.
-- **Your comments on a session's folder** go to its agent from the send pane.
+- **Your comments on a session's folder** go to its agent from the comments pane.
 - **After a week away**, the overview says what came since, and `a` asks for a
   catch-up note, which lands in the overview.
 - **Pi Roam's inbox** has one row for all the reviews that need you. It closes when

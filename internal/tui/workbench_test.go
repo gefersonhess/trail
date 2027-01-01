@@ -54,7 +54,7 @@ func TestWorkbench_RailListsThreadsCommitsAndSend(t *testing.T) {
 
 	assert.Regexp(t, `threads +—`, view, "the review has no pull request, so no threads")
 	assert.Regexp(t, `commits +1`, view)
-	assert.Regexp(t, `send +0 drafts`, view)
+	assert.Regexp(t, `comments +0 to send`, view)
 }
 
 func TestWorkbench_PaneKeysFocusThePaneAndEscReturnsToTheRail(t *testing.T) {

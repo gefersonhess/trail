@@ -306,15 +306,11 @@ func (r *review) needsYouItems() []railItem {
 	if r.Pull != nil {
 		var drafts []railItem
 		for _, t := range r.Pull.Threads {
-			if t.Resolved {
-				continue
-			}
-			answered := len(t.Comments) > 0 && (r.viewer == "" || t.Comments[len(t.Comments)-1].Author != r.viewer)
-			if answered {
+			if reviewing.WaitsOnYou(t, r.viewer) {
 				out = append(out, railItem{kind: railThread, threadID: t.ID})
 				continue
 			}
-			if r.unsentReplies(t) > 0 {
+			if !t.Resolved && r.unsentReplies(t) > 0 {
 				drafts = append(drafts, railItem{kind: railThread, threadID: t.ID})
 			}
 		}
@@ -1072,11 +1068,17 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		case r.Pull == nil:
 			return "threads", "…"
 		}
-		open := 0
+		open, waiting := 0, 0
 		for _, t := range r.allThreads() {
 			if !t.Resolved {
 				open++
 			}
+			if reviewing.WaitsOnYou(t, r.viewer) {
+				waiting++
+			}
+		}
+		if waiting > 0 {
+			return "threads", fmt.Sprintf("%d waiting", waiting)
 		}
 		return "threads", fmt.Sprintf("%d open", open)
 	case railCommits:
@@ -1085,7 +1087,7 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		}
 		return "commits", strconv.Itoa(len(r.commits))
 	case railSend:
-		return "send", count(len(r.unsent()), "draft")
+		return "comments", fmt.Sprintf("%d to send", len(r.selected()))
 	case railAI:
 		switch {
 		case r.aiRun != aiIdle:

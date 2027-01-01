@@ -69,6 +69,7 @@ export const KEYS = {
 	drop: { keys: ["cd"], group: "write", about: "drop your comment on the line" },
 	reply: { keys: ["r"], group: "write", about: "reply to the thread on the line" },
 	resolve: { keys: ["x"], group: "write", about: "resolve the thread, or open it again" },
+	filter: { keys: ["f"], group: "write", about: "among the threads: all, open, outdated or resolved ones" },
 	threads: { keys: ["T"], group: "write", about: "the threads, and back to the code" },
 	comments: { keys: ["S"], group: "write", about: "your comments, and sending the review" },
 

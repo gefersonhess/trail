@@ -16,7 +16,7 @@ import (
 func NewCommentID() string { return strconv.FormatInt(time.Now().UnixNano(), 36) }
 
 // Unsent are the comments not sent yet, as indices into comments: blocking,
-// questions, nits and notes, then replies.
+// questions, nits and notes, then replies. Those left out come last.
 func Unsent(comments []store.Comment) []int {
 	out := []int{}
 	for i, c := range comments {
@@ -24,7 +24,15 @@ func Unsent(comments []store.Comment) []int {
 			out = append(out, i)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b int) int { return cmp.Compare(SendGroup(comments[a]), SendGroup(comments[b])) })
+	slices.SortStableFunc(out, func(a, b int) int {
+		left := func(i int) int {
+			if comments[i].Unselected {
+				return 1
+			}
+			return 0
+		}
+		return cmp.Or(cmp.Compare(left(a), left(b)), cmp.Compare(sendOrder(comments[a]), sendOrder(comments[b])))
+	})
 	return out
 }
 
@@ -39,9 +47,9 @@ func Selected(comments []store.Comment) []store.Comment {
 	return out
 }
 
-// SendGroup is the group a comment is sent with: 0 blocking, 1 questions, 2
+// sendOrder is the place of a comment among the sent: 0 blocking, 1 questions, 2
 // nits and notes, 3 replies.
-func SendGroup(c store.Comment) int {
+func sendOrder(c store.Comment) int {
 	switch {
 	case c.ReplyTo != "":
 		return 3
@@ -90,16 +98,22 @@ func ThreadOf(replyTo string) string {
 	return id
 }
 
-// ThreadGroup is the group a thread is listed under: 0 open, 1 outdated
-// and still open, 2 resolved.
-func ThreadGroup(t forge.Thread) int {
+// WaitsOnYou reports whether the last word in t is somebody else's than
+// viewer's, the reviewer's own name on the host.
+func WaitsOnYou(t forge.Thread, viewer string) bool {
+	return !t.Resolved && len(t.Comments) > 0 && (viewer == "" || t.Comments[len(t.Comments)-1].Author != viewer)
+}
+
+// ThreadGroup is the group a thread is listed under: 0 waiting on the
+// reviewer, 1 waiting on somebody else, 2 resolved.
+func ThreadGroup(t forge.Thread, viewer string) int {
 	switch {
 	case t.Resolved:
 		return 2
-	case t.Outdated:
-		return 1
+	case WaitsOnYou(t, viewer):
+		return 0
 	}
-	return 0
+	return 1
 }
 
 // suggestionFence opens a code suggestion. GitHub reads one only from a fence

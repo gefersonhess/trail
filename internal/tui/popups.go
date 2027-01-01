@@ -649,6 +649,8 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	case "ctrl+g":
 		r.suggest(a)
 		return nil
+	case "ctrl+e":
+		return r.askInstead(a)
 	case "tab":
 		if r.target.Discussion != nil {
 			return nil
@@ -720,6 +722,24 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// askInstead asks the agent what the box says, about the lines or the thread
+// it is on.
+func (r *review) askInstead(a *App) tea.Cmd {
+	p := r.popup
+	ctx := r.currentAskContext(a)
+	switch {
+	case p.into != nil, p.note != nil:
+		return nil
+	case p.thread != nil:
+		ctx = threadAskContext(*p.thread)
+	}
+	question := strings.TrimSpace(p.text.Value())
+	if cmd := r.openAskAbout(a, ctx); cmd != nil || question == "" || r.popup.kind != popupAsk {
+		return cmd
+	}
+	return r.ask(a, ctx, question)
+}
+
 // draft keeps c as a draft, in place of the one at edit unless that is
 // negative.
 func (r *review) draft(c store.Comment, edit int) {
@@ -787,9 +807,16 @@ func (r *review) popupView(a *App, width, height int) string {
 			}
 		}
 		if r.target.Pull != nil && p.into == nil && p.note == nil {
-			body = append(body, [2]string{"ctrl+s", "keep for the review"}, [2]string{"ctrl+y", "post now"})
+			keep, post := "comment", "new thread"
+			if p.comment.ReplyTo != "" {
+				keep, post = "keep for the review", "reply now"
+			}
+			body = append(body, [2]string{"ctrl+s", keep}, [2]string{"ctrl+y", post})
 		} else {
 			body = append(body, [2]string{"ctrl+s", "save"})
+		}
+		if p.into == nil && p.note == nil && r.aiBlocked(a) == "" {
+			body = append(body, [2]string{"ctrl+e", "ask the agent"})
 		}
 		body = append(body, p.text.keys("cancel")...)
 	case popupSearch:

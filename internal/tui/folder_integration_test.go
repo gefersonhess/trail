@@ -54,7 +54,7 @@ func TestFolder_FollowsEditsAndSendsToTheAgent(t *testing.T) {
 
 	tm.Send(runes("-"))
 	tm.Send(runes("S"))
-	waitForText(t, tm, "┏━ send  1 of 1 comment")
+	waitForText(t, tm, "┏━ comments  1 of 1 comment")
 	tm.Send(runes("S"))
 	m := s.next(t)
 	s.answers <- nil

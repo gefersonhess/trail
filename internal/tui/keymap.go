@@ -97,6 +97,7 @@ var typingKeys = keymap{
 	{label: "v V", long: "select characters or lines; then y d c"},
 	{label: "u ctrl+r", long: "undo, redo"},
 	{label: "ctrl+t", long: "while typing, indent the line"},
+	{label: "ctrl+e", long: "in a comment or a reply: ask the agent what you typed, which only you see"},
 	{label: "ctrl+g", long: "in a comment on the diff: suggest other code for its lines"},
 }
 
