@@ -1,49 +1,157 @@
-package tui
+// Package reviewing holds the rules of a review that every screen shares: what
+// counts as seen, how a path becomes a call tree, and where comments sit. It
+// draws nothing and knows no screen (ADR 0044).
+package reviewing
 
 import (
 	"slices"
 
+	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/store"
 )
 
-// callRowKind distinguishes normal tree rows from folded converging-caller
+// Review is what an open review knows, whatever draws it: the change the
+// server described, the reviewer's own state in it, and the pull request.
+type Review struct {
+	Nodes map[string]protocol.Node
+	Hunks map[string]protocol.Hunk
+	Files map[string]protocol.File
+	State store.ReviewState
+	Pull  *forge.PullRequest
+}
+
+func (r *Review) Index(nodes []protocol.Node) {
+	for _, n := range nodes {
+		r.Nodes[n.ID] = n
+	}
+}
+
+// ChangedNodes are the nodes the change touches, as opposed to the context
+// nodes paths pass through.
+func (r *Review) ChangedNodes() []protocol.Node {
+	var out []protocol.Node
+	for _, n := range r.Nodes {
+		if n.Status != protocol.NodeContext {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b protocol.Node) int {
+		if a.Path != b.Path {
+			if a.Path < b.Path {
+				return -1
+			}
+			return 1
+		}
+		return a.Lines[0] - b.Lines[0]
+	})
+	return out
+}
+
+// Seen reports whether every hunk of a node has been seen.
+func (r *Review) Seen(n protocol.Node) bool {
+	if len(n.Hunks) == 0 {
+		return false
+	}
+	for _, h := range n.Hunks {
+		if !r.State.Seen[h] {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Review) SeenCount() (seen, total int) {
+	for id := range r.Hunks {
+		total++
+		if r.State.Seen[id] {
+			seen++
+		}
+	}
+	return seen, total
+}
+
+func (r *Review) MarkHunks(ids []string, seen bool) bool {
+	changed := false
+	for _, id := range ids {
+		if r.State.Seen[id] == seen {
+			continue
+		}
+		if r.State.Seen == nil {
+			r.State.Seen = map[string]bool{}
+		}
+		if seen {
+			r.State.Seen[id] = true
+		} else {
+			delete(r.State.Seen, id)
+		}
+		changed = true
+	}
+	return changed
+}
+
+func (r *Review) ThreadsAt(path string, line int) []forge.Thread {
+	if r.Pull == nil {
+		return nil
+	}
+	var out []forge.Thread
+	for _, t := range r.Pull.Threads {
+		if t.Path == path && t.Line == line && line != 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (r *Review) CommentsAt(path string, side store.Side, line int) []int {
+	var out []int
+	for i, c := range r.State.Comments {
+		last := max(c.Line, c.EndLine)
+		if c.Path == path && c.Side == side && line >= c.Line && line <= last && !c.Sent {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// RowKind distinguishes normal tree rows from folded converging-caller
 // rows in a path's rail tree.
-type callRowKind int
+type RowKind int
 
 const (
-	callRowUnset callRowKind = iota
-	callRowNode              // regular function/method (or ┆ join)
-	callRowGroup             // "N callers → Target" header
-	callRowChain             // "A › B" caller chain inside a group
+	UnsetRow RowKind = iota
+	NodeRow          // regular function/method (or ┆ join)
+	GroupRow         // "N callers → Target" header
+	ChainRow         // "A › B" caller chain inside a group
 )
 
-// callRow is a row of a path's tree as the graph draws it: at is its index
-// in the path's rows (or -1 for a callRowGroup header, whose targetAt names
-// the target row), and row its node at the depth it hangs from among the
+// CallRow is a row of a path's tree as the graph draws it: At is its index
+// in the path's rows (or -1 for a GroupRow header, whose TargetAt names
+// the target row), and Row its node at the depth it hangs from among the
 // rows kept.
-type callRow struct {
-	at       int
-	targetAt int
-	row      protocol.Row
-	kind     callRowKind
-	count    int
-	chain    []string
-	// changedType is true for one of the changed types listed after a path's
+type CallRow struct {
+	At       int
+	TargetAt int
+	Row      protocol.Row
+	Kind     RowKind
+	Count    int
+	Chain    []string
+	// ChangedType is true for one of the changed types listed after a path's
 	// tree.
-	changedType bool
+	ChangedType bool
 }
 
 type callTreeNode struct {
 	at       int
 	targetAt int
 	row      protocol.Row
-	kind     callRowKind
+	kind     RowKind
 	count    int
 	chain    []string
 	children []*callTreeNode
 }
 
-// callRows are a path's tree of what runs followed by its other changed types,
+// CallRows are a path's tree of what runs followed by its other changed types,
 // constants and variables: a function stays when it changed, or when a
 // function under it in the tree is on the path. A changed type reaches every
 // method that mentions it, so in the tree it buried the change under
@@ -52,11 +160,11 @@ type callTreeNode struct {
 // chains that converge on the same target fold into one group above a single
 // copy of that target, and later occurrences of an already-expanded node
 // collapse to a ┆ join row.
-func (r *review) callRows(p protocol.Path) []callRow {
+func (r *Review) CallRows(p protocol.Path) []CallRow {
 	runs := r.running(p)
 	keep := make([]bool, len(p.Rows))
 	for i := len(p.Rows) - 1; i >= 0; i-- {
-		n := r.nodes[p.Rows[i].Node]
+		n := r.Nodes[p.Rows[i].Node]
 		if !runs(p.Rows[i].Node) {
 			continue
 		}
@@ -81,7 +189,7 @@ func (r *review) callRows(p protocol.Path) []callRow {
 		if !keep[i] {
 			continue
 		}
-		tn := &callTreeNode{at: i, targetAt: -1, row: row, kind: callRowNode}
+		tn := &callTreeNode{at: i, targetAt: -1, row: row, kind: NodeRow}
 		if len(stack) == 0 {
 			roots = append(roots, tn)
 		} else {
@@ -101,7 +209,7 @@ func (r *review) callRows(p protocol.Path) []callRow {
 	markJoins = func(nodes []*callTreeNode) {
 		for _, n := range nodes {
 			switch n.kind {
-			case callRowNode:
+			case NodeRow:
 				if n.row.Join || expanded[n.row.Node] {
 					n.row.Join = true
 					n.children = nil
@@ -109,43 +217,43 @@ func (r *review) callRows(p protocol.Path) []callRow {
 				}
 				expanded[n.row.Node] = true
 				markJoins(n.children)
-			case callRowGroup:
+			case GroupRow:
 				markJoins(n.children)
-			case callRowChain, callRowUnset:
+			case ChainRow, UnsetRow:
 			}
 		}
 	}
 	markJoins(roots)
 
-	out := []callRow{}
+	out := []CallRow{}
 	var flatten func(nodes []*callTreeNode, depth int)
 	flatten = func(nodes []*callTreeNode, depth int) {
 		for _, n := range nodes {
 			row := n.row
 			row.Depth = depth
-			out = append(out, callRow{
-				at:       n.at,
-				targetAt: n.targetAt,
-				row:      row,
-				kind:     n.kind,
-				count:    n.count,
-				chain:    n.chain,
+			out = append(out, CallRow{
+				At:       n.at,
+				TargetAt: n.targetAt,
+				Row:      row,
+				Kind:     n.kind,
+				Count:    n.count,
+				Chain:    n.chain,
 			})
 			flatten(n.children, depth+1)
 		}
 	}
 	flatten(roots, 0)
-	for _, id := range r.changedTypes(p) {
+	for _, id := range r.ChangedTypes(p) {
 		at := slices.IndexFunc(p.Rows, func(row protocol.Row) bool { return row.Node == id })
 		if at < 0 {
 			at = len(p.Rows) + len(out)
 		}
-		out = append(out, callRow{at: at, targetAt: -1, row: protocol.Row{Node: id}, kind: callRowNode, changedType: true})
+		out = append(out, CallRow{At: at, TargetAt: -1, Row: protocol.Row{Node: id}, Kind: NodeRow, ChangedType: true})
 	}
 	return out
 }
 
-func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
+func (r *Review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
 	for _, n := range nodes {
 		n.children = r.foldConverging(n.children)
 	}
@@ -201,7 +309,7 @@ func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
 				at:       last.at,
 				targetAt: -1,
 				row:      protocol.Row{Node: last.row.Node},
-				kind:     callRowChain,
+				kind:     ChainRow,
 				chain:    ids,
 			})
 		}
@@ -213,7 +321,7 @@ func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
 			at:       -1,
 			targetAt: target.at,
 			row:      protocol.Row{Node: targetID},
-			kind:     callRowGroup,
+			kind:     GroupRow,
 			count:    len(idxs),
 			children: groupChildren,
 		})
@@ -221,76 +329,76 @@ func (r *review) foldConverging(nodes []*callTreeNode) []*callTreeNode {
 	return out
 }
 
-func (r *review) linearChain(n *callTreeNode) ([]*callTreeNode, *callTreeNode) {
+func (r *Review) linearChain(n *callTreeNode) ([]*callTreeNode, *callTreeNode) {
 	var chain []*callTreeNode
 	cur := n
-	for cur != nil && cur.kind == callRowNode && !cur.row.Join && len(cur.children) == 1 && r.nodes[cur.row.Node].Status == protocol.NodeContext {
+	for cur != nil && cur.kind == NodeRow && !cur.row.Join && len(cur.children) == 1 && r.Nodes[cur.row.Node].Status == protocol.NodeContext {
 		chain = append(chain, cur)
 		cur = cur.children[0]
 	}
-	if len(chain) == 0 || cur == nil || cur.kind != callRowNode {
+	if len(chain) == 0 || cur == nil || cur.kind != NodeRow {
 		return nil, nil
 	}
 	return chain, cur
 }
 
-// trimCallRows bounds rows to at most limit distinct nodes (tracked across
+// TrimCallRows bounds rows to at most limit distinct nodes (tracked across
 // unfolded paths in drawn). Whenever a row exceeds limit, its entire
 // subtree (every following row at greater depth) is skipped too so no
 // descendant is ever orphaned at a broken depth.
-func trimCallRows(rows []callRow, limit int, drawn, skipped map[string]bool) []callRow {
-	kept := make([]callRow, 0, len(rows))
+func TrimCallRows(rows []CallRow, limit int, drawn, skipped map[string]bool) []CallRow {
+	kept := make([]CallRow, 0, len(rows))
 	for i := 0; i < len(rows); {
 		c := rows[i]
-		switch c.kind {
-		case callRowGroup:
-			if len(drawn) >= limit && !drawn[c.row.Node] {
+		switch c.Kind {
+		case GroupRow:
+			if len(drawn) >= limit && !drawn[c.Row.Node] {
 				i = skipSubtree(rows, i, drawn, skipped)
 				continue
 			}
 			kept = append(kept, c)
 			i++
-			for i < len(rows) && rows[i].kind == callRowChain && rows[i].row.Depth == c.row.Depth+1 {
+			for i < len(rows) && rows[i].Kind == ChainRow && rows[i].Row.Depth == c.Row.Depth+1 {
 				kept = append(kept, rows[i])
 				i++
 			}
-		case callRowNode:
-			if len(drawn) >= limit && !drawn[c.row.Node] {
+		case NodeRow:
+			if len(drawn) >= limit && !drawn[c.Row.Node] {
 				i = skipSubtree(rows, i, drawn, skipped)
 				continue
 			}
-			drawn[c.row.Node] = true
+			drawn[c.Row.Node] = true
 			kept = append(kept, c)
 			i++
-		case callRowChain:
+		case ChainRow:
 			kept = append(kept, c)
 			i++
-		case callRowUnset:
+		case UnsetRow:
 			i++
 		}
 	}
 	return kept
 }
 
-func skipSubtree(rows []callRow, start int, drawn, skipped map[string]bool) int {
-	depth := rows[start].row.Depth
-	record := func(c callRow) {
-		if c.kind == callRowNode && !drawn[c.row.Node] {
-			skipped[c.row.Node] = true
+func skipSubtree(rows []CallRow, start int, drawn, skipped map[string]bool) int {
+	depth := rows[start].Row.Depth
+	record := func(c CallRow) {
+		if c.Kind == NodeRow && !drawn[c.Row.Node] {
+			skipped[c.Row.Node] = true
 		}
 	}
 	record(rows[start])
 	i := start + 1
-	for i < len(rows) && rows[i].row.Depth > depth {
+	for i < len(rows) && rows[i].Row.Depth > depth {
 		record(rows[i])
 		i++
 	}
 	return i
 }
 
-// changedTypes are the types, constants and variables a path changes that
+// ChangedTypes are the types, constants and variables a path changes that
 // aren't in its tree, each once, in the order the path reaches them.
-func (r *review) changedTypes(p protocol.Path) []string {
+func (r *Review) ChangedTypes(p protocol.Path) []string {
 	var out []string
 	seen := map[string]bool{}
 	runs := r.running(p)
@@ -304,9 +412,9 @@ func (r *review) changedTypes(p protocol.Path) []string {
 	return out
 }
 
-// changedCalls are the changes in a path's tree, each once, in the order the
+// ChangedCalls are the changes in a path's tree, each once, in the order the
 // path reaches them.
-func (r *review) changedCalls(p protocol.Path) []string {
+func (r *Review) ChangedCalls(p protocol.Path) []string {
 	var out []string
 	runs := r.running(p)
 	for _, id := range p.Changes {
@@ -319,7 +427,7 @@ func (r *review) changedCalls(p protocol.Path) []string {
 
 // running tells the nodes that belong in p's tree: functions, methods, and
 // anything else that calls one of p's, such as a Java field holding a lambda.
-func (r *review) running(p protocol.Path) func(id string) bool {
+func (r *Review) running(p protocol.Path) func(id string) bool {
 	calls := map[string]bool{}
 	for _, e := range p.Edges {
 		if e.Kind == protocol.EdgeCall {
@@ -327,7 +435,7 @@ func (r *review) running(p protocol.Path) func(id string) bool {
 		}
 	}
 	return func(id string) bool {
-		kind := r.nodes[id].Kind
+		kind := r.Nodes[id].Kind
 		return kind == protocol.NodeFunction || kind == protocol.NodeMethod || calls[id]
 	}
 }

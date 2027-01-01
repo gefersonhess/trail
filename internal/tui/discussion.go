@@ -129,7 +129,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case discussionMsg:
 		if msg.loaded {
-			r.state, r.discLoaded = msg.state, true
+			r.State, r.discLoaded = msg.state, true
 		}
 		if msg.stateErr != nil {
 			r.leaveUnread(a, msg.stateErr)
@@ -141,7 +141,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.disc, r.viewer, r.discErr = &msg.d, msg.viewer, nil
 		if r.dv.readAtOpen == nil {
-			r.dv.readAtOpen = maps.Clone(r.state.Read)
+			r.dv.readAtOpen = maps.Clone(r.State.Read)
 			if r.dv.readAtOpen == nil {
 				r.dv.readAtOpen = map[string]string{}
 			}
@@ -227,13 +227,13 @@ func (r *review) markShownRead(a *App) tea.Cmd {
 		return nil
 	}
 	last := t.Comments[len(t.Comments)-1].NodeID
-	if r.state.Read[t.ID] == last {
+	if r.State.Read[t.ID] == last {
 		return nil
 	}
-	if r.state.Read == nil {
-		r.state.Read = map[string]string{}
+	if r.State.Read == nil {
+		r.State.Read = map[string]string{}
 	}
-	r.state.Read[t.ID] = last
+	r.State.Read[t.ID] = last
 	return a.save()
 }
 
@@ -466,7 +466,7 @@ func (d *diagrams) bodySelection(rows []string, c talkCursor) []string {
 func (r *review) nextNew(items []discItem) {
 	for step := 1; step <= len(items); step++ {
 		i := (r.dv.cursor + step) % len(items)
-		if it := items[i]; it.kind == discThread && r.unreadIn(r.disc.Threads[it.thread], r.state.Read) > 0 {
+		if it := items[i]; it.kind == discThread && r.unreadIn(r.disc.Threads[it.thread], r.State.Read) > 0 {
 			r.dv.cursor = i
 			return
 		}
@@ -543,7 +543,7 @@ func (r *review) discussionComment(a *App, quote string) tea.Cmd {
 // GitHub takes it, so a failure leaves only what it didn't post.
 func (r *review) sendDiscussion(a *App) tea.Cmd {
 	var drafts []store.Comment
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if !c.Sent {
 			drafts = append(drafts, c)
 		}
@@ -751,7 +751,7 @@ func (r *review) threadRow(a *App, t forge.Thread, isCur bool, w int) string {
 	if len(t.Comments) > 0 {
 		who = t.Comments[0].Author
 	}
-	unread := r.unreadIn(t, r.state.Read)
+	unread := r.unreadIn(t, r.State.Read)
 	mark, markStyle := "○ ", s.muted
 	switch {
 	case unread > 0:
@@ -791,7 +791,7 @@ func (r *review) bodyRows(a *App, w int) []string {
 	}
 	rows = append(rows, "")
 	rows = append(rows, s.markdown(d.Body, w)...)
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if c.Sent || c.ReplyTo != "" {
 			continue
 		}

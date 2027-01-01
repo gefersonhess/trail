@@ -95,10 +95,10 @@ func (r *review) threadsBoxKeys() [][2]string {
 }
 
 func (r *review) allThreads() []forge.Thread {
-	if r.pull == nil {
+	if r.Pull == nil {
 		return nil
 	}
-	return r.pull.Threads
+	return r.Pull.Threads
 }
 
 // shownThreads are the threads the filter lets through: open, then
@@ -148,8 +148,8 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 		r.threads.filter = (r.threads.filter + 1) % threadFilters
 		r.threads.at, r.threads.top = 0, 0
 	case "o":
-		if r.pull != nil && r.pull.URL != "" {
-			return openURL(a, r.pull.URL)
+		if r.Pull != nil && r.Pull.URL != "" {
+			return openURL(a, r.Pull.URL)
 		}
 	case "u":
 		return r.undoResolve(a)
@@ -379,7 +379,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	if r.target.Pull == nil {
 		return one("Threads come with a pull request: trail '#123'.")
 	}
-	if r.pull == nil {
+	if r.Pull == nil {
 		if r.pullErr != nil {
 			return a.messageBox(b, w, height, state, s.failed(errorText(r.pullErr)))
 		}
@@ -562,7 +562,7 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 // unsentReplies counts the reviewer's replies to t waiting for the review.
 func (r *review) unsentReplies(t forge.Thread) int {
 	n := 0
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if !c.Sent && threadOf(c.ReplyTo) == t.ID {
 			n++
 		}
@@ -612,7 +612,7 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 		}
 		add(i, commentRows(s, c, w, r.fresh(t, c))...)
 	}
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if c.Sent || threadOf(c.ReplyTo) != t.ID {
 			continue
 		}
@@ -673,7 +673,7 @@ func kindStyle(s styles, k store.CommentKind) lipgloss.Style {
 
 // undoResolve flips back the thread x last resolved or reopened.
 func (r *review) undoResolve(a *App) tea.Cmd {
-	if r.lastResolved == nil || r.pull == nil {
+	if r.lastResolved == nil || r.Pull == nil {
 		a.warn("nothing to undo")
 		return nil
 	}

@@ -137,7 +137,7 @@ func (r *review) paneKey(a *App, cmd string) (tea.Cmd, bool) {
 // openAtLine opens a file at a head line: the path step whose declaration
 // holds it, or the whole file.
 func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
-	for _, n := range r.changedNodes() {
+	for _, n := range r.ChangedNodes() {
 		if n.Path == path && line >= n.Lines[0] && line <= n.Lines[1] {
 			cmd := r.openNode(a, n.ID)
 			r.pv.cursorTo = line
@@ -185,13 +185,13 @@ type removedComment struct {
 // comments: blocking, questions, nits and notes, then replies.
 func (r *review) unsent() []int {
 	out := []int{}
-	for i, c := range r.state.Comments {
+	for i, c := range r.State.Comments {
 		if !c.Sent {
 			out = append(out, i)
 		}
 	}
 	slices.SortStableFunc(out, func(a, b int) int {
-		return r.sendGroup(r.state.Comments[a]) - r.sendGroup(r.state.Comments[b])
+		return r.sendGroup(r.State.Comments[a]) - r.sendGroup(r.State.Comments[b])
 	})
 	return out
 }
@@ -200,10 +200,10 @@ func (r *review) unsent() []int {
 // they were, for u.
 func (r *review) removeComments(ids []string) {
 	r.send.removed = nil
-	for i := 0; i < len(r.state.Comments); {
-		if slices.Contains(ids, r.state.Comments[i].ID) {
-			r.send.removed = append(r.send.removed, removedComment{at: i + len(r.send.removed), comment: r.state.Comments[i]})
-			r.state.Comments = slices.Delete(r.state.Comments, i, i+1)
+	for i := 0; i < len(r.State.Comments); {
+		if slices.Contains(ids, r.State.Comments[i].ID) {
+			r.send.removed = append(r.send.removed, removedComment{at: i + len(r.send.removed), comment: r.State.Comments[i]})
+			r.State.Comments = slices.Delete(r.State.Comments, i, i+1)
 			continue
 		}
 		i++
@@ -227,10 +227,10 @@ func (r *review) sendGroup(c store.Comment) int {
 var sendSections = [4][2]string{{"!", "blocking"}, {"?", "questions"}, {"·", "nits"}, {"↩", "replies"}}
 
 func (r *review) verdict() store.Verdict {
-	if r.state.Verdict == store.VerdictNone {
+	if r.State.Verdict == store.VerdictNone {
 		return store.VerdictComment
 	}
-	return r.state.Verdict
+	return r.State.Verdict
 }
 
 func (r *review) sendKey(a *App, cmd string) tea.Cmd {
@@ -254,19 +254,19 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 	case "G":
 		r.send.at = max(len(unsent)-1, 0)
 	case "}", "{":
-		group := func(i int) int { return r.sendGroup(r.state.Comments[unsent[i]]) }
+		group := func(i int) int { return r.sendGroup(r.State.Comments[unsent[i]]) }
 		r.send.at = jumpGroup(groupStarts(len(unsent), group), r.send.at, cmd == "}")
 	case "v":
 		i := slices.Index(verdicts, r.verdict())
-		r.state.Verdict = verdicts[(i+1)%len(verdicts)]
+		r.State.Verdict = verdicts[(i+1)%len(verdicts)]
 		return a.save()
 	case "b":
-		r.openCompose("the review's overall comment", store.Comment{}, -1, r.state.Body)
+		r.openCompose("the review's overall comment", store.Comment{}, -1, r.State.Body)
 		r.popup.text.Edit()
-		r.popup.into = &r.state.Body
+		r.popup.into = &r.State.Body
 	case "s", " ":
 		if r.send.at < len(unsent) {
-			c := &r.state.Comments[unsent[r.send.at]]
+			c := &r.State.Comments[unsent[r.send.at]]
 			c.Unselected = !c.Unselected
 			return a.save()
 		}
@@ -284,13 +284,13 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 		}
 		var ids []string
 		for _, idx := range unsent[from : to+1] {
-			ids = append(ids, r.state.Comments[idx].ID)
+			ids = append(ids, r.State.Comments[idx].ID)
 		}
 		r.send.asking = ids
 	case "D":
 		var ids []string
 		for _, idx := range unsent {
-			if c := r.state.Comments[idx]; c.Unselected {
+			if c := r.State.Comments[idx]; c.Unselected {
 				ids = append(ids, c.ID)
 			}
 		}
@@ -305,15 +305,15 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			return nil
 		}
 		for _, rc := range r.send.removed {
-			at := min(rc.at, len(r.state.Comments))
-			r.state.Comments = slices.Insert(r.state.Comments, at, rc.comment)
+			at := min(rc.at, len(r.State.Comments))
+			r.State.Comments = slices.Insert(r.State.Comments, at, rc.comment)
 		}
 		a.done("brought back " + count(len(r.send.removed), "comment"))
 		r.send.removed = nil
 		return a.save()
 	case "enter":
 		if r.send.at < len(unsent) {
-			c := r.state.Comments[unsent[r.send.at]]
+			c := r.State.Comments[unsent[r.send.at]]
 			cmd := r.openAtLine(a, c.Path, c.Line)
 			r.wb.from = railSend
 			return cmd
@@ -329,7 +329,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 func (r *review) selected() []store.Comment {
 	var out []store.Comment
 	for _, i := range r.unsent() {
-		if c := r.state.Comments[i]; !c.Unselected {
+		if c := r.State.Comments[i]; !c.Unselected {
 			out = append(out, c)
 		}
 	}
@@ -361,7 +361,7 @@ func (r *review) submit(a *App) tea.Cmd {
 		store.VerdictComment: forge.EventComment, store.VerdictApprove: forge.EventApprove,
 		store.VerdictRequestChanges: forge.EventRequestChanges, store.VerdictDraft: forge.EventPending,
 	}[r.verdict()]
-	review := forge.NewReview{Commit: head, Body: r.state.Body, Event: event}
+	review := forge.NewReview{Commit: head, Body: r.State.Body, Event: event}
 	var replies []store.Comment
 	var inReview []string
 	for _, c := range r.selected() {
@@ -402,8 +402,8 @@ func (r *review) submit(a *App) tea.Cmd {
 func (r *review) markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** · %s\n\n", r.verdict(), r.label())
-	if r.state.Body != "" {
-		b.WriteString(r.state.Body + "\n\n")
+	if r.State.Body != "" {
+		b.WriteString(r.State.Body + "\n\n")
 	}
 	for _, c := range r.selected() {
 		line := strconv.Itoa(c.Line)
@@ -471,8 +471,8 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 			vs = append(vs, s.muted.Render(" "+string(v)+" "))
 		}
 	}
-	body := s.body.Render(clip(firstLine(r.state.Body), max(min(inner-2, proseMax), 1)))
-	if r.state.Body == "" {
+	body := s.body.Render(clip(firstLine(r.State.Body), max(min(inner-2, proseMax), 1)))
+	if r.State.Body == "" {
 		body = s.muted.Render("no overall comment")
 	}
 	rows := []string{
@@ -484,7 +484,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	}
 	cells := make([][]string, 0, len(unsent))
 	for _, idx := range unsent {
-		c := r.state.Comments[idx]
+		c := r.State.Comments[idx]
 		box := "☑"
 		if c.Unselected {
 			box = "☐"
@@ -502,11 +502,11 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	widths := columns(cells, inner-2, 3, 2)
 	cursorRow := 0
 	for i, row := range cells {
-		g := r.sendGroup(r.state.Comments[unsent[i]])
-		if i == 0 || g != r.sendGroup(r.state.Comments[unsent[i-1]]) {
+		g := r.sendGroup(r.State.Comments[unsent[i]])
+		if i == 0 || g != r.sendGroup(r.State.Comments[unsent[i-1]]) {
 			n := 0
 			for _, idx := range unsent[i:] {
-				if r.sendGroup(r.state.Comments[idx]) == g {
+				if r.sendGroup(r.State.Comments[idx]) == g {
 					n++
 				}
 			}
@@ -527,7 +527,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
 		drawn := []string{a.fillTo(style.Render(text), style, inner)}
 		if s.page {
-			drawn = append(drawn, r.commentedLine(r.state.Comments[unsent[i]], style, s.p.Muted, inner)...)
+			drawn = append(drawn, r.commentedLine(r.State.Comments[unsent[i]], style, s.p.Muted, inner)...)
 		}
 		a.mark(target{pane: "send", row: i}, drawn)
 		rows = append(rows, drawn...)
@@ -561,7 +561,7 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 // leftOut reports whether ids are all comments left out with space, which
 // is what D asks about.
 func (l sendList) leftOut(r *review, ids []string) bool {
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if slices.Contains(ids, c.ID) && !c.Unselected {
 			return false
 		}
@@ -619,7 +619,7 @@ func (a *App) reopen(base, head, label string) tea.Cmd {
 	target.Base, target.Head, target.Fetch = base, head, ""
 	next := newReview(target, a.opts)
 	next.stateKey = old.stateKey
-	next.pull, next.viewer = old.pull, old.viewer
+	next.Pull, next.viewer = old.Pull, old.viewer
 	next.reopened = label
 	if label == "all commits" {
 		next.target = old.target
@@ -662,7 +662,7 @@ func (r *review) renderCommitsPane(a *App, w, height int, state boxState, keys [
 			case r.commitGroup(i) == 0:
 				rows = append(rows, sectionHeader(s, "✓", "reviewed before", strconv.Itoa(len(cells)-since), inner))
 			default:
-				rows = append(rows, sectionHeader(s, "Δ", "since your review ("+short(r.state.ReviewedHead)+")", strconv.Itoa(since), inner))
+				rows = append(rows, sectionHeader(s, "Δ", "since your review ("+short(r.State.ReviewedHead)+")", strconv.Itoa(since), inner))
 			}
 		}
 		if i == r.cl.at {

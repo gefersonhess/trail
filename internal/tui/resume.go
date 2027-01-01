@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
 type projectionsMsg struct {
@@ -47,7 +48,7 @@ func (r *review) hasSince() bool {
 // quietPush reports whether every push since the last review left the change
 // as it was, such as one that merged the base.
 func (r *review) quietPush() bool {
-	return r.hasSince() && r.state.ReviewedHead != "" && r.state.ReviewedHead != r.opened.Commits.Head &&
+	return r.hasSince() && r.State.ReviewedHead != "" && r.State.ReviewedHead != r.opened.Commits.Head &&
 		!slices.ContainsFunc(r.opened.Files, func(f protocol.File) bool { return newSince(f.Since) })
 }
 
@@ -59,10 +60,10 @@ func newSince(s protocol.Since) bool {
 func (r *review) meta() []string {
 	var meta []string
 	switch {
-	case r.pull != nil:
-		meta = append(meta, r.pull.Author)
-		if r.pull.Checks != "" {
-			meta = append(meta, "checks "+strings.ToLower(r.pull.Checks))
+	case r.Pull != nil:
+		meta = append(meta, r.Pull.Author)
+		if r.Pull.Checks != "" {
+			meta = append(meta, "checks "+strings.ToLower(r.Pull.Checks))
 		}
 	case r.stored != nil:
 		meta = append(meta, r.stored.Repo, r.stored.Author)
@@ -156,11 +157,11 @@ func addedEdges(p protocol.Path) map[[2]string]bool {
 
 // drawRow draws a row of a path's tree: one line, or for a caller chain one
 // line per function, the rest under the first.
-func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]bool, breaking map[string]bool, indent string, inner int, route map[int]bool, active, cursor bool) []string {
+func (r *review) drawRow(a *App, rows []reviewing.CallRow, at int, added map[[2]string]bool, breaking map[string]bool, indent string, inner int, route map[int]bool, active, cursor bool) []string {
 	s := a.styles
 	c := rows[at]
-	row := c.row
-	n := r.nodes[row.Node]
+	row := c.Row
+	n := r.Nodes[row.Node]
 	faded := s.body.Foreground(s.p.DimText)
 	onRoute := s.body.Foreground(s.p.Info)
 	line := ""
@@ -193,9 +194,9 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 		switch {
 		case route[at]:
 			edgeStyle = onRoute
-		case c.kind == callRowNode && isAddedEdge(rows, at, added):
+		case c.Kind == reviewing.NodeRow && isAddedEdge(rows, at, added):
 			edgeStyle = s.ok
-		case c.kind != callRowNode || n.Status == protocol.NodeContext:
+		case c.Kind != reviewing.NodeRow || n.Status == protocol.NodeContext:
 			edgeStyle = faded
 		}
 		line += edgeStyle.Render(branch)
@@ -208,25 +209,25 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 		label += " (" + n.Condition + ")"
 	}
 	showSince := false
-	finding := c.kind == callRowNode && hasFinding(n, r.openFindings())
+	finding := c.Kind == reviewing.NodeRow && hasFinding(n, r.openFindings())
 	if finding {
 		label = clip(label, avail-4)
 	}
-	switch c.kind {
-	case callRowGroup:
-		label = fmt.Sprintf("%d callers → %s", c.count, n.Short)
-	case callRowChain:
+	switch c.Kind {
+	case reviewing.GroupRow:
+		label = fmt.Sprintf("%d callers → %s", c.Count, n.Short)
+	case reviewing.ChainRow:
 		label = ""
-		if len(c.chain) > 0 {
-			label = clipLeft(r.nodes[c.chain[0]].Short, avail)
+		if len(c.Chain) > 0 {
+			label = clipLeft(r.Nodes[c.Chain[0]].Short, avail)
 		}
 		nameStyle = s.body
 		if active {
 			mark = "▶"
 		}
-	case callRowNode:
+	case reviewing.NodeRow:
 		if n.Status != protocol.NodeContext {
-			if r.seen(n) {
+			if r.Seen(n) {
 				mark, markStyle = "●", s.ok
 			} else {
 				mark, markStyle = "○", s.muted
@@ -248,7 +249,7 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 			nameStyle = s.danger
 		}
 		showSince = newSince(n.Since)
-	case callRowUnset:
+	case reviewing.UnsetRow:
 	}
 	switch {
 	case cursor:
@@ -265,7 +266,7 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 		line += s.body.Foreground(s.p.AIAccent).Render(" ◆")
 	}
 	lines := []string{line}
-	if c.kind != callRowChain || len(c.chain) < 2 {
+	if c.Kind != reviewing.ChainRow || len(c.Chain) < 2 {
 		return lines
 	}
 	prefix := ""
@@ -275,8 +276,8 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	for d := 1; d <= row.Depth; d++ {
 		prefix += gutter(d)
 	}
-	for _, id := range c.chain[1:] {
-		label := "  " + clipLeft(r.nodes[id].Short, avail)
+	for _, id := range c.Chain[1:] {
+		label := "  " + clipLeft(r.Nodes[id].Short, avail)
 		switch {
 		case cursor:
 			lines = append(lines, prefix+s.cursor.Render(label))
@@ -289,23 +290,23 @@ func (r *review) drawRow(a *App, rows []callRow, at int, added map[[2]string]boo
 	return lines
 }
 
-func isAddedEdge(rows []callRow, at int, added map[[2]string]bool) bool {
+func isAddedEdge(rows []reviewing.CallRow, at int, added map[[2]string]bool) bool {
 	if len(added) == 0 {
 		return false
 	}
-	row := rows[at].row
+	row := rows[at].Row
 	want := row.Depth - 1
 	for i := at - 1; i >= 0; i-- {
-		if rows[i].row.Depth == want {
-			if rows[i].kind == callRowGroup {
+		if rows[i].Row.Depth == want {
+			if rows[i].Kind == reviewing.GroupRow {
 				for j := i + 1; j < at; j++ {
-					if rows[j].kind == callRowChain && added[[2]string{rows[j].row.Node, row.Node}] {
+					if rows[j].Kind == reviewing.ChainRow && added[[2]string{rows[j].Row.Node, row.Node}] {
 						return true
 					}
 				}
 				return false
 			}
-			return added[[2]string{rows[i].row.Node, row.Node}]
+			return added[[2]string{rows[i].Row.Node, row.Node}]
 		}
 	}
 	return false
@@ -313,12 +314,12 @@ func isAddedEdge(rows []callRow, at int, added map[[2]string]bool) bool {
 
 // nextSibling is the next row at depth under the same parent as the row at
 // from, or -1 when it is the last.
-func nextSibling(rows []callRow, from, depth int) int {
+func nextSibling(rows []reviewing.CallRow, from, depth int) int {
 	for i := from + 1; i < len(rows); i++ {
-		if rows[i].row.Depth < depth {
+		if rows[i].Row.Depth < depth {
 			return -1
 		}
-		if rows[i].row.Depth == depth {
+		if rows[i].Row.Depth == depth {
 			return i
 		}
 	}
@@ -327,17 +328,17 @@ func nextSibling(rows []callRow, from, depth int) int {
 
 // route are the rows from a tree's root down to the row at, at included: the
 // branches the graph draws in the info colour.
-func route(rows []callRow, at int) map[int]bool {
+func route(rows []reviewing.CallRow, at int) map[int]bool {
 	out := map[int]bool{}
 	if at < 0 || at >= len(rows) {
 		return out
 	}
 	out[at] = true
-	depth := rows[at].row.Depth
+	depth := rows[at].Row.Depth
 	for i := at - 1; i >= 0 && depth > 0; i-- {
-		if rows[i].row.Depth < depth {
+		if rows[i].Row.Depth < depth {
 			out[i] = true
-			depth = rows[i].row.Depth
+			depth = rows[i].Row.Depth
 		}
 	}
 	return out
@@ -347,7 +348,7 @@ func route(rows []callRow, at int) map[int]bool {
 // newest first; review/commits lists them oldest first.
 func (r *review) sinceLines(a *App, w int) []string {
 	s := a.styles
-	head := r.state.ReviewedHead
+	head := r.State.ReviewedHead
 	if head == "" || r.opened == nil || head == r.opened.Commits.Head {
 		if r.stored != nil && len(r.stored.Since) > 0 {
 			var lines []string
@@ -378,7 +379,7 @@ func (r *review) sinceLines(a *App, w int) []string {
 // sinceCount is how many commits came after the head the reviewer last
 // reviewed, or -1 when that head isn't among the review's commits.
 func (r *review) sinceCount() int {
-	head := r.state.ReviewedHead
+	head := r.State.ReviewedHead
 	if head == "" || r.commits == nil {
 		return -1
 	}
@@ -400,9 +401,9 @@ func (r *review) scope() string {
 
 func (r *review) sinceScope() string {
 	if n := r.sinceCount(); n >= 0 {
-		return fmt.Sprintf("Δ %d since %s", n, short(r.state.ReviewedHead))
+		return fmt.Sprintf("Δ %d since %s", n, short(r.State.ReviewedHead))
 	}
-	return "Δ since " + short(r.state.ReviewedHead)
+	return "Δ since " + short(r.State.ReviewedHead)
 }
 
 func (r *review) allScope() string {
@@ -422,7 +423,7 @@ func (r *review) scopeLine(a *App) string {
 	label := r.scope()
 	if r.sinceOnly {
 		if n := r.sinceCount(); n >= 0 {
-			label = fmt.Sprintf("Δ %s since %s", count(n, "commit"), short(r.state.ReviewedHead))
+			label = fmt.Sprintf("Δ %s since %s", count(n, "commit"), short(r.State.ReviewedHead))
 		}
 	}
 	line := s.accentBold.Render("scope  ") + s.body.Render(label)
@@ -430,9 +431,9 @@ func (r *review) scopeLine(a *App) string {
 	case r.sinceOnly:
 		line += s.muted.Render(" · gs → " + r.allScope())
 	case r.hasSince():
-		other := "since " + short(r.state.ReviewedHead)
+		other := "since " + short(r.State.ReviewedHead)
 		if n := r.sinceCount(); n >= 0 {
-			other = fmt.Sprintf("%d since %s", n, short(r.state.ReviewedHead))
+			other = fmt.Sprintf("%d since %s", n, short(r.State.ReviewedHead))
 		}
 		line += s.muted.Render(" · gs → " + other)
 	}

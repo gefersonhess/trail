@@ -125,7 +125,7 @@ func (r *review) renderedLines(a *App, file string, doc *diffDoc, w int) []diffL
 		}
 	}
 
-	hunks := r.files[file].Hunks
+	hunks := r.Files[file].Hunks
 	var out []diffLine
 	emittedNew, emittedOld := map[int]bool{}, map[int]bool{}
 	emitOld := func(ob int) {
@@ -214,7 +214,7 @@ func firstIn(b markdown.Block, set map[int]bool) int {
 func (r *review) hunksOver(ids []string, b markdown.Block, old bool) []string {
 	var out []string
 	for _, id := range ids {
-		h, ok := r.hunks[id]
+		h, ok := r.Hunks[id]
 		if !ok {
 			continue
 		}

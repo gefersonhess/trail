@@ -11,6 +11,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -227,8 +228,8 @@ func (r *review) focusFirstFinding(a *App) tea.Cmd {
 	return r.openPane(a, railAI)
 }
 
-func (r *review) visiblePathRows() (map[int][]callRow, int) {
-	byPath := map[int][]callRow{}
+func (r *review) visiblePathRows() (map[int][]reviewing.CallRow, int) {
+	byPath := map[int][]reviewing.CallRow{}
 	drawn := map[string]bool{}
 	skipped := map[string]bool{}
 	limit := r.limit()
@@ -239,7 +240,7 @@ func (r *review) visiblePathRows() (map[int][]callRow, int) {
 		if !r.pathOpen(p.ID) {
 			continue
 		}
-		byPath[i] = trimCallRows(r.callRows(p), limit, drawn, skipped)
+		byPath[i] = reviewing.TrimCallRows(r.CallRows(p), limit, drawn, skipped)
 	}
 	for id := range drawn {
 		delete(skipped, id)
@@ -252,7 +253,7 @@ func (r *review) railItems() []railItem {
 	return r.railItemsWith(byPath)
 }
 
-func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
+func (r *review) railItemsWith(byPath map[int][]reviewing.CallRow) []railItem {
 	items := []railItem{{kind: railOverview}}
 	items = append(items, r.needsYouItems()...)
 	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
@@ -264,7 +265,7 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 		items = append(items, railItem{kind: railPath, path: i})
 		if r.pathOpen(p.ID) {
 			for k, c := range byPath[i] {
-				items = append(items, railItem{kind: railStep, path: i, row: c.at, targetRow: c.targetAt, stepAt: k})
+				items = append(items, railItem{kind: railStep, path: i, row: c.At, targetRow: c.TargetAt, stepAt: k})
 			}
 		}
 	}
@@ -290,9 +291,9 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 
 func (r *review) needsYouItems() []railItem {
 	var out []railItem
-	if r.pull != nil {
+	if r.Pull != nil {
 		var drafts []railItem
-		for _, t := range r.pull.Threads {
+		for _, t := range r.Pull.Threads {
 			if t.Resolved {
 				continue
 			}
@@ -334,7 +335,7 @@ func (r *review) hasDelta() bool {
 	if r.hasSince() {
 		return true
 	}
-	if r.state.ReviewedHead != "" && r.opened != nil && r.state.ReviewedHead != r.opened.Commits.Head {
+	if r.State.ReviewedHead != "" && r.opened != nil && r.State.ReviewedHead != r.opened.Commits.Head {
 		return true
 	}
 	return r.stored != nil && len(r.stored.Since) > 0
@@ -368,10 +369,10 @@ func (r *review) currentRailItem() railItem {
 }
 
 func (r *review) findingByID(id string) (store.Finding, bool) {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return store.Finding{}, false
 	}
-	for _, f := range r.state.AI.Findings {
+	for _, f := range r.State.AI.Findings {
 		if f.ID == id {
 			return f, true
 		}
@@ -380,10 +381,10 @@ func (r *review) findingByID(id string) (store.Finding, bool) {
 }
 
 func (r *review) threadByID(id string) (forge.Thread, bool) {
-	if r.pull == nil {
+	if r.Pull == nil {
 		return forge.Thread{}, false
 	}
-	for _, t := range r.pull.Threads {
+	for _, t := range r.Pull.Threads {
 		if t.ID == id {
 			return t, true
 		}
@@ -499,14 +500,14 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		r.sinceOnly = false
 		return r.resume(a)
 	case "N":
-		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
-		r.popup.into = &r.state.Note
+		r.openCompose("why you're here", store.Comment{}, -1, r.State.Note)
+		r.popup.into = &r.State.Note
 		r.popup.text.Edit()
 		return nil
 	case "e":
 		if cur.kind == railOverview {
-			r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
-			r.popup.into = &r.state.Note
+			r.openCompose("why you're here", store.Comment{}, -1, r.State.Note)
+			r.popup.into = &r.State.Note
 			r.popup.text.Edit()
 		}
 		return nil
@@ -518,16 +519,16 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				}
 			}
 		}
-		if r.pull != nil && r.pull.URL != "" {
-			return openURL(a, r.pull.URL)
+		if r.Pull != nil && r.Pull.URL != "" {
+			return openURL(a, r.Pull.URL)
 		}
 		if r.stored != nil && r.stored.URL != "" {
 			return openURL(a, r.stored.URL)
 		}
 		return nil
 	case "Y":
-		if r.pull != nil && r.pull.URL != "" {
-			return copyText(a, r.pull.URL, "the pull request's link")
+		if r.Pull != nil && r.Pull.URL != "" {
+			return copyText(a, r.Pull.URL, "the pull request's link")
 		}
 		if r.stored != nil && r.stored.URL != "" {
 			return copyText(a, r.stored.URL, "the pull request's link")
@@ -699,7 +700,7 @@ func (r *review) openPane(a *App, kind railKind) tea.Cmd {
 // commits pane, with the cursor on the newest.
 func (r *review) markSince() {
 	for i, c := range r.commits {
-		if c.ID == r.state.ReviewedHead && i+1 < len(r.commits) {
+		if c.ID == r.State.ReviewedHead && i+1 < len(r.commits) {
 			r.cl = commitList{listCursor: listCursor{at: len(r.commits) - 1}, mark: i + 1, marking: true}
 			return
 		}
@@ -792,8 +793,8 @@ func (r *review) threadLocation(it railItem) (string, int) {
 }
 
 func (r *review) failingChecks() []forge.Check {
-	if r.pull != nil && len(r.pull.FailingChecks) > 0 {
-		return r.pull.FailingChecks
+	if r.Pull != nil && len(r.Pull.FailingChecks) > 0 {
+		return r.Pull.FailingChecks
 	}
 	if r.stored != nil && len(r.stored.Failing) > 0 {
 		out := make([]forge.Check, 0, len(r.stored.Failing))
@@ -947,7 +948,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if at < 0 || at >= len(kept) {
 				continue
 			}
-			if kept[at].changedType && (at == 0 || !kept[at-1].changedType) {
+			if kept[at].ChangedType && (at == 0 || !kept[at-1].ChangedType) {
 				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
 			first = len(rows)
@@ -955,7 +956,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
 				curRow := r.pv.steps[r.pv.at].row
 				for k, c := range kept {
-					if c.at >= 0 && c.at == curRow {
+					if c.At >= 0 && c.At == curRow {
 						currentAt = k
 						break
 					}
@@ -1026,7 +1027,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	}
 
 	tag := r.shortScope()
-	if seen, total := r.seenCount(); total > 0 {
+	if seen, total := r.SeenCount(); total > 0 {
 		tag += fmt.Sprintf(" · %d/%d seen", seen, total)
 	}
 	var keys [][2]string
@@ -1045,7 +1046,7 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		switch {
 		case r.target.Pull == nil:
 			return "threads", "—"
-		case r.pull == nil:
+		case r.Pull == nil:
 			return "threads", "…"
 		}
 		open := 0
@@ -1066,7 +1067,7 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		switch {
 		case r.aiRun != aiIdle:
 			return "ai", "◆…"
-		case r.state.AI == nil:
+		case r.State.AI == nil:
 			return "ai", "—"
 		}
 		return "ai", r.aiCounts()
@@ -1108,7 +1109,7 @@ func (r *review) emptyPathsLine(a *App, inner int) string {
 func (r *review) pathHasFinding(p protocol.Path) bool {
 	open := r.openFindings()
 	return slices.ContainsFunc(p.Rows, func(row protocol.Row) bool {
-		return hasFinding(r.nodes[row.Node], open)
+		return hasFinding(r.Nodes[row.Node], open)
 	})
 }
 
@@ -1157,9 +1158,9 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 		return s.warn.Render("● ") + s.body.Render(strings.TrimPrefix(prefix, "● ")) + s.muted.Render(loc) + spaces(pad)
 
 	case railSince:
-		label := "Δ changes since " + short(r.state.ReviewedHead)
+		label := "Δ changes since " + short(r.State.ReviewedHead)
 		if lines := r.sinceLines(a, inner); len(lines) > 0 {
-			label = fmt.Sprintf("Δ %s since %s", count(len(lines), "commit"), short(r.state.ReviewedHead))
+			label = fmt.Sprintf("Δ %s since %s", count(len(lines), "commit"), short(r.State.ReviewedHead))
 		}
 		if isCur {
 			return style.Render(cell(label, inner, false))
@@ -1242,12 +1243,12 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	proseW := min(inner, proseMax)
 	room := max(height-2, 4)
 
-	seen, total := r.seenCount()
+	seen, total := r.SeenCount()
 	statusParts := []string{fmt.Sprintf("%d of %s seen", seen, count(total, "hunk")), a.pathsLine()}
-	if v := r.state.Verdict; v != "" {
+	if v := r.State.Verdict; v != "" {
 		statusParts = append([]string{string(v)}, statusParts...)
 	}
-	if h := r.state.ReviewedHead; h != "" {
+	if h := r.State.ReviewedHead; h != "" {
 		statusParts = append(statusParts, "reviewed at "+short(h))
 	}
 	head := []string{
@@ -1273,8 +1274,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	if r.stored != nil && r.stored.Reason != "" {
 		why = append(why, wrapIn(s.body, r.stored.Reason, proseW)...)
 	}
-	if r.state.Note != "" {
-		for i, l := range wrapIn(s.body, r.state.Note, max(proseW-6, 16)) {
+	if r.State.Note != "" {
+		for i, l := range wrapIn(s.body, r.State.Note, max(proseW-6, 16)) {
 			label := "      "
 			if i == 0 {
 				label = "note  "
@@ -1289,7 +1290,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
 	b.add("⚑", "why you're here", "", why)
-	b.add("✎", "notes", strconv.Itoa(len(r.state.Notes)), r.noteLines(a, proseW))
+	b.add("✎", "notes", strconv.Itoa(len(r.State.Notes)), r.noteLines(a, proseW))
 
 	api := r.projectionLines(a, "api", inner)
 	b.add("⇄", "public api", count(len(r.entries("api")), "change"), api)
@@ -1300,8 +1301,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 
 	body := ""
 	switch {
-	case r.pull != nil && strings.TrimSpace(r.pull.Body) != "":
-		body = strings.TrimSpace(r.pull.Body)
+	case r.Pull != nil && strings.TrimSpace(r.Pull.Body) != "":
+		body = strings.TrimSpace(r.Pull.Body)
 	case r.stored != nil && strings.TrimSpace(r.stored.Body) != "":
 		body = strings.TrimSpace(r.stored.Body)
 	}
@@ -1313,8 +1314,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		b.add("Δ", "since your review", "", []string{s.muted.Render(clip("  new commits, but nothing this review changes: a merge, a rebase or formatting", inner))})
 	} else if since := r.sinceLines(a, inner); len(since) > 0 {
 		headLabel := "last review"
-		if r.state.ReviewedHead != "" {
-			headLabel = short(r.state.ReviewedHead)
+		if r.State.ReviewedHead != "" {
+			headLabel = short(r.State.ReviewedHead)
 		}
 		b.add("Δ", "commits since "+headLabel, "", since)
 	}
@@ -1402,7 +1403,7 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 		rows = append(rows, since...)
 	}
 	var touched []string
-	for _, n := range r.changedNodes() {
+	for _, n := range r.ChangedNodes() {
 		if newSince(n.Since) {
 			touched = append(touched, fmt.Sprintf("  %s  %s", n.Short, n.Path))
 		}
@@ -1417,12 +1418,12 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 		}
 	}
 	if len(rows) == 0 {
-		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.state.ReviewedHead)))
+		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.State.ReviewedHead)))
 	}
 	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{
-		title: "since " + short(r.state.ReviewedHead),
+		title: "since " + short(r.State.ReviewedHead),
 		tone:  toneContext,
 		rows:  rows,
 		keys:  keys,

@@ -140,8 +140,8 @@ func (r *review) ask(a *App, ctx askContext, question string) tea.Cmd {
 	aiCfg := a.opts.Config.AI
 	material := r.material(a)
 	var before []store.Asked
-	if r.state.AI != nil {
-		before = r.state.AI.Asked
+	if r.State.AI != nil {
+		before = r.State.AI.Asked
 	}
 	return a.do(func(ctxRun context.Context) tea.Msg {
 		diffs, err := r.diffText(ctxRun, a)
@@ -169,10 +169,10 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.aiErr = ""
 		answer := msg.answer
-		if r.state.AI != nil && r.state.AI.Head == answer.Head {
-			answer.Asked = r.state.AI.Asked
+		if r.State.AI != nil && r.State.AI.Head == answer.Head {
+			answer.Asked = r.State.AI.Asked
 		}
-		r.state.AI = &answer
+		r.State.AI = &answer
 		return tea.Batch(a.save(), r.syncPreview(a))
 	case askedMsg:
 		if msg.err != nil {
@@ -181,10 +181,10 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		r.aiErr = ""
-		if r.state.AI == nil {
-			r.state.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
+		if r.State.AI == nil {
+			r.State.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
 		}
-		r.state.AI.Asked = append(r.state.AI.Asked, msg.asked)
+		r.State.AI.Asked = append(r.State.AI.Asked, msg.asked)
 		if r.popup != nil && r.popup.kind == popupAsk {
 			r.popup.follow = true
 		}
@@ -197,8 +197,8 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 func (r *review) material(a *App) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Review: %s\n", r.title())
-	if r.pull != nil && strings.TrimSpace(r.pull.Body) != "" {
-		fmt.Fprintf(&b, "\nThe pull request's description:\n%s\n", strings.TrimSpace(r.pull.Body))
+	if r.Pull != nil && strings.TrimSpace(r.Pull.Body) != "" {
+		fmt.Fprintf(&b, "\nThe pull request's description:\n%s\n", strings.TrimSpace(r.Pull.Body))
 	}
 	if r.projections != nil {
 		data, err := json.Marshal(r.projections)
@@ -220,7 +220,7 @@ func (r *review) material(a *App) string {
 func (r *review) pathTree(p protocol.Path) string {
 	names := make([]string, 0, len(p.Rows))
 	for _, row := range p.Rows {
-		n := r.nodes[row.Node]
+		n := r.Nodes[row.Node]
 		names = append(names, strings.Repeat("  ", row.Depth)+n.Short+" ("+string(n.Status)+")")
 	}
 	return strings.Join(names, "\n")
@@ -372,12 +372,12 @@ func parseAnswer(out, head, nonce string) (store.AIAnswer, error) {
 
 // openFindings are the last answer's findings the reviewer hasn't acted on.
 func (r *review) openFindings() []store.Finding {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return nil
 	}
 	var out []store.Finding
-	for _, f := range r.state.AI.Findings {
-		if _, done := r.state.Findings[f.ID]; !done {
+	for _, f := range r.State.AI.Findings {
+		if _, done := r.State.Findings[f.ID]; !done {
 			out = append(out, f)
 		}
 	}
@@ -417,7 +417,7 @@ func (r *review) commentOf(f store.Finding) store.Comment {
 // shownKind is the kind finding f shows: its comment's, once the reviewer
 // kept it, since they may have changed it.
 func (r *review) shownKind(f store.Finding) store.CommentKind {
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if c.Finding == f.ID {
 			return c.Kind
 		}
@@ -431,12 +431,12 @@ func (r *review) dismiss(a *App, f store.Finding) tea.Cmd {
 }
 
 func (r *review) markFinding(f store.Finding, st store.FindingState) {
-	if r.state.Findings == nil {
-		r.state.Findings = map[string]store.FindingState{}
+	if r.State.Findings == nil {
+		r.State.Findings = map[string]store.FindingState{}
 	}
-	prev, hadPrev := r.state.Findings[f.ID]
+	prev, hadPrev := r.State.Findings[f.ID]
 	r.ai.undo = append(r.ai.undo, findingUndo{id: f.ID, prev: prev, hadPrev: hadPrev, where: findingWhere(f)})
-	r.state.Findings[f.ID] = st
+	r.State.Findings[f.ID] = st
 }
 
 // undoFinding reverses the last keep or dismiss action on an AI finding.
@@ -447,17 +447,17 @@ func (r *review) undoFinding(a *App) tea.Cmd {
 	}
 	last := r.ai.undo[len(r.ai.undo)-1]
 	r.ai.undo = r.ai.undo[:len(r.ai.undo)-1]
-	r.state.Comments = slices.DeleteFunc(r.state.Comments, func(c store.Comment) bool {
+	r.State.Comments = slices.DeleteFunc(r.State.Comments, func(c store.Comment) bool {
 		f, ok := r.findingByID(last.id)
 		return ok && f.Suggested && c.Finding == last.id && !c.Sent && c.Body == f.Text
 	})
 	if last.hadPrev {
-		if r.state.Findings == nil {
-			r.state.Findings = map[string]store.FindingState{}
+		if r.State.Findings == nil {
+			r.State.Findings = map[string]store.FindingState{}
 		}
-		r.state.Findings[last.id] = last.prev
+		r.State.Findings[last.id] = last.prev
 	} else {
-		delete(r.state.Findings, last.id)
+		delete(r.State.Findings, last.id)
 	}
 	for i, it := range r.railItems() {
 		if it.kind == railFinding && it.findingID == last.id {
@@ -651,8 +651,8 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 	innerW := max(w-4, 24)
 
 	var history []string
-	if r.state.AI != nil {
-		for i, q := range r.state.AI.Asked {
+	if r.State.AI != nil {
+		for i, q := range r.State.AI.Asked {
 			if i > 0 {
 				history = append(history, "")
 			}
@@ -745,7 +745,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 	full := w
 	w = max(min(w, proseMax), 24)
 	var lines []string
-	ai := r.state.AI
+	ai := r.State.AI
 	if r.aiRun != aiIdle {
 		lines = append(lines, s.muted.Render(r.aiStatus(a)))
 	}
@@ -806,7 +806,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 		lines = append(lines, s.muted.Render(fmt.Sprintf("  +%d more under needs you · A goes to the first", len(open)-3)))
 	}
 	for _, f := range ai.Findings {
-		if r.state.Findings[f.ID] != store.FindingKept {
+		if r.State.Findings[f.ID] != store.FindingKept {
 			continue
 		}
 		kind := r.shownKind(f)
@@ -819,7 +819,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 // aiCounts is what the ai section's header says: the open findings and
 // their severities.
 func (r *review) aiCounts() string {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return ""
 	}
 	open := r.openFindings()

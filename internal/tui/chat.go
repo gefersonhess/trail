@@ -81,7 +81,7 @@ func (r *review) fixKey(a *App) tea.Cmd {
 }
 
 func (r *review) fix(a *App, t forge.Thread) tea.Cmd {
-	if r.pull == nil || r.pull.Author != r.viewer {
+	if r.Pull == nil || r.Pull.Author != r.viewer {
 		a.warn("gf fixes only your own pull requests: i asks the agent about the thread")
 		return nil
 	}

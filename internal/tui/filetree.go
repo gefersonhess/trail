@@ -72,14 +72,14 @@ func (r *review) treeFile(a *App, it railItem, cur bool, inner int) string {
 	if cur {
 		style = s.cursor
 	}
-	f := r.files[it.file]
+	f := r.Files[it.file]
 	seen := len(f.Hunks) > 0
 	plus, minus := 0, 0
 	for _, id := range f.Hunks {
-		h := r.hunks[id]
+		h := r.Hunks[id]
 		plus += h.New.Count
 		minus += h.Old.Count
-		seen = seen && r.state.Seen[id]
+		seen = seen && r.State.Seen[id]
 	}
 	mark := s.muted.Render("○ ")
 	if seen {

@@ -48,7 +48,7 @@ func (r *review) pathGraph(p protocol.Path) string {
 	number := map[string]int{}
 	b.WriteString("Functions:\n")
 	for _, row := range p.Rows {
-		n := r.nodes[row.Node]
+		n := r.Nodes[row.Node]
 		if _, had := number[n.ID]; had {
 			continue
 		}

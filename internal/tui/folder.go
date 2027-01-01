@@ -176,7 +176,7 @@ func (a *App) followFolder() tea.Cmd {
 	}
 	next := &folderNext{target: target}
 	a.folder.next = next
-	params := target.params(a.opts.Config.Review.Ignore, r.state.ReviewedHead)
+	params := target.params(a.opts.Config.Review.Ignore, r.State.ReviewedHead)
 	return a.do(func(ctx context.Context) tea.Msg {
 		result, err := a.openOnServer(ctx, params)
 		return folderOpenedMsg{next: next, opened: openedMsg{result: result}, err: err}
@@ -241,17 +241,17 @@ func (a *App) midway() bool {
 // reviewer's state as it was.
 func (r *review) renew(a *App, next folderNext) tea.Cmd {
 	was := r.spot(a)
-	files, hunks, diffs, base := r.files, r.hunks, r.diffs, r.opened.Commits.MergeBase
+	files, hunks, diffs, base := r.Files, r.Hunks, r.diffs, r.opened.Commits.MergeBase
 	r.target = next.target
 	r.forget()
 	r.early = next.early
 	opened := *next.opened
-	opened.state = r.state
+	opened.state = r.State
 	cmd := r.updateMsg(a, opened)
 	if r.opened.Commits.MergeBase == base {
 		for path, doc := range diffs {
-			if reflect.DeepEqual(files[path], r.files[path]) && !slices.ContainsFunc(files[path].Hunks, func(id string) bool {
-				return hunks[id] != r.hunks[id]
+			if reflect.DeepEqual(files[path], r.Files[path]) && !slices.ContainsFunc(files[path].Hunks, func(id string) bool {
+				return hunks[id] != r.Hunks[id]
 			}) {
 				r.diffs[path] = doc
 			}
@@ -314,7 +314,7 @@ func (r *review) goTo(a *App, p spot) tea.Cmd {
 		return r.syncPreview(a)
 	}
 	var cmd tea.Cmd
-	switch _, changed := r.files[p.file]; {
+	switch _, changed := r.Files[p.file]; {
 	case at >= 0:
 		cmd = r.openPath(a, at, row)
 	case changed && slices.Contains(r.fileGroups()[p.group], p.file):

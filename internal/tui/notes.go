@@ -87,7 +87,7 @@ func (r *review) notesOn(file string, l diffLine) []placedNote {
 		return nil
 	}
 	var out []placedNote
-	for _, n := range r.state.Notes {
+	for _, n := range r.State.Notes {
 		if n.Path != file || n.Side != side {
 			continue
 		}
@@ -142,26 +142,26 @@ func (r *review) openNote(n placedNote) {
 
 // saveNote keeps n with body as its text. An empty body deletes it.
 func (r *review) saveNote(a *App, n store.Note, body string) tea.Cmd {
-	i := slices.IndexFunc(r.state.Notes, func(o store.Note) bool { return o.ID == n.ID })
+	i := slices.IndexFunc(r.State.Notes, func(o store.Note) bool { return o.ID == n.ID })
 	switch {
 	case i < 0 && body == "":
 		return nil
 	case i < 0:
 		n.Body = body
-		r.state.Notes = append(r.state.Notes, n)
+		r.State.Notes = append(r.State.Notes, n)
 	case body == "":
-		r.state.Notes = slices.Delete(r.state.Notes, i, i+1)
+		r.State.Notes = slices.Delete(r.State.Notes, i, i+1)
 		a.done("note deleted")
 	default:
-		r.state.Notes[i].Body = body
+		r.State.Notes[i].Body = body
 	}
 	return a.save()
 }
 
 // noteLines are the overview's list of notes, by file and line.
 func (r *review) noteLines(a *App, w int) []string {
-	notes := make([]placedNote, 0, len(r.state.Notes))
-	for _, n := range r.state.Notes {
+	notes := make([]placedNote, 0, len(r.State.Notes))
+	for _, n := range r.State.Notes {
 		notes = append(notes, r.place(n))
 	}
 	slices.SortStableFunc(notes, func(x, y placedNote) int {

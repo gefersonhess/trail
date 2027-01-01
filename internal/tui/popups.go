@@ -12,6 +12,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -141,7 +142,7 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.sentURL = msg.url
 		if r.opened != nil {
-			r.state.ReviewedHead = r.opened.Commits.Head
+			r.State.ReviewedHead = r.opened.Commits.Head
 		}
 		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(len(msg.sent), "comment")))
 		return tea.Batch(a.save(), a.loadPull())
@@ -163,10 +164,10 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			a.fail("change the thread on "+msg.where, msg.err)
 			return a.save()
 		}
-		if r.pull != nil {
-			for i := range r.pull.Threads {
-				if r.pull.Threads[i].ID == msg.thread {
-					r.pull.Threads[i].Resolved = msg.resolved
+		if r.Pull != nil {
+			for i := range r.Pull.Threads {
+				if r.Pull.Threads[i].ID == msg.thread {
+					r.Pull.Threads[i].Resolved = msg.resolved
 				}
 			}
 		}
@@ -335,7 +336,7 @@ func (r *review) commentOnCursor(a *App, lines []diffLine) (int, bool) {
 		return 0, false
 	}
 	side, line := sideOf(lines[r.pv.cursor])
-	at := r.commentsAt(r.pv.current().file, side, line)
+	at := r.CommentsAt(r.pv.current().file, side, line)
 	if len(at) == 0 {
 		a.warn("no comment of yours on this line")
 		return 0, false
@@ -348,7 +349,7 @@ func (r *review) editComment(a *App, lines []diffLine) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	c := r.state.Comments[i]
+	c := r.State.Comments[i]
 	r.openCompose(fmt.Sprintf("edit %s · %s:%d", c.Kind, c.Path, c.Line), c, i, c.Body)
 	r.popup.text.Edit()
 	return nil
@@ -359,7 +360,7 @@ func (r *review) deleteComment(a *App, lines []diffLine) tea.Cmd {
 	if !ok {
 		return nil
 	}
-	r.state.Comments = slices.Delete(r.state.Comments, i, i+1)
+	r.State.Comments = slices.Delete(r.State.Comments, i, i+1)
 	return a.save()
 }
 
@@ -369,7 +370,7 @@ func (r *review) onThread(a *App, lines []diffLine, what func(a *App, t forge.Th
 	if len(lines) == 0 {
 		return nil
 	}
-	threads := r.threadsAt(r.pv.current().file, lines[r.pv.cursor].new)
+	threads := r.ThreadsAt(r.pv.current().file, lines[r.pv.cursor].new)
 	switch len(threads) {
 	case 0:
 		a.warn("no review thread on this line")
@@ -487,7 +488,7 @@ func (r *review) openSearch() {
 
 // openFinder finds a changed function by name and opens it.
 func (r *review) openFinder() {
-	nodes := r.changedNodes()
+	nodes := r.ChangedNodes()
 	choices := make([]string, 0, len(nodes))
 	for _, n := range nodes {
 		choices = append(choices, n.Short+"  "+n.Path)
@@ -505,12 +506,12 @@ func (r *review) openFinder() {
 // openNode opens the first path that reaches a node, at it, or its file.
 func (r *review) openNode(a *App, id string) tea.Cmd {
 	for i, p := range r.pathList() {
-		for _, c := range r.callRows(p) {
-			if c.kind == callRowGroup {
+		for _, c := range r.CallRows(p) {
+			if c.Kind == reviewing.GroupRow {
 				continue
 			}
-			if c.row.Node == id || slices.Contains(c.chain, id) {
-				return r.openPath(a, i, c.at)
+			if c.Row.Node == id || slices.Contains(c.Chain, id) {
+				return r.openPath(a, i, c.At)
 			}
 		}
 	}
@@ -521,7 +522,7 @@ func (r *review) openNode(a *App, id string) tea.Cmd {
 			}
 		}
 	}
-	n := r.nodes[id]
+	n := r.Nodes[id]
 	steps := []step{{node: &n, file: n.Path, row: -1}}
 	r.pv = pathView{title: n.Short, steps: steps, visual: -1, side: a.sideBySide()}
 	r.wb.inDiff = true
@@ -734,19 +735,19 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 // draft keeps c as a draft, in place of the one at edit unless that is
 // negative.
 func (r *review) draft(c store.Comment, edit int) {
-	if edit >= 0 && edit < len(r.state.Comments) {
-		r.state.Comments[edit] = c
+	if edit >= 0 && edit < len(r.State.Comments) {
+		r.State.Comments[edit] = c
 		return
 	}
-	r.state.Comments = append(r.state.Comments, c)
+	r.State.Comments = append(r.State.Comments, c)
 }
 
 // markSent takes the comments GitHub has out of the drafts. Until it answers
 // they stay drafts, so a failure loses none and nothing goes out twice.
 func (r *review) markSent(ids ...string) {
-	for i, c := range r.state.Comments {
+	for i, c := range r.State.Comments {
 		if slices.Contains(ids, c.ID) {
-			r.state.Comments[i].Sent = true
+			r.State.Comments[i].Sent = true
 		}
 	}
 }

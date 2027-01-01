@@ -25,7 +25,7 @@ func (r *review) pathed() map[string]bool {
 	in := map[string]bool{}
 	for _, p := range r.pathList() {
 		for _, row := range p.Rows {
-			for _, h := range r.nodes[row.Node].Hunks {
+			for _, h := range r.Nodes[row.Node].Hunks {
 				in[h] = true
 			}
 		}
@@ -44,7 +44,7 @@ func (r *review) fileGroups() map[string][]string {
 	in, unbuilt := r.pathed(), map[string]bool{}
 	if r.paths != nil {
 		for _, id := range r.paths.NotInBuild {
-			for _, h := range r.nodes[id].Hunks {
+			for _, h := range r.Nodes[id].Hunks {
 				unbuilt[h] = true
 			}
 		}
@@ -77,7 +77,7 @@ func (r *review) fileGroups() map[string][]string {
 // previous review.
 func (r *review) pathSince(p protocol.Path) bool {
 	for _, row := range p.Rows {
-		if newSince(r.nodes[row.Node].Since) {
+		if newSince(r.Nodes[row.Node].Since) {
 			return true
 		}
 	}
@@ -100,7 +100,7 @@ func (r *review) resume(a *App) tea.Cmd {
 		if r.sinceOnly && !r.pathSince(p) {
 			continue
 		}
-		if pos, ok := r.state.Positions[p.ID]; ok && pos.Step >= 0 {
+		if pos, ok := r.State.Positions[p.ID]; ok && pos.Step >= 0 {
 			if best < 0 || pos.Step > 0 {
 				best = i
 			}
@@ -134,14 +134,14 @@ func (r *review) markPath(a *App, i int) tea.Cmd {
 	var hunks []string
 	all := true
 	for _, row := range paths[i].Rows {
-		n := r.nodes[row.Node]
+		n := r.Nodes[row.Node]
 		if n.Status == protocol.NodeContext {
 			continue
 		}
 		hunks = append(hunks, n.Hunks...)
-		all = all && r.seen(n)
+		all = all && r.Seen(n)
 	}
-	if r.markHunks(hunks, !all) {
+	if r.MarkHunks(hunks, !all) {
 		return a.save()
 	}
 	return nil
@@ -150,9 +150,9 @@ func (r *review) markPath(a *App, i int) tea.Cmd {
 // pathProgress counts a path's changes, each once, and how many of them the
 // reviewer has seen.
 func (r *review) pathProgress(p protocol.Path) (done, all int) {
-	for _, id := range slices.Concat(r.changedCalls(p), r.changedTypes(p)) {
+	for _, id := range slices.Concat(r.ChangedCalls(p), r.ChangedTypes(p)) {
 		all++
-		if r.seen(r.nodes[id]) {
+		if r.Seen(r.Nodes[id]) {
 			done++
 		}
 	}
@@ -162,7 +162,7 @@ func (r *review) pathProgress(p protocol.Path) (done, all int) {
 // pathName names a path by its first changed function and how many it
 // reaches, or by its first change when it changes no function.
 func (r *review) pathName(p protocol.Path) string {
-	calls := r.changedCalls(p)
+	calls := r.ChangedCalls(p)
 	name := ""
 	switch {
 	case len(calls) > 0:
@@ -181,7 +181,7 @@ func (r *review) pathName(p protocol.Path) string {
 }
 
 func (r *review) short(id string) string {
-	if n, ok := r.nodes[id]; ok && n.Short != "" {
+	if n, ok := r.Nodes[id]; ok && n.Short != "" {
 		return n.Short
 	}
 	return id
@@ -189,9 +189,9 @@ func (r *review) short(id string) string {
 
 func (r *review) attention() []string {
 	var out []string
-	if r.pull != nil {
+	if r.Pull != nil {
 		open := 0
-		for _, t := range r.pull.Threads {
+		for _, t := range r.Pull.Threads {
 			if !t.Resolved {
 				open++
 			}
@@ -201,7 +201,7 @@ func (r *review) attention() []string {
 		}
 	}
 	blocking := 0
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if c.Kind == store.KindBlocking && !c.Sent {
 			blocking++
 		}

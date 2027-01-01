@@ -265,8 +265,8 @@ func (a *App) suggested(msg suggestedMsg) tea.Cmd {
 		})
 	}
 	ai := store.AIAnswer{}
-	if r.state.AI != nil {
-		ai = *r.state.AI
+	if r.State.AI != nil {
+		ai = *r.State.AI
 		ai.Findings = slices.Clone(ai.Findings)
 	}
 	ai.Head = r.opened.Commits.Head
@@ -280,7 +280,7 @@ func (a *App) suggested(msg suggestedMsg) tea.Cmd {
 			added++
 		}
 	}
-	r.state.AI = &ai
+	r.State.AI = &ai
 	text := count(len(msg.findings), "comment") + " shown to the reviewer as a suggestion. They keep, edit or discard each one; nothing is sent to GitHub."
 	if len(msg.refused) > 0 {
 		text += "\nNot shown:\n" + strings.Join(msg.refused, "\n")
@@ -313,7 +313,7 @@ func (a *App) pageFinding(msg PageFinding) tea.Cmd {
 		return nil
 	}
 	f, ok := r.findingByID(msg.ID)
-	if _, done := r.state.Findings[msg.ID]; !ok || done {
+	if _, done := r.State.Findings[msg.ID]; !ok || done {
 		return nil
 	}
 	switch msg.Do {
@@ -350,15 +350,15 @@ type PageSuggestion struct {
 func (a *App) pageSuggestions() []PageSuggestion {
 	out := []PageSuggestion{}
 	r := a.review
-	if r == nil || r.state.AI == nil {
+	if r == nil || r.State.AI == nil {
 		return out
 	}
-	for _, f := range r.state.AI.Findings {
+	for _, f := range r.State.AI.Findings {
 		if !f.Suggested {
 			continue
 		}
 		state := "open"
-		switch r.state.Findings[f.ID] {
+		switch r.State.Findings[f.ID] {
 		case store.FindingKept:
 			state = "kept"
 		case store.FindingDismissed:

@@ -674,15 +674,15 @@ func (a *App) pageHead() PageHead {
 	}
 	head.Title, head.Busy = r.label(), r.aiStatus(a)
 	switch {
-	case r.pull != nil:
-		head.Meta, head.Checks = append(head.Meta, r.pull.Author), strings.ToLower(r.pull.Checks)
+	case r.Pull != nil:
+		head.Meta, head.Checks = append(head.Meta, r.Pull.Author), strings.ToLower(r.Pull.Checks)
 	case r.stored != nil:
 		head.Meta, head.Checks = append(head.Meta, r.stored.Author), strings.ToLower(r.stored.Checks)
 	}
 	if r.reopened != "" {
 		head.Meta = append(head.Meta, r.reopened)
 	}
-	if seen, total := r.seenCount(); total > 0 {
+	if seen, total := r.SeenCount(); total > 0 {
 		head.Meta = append(head.Meta, fmt.Sprintf("%d of %d seen", seen, total))
 	}
 	head.Send = true

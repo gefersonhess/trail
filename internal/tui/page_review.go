@@ -9,20 +9,21 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
 // withStepSize ends a row of a page's call tree with how much its function
 // changed.
-func (r *review) withStepSize(a *App, line string, c callRow, w int, cursor bool) string {
+func (r *review) withStepSize(a *App, line string, c reviewing.CallRow, w int, cursor bool) string {
 	s := a.styles
-	n := r.nodes[c.row.Node]
-	if c.kind != callRowNode || n.Status == protocol.NodeContext {
+	n := r.Nodes[c.Row.Node]
+	if c.Kind != reviewing.NodeRow || n.Status == protocol.NodeContext {
 		return line
 	}
 	size := ""
 	switch {
-	case c.row.Join:
+	case c.Row.Join:
 		size = "above"
 	case n.Status == protocol.NodeAdded:
 		size = "new"
@@ -58,8 +59,8 @@ func (r *review) linesChanged(n protocol.Node) string {
 		}
 	} else {
 		for _, id := range n.Hunks {
-			added += r.hunks[id].New.Count
-			removed += r.hunks[id].Old.Count
+			added += r.Hunks[id].New.Count
+			removed += r.Hunks[id].Old.Count
 		}
 	}
 	var out []string
@@ -90,8 +91,8 @@ func (r *review) commentedLine(c store.Comment, style lipgloss.Style, muted lipg
 func (r *review) lastCheck(a *App, w int) []string {
 	s := a.styles
 	var unseen, untested []string
-	for _, n := range r.changedNodes() {
-		if !r.seen(n) {
+	for _, n := range r.ChangedNodes() {
+		if !r.Seen(n) {
 			unseen = append(unseen, n.Short)
 		}
 	}

@@ -60,7 +60,7 @@ func (r *review) lineKeys(a *App) [][2]string {
 		if len(r.lineComments(file, l)) > 0 {
 			hasComment = true
 		}
-		if l.kind != lineDel && len(r.threadsAt(file, l.new)) > 0 {
+		if l.kind != lineDel && len(r.ThreadsAt(file, l.new)) > 0 {
 			hasThread = true
 		}
 	}
@@ -81,8 +81,8 @@ func (r *review) lineKeys(a *App) [][2]string {
 func (r *review) lineComments(file string, l diffLine) []int {
 	side, line := sideOf(l)
 	var out []int
-	for _, i := range r.commentsAt(file, side, line) {
-		c := r.state.Comments[i]
+	for _, i := range r.CommentsAt(file, side, line) {
+		c := r.State.Comments[i]
 		if line == max(c.Line, c.EndLine) {
 			out = append(out, i)
 		}
@@ -173,7 +173,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 	doc := r.diffs[st.file]
 	if doc == nil {
 		msg := st.file + " isn't loaded"
-		switch f, ok := r.files[st.file]; {
+		switch f, ok := r.Files[st.file]; {
 		case ok && f.Binary:
 			msg = st.file + " is binary"
 		case r.loading[st.file]:
@@ -274,7 +274,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		comments = r.lineComments(file, l)
 	}
 	for _, i := range comments {
-		c := r.state.Comments[i]
+		c := r.State.Comments[i]
 		title := fmt.Sprintf("● your %s · line %d · not sent", c.Kind, line)
 		if c.ReplyTo != "" {
 			title = fmt.Sprintf("● your reply · line %d · not sent", line)
@@ -294,7 +294,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		}
 	}
 	if l.kind != lineDel && showComments {
-		for _, t := range r.threadsAt(file, l.new) {
+		for _, t := range r.ThreadsAt(file, l.new) {
 			status := "open"
 			if t.Resolved {
 				status = "resolved"

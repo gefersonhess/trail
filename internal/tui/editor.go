@@ -84,7 +84,7 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 	if r.pv.cursor < len(lines) {
 		if l := lines[r.pv.cursor]; l.kind == lineDel {
 			side, line = protocol.SideBase, l.old
-			path = cmp.Or(r.files[path].OldPath, path)
+			path = cmp.Or(r.Files[path].OldPath, path)
 		} else {
 			line = max(l.new, 1)
 		}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -77,29 +78,29 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 	}
 	p := paths[i]
 	var steps []step
-	// groupDepths tracks the tree depths of active callRowGroup ancestors so
+	// groupDepths tracks the tree depths of active reviewing.GroupRow ancestors so
 	// omitted group headers don't leave their children looking deeper than
 	// preceding siblings in chain() and stepHasUnseen().
 	var groupDepths []int
-	for _, c := range r.callRows(p) {
-		for len(groupDepths) > 0 && groupDepths[len(groupDepths)-1] >= c.row.Depth {
+	for _, c := range r.CallRows(p) {
+		for len(groupDepths) > 0 && groupDepths[len(groupDepths)-1] >= c.Row.Depth {
 			groupDepths = groupDepths[:len(groupDepths)-1]
 		}
-		if c.kind == callRowGroup {
-			groupDepths = append(groupDepths, c.row.Depth)
+		if c.Kind == reviewing.GroupRow {
+			groupDepths = append(groupDepths, c.Row.Depth)
 			continue
 		}
-		n, ok := r.nodes[c.row.Node]
+		n, ok := r.Nodes[c.Row.Node]
 		if !ok {
 			continue
 		}
 		steps = append(steps, step{
 			node:  &n,
 			file:  n.Path,
-			depth: c.row.Depth - len(groupDepths),
-			row:   c.at,
-			join:  c.row.Join,
-			chain: c.chain,
+			depth: c.Row.Depth - len(groupDepths),
+			row:   c.At,
+			join:  c.Row.Join,
+			chain: c.Chain,
 		})
 	}
 	at := 0
@@ -111,7 +112,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 		if firstChanged < 0 {
 			firstChanged = si
 		}
-		if !r.seen(*st.node) {
+		if !r.Seen(*st.node) {
 			at = si
 			firstChanged = -1
 			break
@@ -136,7 +137,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 				}
 			}
 		}
-	} else if pos, ok := r.state.Positions[p.ID]; ok {
+	} else if pos, ok := r.State.Positions[p.ID]; ok {
 		at = pos.Step
 	}
 	at = min(at, max(len(steps)-1, 0))
@@ -265,10 +266,10 @@ func (r *review) goStep(a *App, at int) tea.Cmd {
 	pv.at = max(0, min(at, len(pv.steps)-1))
 	pv.cursor, pv.top = 0, 0
 	if pv.pathID != "" {
-		if r.state.Positions == nil {
-			r.state.Positions = map[string]store.Position{}
+		if r.State.Positions == nil {
+			r.State.Positions = map[string]store.Position{}
 		}
-		r.state.Positions[pv.pathID] = store.Position{Step: pv.at, Path: pv.steps[pv.at].file}
+		r.State.Positions[pv.pathID] = store.Position{Step: pv.at, Path: pv.steps[pv.at].file}
 	}
 	r.syncRailToCurrent()
 	pv.firstChange(a, r)
@@ -447,7 +448,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	}
 	lines := r.lines(a)
 	st := r.pv.current()
-	f, ok := r.files[st.file]
+	f, ok := r.Files[st.file]
 	if !ok || len(lines) == 0 {
 		return nil
 	}
@@ -458,7 +459,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	end := min(r.pv.top+shown, len(lines))
 	var ids []string
 	for _, id := range f.Hunks {
-		h := r.hunks[id]
+		h := r.Hunks[id]
 		last, lastLit := -1, -1
 		changed, lit := false, false
 		for i, l := range lines {
@@ -491,7 +492,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 		}
 	}
 	before, wasOpen := r.openPathProgress()
-	if !r.markHunks(ids, true) {
+	if !r.MarkHunks(ids, true) {
 		return nil
 	}
 	if after, _ := r.openPathProgress(); wasOpen && before < after && r.pathDone() && len(r.visiblePathIndices()) > 1 {
@@ -570,12 +571,12 @@ func (r *review) nextPath(a *App) tea.Cmd {
 
 // hunkAt is the hunk a line belongs to.
 func (r *review) hunkAt(path string, l diffLine) (string, bool) {
-	f, ok := r.files[path]
+	f, ok := r.Files[path]
 	if !ok {
 		return "", false
 	}
 	for _, id := range f.Hunks {
-		if inHunk(l, r.hunks[id]) {
+		if inHunk(l, r.Hunks[id]) {
 			return id, true
 		}
 	}
@@ -687,7 +688,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			}
 		}
 		pv.visual = -1
-		if len(ids) > 0 && r.markHunks(ids, !r.state.Seen[ids[0]]) {
+		if len(ids) > 0 && r.MarkHunks(ids, !r.State.Seen[ids[0]]) {
 			return a.save()
 		}
 	case "mr":
@@ -933,7 +934,7 @@ func callAt(text, name string) int {
 
 func (r *review) marked(path string, l diffLine) bool {
 	side, line := sideOf(l)
-	return len(r.threadsAt(path, l.new)) > 0 || len(r.commentsAt(path, side, line)) > 0
+	return len(r.ThreadsAt(path, l.new)) > 0 || len(r.CommentsAt(path, side, line)) > 0
 }
 
 func sideOf(l diffLine) (store.Side, int) {
@@ -966,11 +967,11 @@ func (r *review) stepHasUnseen(i int) bool {
 		return false
 	}
 	if st.node.Status != protocol.NodeContext {
-		return !r.seen(*st.node)
+		return !r.Seen(*st.node)
 	}
 	for j := i + 1; j < len(steps) && steps[j].depth > st.depth; j++ {
 		desc := steps[j]
-		if desc.node != nil && !desc.join && len(desc.chain) == 0 && desc.node.Status != protocol.NodeContext && !r.seen(*desc.node) {
+		if desc.node != nil && !desc.join && len(desc.chain) == 0 && desc.node.Status != protocol.NodeContext && !r.Seen(*desc.node) {
 			return true
 		}
 	}
@@ -982,7 +983,7 @@ func (r *review) hasUnseenSteps() bool {
 		if st.node == nil {
 			return true
 		}
-		if !st.join && len(st.chain) == 0 && st.node.Status != protocol.NodeContext && !r.seen(*st.node) {
+		if !st.join && len(st.chain) == 0 && st.node.Status != protocol.NodeContext && !r.Seen(*st.node) {
 			return true
 		}
 	}
@@ -1033,7 +1034,7 @@ func (r *review) nextChangeStep(from, dir int) int {
 		if st.join || len(st.chain) > 0 || st.node.Status == protocol.NodeContext {
 			continue
 		}
-		if skipSeen && r.seen(*st.node) {
+		if skipSeen && r.Seen(*st.node) {
 			continue
 		}
 		return i
@@ -1056,7 +1057,7 @@ func (r *review) chain() string {
 	}
 	if ch := pv.steps[pv.at].chain; len(ch) > 0 {
 		for _, id := range ch {
-			names = append(names, r.nodes[id].Short)
+			names = append(names, r.Nodes[id].Short)
 		}
 	} else {
 		names = append(names, pv.steps[pv.at].node.Short)
@@ -1127,7 +1128,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 	}
 	reviewed := " "
 	if l.kind != lineSame {
-		if id, ok := r.hunkAt(file, l); ok && r.state.Seen[id] {
+		if id, ok := r.hunkAt(file, l); ok && r.State.Seen[id] {
 			reviewed = "▎"
 		}
 	}

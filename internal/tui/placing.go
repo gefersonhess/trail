@@ -16,7 +16,7 @@ func follows(c store.Comment) bool {
 // are on their lines before they are read or sent.
 func (r *review) loadCommented(a *App) tea.Cmd {
 	var cmds []tea.Cmd
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if follows(c) {
 			cmds = append(cmds, a.loadDiff(c.Path))
 		}
@@ -31,12 +31,12 @@ func (r *review) loadCommented(a *App) tea.Cmd {
 
 // placeFindings moves the suggestions on path as placeComments does drafts.
 func (r *review) placeFindings(path string, doc *diffDoc) bool {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return false
 	}
 	moved := false
-	for i := range r.state.AI.Findings {
-		f := &r.state.AI.Findings[i]
+	for i := range r.State.AI.Findings {
+		f := &r.State.AI.Findings[i]
 		last := max(f.Line, f.EndLine)
 		if f.Path != path || f.Anchor == "" || f.Thread != "" {
 			continue
@@ -60,8 +60,8 @@ func (r *review) placeFindings(path string, doc *diffDoc) bool {
 // the lines it replaces, since applying it would undo a change to any.
 func (r *review) placeComments(path string, doc *diffDoc) bool {
 	moved := false
-	for i := range r.state.Comments {
-		c := &r.state.Comments[i]
+	for i := range r.State.Comments {
+		c := &r.State.Comments[i]
 		if c.Path != path || !follows(*c) {
 			continue
 		}

@@ -140,8 +140,8 @@ func (r *review) sessionMessage(a *App, text string) SessionMessage {
 	case r.target.scope != scopeNone:
 		// Whoever reads the session already reads its folder's changes.
 		m.OthersMayRead = true
-	case r.pull != nil:
-		m.URL = r.pull.URL
+	case r.Pull != nil:
+		m.URL = r.Pull.URL
 	case r.stored != nil:
 		m.URL = r.stored.URL
 	}
@@ -155,7 +155,7 @@ func (r *review) sendToAgent(a *App) tea.Cmd {
 	switch {
 	case r.opened == nil || r.sending:
 		return nil
-	case len(comments) == 0 && r.state.Body == "":
+	case len(comments) == 0 && r.State.Body == "":
 		a.warn("no comment to send")
 		return nil
 	case r.placing(comments):
