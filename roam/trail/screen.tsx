@@ -11,7 +11,7 @@ import {
 	useState,
 } from "react";
 import { ChatPanel } from "./chat-panel.tsx";
-import { ScreenConnection } from "./connection.ts";
+import { Connection } from "./connection.ts";
 import { keyInput, pasteInput } from "./keys.ts";
 import { messages } from "./messages.ts";
 import type { MyTrail } from "./own.ts";
@@ -51,7 +51,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const size = useRef<Size | undefined>(undefined);
 	const light = useRef(false);
-	const connection = useRef<ScreenConnection | undefined>(undefined);
+	const connection = useRef<Connection<FromPage, ToPage> | undefined>(undefined);
 	const send = useCallback((message: FromPage) => connection.current?.send(message), []);
 	const type = useCallback(
 		(input: string | undefined) => {
@@ -77,7 +77,7 @@ export function Screen({ mine, tab, session, onAgain }: ScreenProps) {
 	});
 	const connect = useEffectEvent(
 		() =>
-			new ScreenConnection(
+			new Connection<FromPage, ToPage>(
 				(ctx) => mine.plain.screen({ tab, ...(session === undefined ? {} : { session }) }, ctx),
 				action.overlap,
 				{

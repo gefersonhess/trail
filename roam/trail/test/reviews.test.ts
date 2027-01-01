@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -150,6 +150,23 @@ describe("a review", () => {
 			() => "the failure",
 		);
 		assert.match(part<About>(wire, "about")?.error ?? "", /token/);
+	});
+
+	it("opens a review that failed anew, once its page comes back", async () => {
+		const [ana, git] = [await pi.join("Ana"), join(folder, ".git")];
+		const session = await sessionOf(ana);
+		await rename(git, `${git}-away`);
+		const wire = await open(ana, { session });
+		await wire.until(
+			() => part<About>(wire, "about")?.status === "failed",
+			() => "the failure",
+		);
+		await rename(`${git}-away`, git);
+		const { files } = await ready(await open(ana, { session }));
+		assert.deepEqual(
+			files.map(({ path }) => path),
+			["notes.txt"],
+		);
 	});
 
 	it("takes only questions", async () => {

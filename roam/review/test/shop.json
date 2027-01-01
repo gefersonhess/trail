@@ -1,0 +1,560 @@
+{
+	"about": {
+		"title": "retry",
+		"folder": { "path": "/home/ana/shop", "branch": "retry", "trunk": "main", "scope": "branch" },
+		"status": "ready",
+		"done": 0,
+		"total": 0,
+		"newer": false,
+		"problems": []
+	},
+	"outline": {
+		"review": "r1",
+		"commits": {
+			"base": "aa0b824ec81ba680f1517c432bd71dce5846cbce",
+			"head": "616e6a9e110582b48bb7c0403ef46d7700669fc8",
+			"mergeBase": "aa0b824ec81ba680f1517c432bd71dce5846cbce"
+		},
+		"files": [
+			{ "path": "CHANGELOG.md", "status": "modified", "hunks": ["h2a3edbf46e6130ab"] },
+			{ "path": "docs/orders.md", "status": "added", "hunks": ["he753183aae24661b"] },
+			{
+				"path": "payments.go",
+				"status": "modified",
+				"hunks": [
+					"h6d1d3c3dd469ec4e",
+					"hc1a9135b47b40d68",
+					"h4d1fe4a0310f80fd",
+					"h509cb52f855703e9",
+					"h6ba666eb3e94194d",
+					"h2d69abf1ee1de2d5"
+				]
+			},
+			{ "path": "payments_test.go", "status": "added", "hunks": ["h50893a696829f2af"] }
+		],
+		"hunks": {
+			"h2a3edbf46e6130ab": { "old": { "start": 3, "count": 0 }, "new": { "start": 4, "count": 1 } },
+			"h2d69abf1ee1de2d5": { "old": { "start": 24, "count": 1 }, "new": { "start": 48, "count": 1 } },
+			"h4d1fe4a0310f80fd": { "old": { "start": 8, "count": 0 }, "new": { "start": 18, "count": 1 } },
+			"h50893a696829f2af": { "old": { "start": 0, "count": 0 }, "new": { "start": 1, "count": 9 } },
+			"h509cb52f855703e9": { "old": { "start": 16, "count": 1 }, "new": { "start": 26, "count": 12 } },
+			"h6ba666eb3e94194d": { "old": { "start": 22, "count": 0 }, "new": { "start": 44, "count": 3 } },
+			"h6d1d3c3dd469ec4e": { "old": { "start": 4, "count": 0 }, "new": { "start": 5, "count": 2 } },
+			"hc1a9135b47b40d68": { "old": { "start": 6, "count": 0 }, "new": { "start": 9, "count": 7 } },
+			"he753183aae24661b": { "old": { "start": 0, "count": 0 }, "new": { "start": 1, "count": 14 } }
+		},
+		"nodes": {
+			"go:main.ErrPaymentFailed": {
+				"short": "ErrPaymentFailed",
+				"file": "payments.go",
+				"kind": "var",
+				"status": "added",
+				"lines": [14, 14],
+				"hunks": ["hc1a9135b47b40d68"]
+			},
+			"go:main.RetryConfig": {
+				"short": "RetryConfig",
+				"file": "payments.go",
+				"kind": "type",
+				"status": "added",
+				"lines": [10, 12],
+				"hunks": ["hc1a9135b47b40d68"]
+			},
+			"go:main.TestBackoff": {
+				"short": "TestBackoff",
+				"file": "payments_test.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [5, 9],
+				"hunks": []
+			},
+			"go:main.backoff": {
+				"short": "backoff",
+				"file": "payments.go",
+				"kind": "function",
+				"status": "added",
+				"lines": [36, 38],
+				"hunks": ["h509cb52f855703e9"]
+			},
+			"go:main.charge": {
+				"short": "charge",
+				"file": "payments.go",
+				"kind": "function",
+				"status": "changed",
+				"lines": [25, 34],
+				"baseLines": [15, 17],
+				"hunks": ["h509cb52f855703e9"]
+			},
+			"go:main.handleOrder": {
+				"short": "handleOrder",
+				"file": "main.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [12, 16],
+				"hunks": []
+			},
+			"go:main.handleRefund": {
+				"short": "handleRefund",
+				"file": "main.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [18, 22],
+				"hunks": []
+			},
+			"go:main.main": {
+				"short": "main",
+				"file": "main.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [5, 10],
+				"hunks": []
+			},
+			"go:main.placeOrder": {
+				"short": "placeOrder",
+				"file": "payments.go",
+				"kind": "function",
+				"status": "changed",
+				"lines": [16, 23],
+				"baseLines": [7, 13],
+				"hunks": ["h4d1fe4a0310f80fd"]
+			},
+			"go:main.refund": {
+				"short": "refund",
+				"file": "payments.go",
+				"kind": "function",
+				"status": "changed",
+				"lines": [40, 49],
+				"baseLines": [19, 25],
+				"hunks": ["h6ba666eb3e94194d", "h2d69abf1ee1de2d5"]
+			},
+			"go:main.renew": {
+				"short": "renew",
+				"file": "renew.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [11, 11],
+				"hunks": []
+			},
+			"go:main.renewAll": {
+				"short": "renewAll",
+				"file": "renew.go",
+				"kind": "function",
+				"status": "context",
+				"lines": [5, 9],
+				"hunks": []
+			}
+		},
+		"paths": [
+			{
+				"id": "p1",
+				"name": "placeOrder · 4 changes",
+				"rows": [
+					{ "kind": "node", "at": 0, "node": "go:main.main", "depth": 0 },
+					{ "kind": "node", "at": 1, "node": "go:main.handleOrder", "depth": 1 },
+					{ "kind": "node", "at": 2, "node": "go:main.placeOrder", "depth": 2 },
+					{ "kind": "node", "at": 3, "node": "go:main.charge", "depth": 3 },
+					{ "kind": "node", "at": 4, "node": "go:main.backoff", "depth": 4 },
+					{ "kind": "node", "at": 6, "node": "go:main.handleRefund", "depth": 1 },
+					{ "kind": "node", "at": 7, "node": "go:main.refund", "depth": 2 },
+					{ "kind": "node", "at": 8, "node": "go:main.renewAll", "depth": 1 },
+					{ "kind": "node", "at": 9, "node": "go:main.renew", "depth": 2 },
+					{ "kind": "node", "at": 10, "node": "go:main.charge", "depth": 3, "join": true },
+					{ "kind": "node", "at": 5, "node": "go:main.ErrPaymentFailed", "depth": 0, "type": true }
+				],
+				"tests": [{ "test": "go:main.TestBackoff", "calls": "go:main.backoff", "lines": [6] }],
+				"untested": ["go:main.placeOrder", "go:main.charge", "go:main.ErrPaymentFailed", "go:main.refund"]
+			},
+			{
+				"id": "p2",
+				"name": "RetryConfig",
+				"rows": [{ "kind": "node", "at": 0, "node": "go:main.RetryConfig", "depth": 0, "type": true }],
+				"tests": [],
+				"untested": ["go:main.RetryConfig"]
+			}
+		],
+		"groups": { "tests": ["payments_test.go"], "unpathed": ["docs/orders.md", "CHANGELOG.md", "payments.go"] },
+		"hidden": [],
+		"stops": [
+			{ "path": 0, "row": 2, "node": "go:main.placeOrder", "file": "payments.go" },
+			{ "path": 0, "row": 3, "node": "go:main.charge", "file": "payments.go" },
+			{ "path": 0, "row": 4, "node": "go:main.backoff", "file": "payments.go" },
+			{ "path": 0, "row": 7, "node": "go:main.refund", "file": "payments.go" },
+			{ "path": 0, "row": 5, "node": "go:main.ErrPaymentFailed", "file": "payments.go" },
+			{ "path": 1, "row": 0, "node": "go:main.RetryConfig", "file": "payments.go" },
+			{ "path": -1, "row": -1, "group": "tests", "file": "payments_test.go" },
+			{ "path": -1, "row": -1, "group": "unpathed", "file": "docs/orders.md" },
+			{ "path": -1, "row": -1, "group": "unpathed", "file": "CHANGELOG.md" },
+			{ "path": -1, "row": -1, "group": "unpathed", "file": "payments.go" }
+		],
+		"callers": {
+			"go:main.ErrPaymentFailed": [{ "path": 0, "node": "go:main.charge", "lines": [33] }],
+			"go:main.backoff": [{ "path": 0, "node": "go:main.charge", "lines": [31] }],
+			"go:main.charge": [
+				{ "path": 0, "node": "go:main.placeOrder", "lines": [17] },
+				{ "path": 0, "node": "go:main.renew", "lines": [11] }
+			],
+			"go:main.handleOrder": [{ "path": 0, "node": "go:main.main", "lines": [6] }],
+			"go:main.handleRefund": [{ "path": 0, "node": "go:main.main", "lines": [7] }],
+			"go:main.placeOrder": [{ "path": 0, "node": "go:main.handleOrder", "lines": [13] }],
+			"go:main.refund": [{ "path": 0, "node": "go:main.handleRefund", "lines": [19] }],
+			"go:main.renew": [{ "path": 0, "node": "go:main.renewAll", "lines": [7] }],
+			"go:main.renewAll": [{ "path": 0, "node": "go:main.main", "lines": [8] }]
+		}
+	},
+	"marks": { "seen": [] },
+	"files": {
+		"CHANGELOG.md": {
+			"lines": {
+				"review": "r1",
+				"engine": "difftastic",
+				"lines": [
+					{ "k": "same", "o": 1, "n": 1, "t": "# Changes", "r": 0 },
+					{ "k": "same", "o": 2, "n": 2, "t": "", "r": 1 },
+					{ "k": "same", "o": 3, "n": 3, "t": "- Orders", "r": 2 },
+					{
+						"k": "add",
+						"n": 4,
+						"t": "- Payments are retried",
+						"r": 3,
+						"c": true,
+						"s": [[0, 1], [1, 2], [2, 10], [10, 11], [11, 14], [14, 15], [15, 22]]
+					}
+				]
+			},
+			"names": { "review": "r1", "names": {}, "calls": [] }
+		},
+		"docs/orders.md": {
+			"lines": {
+				"review": "r1",
+				"engine": "line",
+				"lines": [
+					{ "k": "add", "n": 1, "t": "# States", "r": 0, "c": true, "s": [[0, 8]] },
+					{ "k": "add", "n": 2, "t": "", "r": 1, "c": true },
+					{ "k": "add", "n": 3, "t": "What an order goes through.", "r": 2, "c": true, "s": [[0, 27]] },
+					{ "k": "add", "n": 4, "t": "", "r": 3, "c": true },
+					{ "k": "add", "n": 5, "t": "```mermaid", "r": 4, "c": true, "s": [[0, 10]] },
+					{ "k": "add", "n": 6, "t": "stateDiagram-v2", "r": 5, "c": true, "s": [[0, 15]] },
+					{ "k": "add", "n": 7, "t": "  [*] --> New", "r": 6, "c": true, "s": [[2, 13]] },
+					{ "k": "add", "n": 8, "t": "  New --> Paid: charge", "r": 7, "c": true, "s": [[2, 22]] },
+					{ "k": "add", "n": 9, "t": "  New --> Failed: 3 failures", "r": 8, "c": true, "s": [[2, 28]] },
+					{ "k": "add", "n": 10, "t": "  Failed --> [*]", "r": 9, "c": true, "s": [[2, 16]] },
+					{ "k": "add", "n": 11, "t": "  Paid --> [*]", "r": 10, "c": true, "s": [[2, 14]] },
+					{ "k": "add", "n": 12, "t": "```", "r": 11, "c": true, "s": [[0, 3]] },
+					{ "k": "add", "n": 13, "t": "", "r": 12, "c": true },
+					{
+						"k": "add",
+						"n": 14,
+						"t": "An order that failed can be placed again.",
+						"r": 13,
+						"c": true,
+						"s": [[0, 41]]
+					}
+				]
+			},
+			"names": { "review": "r1", "names": {}, "calls": [] }
+		},
+		"main.go": {
+			"lines": {
+				"review": "r1",
+				"engine": "line",
+				"lines": [
+					{ "k": "same", "o": 1, "n": 1, "t": "package main", "r": 0 },
+					{ "k": "same", "o": 2, "n": 2, "t": "", "r": 1 },
+					{ "k": "same", "o": 3, "n": 3, "t": "import \"net/http\"", "r": 2 },
+					{ "k": "same", "o": 4, "n": 4, "t": "", "r": 3 },
+					{ "k": "same", "o": 5, "n": 5, "t": "func main() {", "r": 4 },
+					{ "k": "same", "o": 6, "n": 6, "t": "\thttp.HandleFunc(\"POST /orders\", handleOrder)", "r": 5 },
+					{ "k": "same", "o": 7, "n": 7, "t": "\thttp.HandleFunc(\"POST /refunds\", handleRefund)", "r": 6 },
+					{ "k": "same", "o": 8, "n": 8, "t": "\tgo renewAll()", "r": 7 },
+					{ "k": "same", "o": 9, "n": 9, "t": "\t_ = http.ListenAndServe(\":8080\", nil)", "r": 8 },
+					{ "k": "same", "o": 10, "n": 10, "t": "}", "r": 9 },
+					{ "k": "same", "o": 11, "n": 11, "t": "", "r": 10 },
+					{
+						"k": "same",
+						"o": 12,
+						"n": 12,
+						"t": "func handleOrder(w http.ResponseWriter, r *http.Request) {",
+						"r": 11
+					},
+					{
+						"k": "same",
+						"o": 13,
+						"n": 13,
+						"t": "\tif err := placeOrder(r.Context(), Order{ID: r.FormValue(\"id\")}); err != nil {",
+						"r": 12
+					},
+					{ "k": "same", "o": 14, "n": 14, "t": "\t\thttp.Error(w, err.Error(), http.StatusBadGateway)", "r": 13 },
+					{ "k": "same", "o": 15, "n": 15, "t": "\t}", "r": 14 },
+					{ "k": "same", "o": 16, "n": 16, "t": "}", "r": 15 },
+					{ "k": "same", "o": 17, "n": 17, "t": "", "r": 16 },
+					{
+						"k": "same",
+						"o": 18,
+						"n": 18,
+						"t": "func handleRefund(w http.ResponseWriter, r *http.Request) {",
+						"r": 17
+					},
+					{
+						"k": "same",
+						"o": 19,
+						"n": 19,
+						"t": "\tif err := refund(r.Context(), Order{ID: r.FormValue(\"id\"), Status: \"paid\"}); err != nil {",
+						"r": 18
+					},
+					{ "k": "same", "o": 20, "n": 20, "t": "\t\thttp.Error(w, err.Error(), http.StatusBadGateway)", "r": 19 },
+					{ "k": "same", "o": 21, "n": 21, "t": "\t}", "r": 20 },
+					{ "k": "same", "o": 22, "n": 22, "t": "}", "r": 21 }
+				]
+			},
+			"names": {
+				"review": "r1",
+				"names": {
+					"go:main.handleOrder": { "side": "head", "line": 12, "at": 5, "end": 16 },
+					"go:main.handleRefund": { "side": "head", "line": 18, "at": 5, "end": 17 },
+					"go:main.main": { "side": "head", "line": 5, "at": 5, "end": 9 }
+				},
+				"calls": [
+					{ "from": "go:main.main", "to": "go:main.handleOrder", "line": 6, "at": 33, "end": 44 },
+					{ "from": "go:main.main", "to": "go:main.handleRefund", "line": 7, "at": 34, "end": 46 },
+					{ "from": "go:main.main", "to": "go:main.renewAll", "line": 8, "at": 4, "end": 12 },
+					{ "from": "go:main.handleOrder", "to": "go:main.placeOrder", "line": 13, "at": 11, "end": 21 },
+					{ "from": "go:main.handleRefund", "to": "go:main.refund", "line": 19, "at": 11, "end": 17 }
+				]
+			}
+		},
+		"payments.go": {
+			"lines": {
+				"review": "r1",
+				"engine": "difftastic",
+				"lines": [
+					{ "k": "same", "o": 1, "n": 1, "t": "package main", "r": 0 },
+					{ "k": "same", "o": 2, "n": 2, "t": "", "r": 1 },
+					{ "k": "same", "o": 3, "n": 3, "t": "import (", "r": 2 },
+					{ "k": "same", "o": 4, "n": 4, "t": "\t\"context\"", "r": 3 },
+					{ "k": "add", "n": 5, "t": "\t\"errors\"", "r": 4, "c": true, "s": [[1, 9]] },
+					{ "k": "add", "n": 6, "t": "\t\"time\"", "r": 5, "c": true, "s": [[1, 7]] },
+					{ "k": "same", "o": 5, "n": 7, "t": ")", "r": 6 },
+					{ "k": "add", "n": 8, "t": "", "r": 7 },
+					{
+						"k": "add",
+						"n": 9,
+						"t": "// RetryConfig says how often a payment is tried.",
+						"r": 8,
+						"c": true,
+						"s": [[0, 49]]
+					},
+					{
+						"k": "add",
+						"n": 10,
+						"t": "type RetryConfig struct {",
+						"r": 9,
+						"c": true,
+						"s": [[0, 4], [5, 16], [17, 23], [24, 25]]
+					},
+					{ "k": "add", "n": 11, "t": "\tTries int", "r": 10, "c": true, "s": [[1, 6], [7, 10]] },
+					{ "k": "add", "n": 12, "t": "}", "r": 11, "c": true, "s": [[0, 1]] },
+					{ "k": "add", "n": 13, "t": "", "r": 12 },
+					{
+						"k": "add",
+						"n": 14,
+						"t": "var ErrPaymentFailed = errors.New(\"payment failed\")",
+						"r": 13,
+						"c": true,
+						"s": [[0, 3], [4, 20], [21, 22], [23, 29], [29, 30], [30, 33], [33, 34], [34, 50], [50, 51]]
+					},
+					{ "k": "same", "o": 6, "n": 15, "t": "", "r": 14 },
+					{ "k": "same", "o": 7, "n": 16, "t": "func placeOrder(ctx context.Context, o Order) error {", "r": 15 },
+					{ "k": "same", "o": 8, "n": 17, "t": "\tif err := charge(ctx, o); err != nil {", "r": 16 },
+					{
+						"k": "add",
+						"n": 18,
+						"t": "\t\trelease(ctx, o)",
+						"r": 17,
+						"c": true,
+						"s": [[2, 9], [9, 10], [10, 13], [13, 14], [15, 16], [16, 17]]
+					},
+					{ "k": "same", "o": 9, "n": 19, "t": "\t\treturn err", "r": 18 },
+					{ "k": "same", "o": 10, "n": 20, "t": "\t}", "r": 19 },
+					{ "k": "same", "o": 11, "n": 21, "t": "\to.Status = \"paid\"", "r": 20 },
+					{ "k": "same", "o": 12, "n": 22, "t": "\treturn save(ctx, o)", "r": 21 },
+					{ "k": "same", "o": 13, "n": 23, "t": "}", "r": 22 },
+					{ "k": "same", "o": 14, "n": 24, "t": "", "r": 23 },
+					{ "k": "same", "o": 15, "n": 25, "t": "func charge(ctx context.Context, o Order) error {", "r": 24 },
+					{ "k": "del", "o": 16, "t": "\treturn gateway.Pay(ctx, o)", "r": 26, "c": true, "s": [[1, 7]] },
+					{
+						"k": "add",
+						"n": 26,
+						"t": "\tfor try := range 3 {",
+						"r": 25,
+						"c": true,
+						"s": [[1, 4], [5, 8], [9, 11], [12, 17], [18, 19], [20, 21]]
+					},
+					{
+						"k": "add",
+						"n": 27,
+						"t": "\t\terr := gateway.Pay(ctx, o)",
+						"r": 26,
+						"c": true,
+						"s": [[2, 5], [6, 8]]
+					},
+					{
+						"k": "add",
+						"n": 28,
+						"t": "\t\tif err == nil {",
+						"r": 27,
+						"c": true,
+						"s": [[2, 4], [5, 8], [9, 11], [12, 15], [16, 17]]
+					},
+					{ "k": "add", "n": 29, "t": "\t\t\treturn nil", "r": 28, "c": true, "s": [[3, 9], [10, 13]] },
+					{ "k": "add", "n": 30, "t": "\t\t}", "r": 29, "c": true, "s": [[2, 3]] },
+					{
+						"k": "add",
+						"n": 31,
+						"t": "\t\ttime.Sleep(backoff(try))",
+						"r": 30,
+						"c": true,
+						"s": [[2, 6], [6, 7], [7, 12], [12, 13], [13, 20], [20, 21], [21, 24], [24, 25], [25, 26]]
+					},
+					{ "k": "add", "n": 32, "t": "\t}", "r": 31, "c": true, "s": [[1, 2]] },
+					{ "k": "add", "n": 33, "t": "\treturn ErrPaymentFailed", "r": 32, "c": true, "s": [[1, 7], [8, 24]] },
+					{ "k": "same", "o": 17, "n": 34, "t": "}", "r": 33 },
+					{ "k": "add", "n": 35, "t": "", "r": 34 },
+					{
+						"k": "add",
+						"n": 36,
+						"t": "func backoff(try int) time.Duration {",
+						"r": 35,
+						"c": true,
+						"s": [[0, 4], [5, 12], [12, 13], [13, 16], [17, 20], [20, 21], [22, 26], [26, 27], [27, 35], [36, 37]]
+					},
+					{
+						"k": "add",
+						"n": 37,
+						"t": "\treturn time.Second << try",
+						"r": 36,
+						"c": true,
+						"s": [[1, 7], [8, 12], [12, 13], [13, 19], [20, 22], [23, 26]]
+					},
+					{ "k": "add", "n": 38, "t": "}", "r": 37, "c": true, "s": [[0, 1]] },
+					{ "k": "same", "o": 18, "n": 39, "t": "", "r": 38 },
+					{ "k": "same", "o": 19, "n": 40, "t": "func refund(ctx context.Context, o Order) error {", "r": 39 },
+					{ "k": "same", "o": 20, "n": 41, "t": "\tif o.Status != \"paid\" {", "r": 40 },
+					{ "k": "same", "o": 21, "n": 42, "t": "\t\treturn nil", "r": 41 },
+					{ "k": "same", "o": 22, "n": 43, "t": "\t}", "r": 42 },
+					{
+						"k": "add",
+						"n": 44,
+						"t": "\tif err := gateway.Refund(ctx, o); err != nil {",
+						"r": 43,
+						"c": true,
+						"s": [
+							[1, 3],
+							[4, 7],
+							[8, 10],
+							[11, 18],
+							[18, 19],
+							[19, 25],
+							[25, 26],
+							[26, 29],
+							[29, 30],
+							[31, 32],
+							[32, 33],
+							[33, 34],
+							[35, 38],
+							[39, 41],
+							[42, 45],
+							[46, 47]
+						]
+					},
+					{ "k": "add", "n": 45, "t": "\t\treturn err", "r": 44, "c": true, "s": [[2, 8], [9, 12]] },
+					{ "k": "add", "n": 46, "t": "\t}", "r": 45, "c": true, "s": [[1, 2]] },
+					{ "k": "same", "o": 23, "n": 47, "t": "\to.Status = \"refunded\"", "r": 46 },
+					{
+						"k": "del",
+						"o": 24,
+						"t": "\treturn gateway.Refund(ctx, o)",
+						"r": 47,
+						"c": true,
+						"s": [[8, 15], [15, 16], [16, 22]]
+					},
+					{ "k": "add", "n": 48, "t": "\treturn save(ctx, o)", "r": 47, "c": true, "s": [[8, 12]] },
+					{ "k": "same", "o": 25, "n": 49, "t": "}", "r": 48 }
+				]
+			},
+			"names": {
+				"review": "r1",
+				"names": {
+					"go:main.ErrPaymentFailed": { "side": "head", "line": 14, "at": 4, "end": 20 },
+					"go:main.RetryConfig": { "side": "head", "line": 10, "at": 5, "end": 16 },
+					"go:main.backoff": { "side": "head", "line": 36, "at": 5, "end": 12 },
+					"go:main.charge": { "side": "head", "line": 25, "at": 5, "end": 11 },
+					"go:main.placeOrder": { "side": "head", "line": 16, "at": 5, "end": 15 },
+					"go:main.refund": { "side": "head", "line": 40, "at": 5, "end": 11 }
+				},
+				"calls": [
+					{ "from": "go:main.placeOrder", "to": "go:main.charge", "line": 17, "at": 11, "end": 17 },
+					{ "from": "go:main.charge", "to": "go:main.backoff", "line": 31, "at": 13, "end": 20 },
+					{ "from": "go:main.charge", "to": "go:main.ErrPaymentFailed", "line": 33, "at": 8, "end": 24 }
+				]
+			}
+		},
+		"payments_test.go": {
+			"lines": {
+				"review": "r1",
+				"engine": "line",
+				"lines": [
+					{ "k": "add", "n": 1, "t": "package main", "r": 0, "c": true, "s": [[0, 12]] },
+					{ "k": "add", "n": 2, "t": "", "r": 1, "c": true },
+					{ "k": "add", "n": 3, "t": "import \"testing\"", "r": 2, "c": true, "s": [[0, 16]] },
+					{ "k": "add", "n": 4, "t": "", "r": 3, "c": true },
+					{ "k": "add", "n": 5, "t": "func TestBackoff(t *testing.T) {", "r": 4, "c": true, "s": [[0, 32]] },
+					{ "k": "add", "n": 6, "t": "\tif backoff(1) != 2*backoff(0) {", "r": 5, "c": true, "s": [[1, 32]] },
+					{ "k": "add", "n": 7, "t": "\t\tt.Fatal(\"the pause doubles\")", "r": 6, "c": true, "s": [[2, 30]] },
+					{ "k": "add", "n": 8, "t": "\t}", "r": 7, "c": true, "s": [[1, 2]] },
+					{ "k": "add", "n": 9, "t": "}", "r": 8, "c": true, "s": [[0, 1]] }
+				]
+			},
+			"names": {
+				"review": "r1",
+				"names": { "go:main.TestBackoff": { "side": "head", "line": 5, "at": 5, "end": 16 } },
+				"calls": []
+			}
+		},
+		"renew.go": {
+			"lines": {
+				"review": "r1",
+				"engine": "line",
+				"lines": [
+					{ "k": "same", "o": 1, "n": 1, "t": "package main", "r": 0 },
+					{ "k": "same", "o": 2, "n": 2, "t": "", "r": 1 },
+					{ "k": "same", "o": 3, "n": 3, "t": "import \"context\"", "r": 2 },
+					{ "k": "same", "o": 4, "n": 4, "t": "", "r": 3 },
+					{ "k": "same", "o": 5, "n": 5, "t": "func renewAll() {", "r": 4 },
+					{ "k": "same", "o": 6, "n": 6, "t": "\tfor _, id := range []string{\"a\", \"b\"} {", "r": 5 },
+					{ "k": "same", "o": 7, "n": 7, "t": "\t\trenew(context.Background(), id)", "r": 6 },
+					{ "k": "same", "o": 8, "n": 8, "t": "\t}", "r": 7 },
+					{ "k": "same", "o": 9, "n": 9, "t": "}", "r": 8 },
+					{ "k": "same", "o": 10, "n": 10, "t": "", "r": 9 },
+					{
+						"k": "same",
+						"o": 11,
+						"n": 11,
+						"t": "func renew(ctx context.Context, id string) { _ = charge(ctx, Order{ID: id}) }",
+						"r": 10
+					}
+				]
+			},
+			"names": {
+				"review": "r1",
+				"names": {
+					"go:main.renew": { "side": "head", "line": 11, "at": 5, "end": 10 },
+					"go:main.renewAll": { "side": "head", "line": 5, "at": 5, "end": 13 }
+				},
+				"calls": [
+					{ "from": "go:main.renewAll", "to": "go:main.renew", "line": 7, "at": 2, "end": 7 },
+					{ "from": "go:main.renew", "to": "go:main.charge", "line": 11, "at": 49, "end": 55 }
+				]
+			}
+		}
+	}
+}

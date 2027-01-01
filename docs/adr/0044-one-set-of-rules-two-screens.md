@@ -65,7 +65,7 @@ The cursor lands on the function's name. The terminal app has the same keys.
 
 **Two plugins, one install.** `gefersonhess.trail` keeps its name, since sign-ins
 and chats are kept under it. It runs trail, and has the pull request list and the
-settings. `gefersonhess.trail-review` is the review. It has no sign-in of its own
+settings. `gefersonhess.review` is the review. It has no sign-in of its own
 and asks the first one for everything.
 
 ## Reference-level explanation

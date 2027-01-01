@@ -1,6 +1,6 @@
 import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
-import { type FromReviewPage, ReviewTarget, type ToReviewPage } from "./review-messages.ts";
+import { type About, type FromReviewPage, ReviewTarget, type ToReviewPage } from "./review-messages.ts";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED } from "./screen-messages.ts";
 import type { Screens, SignIn } from "./screens.ts";
 import type { Line } from "./trail-process.ts";
@@ -42,6 +42,11 @@ export class Reviews<Ctx> {
 	attach(socket: WebSocketHandle, person: string, tab: string, target: ReviewTarget, ctx: Ctx): void {
 		const key = JSON.stringify([person, tab, target.pull ?? target.session]);
 		let review = this.#open.get(key);
+		if (review !== undefined && hasFailed(review)) {
+			this.#forget(review);
+			review.socket?.close(CLOSE_MOVED, "moved");
+			review = undefined;
+		}
 		if (review === undefined) {
 			review = { id: crypto.randomUUID(), key, person, parts: new Map(), socket };
 			this.#open.set(key, review);
@@ -133,6 +138,10 @@ export class Reviews<Ctx> {
 		this.#host.screens.giveBack(review.id);
 	}
 }
+
+/** A review that never opened is opened anew for a page that comes back: its cause may be gone. */
+const hasFailed = ({ parts }: Review) =>
+	(parts.get("about") as About | undefined)?.status === "failed" && !parts.has("outline");
 
 /** What a review is of, as its address says it. */
 export function targetOf(text: string): ReviewTarget | undefined {

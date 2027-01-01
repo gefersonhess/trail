@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { messages } from "./messages.ts";
 import { type DiscussedData, MyTrail } from "./own.ts";
 import { Screen } from "./screen.tsx";
+import { tabId } from "./tab.ts";
 import { TokenForm } from "./token-form.tsx";
 import css from "./trail.module.css";
 
@@ -106,15 +107,4 @@ export function DiscussedBody({ entry }: Pick<EntryRendererProps<DiscussedData>,
 			</details>
 		</div>
 	);
-}
-
-const TAB_KEY = "gefersonhess.trail.tab";
-
-/** This tab's name for its screen, the same after a reload. */
-function tabId(): string {
-	const kept = sessionStorage.getItem(TAB_KEY);
-	if (kept !== null) return kept;
-	const made = crypto.randomUUID();
-	sessionStorage.setItem(TAB_KEY, made);
-	return made;
 }

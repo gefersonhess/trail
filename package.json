@@ -1,6 +1,6 @@
 {
 	"private": true,
 	"chord": {
-		"plugins": ["roam"]
+		"plugins": ["roam/trail", "roam/review"]
 	}
 }

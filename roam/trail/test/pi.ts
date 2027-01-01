@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	type Context,
@@ -18,7 +18,7 @@ import { MyTrail } from "../own.ts";
 import type { ReviewTarget } from "../review-messages.ts";
 import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
 const folder = (name: string) => mkdtemp(join(tmpdir(), `trail-roam-${name}-`));
 
@@ -55,14 +55,12 @@ export async function piWithTrail({
 	const dataDir = join(home, "pi");
 	await mkdir(dataDir);
 	await writeFile(join(dataDir, "gefersonhess.trail.json"), JSON.stringify(settings));
-	const plugin = join(root, "roam");
+	const repository = join(root, "roam");
 	if (source) await mkdir(join(root, "cmd", "trail"), { recursive: true });
-	for (const name of await readdir(ROOT)) {
-		if (name === "node_modules" || name === "test") continue;
-		await cp(join(ROOT, name), join(plugin, name), { recursive: true });
-	}
+	const installed = (path: string) => !["node_modules", "test"].includes(basename(path));
+	await cp(ROOT, repository, { recursive: true, filter: installed });
 	process.env.XDG_STATE_HOME = state;
-	const server = await testServer({ plugins: [plugin, ...plugins], dataDir, ...options }, context);
+	const server = await testServer({ plugins: [join(repository, "trail"), ...plugins], dataDir, ...options }, context);
 	// The vault's key comes a moment after a Pi's first start, and a token needs it.
 	await server.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;

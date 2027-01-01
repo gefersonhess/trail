@@ -1,20 +1,20 @@
 import { type Context, isChordError, keepConnected, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { Action } from "@earendil-works/pi-roam/v1/web";
-import { CLOSE_ENDED, CLOSE_MOVED, type FromPage, type ToPage } from "./screen-messages.ts";
+import { CLOSE_ENDED, CLOSE_MOVED } from "./screen-messages.ts";
 
-export type ConnectionEvents = {
+export type ConnectionEvents<Told> = {
 	readonly onOpen: () => void;
-	readonly onMessage: (message: ToPage) => void;
-	/** The screen opened in another tab, and stays there until this one asks. */
+	readonly onMessage: (message: Told) => void;
+	/** It opened in another tab, and stays there until this one asks. */
 	readonly onMoved: () => void;
 	readonly onLost: () => void;
 };
 
-/** A screen's socket, opened again with a fresh address whenever it is lost, until the app ends or it moves. */
-export class ScreenConnection {
+/** A page's socket, opened again with a fresh address whenever it is lost, until the other side ends it or it moves. */
+export class Connection<Says extends object, Told extends { readonly end?: true }> {
 	readonly #address: (ctx: Context) => Promise<{ readonly url: string }>;
 	readonly #run: Action["overlap"];
-	readonly #events: ConnectionEvents;
+	readonly #events: ConnectionEvents<Told>;
 	#socket: WebSocket | undefined;
 	#final = false;
 	#loop: { stop(): void } | undefined;
@@ -22,7 +22,7 @@ export class ScreenConnection {
 	constructor(
 		address: (ctx: Context) => Promise<{ readonly url: string }>,
 		run: Action["overlap"],
-		events: ConnectionEvents,
+		events: ConnectionEvents<Told>,
 	) {
 		this.#address = address;
 		this.#run = run;
@@ -59,7 +59,7 @@ export class ScreenConnection {
 					socket.onmessage = ({ data }) => {
 						if (abort.signal.aborted) return;
 						link.received();
-						const message = JSON.parse(String(data)) as ToPage;
+						const message = JSON.parse(String(data)) as Told;
 						if (message.end === true) this.#final = true;
 						this.#events.onMessage(message);
 					};
@@ -99,7 +99,7 @@ export class ScreenConnection {
 		});
 	}
 
-	send(message: FromPage): void {
+	send(message: Says): void {
 		if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
 	}
 

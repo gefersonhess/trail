@@ -45,7 +45,7 @@ export const isOnePerson = ({ onePerson }: Settings): boolean => onePerson ?? tr
  * the plugin without that source has the settings' trail, else the one on the PATH.
  */
 function trailOf({ trail = "trail" }: Settings): Program {
-	const source = dirname(dirname(pluginFile("plugin.json")));
+	const source = dirname(dirname(dirname(pluginFile("plugin.json"))));
 	if (!existsSync(join(source, "cmd", "trail"))) return { command: trail, args: [] };
 	return { command: "go", args: ["-C", source, "run", "./cmd/trail"] };
 }
