@@ -4,6 +4,7 @@
 - Start Date: 2026-12-25
 - RFC PR: [gefersonhess/trail#253](https://github.com/gefersonhess/trail/pull/253)
 - Tracking Issue: [#244](https://github.com/gefersonhess/trail/issues/244) to [#250](https://github.com/gefersonhess/trail/issues/250)
+- Superseded in part by: [ADR 0043](0043-a-page-for-pi-roam.md) and [ADR 0044](0044-one-set-of-rules-two-screens.md). The terminal is no longer shown in the browser. One process for everybody, the tokens and who may see what still hold
 - Supersedes: the screens, the process and the messages of [ADR 0040](0040-trail-in-pi-roam.md). Its rules on who may see what still hold.
 - Amended by: [ADR 0042](0042-discussing-a-review-in-a-roam-session.md), which lets the app send a message to a session's agent.
 

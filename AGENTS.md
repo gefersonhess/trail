@@ -64,7 +64,7 @@ and `roam/review` ([ADR 0044](docs/adr/0044-one-set-of-rules-two-screens.md)). T
 | `internal/tui/terminal` | Running a program in a terminal of its own and drawing it as rows, for the floating editor ([ADR 0036](docs/adr/0036-floating-editor.md)) | `internal/guard` |
 | `internal/tui/vim` | The text box every screen types in, with Vim's modes ([ADR 0028](docs/adr/0028-vim-modes-in-text-boxes.md)) | nothing trail-specific |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
-| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch`; `trail sessions`, which runs one app per person | `internal/server`, `internal/team`, `internal/reviewing`, `internal/tui`, `internal/mermaid`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
+| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch`; `trail sessions`, which answers the pages of Pi Roam ([sessions](docs/sessions.md)) | `internal/server`, `internal/team`, `internal/reviewing`, `internal/tui`, `internal/mermaid`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
 
 golangci-lint's `depguard` rejects any other import between these packages. A
 language package never imports `internal/lsp`: it describes its server as data
@@ -118,7 +118,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
 - [`docs/java.md`](docs/java.md): the Java language: declarations and their ids, overloads, tests, and what is public
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
-- [`docs/sessions.md`](docs/sessions.md): a review over `trail sessions` for the page in Pi Roam: what it is told, what it asks, with a real exchange
+- [`docs/sessions.md`](docs/sessions.md): a review, a list of pull requests and a discussion over `trail sessions`, for the pages in Pi Roam: what each is told and asks, with a real exchange
 - [`docs/usage.md`](docs/usage.md): the app for its users: starting it, signing in, `config.toml`, every screen and its keys
 - [`docs/install-agent.md`](docs/install-agent.md): step-by-step local install for an AI agent: Homebrew, a release archive or source, dependencies, verification
 

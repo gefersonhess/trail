@@ -3,8 +3,9 @@
 `trail sessions` runs reviews for the web page in Pi Roam
 ([ADR 0044](adr/0044-one-set-of-rules-two-screens.md)). It reads and writes one
 JSON object per line. A line names the screen it is about, so one process serves
-everybody. This page covers a review. The lines that draw the older page are in
-[ADR 0043](adr/0043-a-page-for-pi-roam.md).
+everybody. A screen is a review, a person's list of pull requests, or a
+discussion. One that only follows what needs a person is in
+[ADR 0043](adr/0043-a-page-for-pi-roam.md#the-inbox-row).
 
 Only the plugin talks to it. It says who the person is and has checked it, so
 nothing here may come from a browser unchecked.
@@ -37,6 +38,7 @@ A part comes when it changes, whole:
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
 | `threads` | `viewer`, who the token belongs to, and the pull request's `threads` with their `comments`. Only for a pull request, once GitHub answered. |
 | `drafts` | `drafts`, the comments and replies not sent yet, in the order they go out; `verdict` and `body` of the review; `sending` while GitHub takes something; `reviewed` once a review went out at the commit on screen. A draft has `thread` when it is a reply, `leftOut` when the next send skips it, and `adrift` when its line's text is gone. |
+| `notes` | What the reviewer wrote for themself on lines, each with its `id`, `path`, `side`, `line`, `endLine` and `body`. `gone` says that the line's text isn't there any more. |
 | `commits` | The `commits` of the whole change, oldest first, as `review/commits` lists them. `since` is how many came after the last review, when it was of one of them. `run` is the `first` and `last` commit on screen when it isn't all of them; a thread then has a `line` only when `last` is the newest. |
 | `ai` | What is between the reviewer and the agent, which nobody else sees: `findings`, what the agent suggests, each with its `state` (`kept`, `dismissed` or none yet); `asked`, the questions with their answers; the agent's `overview`, `older` when it is about an earlier commit. `blocked` says why no agent gets this code, and `canAllow` that the reviewer can change that. `missed` has the commits and comments `since` a last visit more than 7 days ago, without commits that only merge the base. |
 | `settings` | What the reviewer set for every review and for their list: `layout` (`unified` or `side-by-side`), `tint`, `seenOnScroll`, the `instructions` for an AI review, the patterns of `files` left out of reviews, and the `titles`, `labels` and `authors` left out of the list. |
@@ -69,11 +71,13 @@ order.
 | `lines` | `path` | The file from top to bottom. Each line has `k` (`same`, `add`, `del`), `o` and `n` its numbers, `t` its text, `r` its pair side by side, `c` when it has changed words and `s` where they are. |
 | `names` | `path` | Where the file's functions are named, and the calls it makes into the review. `at` is -1 when the line doesn't name the function. |
 | `hover` | `path`, `side`, `line`, `at` | What the language server says about the name there, as markdown `text`; empty when it says nothing. |
+| `image` | `path`, `side` | A picture of the repository as a PNG: `data` in base64, `width` and `height`. |
 | `definition` | `path`, `side`, `line`, `at` | The `places` that declare the name, each as `path`, `side`, `line` and `at`. One outside the repository has `library`, and its whole `text` when trail reads it. |
 | `seen` | `hunks`, `seen` | Marks them. |
 | `place` | `node`, `file`, `side`, `line` | Remembers where the reviewer is. |
 | `draft` | `id` to change one, else `path`, `side`, `line` and `endLine`, or `thread` for a reply; `kind`, `body`, `leftOut` | Keeps a comment for the review. Answers with its `id`. |
 | `undraft` | `ids` | Takes drafts away. |
+| `note` | `id` to change one, else `path`, `side`, `line` and `endLine`; `body` | Keeps a note that only the reviewer sees. An empty `body` takes it away. |
 | `summary` | `verdict`: `comment`, `approve`, `request-changes` or `draft`; `body` | What the review says as a whole. |
 | `send` | | Sends the review to GitHub: the replies, then everything else as one review. Answers with its `url` and how many comments were `sent`. |
 | `post` | as `draft`, and `resolve`: `true` or `false` | Posts one comment or reply now, and resolves its thread or opens it again. |
@@ -124,6 +128,35 @@ It is told and asked like a review, and has these parts:
 
 What is changed here is in the person's `config.toml`, which the terminal app
 reads again when it changes.
+
+## A discussion
+
+```json
+{"screen": "d1", "discussion": {"person": "p1", "tokens": [{"host": "github.com", "token": "…"}], "discuss": true, "pull": {"host": "github.com", "repo": "acme/shop", "number": 418}}}
+```
+
+`pull` names the GitHub discussion. It has one part, `discussion`:
+
+| Field | What is in it |
+| --- | --- |
+| `read`, `problem` | Whether GitHub gave it, and why not when it didn't. |
+| `title`, `url`, `author`, `body`, `at`, `category`, `labels`, `closed`, `locked` | The discussion itself. |
+| `viewer` | Who the token belongs to. |
+| `threads` | Each top-level comment with its replies as `comments`, how many are `unread`, whether it is the `answer`, and `canAnswer` when the viewer may make it one. A comment can be `edited`, `hidden` or `deleted`. |
+| `drafts` | What isn't sent yet, in the order it goes out. It has the `thread` it replies to, or starts one. `suggested` ones are the agent's and never go out as they are. |
+| `sending` | True while GitHub takes something. |
+| `ai` | `blocked` and `canAllow`, as in a review. |
+
+| Method | Params | What it does |
+| --- | --- | --- |
+| `draft` | `id` to change one, else `thread` or nothing; `body` | Keeps a reply or a comment. Changing a suggested one makes it the person's. |
+| `undraft` | `ids` | Takes them away. |
+| `send` | | Posts the person's drafts in order, and stops at the first that fails. |
+| `post` | as `draft` | Posts one now. |
+| `read` | `thread`, or empty to only clear the list's mark | Marks the thread read. |
+| `answer` | `thread`, `answer` | Makes it the answer, or no longer. |
+| `question` | `thread` or nothing, `text`, `othersMayRead` | Asks the agent for an answer, which comes as a suggested draft. |
+| `chat`, `allow`, `refresh` | | As in a review. |
 
 ## Talking to the agent
 

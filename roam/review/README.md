@@ -30,6 +30,18 @@ place of `]` or `[`: `}s` for the next change, `}}` into the call, `{{` out to t
 call, a hint or a function in the path does the same. Inside it the plain keys move on and `ctrl+o` goes back a step.
 Enter opens what it shows as the main view, and Esc closes it. What only the window showed doesn't count as seen.
 
+**Find something** with `/` in the file, or `ctrl+p` for a changed function or a file by its name. The browser's own find
+sees only the lines on screen.
+
+**What a name is** shows with `K`, and `gd` goes to where it is declared. Both ask the repository's language server.
+
+A Markdown file shows as it reads. `p` shows its source. Diagrams and the repository's pictures are drawn.
+
+## Commits
+
+`C` lists the commits. Pick one, or a few in a row, to review only those, and `a` for the whole change again. What you saw
+and wrote stays. The review is sent from the whole change.
+
 ## Threads and comments
 
 **Comment** with `cc` on a line, on the lines `V` selected, or on the lines you went over with the mouse. The box opens
@@ -41,7 +53,9 @@ A thread or a comment shows in a few words at the end of its line. Enter opens i
 
 `T` lists the pull request's threads by who waits for whom. `S` lists your comments that are not sent, and the review goes
 out from the end of that list: as a comment, an approval, a request for changes or a draft on GitHub. **Leave out** keeps
-a comment for yourself. A folder's comments can be copied as Markdown.
+a comment for yourself. The comments on a session's changes go to its agent, or to the clipboard as Markdown.
+
+**A note** with `gn` is on a line too, and only you see it. The overview lists your notes.
 
 Under the review in Pi Roam's sidebar, **threads** and **comments** open the same lists and say how many wait.
 
@@ -55,7 +69,7 @@ have **Ask the agent about this** too, and on your own pull request a thread has
 
 **Go deeper** with `gc`, which opens the review's chat on the right. Your questions are already in it, and lines you
 selected go into its message box. A pull request has a chat of its own, which works in its own copy of the code. A
-session's changes use that session's chat.
+session's changes use that session's chat. `gp` asks the agent to draw the path you are on, on a canvas there.
 
 `A` opens the agent's part of the review. The agent reviews the change only when you ask it there, with your instructions
 if you wrote any. What it suggests is listed until you keep, edit or discard it.

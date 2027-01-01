@@ -4,7 +4,7 @@
 - Start Date: 2027-01-01
 - RFC PR: [#303](https://github.com/gefersonhess/trail/pull/303)
 - Tracking Issue: [#268](https://github.com/gefersonhess/trail/issues/268)
-- Supersedes: "One app, two ways to draw it" and "The page" in [ADR 0043](0043-a-page-for-pi-roam.md), for a review. Its rules on a session's folder, the agent's tools, sending and the terminal's own files stay.
+- Supersedes: "One app, two ways to draw it", "The page" and "Pictures" in [ADR 0043](0043-a-page-for-pi-roam.md). Its rules on a session's folder, the agent's tools, sending and the terminal's own files stay.
 - Keeps: people, tokens and access from [ADR 0041](0041-the-terminal-app-in-pi-roam.md), and what may reach an agent or GitHub from [ADR 0042](0042-discussing-a-review-in-a-roam-session.md).
 
 ## Summary
@@ -92,8 +92,8 @@ changes of the same thing, such as one comment edited twice, keep the last.
 ### On the wire
 
 `trail sessions` ([sessions](../sessions.md)) starts a review with a line of its
-own, beside the screens of ADR 0043, which stay until the page covers everything
-they do. Text positions are in UTF-16 units there, as JavaScript counts.
+own, and a list of pull requests and a discussion the same way. The rows, keys
+and pictures of ADR 0043 are gone. Text positions are in UTF-16 units there, as JavaScript counts.
 
 ### The page
 
@@ -111,7 +111,6 @@ who may read it, each time it is opened.
 ## Drawbacks
 [drawbacks]: #drawbacks
 
-- Until the last step there are two pages, and both must keep working.
 - A new box now has to be drawn twice, once for each screen.
 - Moving rules under a working terminal app can break it. Its tests stay as they
   are wherever its behaviour does.

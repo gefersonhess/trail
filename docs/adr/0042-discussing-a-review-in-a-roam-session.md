@@ -4,6 +4,7 @@
 - Start Date: 2026-12-25
 - RFC PR: none yet, branch `feat/trail-in-session`
 - Tracking Issue: [#263](https://github.com/gefersonhess/trail/issues/263), [#264](https://github.com/gefersonhess/trail/issues/264), [#265](https://github.com/gefersonhess/trail/issues/265), [#259](https://github.com/gefersonhess/trail/issues/259)
+- Superseded in part by: [ADR 0044](0044-one-set-of-rules-two-screens.md). The pane and its `i` and `tab` keys are gone: a review asks under its lines and in its chat, and [`docs/sessions.md`](../sessions.md) has the lines. What may reach an agent, and who is asked first, still holds.
 - Amends: [ADR 0041](0041-the-terminal-app-in-pi-roam.md). It adds three fields to its lines. The app still starts no agent in Roam, but beside a session's chat it can send that session's agent a message.
 
 ## Summary
