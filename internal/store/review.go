@@ -69,8 +69,10 @@ type ReviewState struct {
 	Seen map[string]bool `json:"seen,omitempty"`
 	// Positions is where each path was left, by path id.
 	Positions map[string]Position `json:"positions,omitempty"`
-	Comments  []Comment           `json:"comments,omitempty"`
-	Verdict   Verdict             `json:"verdict,omitempty"`
+	// Place is the line the reviewer was last on.
+	Place    Place     `json:"place,omitzero"`
+	Comments []Comment `json:"comments,omitempty"`
+	Verdict  Verdict   `json:"verdict,omitempty"`
 	// Body is the review's overall comment.
 	Body string `json:"body,omitempty"`
 	// Note is the reviewer's own note on why they are reviewing this.
@@ -136,6 +138,14 @@ type Position struct {
 	Line int    `json:"line,omitempty"`
 }
 
+// Place is a line of a change: in the function Node, or of the whole File.
+type Place struct {
+	Node string `json:"node,omitempty"`
+	File string `json:"file"`
+	Side Side   `json:"side"`
+	Line int    `json:"line"`
+}
+
 // Comment is one the reviewer wrote. Anchor is the text of its line, so it
 // finds its line again after new commits move it.
 type Comment struct {
@@ -176,8 +186,16 @@ type Note struct {
 
 // ReviewState returns the state saved under key, or an empty one.
 func (s *Store) ReviewState(ctx context.Context, key Key) (ReviewState, error) {
+	return readReviewState(ctx, s.db, key)
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func readReviewState(ctx context.Context, db querier, key Key) (ReviewState, error) {
 	var data string
-	err := s.db.QueryRowContext(ctx, "SELECT data FROM review_state WHERE key = ?", string(key)).Scan(&data)
+	err := db.QueryRowContext(ctx, "SELECT data FROM review_state WHERE key = ?", string(key)).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReviewState{}, nil
 	}
@@ -191,14 +209,26 @@ func (s *Store) ReviewState(ctx context.Context, key Key) (ReviewState, error) {
 	return st, nil
 }
 
-// SaveReviewState replaces the state saved under key.
-func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) error {
-	data, err := encode(st)
-	if err != nil {
-		return fmt.Errorf("saving review state: %w", err)
-	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO review_state (key, data, updated_at) VALUES (?, ?, ?)
+// ChangeReviewState has change make the next state from the one saved under
+// key, and saves it, with no other save in between. It returns what it saved.
+func (s *Store) ChangeReviewState(ctx context.Context, key Key, change func(ReviewState) ReviewState) (ReviewState, error) {
+	var next ReviewState
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		// SQLite refuses to turn a read into a write once another program has
+		// written, so the write comes first.
+		if _, err := tx.ExecContext(ctx, "UPDATE version SET value = value WHERE id = 1"); err != nil {
+			return fmt.Errorf("saving review state: %w", err)
+		}
+		state, err := readReviewState(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		next = change(state)
+		data, err := encode(next)
+		if err != nil {
+			return fmt.Errorf("saving review state: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO review_state (key, data, updated_at) VALUES (?, ?, ?)
 			ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
 			string(key), data, now())
 		if err != nil {
@@ -206,4 +236,14 @@ func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) er
 		}
 		return nil
 	})
+	if err != nil {
+		return ReviewState{}, err
+	}
+	return next, nil
+}
+
+// SaveReviewState replaces the state saved under key.
+func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) error {
+	_, err := s.ChangeReviewState(ctx, key, func(ReviewState) ReviewState { return st })
+	return err
 }

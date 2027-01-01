@@ -142,7 +142,7 @@ func (a *App) awaitDiagrams() tea.Cmd {
 		select {
 		case <-a.diagrams.wake:
 			return diagramsWantedMsg{}
-		case <-a.client.done:
+		case <-a.client.Done:
 			return stoppedMsg{}
 		}
 	}

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -46,7 +45,7 @@ type folder struct {
 type folderNext struct {
 	target Review
 	opened *openedMsg
-	early  []notification
+	early  []reviewing.Notification
 }
 
 type (
@@ -76,7 +75,7 @@ func (a *App) readFolder(want folderScope) tea.Cmd {
 }
 
 func (a *App) folderTick() tea.Cmd {
-	wait, done := max(folderEvery, a.folder.took*folderShare), a.client.done
+	wait, done := max(folderEvery, a.folder.took*folderShare), a.client.Done
 	return func() tea.Msg {
 		timer := time.NewTimer(wait)
 		defer timer.Stop()
@@ -179,14 +178,14 @@ func (a *App) followFolder() tea.Cmd {
 	a.folder.next = next
 	params := target.params(a.opts.Config.Review.Ignore, r.State.ReviewedHead)
 	return a.do(func(ctx context.Context) tea.Msg {
-		result, err := a.openOnServer(ctx, params)
+		result, err := reviewing.Open(ctx, a.client, params)
 		return folderOpenedMsg{next: next, opened: openedMsg{result: result}, err: err}
 	})
 }
 
 // noteFolder keeps a notification for the review that opens behind the one on
 // screen.
-func (a *App) noteFolder(n notification) tea.Cmd {
+func (a *App) noteFolder(n reviewing.Notification) tea.Cmd {
 	if a.folder.next == nil {
 		return nil
 	}
@@ -196,13 +195,13 @@ func (a *App) noteFolder(n notification) tea.Cmd {
 
 // ready reports whether the review has all its paths, or never will.
 func (n *folderNext) ready() bool {
-	return n.opened != nil && slices.ContainsFunc(n.early, func(note notification) bool {
+	return n.opened != nil && slices.ContainsFunc(n.early, func(note reviewing.Notification) bool {
 		var about struct {
 			Review protocol.ReviewID `json:"review"`
 			Final  bool              `json:"final"`
 		}
 		return decode(note, &about) == nil && about.Review == n.opened.result.Review &&
-			(note.method == protocol.NotifyFailed || note.method == protocol.NotifyPaths && about.Final)
+			(note.Method == protocol.NotifyFailed || note.Method == protocol.NotifyPaths && about.Final)
 	})
 }
 
@@ -352,19 +351,6 @@ func (r *review) findStep(p spot) (path, row int) {
 		}
 	}
 	return -1, -1
-}
-
-// openOnServer opens a review. One whose last reviewed head git has since
-// thrown away opens without what changed since.
-func (a *App) openOnServer(ctx context.Context, params protocol.OpenParams) (protocol.OpenResult, error) {
-	var result protocol.OpenResult
-	err := a.request(ctx, protocol.MethodReviewOpen, params, &result)
-	var answer protocol.ErrorObject
-	if params.Previous != "" && errors.As(err, &answer) && answer.Code == protocol.CommitNotFound {
-		params.Previous = ""
-		err = a.request(ctx, protocol.MethodReviewOpen, params, &result)
-	}
-	return result, err
 }
 
 func (r Review) folderKey() store.Key {

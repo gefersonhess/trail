@@ -70,8 +70,12 @@ type toScreen struct {
 	Start  *start `json:"start"`
 	// Follow starts no app: it tells what needs the person until it ends.
 	Follow *follow `json:"follow"`
-	Size   *[2]int `json:"size"`
-	Input  string  `json:"input"`
+	// Review starts no app either: it opens a review for a page that draws it
+	// itself (ADR 0044), and Call asks it something.
+	Review *reviewStart `json:"review"`
+	Call   *reviewCall  `json:"call"`
+	Size   *[2]int      `json:"size"`
+	Input  string       `json:"input"`
 	// Light says whether the page is light, when it opens and when that changes.
 	Light *bool `json:"light"`
 	// Mouse is what the mouse did on the page.
@@ -94,6 +98,10 @@ type fromScreen struct {
 	// Discuss goes to the session's agent.
 	Discuss *discuss         `json:"discuss,omitempty"`
 	Answer  *tui.AgentAnswer `json:"answer,omitempty"`
+	// Parts are those of a review that changed, by name, and Result answers a
+	// Call.
+	Parts  map[string]json.RawMessage `json:"parts,omitempty"`
+	Result *reviewResult              `json:"result,omitempty"`
 	// Waiting is what needs the person, on a Follow line's screen.
 	Waiting *waiting `json:"waiting,omitempty"`
 	End     bool     `json:"end,omitempty"`
@@ -232,7 +240,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 			}
 			queue, open := screens[msg.Screen]
 			switch {
-			case !open && msg.Start == nil && msg.Follow == nil:
+			case !open && msg.Start == nil && msg.Follow == nil && msg.Review == nil:
 				h.send(fromScreen{Screen: msg.Screen, End: true, Error: "this screen isn't open"})
 			case !open:
 				queue = make(chan toScreen, screenQueue)
@@ -246,7 +254,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 					close(queue)
 					screens[msg.Screen] = nil
 				}
-			case msg.Start != nil || msg.Follow != nil:
+			case msg.Start != nil || msg.Follow != nil || msg.Review != nil:
 				logging.From(ctx).Warn("sessions.started_twice", "screen", msg.Screen)
 			default:
 				select {
@@ -259,7 +267,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 	}
 }
 
-// screen runs the app for one person, or follows their inbox, until they quit,
+// screen runs the app for one person, opens a review or follows their inbox, until they quit,
 // the screen is ended or the queue is closed.
 func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen) {
 	id, person, run := first.Screen, "", func(context.Context) error { return nil }
@@ -267,6 +275,8 @@ func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen)
 		person, run = begin.Person, func(ctx context.Context) error { return h.runApp(ctx, id, *begin, queue) }
 	} else if begin := first.Follow; begin != nil {
 		person, run = begin.Person, func(ctx context.Context) error { return h.follow(ctx, id, *begin, queue) }
+	} else if begin := first.Review; begin != nil {
+		person, run = begin.Person, func(ctx context.Context) error { return h.review(ctx, id, *begin, queue) }
 	}
 	log := logging.From(ctx).With("screen", id, "person", person)
 	ctx = logging.With(ctx, log)

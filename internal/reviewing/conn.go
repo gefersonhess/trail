@@ -1,4 +1,4 @@
-package tui
+package reviewing
 
 import (
 	"bufio"
@@ -20,9 +20,9 @@ const maxMessage = 64 << 20
 
 var errClosed = errors.New("connection to the server closed")
 
-// client speaks protocol v1 to one server: requests out on w, answers and
+// Conn speaks protocol v1 to one server: requests out on w, answers and
 // notifications in on r, one JSON message per line.
-type client struct {
+type Conn struct {
 	wmu sync.Mutex
 	w   io.WriteCloser
 
@@ -31,8 +31,8 @@ type client struct {
 	pending map[int64]chan answer
 	closed  bool
 
-	notes     chan notification
-	done      chan struct{}
+	Notes     chan Notification
+	Done      chan struct{}
 	closeOnce sync.Once
 	closeErr  error
 	wg        sync.WaitGroup
@@ -43,9 +43,9 @@ type answer struct {
 	err    error
 }
 
-type notification struct {
-	method string
-	params json.RawMessage
+type Notification struct {
+	Method string
+	Params json.RawMessage
 }
 
 // envelope is any message the server sends.
@@ -57,20 +57,20 @@ type envelope struct {
 	Error  *protocol.ErrorObject `json:"error"`
 }
 
-func newClient(ctx context.Context, r io.Reader, w io.WriteCloser) *client {
-	c := &client{
+func Dial(ctx context.Context, r io.Reader, w io.WriteCloser) *Conn {
+	c := &Conn{
 		w:       w,
 		pending: make(map[int64]chan answer),
-		notes:   make(chan notification),
-		done:    make(chan struct{}),
+		Notes:   make(chan Notification),
+		Done:    make(chan struct{}),
 	}
 	guard.Go(ctx, &c.wg, func() { c.read(ctx, r) })
 	return c
 }
 
-// call sends one request and decodes its answer into out. An error answer
+// Call sends one request and decodes its answer into out. An error answer
 // comes back as a protocol.ErrorObject.
-func (c *client) call(ctx context.Context, method string, params, out any) error {
+func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 	// Buffered so the reader never waits on a caller that has given up.
 	reply := make(chan answer, 1)
 	id, err := c.send(method, params, reply)
@@ -98,7 +98,7 @@ func (c *client) call(ctx context.Context, method string, params, out any) error
 
 // send registers the reply before writing, so the answer always finds it.
 // Writes take their own lock: the reader never waits on a write in progress.
-func (c *client) send(method string, params any, reply chan answer) (int64, error) {
+func (c *Conn) send(method string, params any, reply chan answer) (int64, error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -129,15 +129,15 @@ func (c *client) send(method string, params any, reply chan answer) (int64, erro
 	return id, nil
 }
 
-func (c *client) forget(id int64) {
+func (c *Conn) forget(id int64) {
 	c.mu.Lock()
 	delete(c.pending, id)
 	c.mu.Unlock()
 }
 
 // read routes each message until r ends: answers to their calls,
-// notifications to notes.
-func (c *client) read(ctx context.Context, r io.Reader) {
+// notifications to Notes.
+func (c *Conn) read(ctx context.Context, r io.Reader) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64<<10), maxMessage)
 	for scanner.Scan() {
@@ -148,8 +148,8 @@ func (c *client) read(ctx context.Context, r io.Reader) {
 		}
 		if msg.ID == nil {
 			select {
-			case c.notes <- notification{method: msg.Method, params: msg.Params}:
-			case <-c.done:
+			case c.Notes <- Notification{Method: msg.Method, Params: msg.Params}:
+			case <-c.Done:
 			}
 			continue
 		}
@@ -178,14 +178,14 @@ func (c *client) read(ctx context.Context, r io.Reader) {
 	c.mu.Unlock()
 }
 
-// close ends the session: the server sees its input end, answers what is
+// Close ends the session: the server sees its input end, answers what is
 // still running and closes its output, which ends read.
-func (c *client) close() error {
+func (c *Conn) Close() error {
 	c.closeOnce.Do(func() {
 		c.mu.Lock()
 		c.closed = true
 		c.mu.Unlock()
-		close(c.done)
+		close(c.Done)
 		c.wmu.Lock()
 		err := c.w.Close()
 		c.wmu.Unlock()

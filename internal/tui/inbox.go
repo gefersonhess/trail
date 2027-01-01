@@ -66,7 +66,7 @@ func (a *App) tick() tea.Cmd {
 	if a.opts.Store == nil {
 		return nil
 	}
-	done := a.client.done
+	done := a.client.Done
 	return func() tea.Msg {
 		timer := time.NewTimer(refreshEvery)
 		defer timer.Stop()

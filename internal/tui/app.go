@@ -20,6 +20,7 @@ import (
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui/terminal"
 )
@@ -122,7 +123,7 @@ var screens = []screen{screenInbox, screenReview, screenSettings}
 
 // App is the Bubble Tea model of the whole app.
 type App struct {
-	client *client
+	client *reviewing.Conn
 	// do runs work with the app's context: requests, store and GitHub.
 	do     func(func(ctx context.Context) tea.Msg) tea.Cmd
 	logErr func(msg string, err error)
@@ -197,7 +198,7 @@ var _ tea.Model = (*App)(nil)
 // New connects to a server that reads the app's requests from w and answers
 // on r. Close ends the session.
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
-	c := newClient(ctx, r, w)
+	c := reviewing.Dial(ctx, r, w)
 	if opts.Page {
 		opts.Theme = pageTheme()
 	}
@@ -256,7 +257,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 // Close ends the session with the server and waits for the connection and
 // in-flight commands to wind down.
 func (a *App) Close() error {
-	err := a.client.close()
+	err := a.client.Close()
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
@@ -267,7 +268,7 @@ func (a *App) Close() error {
 
 // request sends one request to the server.
 func (a *App) request(ctx context.Context, method string, params, out any) error {
-	return a.client.call(ctx, method, params, out)
+	return a.client.Call(ctx, method, params, out)
 }
 
 type (
@@ -277,7 +278,7 @@ type (
 		what string
 		err  error
 	}
-	noteMsg    notification
+	noteMsg    reviewing.Notification
 	stoppedMsg struct{}
 	// noticeMsg says what was done, and warningMsg that a key had nothing to
 	// do.
@@ -304,9 +305,9 @@ func (a *App) start(ctx context.Context) tea.Msg {
 func (a *App) listen() tea.Cmd {
 	return func() tea.Msg {
 		select {
-		case n := <-a.client.notes:
+		case n := <-a.client.Notes:
 			return noteMsg(n)
-		case <-a.client.done:
+		case <-a.client.Done:
 			return stoppedMsg{}
 		}
 	}
@@ -365,10 +366,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	case noteMsg:
-		cmd, sizing := a.sizeNote(notification(msg))
+		cmd, sizing := a.sizeNote(reviewing.Notification(msg))
 		if !sizing && a.review != nil {
-			a.review.note(a, notification(msg))
-			cmd = a.noteFolder(notification(msg))
+			a.review.note(a, reviewing.Notification(msg))
+			cmd = a.noteFolder(reviewing.Notification(msg))
 		}
 		return a, tea.Batch(cmd, a.listen())
 	case stoppedMsg:
@@ -584,9 +585,9 @@ func (a *App) step(by int) screen {
 	return screenInbox
 }
 
-func decode(n notification, out any) error {
-	if err := json.Unmarshal(n.params, out); err != nil {
-		return fmt.Errorf("decoding %s: %w", n.method, err)
+func decode(n reviewing.Notification, out any) error {
+	if err := json.Unmarshal(n.Params, out); err != nil {
+		return fmt.Errorf("decoding %s: %w", n.Method, err)
 	}
 	return nil
 }

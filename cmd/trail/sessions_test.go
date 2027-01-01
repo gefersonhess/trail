@@ -34,7 +34,13 @@ type screenLine struct {
 	Waiting *struct {
 		Count int `json:"count"`
 	} `json:"waiting"`
-	Error string `json:"error"`
+	Error  string                     `json:"error"`
+	Parts  map[string]json.RawMessage `json:"parts"`
+	Result *struct {
+		ID    int             `json:"id"`
+		Value json.RawMessage `json:"value"`
+		Error string          `json:"error"`
+	} `json:"result"`
 }
 
 // drawnBox is a box of the page: rows of spans, each its text, its style and

@@ -904,32 +904,13 @@ func (r *review) calls(l diffLine) []call {
 		}
 		for i, s := range pv.steps {
 			if s.node != nil && s.node.ID == e.To && !slices.ContainsFunc(out, func(c call) bool { return c.step == i }) {
-				out = append(out, call{step: i, name: s.node.Short, at: callAt(l.text, s.node.Short)})
+				out = append(out, call{step: i, name: s.node.Short, at: reviewing.CallAt(l.text, s.node.Short[strings.LastIndex(s.node.Short, ".")+1:])})
 				break
 			}
 		}
 	}
 	slices.SortStableFunc(out, func(x, y call) int { return cmp.Compare(uint(x.at), uint(y.at)) })
 	return out
-}
-
-// callAt is where text calls name: name( or name[ first, else name alone,
-// or -1.
-func callAt(text, name string) int {
-	short := name[strings.LastIndex(name, ".")+1:]
-	for i := 0; i+len(short) <= len(text); {
-		j := strings.Index(text[i:], short)
-		if j < 0 {
-			break
-		}
-		k := i + j + len(short)
-		rest := strings.TrimLeft(text[k:], " ")
-		if rest != "" && (rest[0] == '(' || rest[0] == '[') {
-			return i + j
-		}
-		i = k
-	}
-	return strings.Index(text, short)
 }
 
 func (r *review) marked(path string, l diffLine) bool {

@@ -170,12 +170,12 @@ const (
 // where it first shows in a path, or a file no path reaches.
 type Stop struct {
 	// Path is the index of its path in PathList, or -1 for a file.
-	Path int
+	Path int `json:"path"`
 	// Row is its row in the path, as CallRow.At.
-	Row   int
-	Node  string
-	Group Group
-	File  string
+	Row   int    `json:"row"`
+	Node  string `json:"node,omitempty"`
+	Group Group  `json:"group,omitempty"`
+	File  string `json:"file"`
 }
 
 // Stops are the changes in the order they are numbered, across the whole

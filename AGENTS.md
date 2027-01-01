@@ -118,6 +118,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
 - [`docs/java.md`](docs/java.md): the Java language: declarations and their ids, overloads, tests, and what is public
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
+- [`docs/sessions.md`](docs/sessions.md): a review over `trail sessions` for the page in Pi Roam: what it is told, what it asks, with a real exchange
 - [`docs/usage.md`](docs/usage.md): the app for its users: starting it, signing in, `config.toml`, every screen and its keys
 - [`docs/install-agent.md`](docs/install-agent.md): step-by-step local install for an AI agent: Homebrew, a release archive or source, dependencies, verification
 

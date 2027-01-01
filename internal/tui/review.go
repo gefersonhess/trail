@@ -32,7 +32,7 @@ type review struct {
 	err      error
 	// early holds notifications that came before the review/open answer
 	// named the review; they are applied once it does.
-	early []notification
+	early []reviewing.Notification
 	// away is the reviewer's last visit when that was long ago.
 	away visit
 
@@ -100,6 +100,8 @@ type review struct {
 	nextSave  uint64
 	saveMu    sync.Mutex
 	lastSaved uint64
+	// saved is the state as of the last save, or as it was read.
+	saved store.ReviewState
 }
 
 func newReview(target Review, opts Options) *review {
@@ -181,7 +183,7 @@ func (a *App) openReview() tea.Cmd {
 				}
 			}
 		}
-		result, err := a.openOnServer(ctx, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead))
+		result, err := reviewing.Open(ctx, a.client, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead))
 		if err != nil {
 			return failedMsg{what: "open the review", err: err}
 		}
@@ -216,6 +218,9 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	case openedMsg:
 		r.Opened = &msg.result
 		r.State = msg.state
+		if r.nextSave == 0 {
+			r.saved = cloneState(msg.state)
+		}
 		if msg.stateErr != nil {
 			r.leaveUnread(a, msg.stateErr)
 		}
@@ -308,13 +313,13 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-func (r *review) note(a *App, n notification) {
+func (r *review) note(a *App, n reviewing.Notification) {
 	if r.Opened == nil {
 		r.early = append(r.early, n)
 		return
 	}
 	id := r.Opened.Review
-	switch n.method {
+	switch n.Method {
 	case protocol.NotifyProgress:
 		var p protocol.Progress
 		if err := decode(n, &p); err != nil {
@@ -373,9 +378,11 @@ func (a *App) save() tea.Cmd {
 		if seq <= r.lastSaved {
 			return savedMsg{}
 		}
-		err := a.opts.Store.SaveReviewState(ctx, key, state)
+		_, err := a.opts.Store.ChangeReviewState(ctx, key, func(theirs store.ReviewState) store.ReviewState {
+			return reviewing.Rebase(r.saved, state, theirs)
+		})
 		if err == nil {
-			r.lastSaved = seq
+			r.lastSaved, r.saved = seq, state
 		}
 		return savedMsg{err: err}
 	})
@@ -386,6 +393,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 	out.Seen = maps.Clone(s.Seen)
 	out.Positions = maps.Clone(s.Positions)
 	out.Comments = slices.Clone(s.Comments)
+	out.Notes = slices.Clone(s.Notes)
 	out.Findings = maps.Clone(s.Findings)
 	out.Read = maps.Clone(s.Read)
 	if s.AI != nil {
@@ -409,17 +417,9 @@ func (a *App) loadDiff(path string) tea.Cmd {
 		return nil
 	}
 	r.loading[path] = true
-	id := r.Opened.Review
-	if !changed {
-		return a.do(func(ctx context.Context) tea.Msg {
-			var res protocol.FileResult
-			err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": protocol.SideHead, "path": path}, &res)
-			return diffMsg{review: id, path: path, result: reviewing.Unchanged(res.Lines), err: err}
-		})
-	}
+	id, data := r.Opened.Review, r.Review
 	return a.do(func(ctx context.Context) tea.Msg {
-		var result protocol.FileDiffResult
-		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": id, "path": path}, &result)
+		result, err := data.Load(ctx, a.client, path)
 		return diffMsg{review: id, path: path, result: result, err: err}
 	})
 }
