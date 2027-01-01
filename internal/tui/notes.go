@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -48,7 +49,7 @@ func (r *review) place(n store.Note) placedNote {
 	was := p.last()
 	now, ok := doc.noteAt[n.ID]
 	if !ok {
-		now = nearestLine(text, n.Anchor, was)
+		now = reviewing.NearestLine(text, n.Anchor, was)
 		doc.noteAt[n.ID] = now
 	}
 	if now == 0 {
@@ -60,17 +61,6 @@ func (r *review) place(n store.Note) placedNote {
 		p.EndLine = now
 	}
 	return p
-}
-
-// nearestLine is the line closest to line from that reads text, or 0.
-func nearestLine(lines []string, text string, from int) int {
-	found := 0
-	for i, l := range lines {
-		if strings.TrimSpace(l) == text && (found == 0 || max(i+1-from, from-i-1) < from-found) {
-			found = i + 1
-		}
-	}
-	return found
 }
 
 func (d *diffDoc) side(s store.Side) []string {
@@ -124,7 +114,7 @@ func (r *review) writeNote(a *App, lines []diffLine) tea.Cmd {
 	}
 	side, start, end := covered(lines[from : min(to, len(lines)-1)+1])
 	n := store.Note{
-		ID: newCommentID(), Path: file, Side: side, Line: start,
+		ID: reviewing.NewCommentID(), Path: file, Side: side, Line: start,
 		Anchor: strings.TrimSpace(at(doc.side(side), end)), Created: time.Now(),
 	}
 	if start != end {

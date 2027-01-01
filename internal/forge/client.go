@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,6 +29,15 @@ var (
 	// not approved for an organization.
 	ErrForbidden = errors.New("GitHub doesn't allow this token to")
 )
+
+// ErrNoAnswer is a request GitHub may have done without saying so.
+var ErrNoAnswer = errors.New("GitHub didn't answer")
+
+type noAnswer struct{ error }
+
+func (e noAnswer) Unwrap() error { return e.error }
+
+func (noAnswer) Is(target error) bool { return target == ErrNoAnswer }
 
 // RateLimitError says the host's API budget is spent until Reset.
 type RateLimitError struct {
@@ -97,13 +107,13 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any) (Bud
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return Budget{}, fmt.Errorf("calling GitHub: %w", err)
+		return Budget{}, unanswered(fmt.Errorf("calling GitHub: %w", err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	budget := budgetOf(resp.Header)
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
-		return budget, fmt.Errorf("reading GitHub's answer: %w", err)
+		return budget, noAnswer{fmt.Errorf("reading GitHub's answer: %w", err)}
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
@@ -114,6 +124,8 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any) (Bud
 		return budget, &RateLimitError{Reset: budget.Reset}
 	case resp.StatusCode == http.StatusForbidden:
 		return budget, fmt.Errorf("%w: %s", ErrForbidden, message(data))
+	case resp.StatusCode >= 500:
+		return budget, noAnswer{fmt.Errorf("GitHub answered %d: %s", resp.StatusCode, message(data))}
 	case resp.StatusCode >= 300:
 		return budget, fmt.Errorf("GitHub answered %d: %s", resp.StatusCode, message(data))
 	}
@@ -124,6 +136,15 @@ func (c *Client) do(ctx context.Context, method, url string, body, out any) (Bud
 		return budget, fmt.Errorf("decoding GitHub's answer: %w", err)
 	}
 	return budget, nil
+}
+
+// unanswered is err, as ErrNoAnswer unless the request never reached GitHub.
+func unanswered(err error) error {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return err
+	}
+	return noAnswer{err}
 }
 
 func budgetOf(h http.Header) Budget {

@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -152,7 +153,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		return r.markShownRead(a)
 	case discussionSentMsg:
 		r.sending = false
-		r.markSent(msg.sent...)
+		reviewing.MarkSent(r.State.Comments, msg.sent...)
 		switch {
 		case msg.err != nil:
 			what := "post the comment"
@@ -524,7 +525,7 @@ func (r *review) discussionReply(a *App, t forge.Thread, c forge.Comment, quote 
 	if c.NodeID != t.Comments[0].NodeID {
 		text = "@" + c.Author + " " + quote
 	}
-	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, ReplyTo: t.ID + ":" + c.NodeID, Created: time.Now()}
+	draft := store.Comment{ID: reviewing.NewCommentID(), Kind: store.KindNote, ReplyTo: t.ID + ":" + c.NodeID, Created: time.Now()}
 	r.openCompose("reply · "+threadName(t), draft, -1, text)
 	return nil
 }
@@ -534,7 +535,7 @@ func (r *review) discussionComment(a *App, quote string) tea.Cmd {
 	if r.locked(a) || r.disc == nil {
 		return nil
 	}
-	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, Created: time.Now()}
+	draft := store.Comment{ID: reviewing.NewCommentID(), Kind: store.KindNote, Created: time.Now()}
 	r.openCompose(fmt.Sprintf("comment · ¶%d %s", r.disc.Number, r.disc.Title), draft, -1, quote)
 	return nil
 }
@@ -600,7 +601,7 @@ func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 // parentOf is the top-level comment a draft replies to, or "" for a new
 // top-level comment.
 func parentOf(c store.Comment) string {
-	return threadOf(c.ReplyTo)
+	return reviewing.ThreadOf(c.ReplyTo)
 }
 
 func (r *review) discussionForge(a *App) *forge.Client {

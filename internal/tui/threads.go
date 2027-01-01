@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -35,18 +36,6 @@ func (f threadFilter) String() string {
 	case threadsOpen, threadFilters:
 	}
 	return "open"
-}
-
-// threadGroup is the group a thread is listed under: 0 open, 1 outdated
-// and still open, 2 resolved.
-func threadGroup(t forge.Thread) int {
-	switch {
-	case t.Resolved:
-		return 2
-	case t.Outdated:
-		return 1
-	}
-	return 0
 }
 
 // threadList is the threads screen: the thread under the cursor, the filter,
@@ -106,7 +95,7 @@ func (r *review) allThreads() []forge.Thread {
 func (r *review) shownThreads() []forge.Thread {
 	groups := make([][]forge.Thread, 3)
 	for _, t := range r.allThreads() {
-		g := threadGroup(t)
+		g := reviewing.ThreadGroup(t)
 		groups[g] = append(groups[g], t)
 	}
 	switch r.threads.filter {
@@ -143,7 +132,7 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	case "ctrl+u":
 		r.threads.top = max(r.threads.top-10, 0)
 	case "}", "{":
-		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return threadGroup(threads[i]) }), r.threads.at, cmd == "}")
+		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return reviewing.ThreadGroup(threads[i]) }), r.threads.at, cmd == "}")
 	case "f":
 		r.threads.filter = (r.threads.filter + 1) % threadFilters
 		r.threads.at, r.threads.top = 0, 0
@@ -388,7 +377,7 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	all := r.allThreads()
 	var n [3]int
 	for _, t := range all {
-		n[threadGroup(t)]++
+		n[reviewing.ThreadGroup(t)]++
 	}
 	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[0], n[1], n[2], r.threads.filter)
 	if c := r.threads.talk; c.on && c.selecting {
@@ -521,11 +510,11 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 	cursorRow := 0
 	group := -1
 	for i, t := range threads {
-		g := threadGroup(t)
+		g := reviewing.ThreadGroup(t)
 		if g != group {
 			n := 0
 			for _, o := range threads[i:] {
-				if threadGroup(o) == g {
+				if reviewing.ThreadGroup(o) == g {
 					n++
 				}
 			}
@@ -563,17 +552,11 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 func (r *review) unsentReplies(t forge.Thread) int {
 	n := 0
 	for _, c := range r.State.Comments {
-		if !c.Sent && threadOf(c.ReplyTo) == t.ID {
+		if !c.Sent && reviewing.ThreadOf(c.ReplyTo) == t.ID {
 			n++
 		}
 	}
 	return n
-}
-
-// threadOf is the thread id in a comment's ReplyTo, "thread:comment".
-func threadOf(replyTo string) string {
-	id, _, _ := strings.Cut(replyTo, ":")
-	return id
 }
 
 // conversation is a thread's line of code, its comments and the reviewer's
@@ -613,7 +596,7 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 		add(i, commentRows(s, c, w, r.fresh(t, c))...)
 	}
 	for _, c := range r.State.Comments {
-		if c.Sent || threadOf(c.ReplyTo) != t.ID {
+		if c.Sent || reviewing.ThreadOf(c.ReplyTo) != t.ID {
 			continue
 		}
 		add(-1, "", s.warn.Render("● you · reply · not sent: S sends it with the review"))

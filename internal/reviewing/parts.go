@@ -102,15 +102,18 @@ type (
 // tell sends every part that changed since it was last sent.
 func (s *Session) tell() {
 	parts := map[string]any{"about": s.about()}
+	if s.pull != nil {
+		parts["threads"] = s.threads()
+	}
 	if v := s.shown; v != nil {
 		v.State, v.Pull = s.state, s.pull
-		parts["marks"] = s.marks()
+		parts["marks"], parts["drafts"] = s.marks(), s.drafts()
 		if !v.told {
 			v.told = true
 			parts["outline"] = v.outline()
 		}
 	}
-	for _, name := range []string{"about", "outline", "marks"} {
+	for _, name := range []string{"about", "outline", "marks", "threads", "drafts"} {
 		part, ok := parts[name]
 		if !ok {
 			continue

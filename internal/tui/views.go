@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -12,7 +13,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -159,7 +160,7 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 
 func firstLine(s string) string {
 	first, rest, _ := strings.Cut(strings.TrimSpace(s), "\n")
-	if hasSuggestion(first) {
+	if reviewing.HasSuggestion(first) {
 		code, _, _ := strings.Cut(rest, "\n")
 		return "suggestion: " + strings.TrimSpace(code)
 	}
@@ -190,16 +191,7 @@ type removedComment struct {
 // unsent are the comments not sent yet, as indices into the state's
 // comments: blocking, questions, nits and notes, then replies.
 func (r *review) unsent() []int {
-	out := []int{}
-	for i, c := range r.State.Comments {
-		if !c.Sent {
-			out = append(out, i)
-		}
-	}
-	slices.SortStableFunc(out, func(a, b int) int {
-		return r.sendGroup(r.State.Comments[a]) - r.sendGroup(r.State.Comments[b])
-	})
-	return out
+	return reviewing.Unsent(r.State.Comments)
 }
 
 // removeComments deletes the comments with ids and keeps them, with where
@@ -217,26 +209,10 @@ func (r *review) removeComments(ids []string) {
 	r.send.move(0, len(r.unsent()))
 }
 
-// sendGroup is the send pane's section a comment sits in.
-func (r *review) sendGroup(c store.Comment) int {
-	switch {
-	case c.ReplyTo != "":
-		return 3
-	case c.Kind == store.KindBlocking:
-		return 0
-	case c.Kind == store.KindQuestion:
-		return 1
-	}
-	return 2
-}
-
 var sendSections = [4][2]string{{"!", "blocking"}, {"?", "questions"}, {"·", "nits"}, {"↩", "replies"}}
 
 func (r *review) verdict() store.Verdict {
-	if r.State.Verdict == store.VerdictNone {
-		return store.VerdictComment
-	}
-	return r.State.Verdict
+	return reviewing.VerdictOf(r.State)
 }
 
 func (r *review) sendKey(a *App, cmd string) tea.Cmd {
@@ -260,7 +236,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 	case "G":
 		r.send.at = max(len(unsent)-1, 0)
 	case "}", "{":
-		group := func(i int) int { return r.sendGroup(r.State.Comments[unsent[i]]) }
+		group := func(i int) int { return reviewing.SendGroup(r.State.Comments[unsent[i]]) }
 		r.send.at = jumpGroup(groupStarts(len(unsent), group), r.send.at, cmd == "}")
 	case "v":
 		i := slices.Index(verdicts, r.verdict())
@@ -325,7 +301,7 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 			return cmd
 		}
 	case "y":
-		return copyText(a, r.markdown(), "the review as markdown")
+		return copyText(a, reviewing.Markdown(r.State, r.label()), "the review as markdown")
 	case "S":
 		return r.submit(a)
 	}
@@ -333,18 +309,9 @@ func (r *review) sendKey(a *App, cmd string) tea.Cmd {
 }
 
 func (r *review) selected() []store.Comment {
-	var out []store.Comment
-	for _, i := range r.unsent() {
-		if c := r.State.Comments[i]; !c.Unselected {
-			out = append(out, c)
-		}
-	}
-	return out
+	return reviewing.Selected(r.State.Comments)
 }
 
-// submit sends each reply to its thread, then the inline comments and the
-// body as one review. The review goes last: once it is out, nothing is left
-// that could fail and have it sent again.
 func (r *review) submit(a *App) tea.Cmd {
 	if r.target.scope != scopeNone && a.opts.Discuss != nil {
 		return r.sendToAgent(a)
@@ -361,64 +328,18 @@ func (r *review) submit(a *App) tea.Cmd {
 		a.warn("still finding your comments' lines: try again in a moment")
 		return nil
 	}
+	if reviewing.NothingToSend(r.State) {
+		a.warn("there is nothing to send yet: write a comment, or approve")
+		return nil
+	}
 	r.sending = true
-	ref, head := *r.target.Pull, r.Opened.Commits.Head
-	event := map[store.Verdict]forge.Event{
-		store.VerdictComment: forge.EventComment, store.VerdictApprove: forge.EventApprove,
-		store.VerdictRequestChanges: forge.EventRequestChanges, store.VerdictDraft: forge.EventPending,
-	}[r.verdict()]
-	review := forge.NewReview{Commit: head, Body: r.State.Body, Event: event}
-	var replies []store.Comment
-	var inReview []string
-	for _, c := range r.selected() {
-		if c.ReplyTo != "" {
-			replies = append(replies, c)
-			continue
-		}
-		inReview = append(inReview, c.ID)
-		if r.adrift[c.ID] {
-			// GitHub would put it on whatever is on that line now.
-			review.Body = strings.TrimSpace(review.Body + "\n\n" + after(fmt.Sprintf("`%s:%d`", c.Path, max(c.Line, c.EndLine)), commentBody(c)))
-			continue
-		}
-		review.Comments = append(review.Comments, newComment(c))
-	}
+	post := reviewing.Poster{Forge: gh, Repo: r.target.Pull.Repo, Number: r.target.Pull.Number, Head: r.Opened.Commits.Head}
+	state, adrift := r.State, maps.Clone(r.adrift)
+	state.Comments = slices.Clone(state.Comments)
 	return a.do(func(ctx context.Context) tea.Msg {
-		var sent []string
-		for _, c := range replies {
-			_, id, _ := strings.Cut(c.ReplyTo, ":")
-			n, err := strconv.ParseInt(id, 10, 64)
-			if err != nil {
-				return sentMsg{sent: sent, err: fmt.Errorf("reading the thread's comment id: %w", err)}
-			}
-			if err := gh.Reply(ctx, ref.Repo, ref.Number, n, c.Body); err != nil {
-				return sentMsg{sent: sent, err: err}
-			}
-			sent = append(sent, c.ID)
-		}
-		url, err := gh.SubmitReview(ctx, ref.Repo, ref.Number, review)
-		if err != nil {
-			return sentMsg{sent: sent, err: err}
-		}
-		return sentMsg{url: url, sent: append(sent, inReview...)}
+		url, sent, err := post.Review(ctx, state, adrift)
+		return sentMsg{url: url, sent: sent, err: err}
 	})
-}
-
-// markdown is the review as text to paste anywhere.
-func (r *review) markdown() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "**%s** · %s\n\n", r.verdict(), r.label())
-	if r.State.Body != "" {
-		b.WriteString(r.State.Body + "\n\n")
-	}
-	for _, c := range r.selected() {
-		line := strconv.Itoa(c.Line)
-		if c.EndLine > c.Line {
-			line += "-" + strconv.Itoa(c.EndLine)
-		}
-		b.WriteString(after(fmt.Sprintf("- `%s:%s`", c.Path, line), commentBody(c)) + "\n")
-	}
-	return b.String()
 }
 
 // copyText puts text on the clipboard with the platform's tool.
@@ -508,11 +429,11 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 	widths := columns(cells, inner-2, 3, 2)
 	cursorRow := 0
 	for i, row := range cells {
-		g := r.sendGroup(r.State.Comments[unsent[i]])
-		if i == 0 || g != r.sendGroup(r.State.Comments[unsent[i-1]]) {
+		g := reviewing.SendGroup(r.State.Comments[unsent[i]])
+		if i == 0 || g != reviewing.SendGroup(r.State.Comments[unsent[i-1]]) {
 			n := 0
 			for _, idx := range unsent[i:] {
-				if r.sendGroup(r.State.Comments[idx]) == g {
+				if reviewing.SendGroup(r.State.Comments[idx]) == g {
 					n++
 				}
 			}

@@ -34,6 +34,8 @@ A part comes when it changes, whole:
 | `about` | Title, the pull request (with `state`: `OPEN`, `CLOSED` or `MERGED`) or the folder, and `status`: `opening`, `loading` (the language server), `walking` (finding callers, `done` of `total`), `ready` or `failed` with `error`. `newer` is true while a newer version opens behind this one. `problems` are sentences for the reader. |
 | `outline` | The change: `files`, `hunks`, `nodes`, `paths` with the rows of the call tree, `groups` of files on no path, `hidden` files, `stops` and `callers`. `review` is its id. |
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
+| `threads` | `viewer`, who the token belongs to, and the pull request's `threads` with their `comments`. Only for a pull request, once GitHub answered. |
+| `drafts` | `drafts`, the comments and replies not sent yet, in the order they go out; `verdict` and `body` of the review; `sending` while GitHub takes something; `reviewed` once a review went out at the commit on screen. A draft has `thread` when it is a reply, `leftOut` when the next send skips it, and `adrift` when its line's text is gone. |
 
 `stops` are the changes in the order of their numbers. Number 1 is the first.
 `callers` are who calls each function, in the order the tree shows them:
@@ -64,7 +66,17 @@ order.
 | `names` | `path` | Where the file's functions are named, and the calls it makes into the review. `at` is -1 when the line doesn't name the function. |
 | `seen` | `hunks`, `seen` | Marks them. |
 | `place` | `node`, `file`, `side`, `line` | Remembers where the reviewer is. |
+| `draft` | `id` to change one, else `path`, `side`, `line` and `endLine`, or `thread` for a reply; `kind`, `body`, `leftOut` | Keeps a comment for the review. Answers with its `id`. |
+| `undraft` | `ids` | Takes drafts away. |
+| `summary` | `verdict`: `comment`, `approve`, `request-changes` or `draft`; `body` | What the review says as a whole. |
+| `send` | | Sends the review to GitHub: the replies, then everything else as one review. Answers with its `url` and how many comments were `sent`. |
+| `post` | as `draft`, and `resolve`: `true` or `false` | Posts one comment or reply now, and resolves its thread or opens it again. |
+| `resolve` | `thread`, `resolved` | Resolves a thread, or opens it again. |
 | `scope` | `scope`: `uncommitted` or `branch` | Changes what a folder's review covers. |
 | `refresh` | | Asks GitHub, or reads the folder, now. |
+
+Only `send`, `post` and `resolve` write to GitHub, one at a time. What GitHub
+took leaves the drafts. When it took a review without saying so, trail looks for
+it on the pull request before it says that sending failed.
 
 Positions in a line count UTF-16 units, as JavaScript does.

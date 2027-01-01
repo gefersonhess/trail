@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
 // SessionMessage is what a reviewer says to the agent of the session the app is
@@ -164,7 +165,7 @@ func (r *review) sendToAgent(a *App) tea.Cmd {
 	}
 	r.sending = true
 	m := r.sessionMessage(a, "Here is my review. Please address each comment.")
-	m.About, m.Material = count(len(comments), "comment"), r.markdown()
+	m.About, m.Material = count(len(comments), "comment"), reviewing.Markdown(r.State, r.label())
 	ids := make([]string, 0, len(comments))
 	for _, c := range comments {
 		ids = append(ids, c.ID)

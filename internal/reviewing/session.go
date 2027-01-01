@@ -76,7 +76,10 @@ type Session struct {
 	scope    Scope
 	failure  string
 	problems map[string]string
-	sent     map[string]string
+	// adrift are the drafts whose line's text is gone from the version on screen.
+	adrift  map[string]bool
+	sending bool
+	sent    map[string]string
 }
 
 // version is the change at one head.
@@ -101,7 +104,7 @@ func NewSession(conn *Conn, opts SessionOptions) *Session {
 	s := &Session{
 		opts: opts, conn: conn, scope: ScopeUncommitted,
 		applies: make(chan func(context.Context)), nudge: make(chan struct{}, 1),
-		problems: map[string]string{}, sent: map[string]string{},
+		problems: map[string]string{}, adrift: map[string]bool{}, sent: map[string]string{},
 	}
 	if p := opts.Pull; p != nil {
 		s.key = store.PullKey(p.Host, p.Repo, p.Number)
@@ -362,8 +365,20 @@ func (s *Session) show(ctx context.Context, v *version) {
 	if old := s.shown; old != nil {
 		s.close(ctx, old.Opened.Review)
 	}
-	s.shown, s.next = v, nil
+	s.shown, s.next, s.adrift = v, nil, map[string]bool{}
 	s.save(ctx, func(st *store.ReviewState) { st.LastHead, st.Opened = v.Opened.Commits.Head, time.Now() })
+	s.follow(ctx)
+}
+
+// follow puts the drafts on their lines, which takes reading their files.
+func (s *Session) follow(ctx context.Context) {
+	if len(s.draftPaths()) == 0 {
+		return
+	}
+	s.work(ctx, func(ctx context.Context) func(context.Context) {
+		s.placeAll(ctx)
+		return func(context.Context) {}
+	})
 }
 
 func (s *Session) close(ctx context.Context, id protocol.ReviewID) {
@@ -445,6 +460,7 @@ func (s *Session) reread(ctx context.Context) func(context.Context) {
 		}
 		if saves == s.saves {
 			s.state = state
+			s.follow(ctx)
 		}
 	}
 }

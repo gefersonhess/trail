@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -435,10 +434,6 @@ func (a *App) loadCommits() tea.Cmd {
 		err := a.request(ctx, protocol.MethodReviewCommits, map[string]any{"review": id}, &result)
 		return commitsMsg{commits: result.Commits, err: err}
 	})
-}
-
-func newCommentID() string {
-	return strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 func (r *review) title() string {

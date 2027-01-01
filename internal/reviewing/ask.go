@@ -41,6 +41,34 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		})
 	case "scope":
 		return ask(params, func(p struct{ Scope Scope }) (any, error) { return s.changeScope(ctx, p.Scope) })
+	case "draft":
+		return ask(params, func(p draftPart) (any, error) { return s.draft(ctx, p) })
+	case "undraft":
+		return ask(params, func(p struct{ IDs []string }) (any, error) { return s.undraft(ctx, p.IDs) })
+	case "summary":
+		return ask(params, func(p struct {
+			Verdict store.Verdict
+			Body    string
+		}) (any, error) {
+			return s.summary(ctx, p.Verdict, p.Body)
+		})
+	case "send":
+		return s.send(ctx)
+	case "post":
+		return ask(params, func(p struct {
+			draftPart
+
+			Resolve *bool `json:"resolve"`
+		}) (any, error) {
+			return s.postNow(ctx, p.draftPart, p.Resolve)
+		})
+	case "resolve":
+		return ask(params, func(p struct {
+			Thread   string
+			Resolved bool
+		}) (any, error) {
+			return s.resolve(ctx, p.Thread, p.Resolved)
+		})
 	case "refresh":
 		s.Refresh()
 		return struct{}{}, nil

@@ -135,16 +135,16 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 		r.popup = &popup{kind: popupText, title: msg.title, lines: numbered(msg.lines, msg.first)}
 	case sentMsg:
 		r.sending = false
-		r.markSent(msg.sent...)
+		reviewing.MarkSent(r.State.Comments, msg.sent...)
 		if msg.err != nil {
 			a.fail("send the review", msg.err)
 			return a.save()
 		}
 		r.sentURL = msg.url
-		if r.Opened != nil {
-			r.State.ReviewedHead = r.Opened.Commits.Head
-		}
 		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(len(msg.sent), "comment")))
+		if r.Opened != nil {
+			reviewing.Reviewed(&r.State, r.Opened.Commits.Head)
+		}
 		return tea.Batch(a.save(), a.loadPull())
 	case postedMsg:
 		r.sending = false
@@ -152,13 +152,13 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			a.fail("post the comment", msg.err)
 			return a.save()
 		}
-		r.markSent(msg.id)
+		reviewing.MarkSent(r.State.Comments, msg.id)
 		a.done("posted")
 		return tea.Batch(a.save(), a.loadPull())
 	case resolvedMsg:
 		if msg.replied {
 			r.sending = false
-			r.markSent(msg.sent)
+			reviewing.MarkSent(r.State.Comments, msg.sent)
 		}
 		if msg.err != nil {
 			a.fail("change the thread on "+msg.where, msg.err)
@@ -298,7 +298,7 @@ func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.C
 		anchor = at(doc.side(side), line)
 	}
 	c := store.Comment{
-		ID: newCommentID(), Path: r.pv.current().file, Side: side, Line: start, Anchor: strings.TrimSpace(anchor),
+		ID: reviewing.NewCommentID(), Path: r.pv.current().file, Side: side, Line: start, Anchor: strings.TrimSpace(anchor),
 		Kind: kind, Created: time.Now(),
 	}
 	if line != start {
@@ -406,16 +406,12 @@ func (r *review) reply(t forge.Thread, text string) tea.Cmd {
 		return nil
 	}
 	c := store.Comment{
-		ID: newCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
-		ReplyTo: replyTo(t), Created: time.Now(),
+		ID: reviewing.NewCommentID(), Path: t.Path, Side: store.SideHead, Line: t.Line, Kind: store.KindNote,
+		ReplyTo: reviewing.ReplyTo(t), Created: time.Now(),
 	}
 	r.openCompose(replyTitle(t, false), c, -1, text)
 	r.popup.thread = &t
 	return nil
-}
-
-func replyTo(t forge.Thread) string {
-	return t.ID + ":" + strconv.FormatInt(t.Comments[0].ID, 10)
 }
 
 func replyTitle(t forge.Thread, flip bool) string {
@@ -683,7 +679,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		if text == "" {
 			return nil
 		}
-		r.draft(r.written(p.comment, text), p.edit)
+		r.draft(reviewing.Written(p.comment, text, r.commented(p.comment)), p.edit)
 		return a.save()
 	case "ctrl+y":
 		if r.sending {
@@ -705,25 +701,17 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 			a.warn("posting at once needs a pull request")
 			return nil
 		}
-		if r.adrift[p.comment.ID] && hasSuggestion(text) {
+		if r.adrift[p.comment.ID] && reviewing.HasSuggestion(text) {
 			a.warn("the comment's line changed, so its suggestion can't go on it: ctrl+s keeps it for the review")
 			return nil
 		}
 		r.popup = nil
-		c := r.written(p.comment, text)
+		c := reviewing.Written(p.comment, text, r.commented(p.comment))
 		r.draft(c, p.edit)
 		r.sending = true
-		ref, head := *r.target.Pull, r.Opened.Commits.Head
+		post := reviewing.Poster{Forge: gh, Repo: r.target.Pull.Repo, Number: r.target.Pull.Number, Head: r.Opened.Commits.Head}
 		return a.do(func(ctx context.Context) tea.Msg {
-			if c.ReplyTo != "" {
-				_, id, _ := strings.Cut(c.ReplyTo, ":")
-				n, err := strconv.ParseInt(id, 10, 64)
-				if err != nil {
-					return postedMsg{id: c.ID, err: fmt.Errorf("reading the thread's comment id: %w", err)}
-				}
-				return postedMsg{id: c.ID, err: gh.Reply(ctx, ref.Repo, ref.Number, n, text)}
-			}
-			return postedMsg{id: c.ID, err: gh.PostComment(ctx, ref.Repo, ref.Number, head, newComment(c))}
+			return postedMsg{id: c.ID, err: post.Comment(ctx, c)}
 		})
 	}
 	if p.text.key(a, msg) == textClosed {
@@ -740,16 +728,6 @@ func (r *review) draft(c store.Comment, edit int) {
 		return
 	}
 	r.State.Comments = append(r.State.Comments, c)
-}
-
-// markSent takes the comments GitHub has out of the drafts. Until it answers
-// they stay drafts, so a failure loses none and nothing goes out twice.
-func (r *review) markSent(ids ...string) {
-	for i, c := range r.State.Comments {
-		if slices.Contains(ids, c.ID) {
-			r.State.Comments[i].Sent = true
-		}
-	}
 }
 
 // replyAndFlip posts a reply, if there is text, then resolves or reopens its
@@ -778,29 +756,6 @@ func (r *review) replyAndFlip(a *App, gh *forge.Client, t forge.Thread, c store.
 		done.err = gh.Resolve(ctx, t.ID, !t.Resolved)
 		return done
 	})
-}
-
-func newComment(c store.Comment) forge.NewComment {
-	side := forge.SideRight
-	if c.Side == store.SideBase {
-		side = forge.SideLeft
-	}
-	n := forge.NewComment{Path: c.Path, Side: side, Line: max(c.Line, c.EndLine), Body: commentBody(c)}
-	if c.EndLine > c.Line {
-		n.StartLine = c.Line
-	}
-	return n
-}
-
-// commentBody is what GitHub shows: the kind first, so the author knows a
-// nit from a blocker.
-func commentBody(c store.Comment) string {
-	switch c.Kind {
-	case store.KindBlocking, store.KindQuestion, store.KindNit:
-		return after("**"+string(c.Kind)+"**:", c.Body)
-	case store.KindNote:
-	}
-	return c.Body
 }
 
 func (r *review) popupView(a *App, width, height int) string {

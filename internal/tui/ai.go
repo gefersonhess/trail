@@ -17,6 +17,7 @@ import (
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -402,9 +403,9 @@ func (r *review) keepEditing(a *App, f store.Finding) tea.Cmd {
 }
 
 func (r *review) commentOf(f store.Finding) store.Comment {
-	c := store.Comment{ID: newCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, EndLine: f.EndLine, Kind: f.Severity}
+	c := store.Comment{ID: reviewing.NewCommentID(), Finding: f.ID, Path: f.Path, Side: store.SideHead, Line: f.Line, EndLine: f.EndLine, Kind: f.Severity}
 	if t, ok := r.threadByID(f.Thread); ok && len(t.Comments) > 0 {
-		c.ReplyTo = replyTo(t)
+		c.ReplyTo = reviewing.ReplyTo(t)
 		return c
 	}
 	last := max(f.Line, f.EndLine)
