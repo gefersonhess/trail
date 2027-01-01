@@ -147,6 +147,18 @@ func TestMouse_CommentOnAClickedLine(t *testing.T) {
 	}
 }
 
+// A click puts the cursor on the word it's at.
+func TestMouse_ClickANameToLookItUp(t *testing.T) {
+	t.Parallel()
+	m := longFile(t, config.Review{}, runes("j"))
+
+	x, y := m.at(`H\(G\(item1000`)
+	m.clickAt(x+2, y)
+	m.keys(runes("K"))
+
+	assert.Contains(t, m.screen(), "asked about 1000:10")
+}
+
 func TestMouse_DragSelectsLines(t *testing.T) {
 	t.Parallel()
 	m := longFile(t, config.Review{})

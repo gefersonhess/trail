@@ -285,10 +285,10 @@ func (r *review) out(a *App, n int) tea.Cmd {
 	if site.Node == came {
 		path, route = r.pathIndex(), before
 	}
-	r.landOn = landing{line: site.Lines[0]}
+	r.landOn = landing{line: site.Lines[0], call: node.Short[strings.LastIndex(node.Short, ".")+1:]}
 	for _, was := range slices.Backward(r.moves.back) {
 		if was.node == site.Node && slices.Contains(site.Lines, was.at.line) {
-			r.landOn.line = was.at.line
+			r.landOn = was.at
 			break
 		}
 	}

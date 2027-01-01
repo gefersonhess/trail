@@ -18,12 +18,13 @@ import type { CodeLine, Finding, Kind, Side } from "../trail/review-messages.ts"
 import { Listening } from "./agent.tsx";
 import { AiSection } from "./ai-section.tsx";
 import { type AskedAbout, Chat, useSuggestions } from "./chat.tsx";
-import type { ReviewClient } from "./client.ts";
+import { LIBRARY, type ReviewClient } from "./client.ts";
 import type { Chip, CodeHandle } from "./code.tsx";
 import { InCode, type Open, placed } from "./in-code.tsx";
 import { useKept } from "./kept.ts";
 import { KeyPage } from "./key-page.tsx";
 import { type Command, KEYS, PEEKS, press } from "./keys.ts";
+import { useLookup } from "./lookup.tsx";
 import { messages } from "./messages.ts";
 import { atFile, atRow, fileName, hunksOf, nameOf, type Spot, seenOf, stopAt, stopName, stopSeen } from "./model.ts";
 import { beside, goTo, howNext, type Nav, renewed, START } from "./moves.ts";
@@ -144,9 +145,19 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		}
 		const under = from.end + WINDOW <= from.height;
 		const top = under ? from.end : Math.max(0, Math.min(from.end - from.row, from.height) - WINDOW);
+		if (now.say !== "") setNav({ ...now, say: "" });
 		setPeek({ nav: { ...to, back: [now.here], forward: [] }, top });
 	};
 	const moved = (to: Nav, inWindow: boolean) => (inWindow ? openWindow(to) : go(to));
+
+	const lookup = useLookup({
+		client,
+		outline,
+		read,
+		code,
+		onSay: (say) => setNav((nav) => ({ ...nav, say })),
+		onShow: moved,
+	});
 
 	/** What is said on the cursor's line. */
 	const said = saidAt(threads, drafts, ai, here?.file ?? "", side ?? "head", line);
@@ -166,6 +177,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	};
 	const write = (kind: Kind, focus: boolean) => {
 		if (here === undefined) return;
+		if (here.file.startsWith(LIBRARY)) return setNav({ ...now, say: t("inLibrary") });
 		const [first, last] = selected ?? [row, row];
 		const on = linesOf(rows.slice(first, last + 1), lines, split ? here.side : "head");
 		if (on === undefined) return;
@@ -309,6 +321,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			if (KEYS[command].group !== "move" && command !== "split" && command !== "tree") return;
 		}
 		if (peek !== undefined) return window.current?.run(command, count);
+		if (section === "code" && treeCursor === undefined && lookup.run(command)) return;
 		if (command === "split") return setSplit(!split);
 		if (inTree(command) || ground === undefined) return;
 		if (command === "tree") {
@@ -647,8 +660,10 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 											}
 								}
 							/>
+							{lookup.card}
 							{peek === undefined ? null : (
 								<Window
+									client={client}
 									files={files}
 									nav={peek.nav}
 									onClose={() => setPeek(undefined)}

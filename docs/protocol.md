@@ -65,6 +65,8 @@ review passes its `review` id.
 | `review/file` | `review`, `side` (`base` or `head`), `path`, optional `lines` range | The file's lines, or the range asked for, with the first line's number and the file's line count |
 | `review/image` | `review`, `side` (`base` or `head`), `path` | An image's bytes, its format (`png`, `jpeg` or `gif`) and its size in pixels |
 | `review/peek` | `review`, `side`, `name`, optional `qualifier`, `fromPath` | The functions and methods with that name, best first, each with its id, path, lines and text |
+| `review/hover` | `review`, `side`, `path`, `line`, `column` | What the language server says about the name there, as markdown |
+| `review/definition` | `review`, `side`, `path`, `line`, `column` | Where the name there is declared, libraries included |
 | `review/projections` | `review` | What the change does to the public API and the dependencies, each kind a list of entries ([ADR 0017](adr/0017-projections.md)) |
 | `review/commits` | `review` | The branch's commits, from the merge base to the head, oldest first. Reviewing a range of them means opening a new review. |
 
@@ -450,6 +452,40 @@ A real answer, for a module with a method `store.DB.Save`, a function
 - **`lines`** are 1-based and inclusive, and `text` is those lines.
 - **`side`** is `base`, the merge base, or `head`.
 
+## review/hover and review/definition
+
+What a name is, and where it's declared, from the language server and so by
+type: on `d.Save()` the answer is the `Save` of `d`'s type. Both take a place in
+a file at one side: `line` counts from 1 and `column` in bytes from 0.
+
+```json
+{"jsonrpc": "2.0", "id": 4, "method": "review/hover",
+ "params": {"review": "r1", "side": "head", "path": "shop.go", "line": 8, "column": 24}}
+{"jsonrpc": "2.0", "id": 4,
+ "result": {"text": "```go\nfunc Count(s string) int\n```\n\n---\n\nCount counts the words of s."}}
+{"jsonrpc": "2.0", "id": 5, "method": "review/definition",
+ "params": {"review": "r1", "side": "head", "path": "shop.go", "line": 8, "column": 24}}
+{"jsonrpc": "2.0", "id": 5,
+ "result": {"places": [{"path": "shop.go", "outside": false, "line": 6, "column": 5, "text": null}]}}
+```
+
+- **`text`** of a hover is markdown, and empty where the server has nothing to
+  say, such as on a keyword. `places` is empty there too.
+- **`outside`** places are in a library, which `review/file` doesn't read. Their
+  `path` is for showing, such as `strings/strings.go`, and `text` is the whole
+  file. `text` is null for a file in none of the folders a language keeps its
+  libraries in: a repository can point its language server anywhere on the
+  machine.
+- **`side`** `base` is the merge base, read by a second language server, so a
+  removed line is looked up in the code it was part of.
+- **No waiting for the paths:** a lookup at the head uses the server the walk is
+  using. The first one after the servers stopped, and the first at the base,
+  wait for a server to start.
+- **Errors:** -32602 for a file no language of the review reads, 1009 for a place
+  that isn't there, and 1012 when the language server can't answer: it isn't
+  installed, the build leaves the file out, or it needs `runBuild`. The message
+  says which.
+
 ## Notifications
 
 After `review/open` answers, the server pushes these to the client that opened
@@ -609,7 +645,7 @@ Every error has a message a client can show, and details in `data`.
 | 1009 | File not found | `review/file` or `review/image` names a path with no file at that side: missing, a directory, a submodule, or not a clean path from the root |
 | 1010 | File too large | `review/file` names a file over 16 MiB, `review/image` one over 8 MiB, or `review/fileDiff` one over 16 MiB on either side |
 | 1011 | Fetch failed | `review/open`'s `fetch` names a remote the repository doesn't have, or the fetch fails: a ref the remote doesn't have, a name that isn't a ref, credentials it refuses. The message has git's reason. |
-| 1012 | Language server failed | In `review/failed`: the language server of every changed language didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. |
+| 1012 | Language server failed | In `review/failed`: the language server of every changed language didn't start (not installed, exited, or its workspace didn't load within five minutes) or failed a request during the walk. The message has the reason. No paths come. Also the answer to `review/hover` and `review/definition` when the server can't answer. |
 | 1013 | Not an image | `review/image` names a file that isn't a PNG, JPEG or GIF, or one over 4096×4096 pixels |
 | 1014 | No access | The host doesn't show the pull request to this session's person: no token for it, a refused one, or nothing there |
 

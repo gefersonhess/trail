@@ -1,8 +1,10 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type Ref, useImperativeHandle, useRef } from "react";
 import type { Outline } from "../trail/review-messages.ts";
+import type { ReviewClient } from "./client.ts";
 import type { CodeHandle } from "./code.tsx";
 import { type Command, PEEKS } from "./keys.ts";
+import { useLookup } from "./lookup.tsx";
 import { messages } from "./messages.ts";
 import { type Files, fileName, nameOf, stopAt } from "./model.ts";
 import { goTo, type Nav } from "./moves.ts";
@@ -13,6 +15,7 @@ import { travel } from "./travel.ts";
 export type WindowHandle = { readonly run: (command: Command, count: number | undefined) => void };
 
 export type WindowProps = {
+	readonly client: ReviewClient;
 	readonly outline: Outline;
 	readonly files: Files;
 	readonly seen: ReadonlySet<string>;
@@ -27,12 +30,21 @@ export type WindowProps = {
 };
 
 /** Code of somewhere else in the review, over the code they are on, which stays as it is. Nothing in it counts as seen. */
-export function Window({ outline, files, seen, nav, top, onNav, onOpen, onClose, ref }: WindowProps) {
+export function Window({ client, outline, files, seen, nav, top, onNav, onOpen, onClose, ref }: WindowProps) {
 	const { t } = useMessages(messages);
 	const code = useRef<CodeHandle>(null);
 	const read = useReading(outline, files, nav, false);
 	const { now, here, rows, row, lines } = read;
+	const lookup = useLookup({
+		client,
+		outline,
+		read,
+		code,
+		onSay: (say) => onNav({ ...now, say }),
+		onShow: (to) => onNav(to),
+	});
 	const run = (asked: Command, count: number | undefined) => {
+		if (lookup.run(asked)) return;
 		const command = PEEKS[asked] ?? asked;
 		switch (command) {
 			case "escape":
@@ -71,18 +83,21 @@ export function Window({ outline, files, seen, nav, top, onNav, onOpen, onClose,
 				</button>
 			</div>
 			{now.say === "" ? null : <output className={css.say}>{now.say}</output>}
-			<Reading
-				files={files}
-				focused
-				jumped={`${now.back.length} ${here.file} ${here.node} ${lines.length}`}
-				label={t("windowCode")}
-				onCursor={onNav}
-				onNav={onNav}
-				outline={outline}
-				read={read}
-				ref={code}
-				seen={seen}
-			/>
+			<div className={css.stage}>
+				<Reading
+					files={files}
+					focused
+					jumped={`${now.back.length} ${here.file} ${here.node} ${lines.length}`}
+					label={t("windowCode")}
+					onCursor={onNav}
+					onNav={onNav}
+					outline={outline}
+					read={read}
+					ref={code}
+					seen={seen}
+				/>
+				{lookup.card}
+			</div>
 			<footer className={css.foot}>
 				<button onClick={onOpen} tabIndex={-1} type="button">
 					<kbd>⏎</kbd> {t("openHere")}

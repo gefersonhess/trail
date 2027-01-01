@@ -4,14 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
-	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -24,7 +22,7 @@ const (
 	popupText
 	// popupCompose writes a comment, a reply or the review's body.
 	popupCompose
-	// popupFind filters a list: changed functions, or calls to peek.
+	// popupFind filters a list: changed functions, or threads.
 	popupFind
 	// popupSearch reads a search.
 	popupSearch
@@ -38,7 +36,9 @@ type popup struct {
 	kind  popupKind
 	title string
 	lines []string
-	top   int
+	// markdown is what popupText shows instead of lines.
+	markdown string
+	top      int
 
 	// text is what is typed, in every kind but popupText.
 	text *textBox
@@ -77,17 +77,6 @@ type popup struct {
 }
 
 type (
-	peekMsg struct {
-		name string
-		defs []protocol.Definition
-		err  error
-	}
-	fileTextMsg struct {
-		title string
-		lines []string
-		first int
-		err   error
-	}
 	sentMsg struct {
 		url string
 		// sent are the comments GitHub took, some even when err is set.
@@ -114,27 +103,10 @@ type (
 
 func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
-	case peekMsg:
-		if msg.err != nil {
-			a.fail("look up "+msg.name, msg.err)
-			return nil
-		}
-		if len(msg.defs) == 0 {
-			a.warn("no definition of " + msg.name + " found")
-			return nil
-		}
-		d := msg.defs[0]
-		lines := numbered(d.Text, d.Lines[0])
-		if len(msg.defs) > 1 {
-			lines = append(lines, "", fmt.Sprintf("%s more definitions of %s", strconv.Itoa(len(msg.defs)-1), msg.name))
-		}
-		r.popup = &popup{kind: popupText, title: d.Short + " · " + d.Path, lines: lines}
-	case fileTextMsg:
-		if msg.err != nil {
-			a.fail("read "+msg.title, msg.err)
-			return nil
-		}
-		r.popup = &popup{kind: popupText, title: msg.title, lines: numbered(msg.lines, msg.first)}
+	case hoverMsg:
+		r.hovered(a, msg)
+	case declaredMsg:
+		return r.declared(a, msg)
 	case sentMsg:
 		r.sending = false
 		reviewing.MarkSent(r.State.Comments, msg.sent...)
@@ -210,80 +182,6 @@ func numbered(lines []string, first int) []string {
 		out[i] = fmt.Sprintf("%4d  %s", first+i, expand(l))
 	}
 	return out
-}
-
-// showFunction shows the current step's declaration, as it is at the head
-// or, for a deleted one, at the merge base.
-func (r *review) showFunction(a *App) tea.Cmd {
-	st := r.pv.current()
-	if st.node == nil || r.Opened == nil {
-		return nil
-	}
-	n := *st.node
-	side, lines := protocol.SideHead, n.Lines
-	if n.Status == protocol.NodeDeleted && n.BaseLines != nil {
-		side, lines = protocol.SideBase, *n.BaseLines
-	}
-	id := r.Opened.Review
-	return a.do(func(ctx context.Context) tea.Msg {
-		var res protocol.FileResult
-		err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": side, "path": n.Path, "lines": lines}, &res)
-		return fileTextMsg{title: n.Short + " · " + n.Path, lines: res.Lines, first: res.First, err: err}
-	})
-}
-
-// peekOnLine peeks the definition of a call on the cursor's line; with
-// several, it asks which.
-func (r *review) peekOnLine(a *App, lines []diffLine) tea.Cmd {
-	if len(lines) == 0 || r.Opened == nil {
-		return nil
-	}
-	l := lines[r.pv.cursor]
-	var calls []string
-	for _, m := range callName.FindAllStringSubmatch(l.text, -1) {
-		name := m[2]
-		if m[1] != "" {
-			name = m[1] + "." + m[2]
-		}
-		if !slices.Contains(calls, name) && !keyword(m[2]) {
-			calls = append(calls, name)
-		}
-	}
-	side := protocol.SideHead
-	if l.kind == lineDel {
-		side = protocol.SideBase
-	}
-	peek := func(a *App, call string) tea.Cmd {
-		qualifier, name, ok := strings.Cut(call, ".")
-		if !ok {
-			qualifier, name = "", call
-		}
-		id, from := r.Opened.Review, r.pv.current().file
-		return a.do(func(ctx context.Context) tea.Msg {
-			var res protocol.PeekResult
-			err := a.request(ctx, protocol.MethodReviewPeek, map[string]any{
-				"review": id, "side": side, "name": name, "qualifier": qualifier, "fromPath": from,
-			}, &res)
-			return peekMsg{name: call, defs: res.Definitions, err: err}
-		})
-	}
-	switch len(calls) {
-	case 0:
-		a.warn("no call on this line")
-		return nil
-	case 1:
-		return peek(a, calls[0])
-	}
-	r.openChoice("peek which call?", calls, peek)
-	return nil
-}
-
-func keyword(name string) bool {
-	switch name {
-	case "if", "for", "switch", "func", "return", "fn", "match", "while", "make", "len", "append", "new", "cap", "Some", "Ok", "Err":
-		return true
-	}
-	return false
 }
 
 func (r *review) compose(a *App, lines []diffLine, kind store.CommentKind) tea.Cmd {
@@ -791,6 +689,9 @@ func (r *review) popupView(a *App, width, height int) string {
 	title := p.title
 	switch p.kind {
 	case popupText:
+		if p.markdown != "" {
+			p.lines = s.markdown(p.markdown, w-4)
+		}
 		end := min(p.top+height-6, len(p.lines))
 		for _, l := range p.lines[p.top:end] {
 			rows = append(rows, clip(l, w-4))

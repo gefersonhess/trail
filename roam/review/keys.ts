@@ -6,6 +6,7 @@ export const KEYS = {
 	out: { keys: ["[["], group: "move", about: "out to the line that calls this; 2[[ the second caller" },
 	back: { keys: ["ctrl+o", "[o"], group: "move", about: "back to the line you were on" },
 	forward: { keys: ["ctrl+i", "]o"], group: "move", about: "forward again" },
+	definition: { keys: ["gd"], group: "move", about: "to where the name at the cursor is declared" },
 	nextUnseen: { keys: ["]u"], group: "move", about: "next change you have not seen" },
 	nextHunk: { keys: ["]h"], group: "move", about: "next hunk" },
 	previousHunk: { keys: ["[h"], group: "move", about: "previous hunk" },
@@ -20,6 +21,7 @@ export const KEYS = {
 	peekNextUnseen: { keys: ["}u"], group: "window", about: "next change you have not seen" },
 	peekInto: { keys: ["}}"], group: "window", about: "the call on the line; 2}} its second call" },
 	peekOut: { keys: ["{{"], group: "window", about: "who calls this; 2{{ the second caller" },
+	peekDefinition: { keys: ["gD"], group: "window", about: "where the name at the cursor is declared" },
 	peekNextChange: { keys: ["}c"], group: "window", about: "next changed line" },
 	peekPreviousChange: { keys: ["{c"], group: "window", about: "previous changed line" },
 	peekNextHunk: { keys: ["}h"], group: "window", about: "next hunk" },
@@ -58,6 +60,7 @@ export const KEYS = {
 	tree: { keys: ["tab"], group: "view", about: "to the call tree and back" },
 	keys: { keys: ["?"], group: "view", about: "these keys" },
 
+	hover: { keys: ["K"], group: "line", about: "what the name at the cursor is" },
 	select: { keys: ["V"], group: "line", about: "select lines" },
 	copy: { keys: ["y"], group: "line", about: "copy the line, or the selected ones" },
 	seenHunk: { keys: ["mh"], group: "line", about: "mark the change on the line seen, or not" },
@@ -94,6 +97,7 @@ export const PEEKS: { readonly [command in Command]?: Command } = {
 	peekPreviousChange: "previousChange",
 	peekNextHunk: "nextHunk",
 	peekPreviousHunk: "previousHunk",
+	peekDefinition: "definition",
 };
 
 const BY_KEYS = new Map(

@@ -19,6 +19,13 @@ export function piecesOf(text: string, marks: readonly Mark[]): readonly Piece[]
 }
 
 const LETTER = /[\p{L}\p{N}_$]/u;
+/** The name `at` is in, or the next one of its line. */
+export function nameAt(text: string, at: number): { readonly from: number; readonly name: string } | undefined {
+	for (const { 0: name, index } of text.matchAll(/[\p{L}_][\p{L}\p{N}_]*/gu))
+		if (index + name.length > at) return { from: index, name };
+	return undefined;
+}
+
 const kind = (text: string, at: number) => {
 	const char = text[at];
 	return char === undefined || /\s/.test(char) ? 0 : LETTER.test(char) ? 1 : 2;

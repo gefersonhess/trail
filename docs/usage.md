@@ -633,7 +633,8 @@ when that text is gone, the note stays near where it was and says
 | `]]` `2]]` | Into the function the line calls, `2]]` its second call; on a line without one, down to the next call |
 | `[[` `2[[` | Out to the line that calls this function: the caller you came by first, then the others |
 | `ctrl+o` `[o` `]o` | Back to the line you were on before a jump; `]o` forward again |
-| `K` `gd` | The step's whole function, peek a definition |
+| `h` `l` `w` `b` `0` `$` | Along the line: a character, a name, its start and its end; a click puts the cursor there too |
+| `K` `gd` | What the name at the cursor is, from the language server; to where it is declared, and `ctrl+o` comes back. A library's file shows over the review |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
 | `p` | A Markdown file rendered, or as source |
 | `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line that calls the next change |

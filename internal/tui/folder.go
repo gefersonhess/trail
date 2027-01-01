@@ -297,6 +297,9 @@ func (r *review) spot(a *App) spot {
 			p.at.old = l.old
 		}
 	}
+	if p.at != (landing{}) {
+		p.at.col = r.pv.col
+	}
 	p.top = r.pv.cursor - r.pv.top
 	return p
 }

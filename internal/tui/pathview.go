@@ -3,7 +3,6 @@ package tui
 import (
 	"cmp"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +37,9 @@ type step struct {
 // of the base, or the first (1) or last (-1) change.
 type landing struct {
 	line, old, change int
+	// col is the byte of the line, unless call names what to find on it.
+	col  int
+	call string
 }
 
 type pathView struct {
@@ -47,7 +49,9 @@ type pathView struct {
 	steps  []step
 	at     int
 	cursor int
-	top    int
+	// col is the byte of its line the cursor is at.
+	col int
+	top int
 	// trim folds away what a step shows outside its function, or the
 	// unchanged runs of a whole file.
 	trim bool
@@ -273,7 +277,7 @@ func (r *review) goStep(a *App, at int) tea.Cmd {
 		return nil
 	}
 	pv.at = max(0, min(at, len(pv.steps)-1))
-	pv.cursor, pv.top, pv.route = 0, 0, nil
+	pv.cursor, pv.col, pv.top, pv.route = 0, 0, 0, nil
 	if r.landOn != (landing{}) {
 		pv.land, r.landOn = r.landOn, landing{}
 	}
@@ -397,7 +401,11 @@ func (pv *pathView) firstChange(a *App, r *review) {
 		for i, l := range lines {
 			if pv.land.old > 0 && l.kind == lineDel && l.old == pv.land.old ||
 				pv.land.old == 0 && l.kind != lineDel && l.new >= pv.land.line {
-				pv.cursor, pv.land = i, landing{}
+				pv.cursor, pv.col = i, pv.land.col
+				if pv.land.call != "" {
+					pv.col = max(0, reviewing.CallAt(l.text, pv.land.call))
+				}
+				pv.land = landing{}
 				return
 			}
 		}
@@ -406,7 +414,7 @@ func (pv *pathView) firstChange(a *App, r *review) {
 		name := node.Short[strings.LastIndex(node.Short, ".")+1:]
 		for i, l := range lines {
 			if !l.dim && l.kind != lineFold && (l.kind != lineDel || node.Status == protocol.NodeDeleted) && reviewing.CallAt(l.text, name) >= 0 {
-				pv.cursor = i
+				pv.cursor, pv.col = i, reviewing.CallAt(l.text, name)
 				return
 			}
 		}
@@ -624,6 +632,9 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return move(pv.cursor + n)
 	case "k", "up":
 		return move(pv.cursor - n)
+	case "h", "left", "l", "right", "w", "b", "0", "$":
+		pv.along(lines, cmd, n)
+		return move(pv.cursor)
 	case "gg":
 		return move(0)
 	case "G":
@@ -743,10 +754,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			return move(i)
 		}
 		a.warn("not found: " + pv.search)
-	case "K":
-		return r.showFunction(a)
-	case "gd":
-		return r.peekOnLine(a, lines)
+	case "K", "gd":
+		return r.lookUp(a, lines, cmd)
 	case "e", "E":
 		return r.edit(a, lines, cmd == "E")
 	case "cc", "cb", "cq", "cn":
@@ -866,7 +875,7 @@ func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	if len(here) == 0 {
 		for i := pv.cursor + 1; i < len(lines); i++ {
 			if len(r.calls(lines[i])) > 0 {
-				pv.cursor = i
+				pv.cursor, pv.col = i, max(0, r.calls(lines[i])[0].at)
 				pv.clamp(a)
 				return r.markSeen(a)
 			}
@@ -1049,7 +1058,11 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		return withChips(prefix+l.md.on(cursor, selected), chips, lp.base, w, split)
 	}
 	prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
-	return withChips(prefix+highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l)), chips, lp.base, w, split)
+	line := prefix + highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l))
+	if cursor {
+		line = withCursor(line, l.text, r.pv.col, lipgloss.Width(prefix), lp.cursor)
+	}
+	return withChips(line, chips, lp.base, w, split)
 }
 
 // withChips ends line with the jump hints that land on it, cutting the
@@ -1292,9 +1305,6 @@ func wrapIn(style lipgloss.Style, text string, w int) []string {
 	}
 	return lines
 }
-
-// callName finds calls on a line: a name, maybe qualified, before "(".
-var callName = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\(`)
 
 // clip cuts plain text to n cells.
 func clip(text string, n int) string {

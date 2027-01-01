@@ -214,6 +214,43 @@ func TestClient_WithGopls(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []caller{{File: "svc/store.go", Name: "Handle", Line: 11, Calls: []core.Line{11}}}, summarize(callers))
 	})
+	t.Run("what a name is, and where it's declared", func(t *testing.T) {
+		t.Parallel()
+		call := strings.Index(unicodeSource, "Brew() }")
+		line := unicodeSource[strings.LastIndex(unicodeSource[:call], "\n")+1:]
+		brew := lsp.Position{Line: 7, Column: strings.Index(line, "Brew")}
+
+		text, err := client.Hover(ctx, "svc/cafe.go", brew)
+		require.NoError(t, err)
+		found, err := client.Definitions(ctx, "svc/cafe.go", brew)
+		require.NoError(t, err)
+
+		assert.Contains(t, text, "func (café *Café) Brew()")
+		assert.Equal(t, []lsp.Definition{{File: "svc/cafe.go", At: at(t, unicodeSource, "Brew")}}, found)
+	})
+	t.Run("a declaration in the standard library", func(t *testing.T) {
+		t.Parallel()
+		line := "import \"testing\""
+		src := testSource[:strings.Index(testSource, "testing.T")]
+		require.Contains(t, testSource, line)
+
+		found, err := client.Definitions(ctx, "svc/svc_test.go", lsp.Position{
+			Line:   core.Line(strings.Count(src, "\n") + 1),
+			Column: len(src) - strings.LastIndex(src, "\n") - 1 + len("testing."),
+		})
+
+		require.NoError(t, err)
+		require.Len(t, found, 1)
+		assert.True(t, found[0].Outside)
+		assert.True(t, strings.HasSuffix(found[0].File, "src/testing/testing.go"), found[0].File)
+	})
+	t.Run("nothing is known about a keyword", func(t *testing.T) {
+		t.Parallel()
+
+		text, err := client.Hover(ctx, "svc/svc.go", lsp.Position{Line: 1, Column: 1})
+		require.NoError(t, err)
+		assert.Empty(t, text)
+	})
 	t.Run("a position that isn't on a function", func(t *testing.T) {
 		t.Parallel()
 

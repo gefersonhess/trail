@@ -1081,3 +1081,22 @@
 	color: var(--semantic-color-text-link);
 	font-family: var(--semantic-font-family-code);
 }
+
+.hover {
+	position: absolute;
+	z-index: 3;
+	box-sizing: border-box;
+	max-inline-size: min(90ch, 90%);
+	overflow: auto;
+	padding: 8px 12px;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--canvas);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 30%);
+	--semantic-typography-prose-primary-font-size: 13px;
+	--semantic-typography-prose-primary-line-height: 18px;
+	--semantic-typography-prose-primary: 400 13px / 18px var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
+	--semantic-typography-code-primary: 400 12px / 18px var(--semantic-font-family-code);
+	font: 13px / 18px var(--semantic-font-family-ui);
+}

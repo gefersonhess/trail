@@ -25,6 +25,10 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		return ask(params, func(p struct{ Path string }) (any, error) { return s.lines(ctx, p.Path) })
 	case "names":
 		return ask(params, func(p struct{ Path string }) (any, error) { return s.names(ctx, p.Path) })
+	case "hover":
+		return ask(params, func(p spotPart) (any, error) { return s.hover(ctx, p) })
+	case "definition":
+		return ask(params, func(p spotPart) (any, error) { return s.definition(ctx, p) })
 	case "seen":
 		return ask(params, func(p struct {
 			Hunks []string

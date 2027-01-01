@@ -66,6 +66,7 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 		var req struct {
 			ID     int64  `json:"id"`
 			Method string `json:"method"`
+			Params struct{ Line, Column int }
 		}
 		if !assert.NoError(t, json.Unmarshal(lines.Bytes(), &req)) {
 			return
@@ -88,6 +89,14 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 				`{"from":"go:big.C","to":"go:big.G","kind":"call","lines":[1105],"status":"unchanged"}],"truncated":false,"tests":[],"untested":[]}]}}`)
 		case "review/fileDiff":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, req.ID, diff))
+		case "review/hover":
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"text":"**asked about** %d:%d"}}`, req.ID, req.Params.Line, req.Params.Column))
+		case "review/definition":
+			place := `{"path":"big.go","outside":false,"line":1032,"column":1}`
+			if req.Params.Column != len("\tsum += H(") {
+				place = `{"path":"lib/lib.go","outside":true,"line":2,"column":5,"text":["package lib","func Item()"]}`
+			}
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"places":[%s]}}`, req.ID, place))
 		default:
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{}}`, req.ID))
 		}
@@ -380,6 +389,32 @@ func TestPathView_Follow(t *testing.T) {
 // mark; the route from the path's entry to the current step is in the info
 // colour, and a function the change didn't touch fades like code outside the
 // step.
+// The cursor stands on a word of its line, which K says more about and gd goes
+// to: in the review when it's there, over it when it's in a library.
+func TestPathView_LooksUpTheNameAtTheCursor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, until, want string
+		keys              []tea.KeyMsg
+	}{
+		{name: "the first name of the line", keys: []tea.KeyMsg{runes("j"), runes("K")}, until: "asked about 1000:1", want: "┏━ sum ━"},
+		{name: "by its names", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "back one", keys: []tea.KeyMsg{runes("j"), runes("$"), runes("b"), runes("b"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "a character at a time", keys: []tea.KeyMsg{runes("j"), runes("9"), runes("l"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "declared in the review", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("gd")}, until: "G  big.go", want: "sum += item1032"},
+		{name: "declared in a library", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("w"), runes("gd")}, until: "func Item()", want: "┏━ lib/lib.go ━"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			view := ansi.Strip(openLongFileUntil(t, tui.Options{}, tt.until, tt.keys...).View())
+
+			assert.Contains(t, view, tt.want)
+		})
+	}
+}
+
 func TestPathView_GraphTree(t *testing.T) {
 	t.Parallel()
 	const (
@@ -576,7 +611,7 @@ func TestPathView_Popups(t *testing.T) {
 		// TestReview_CommentAndSend closes one with esc.
 		async bool
 	}{
-		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ F · big.go ━", keys: "j k scroll · esc close", async: true},
+		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ sum ━", keys: "j k scroll · esc close", async: true},
 		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc normal"},
 		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc normal"},
 		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc normal"},

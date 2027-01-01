@@ -241,6 +241,15 @@ export type CodeLine = {
 	readonly s?: readonly (readonly [from: number, to: number])[];
 };
 export type NameSpot = { readonly side: Side; readonly line: number; readonly at: number; readonly end: number };
+/** Where a name is declared. One in a library says what its file is called, and has all of it when trail reads it. */
+export type PlaceOfName = {
+	readonly path: string;
+	readonly side: Side;
+	readonly line: number;
+	readonly at: number;
+	readonly library?: true;
+	readonly text?: readonly string[];
+};
 export type CallSpot = {
 	readonly from: string;
 	readonly to: string;
@@ -258,6 +267,8 @@ export type Answers = {
 		readonly names: Readonly<Record<string, NameSpot>>;
 		readonly calls: readonly CallSpot[];
 	};
+	readonly hover: { readonly text: string };
+	readonly definition: { readonly places: readonly PlaceOfName[] };
 	readonly seen: object;
 	readonly place: object;
 	readonly scope: object;

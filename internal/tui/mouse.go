@@ -332,6 +332,9 @@ func (r *review) click(a *App, t target, off int) (tea.Cmd, bool) {
 		}
 		r.pv.visual = -1
 		r.pv.cursor = t.row
+		if lines := r.lines(a); t.row < len(lines) && !t.inline {
+			r.pv.col = colAt(lines[t.row].text, off-textAt(r.pv.side))
+		}
 		r.pv.clamp(a)
 		if t.inline {
 			a.focusPane("this line")

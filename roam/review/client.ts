@@ -5,13 +5,16 @@ import type {
 	About,
 	Ai,
 	Answers,
+	CodeLine,
 	Drafts,
 	FromReviewPage,
 	InChat,
 	Marks,
 	Outline,
 	Place,
+	PlaceOfName,
 	ReviewCall,
+	Side,
 	Threads,
 	ToReviewPage,
 } from "../trail/review-messages.ts";
@@ -19,6 +22,8 @@ import type { Files, FileView } from "./model.ts";
 
 /** How many files of a review are asked for before anybody opens them. */
 const AHEAD = 30;
+/** What the name of a file outside the repository starts with. */
+export const LIBRARY = "library ";
 
 /** What the page knows of its review. */
 export type Known = {
@@ -51,6 +56,7 @@ export class ReviewClient {
 	/** A page that comes back may hear an answer meant for the one before. */
 	#next = Math.floor(Math.random() * 2 ** 30);
 	#wanted: string | undefined;
+	readonly #libraries = new Map<string, FileView>();
 	/** What was typed in a box that was closed, or left with its section, by where it stood. */
 	readonly typed = new Map<string, string>();
 
@@ -95,6 +101,17 @@ export class ReviewClient {
 		return answer;
 	}
 
+	/** Where the name at a place is declared, with its file to show; undefined when the language server knows none. */
+	async declared(place: { path: string; side: Side; line: number; at: number }): Promise<PlaceOfName | undefined> {
+		const [found] = (await this.ask("definition", place)).places;
+		if (found?.library !== true || found.text === undefined) return found;
+		const path = LIBRARY + found.path;
+		const lines = found.text.map((t, i): CodeLine => ({ k: "same", o: i + 1, n: i + 1, t, r: i }));
+		this.#libraries.set(path, { lines });
+		this.#set({ files: { ...this.#known.files, [path]: { lines } } });
+		return { ...found, path };
+	}
+
 	/** Has `path` read, when it wasn't, and kept up to date from now on. */
 	want(path: string): void {
 		this.#wanted = path;
@@ -119,6 +136,8 @@ export class ReviewClient {
 	}
 
 	async #load(path: string): Promise<FileView> {
+		const library = this.#libraries.get(path);
+		if (library !== undefined) return library;
 		try {
 			const [read, named] = await Promise.all([this.ask("lines", { path }), this.ask("names", { path })]);
 			return { lines: read.lines, engine: read.engine, names: named.names, calls: named.calls };

@@ -21,6 +21,8 @@ export type Spot = {
 	readonly side: Side;
 	readonly line: number;
 	readonly at: number;
+	/** Its file shows the unchanged lines too: it is somewhere between the changes. */
+	readonly whole?: true;
 	/** What the cursor lands on once the file's names are here: the function's own name, or its call of another. */
 	readonly on?: "name" | { readonly call: string };
 };

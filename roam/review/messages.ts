@@ -54,6 +54,17 @@ export const messages = reviewPlugin.messages({
 		pathHintSplit: "One column keeps its own choice. \\ hides the path and brings it back.",
 		width: "Width of the path",
 		window: "Window",
+		hover: (name: string) => `What ${name} is`,
+		lookingUp: (name: string) => `Looking up ${name}. The first time takes as long as the language server to start.`,
+		nothingKnown: (name: string) => `The language server says nothing about ${name}.`,
+		notDeclared: (name: string) => `The language server knows no declaration of ${name}.`,
+		declaredHere: (name: string) => `${name} is declared here.`,
+		notRead: (name: string, file: string) =>
+			file === ""
+				? `${name} is in a library without its source.`
+				: `${name} is declared in ${file}, outside the repository and its libraries.`,
+		noName: "There is no name here.",
+		inLibrary: "This is a library's file, which is only for reading.",
 		windowCode: "Code in the window",
 		openHere: "open here",
 		closeWindow: "close",

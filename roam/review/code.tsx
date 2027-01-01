@@ -70,7 +70,13 @@ export type CodeHandle = {
 	readonly shown: () => readonly [first: number, last: number];
 	readonly center: (row: number) => void;
 	/** Where a row ends, from the top of what shows, and how high a row and all of it are. */
-	readonly below: (row: number) => { readonly end: number; readonly row: number; readonly height: number };
+	readonly below: (row: number) => {
+		readonly end: number;
+		readonly row: number;
+		readonly height: number;
+		/** Where the cursor stands on it. */
+		readonly left: number;
+	};
 };
 
 export function Code(props: CodeProps) {
@@ -138,7 +144,12 @@ export function Code(props: CodeProps) {
 	useImperativeHandle(props.ref, () => ({
 		shown,
 		center: (row) => scrollTo(row - Math.floor(height / rowHeight / 2)),
-		below: (row) => ({ end: startOf(row) + rowHeight - (box.current?.scrollTop ?? 0), row: rowHeight, height }),
+		below: (row) => {
+			const edge = box.current?.getBoundingClientRect().left ?? 0;
+			const mark = box.current?.querySelector(`[data-as~="cursor"]`)?.getBoundingClientRect().left ?? edge;
+			const end = startOf(row) + rowHeight - (box.current?.scrollTop ?? 0);
+			return { end, row: rowHeight, height, left: mark - edge };
+		},
 	}));
 
 	const follow = useEffectEvent((far: boolean) => {

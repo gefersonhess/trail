@@ -66,6 +66,8 @@ order.
 | --- | --- | --- |
 | `lines` | `path` | The file from top to bottom. Each line has `k` (`same`, `add`, `del`), `o` and `n` its numbers, `t` its text, `r` its pair side by side, `c` when it has changed words and `s` where they are. |
 | `names` | `path` | Where the file's functions are named, and the calls it makes into the review. `at` is -1 when the line doesn't name the function. |
+| `hover` | `path`, `side`, `line`, `at` | What the language server says about the name there, as markdown `text`; empty when it says nothing. |
+| `definition` | `path`, `side`, `line`, `at` | The `places` that declare the name, each as `path`, `side`, `line` and `at`. One outside the repository has `library`, and its whole `text` when trail reads it. |
 | `seen` | `hunks`, `seen` | Marks them. |
 | `place` | `node`, `file`, `side`, `line` | Remembers where the reviewer is. |
 | `draft` | `id` to change one, else `path`, `side`, `line` and `endLine`, or `thread` for a reply; `kind`, `body`, `leftOut` | Keeps a comment for the review. Answers with its `id`. |

@@ -46,6 +46,7 @@ type linePalette struct {
 	base         ansiStyle
 	text         ansiStyle
 	textUnder    ansiStyle
+	cursor       ansiStyle
 	muted        ansiStyle
 	ok           ansiStyle
 	okBold       ansiStyle
@@ -67,6 +68,7 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 		base:         bake(base),
 		text:         bake(base),
 		textUnder:    bake(base.Underline(true)),
+		cursor:       bake(base.Reverse(true)),
 		muted:        bake(base.Foreground(p.Muted)),
 		ok:           bake(base.Foreground(p.Ok)),
 		okBold:       bake(base.Foreground(p.Ok).Bold(true)),

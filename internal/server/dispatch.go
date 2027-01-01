@@ -32,6 +32,10 @@ func (s *session) route(method string) handler {
 		return s.image
 	case protocol.MethodReviewPeek:
 		return s.peek
+	case protocol.MethodReviewHover:
+		return s.hover
+	case protocol.MethodReviewDefinition:
+		return s.definition
 	case protocol.MethodReviewProjections:
 		return s.projections
 	default:

@@ -219,6 +219,22 @@ func total(prices []int) int {
 	assert.Equal(t, 4, names.Calls[0].Line, "main calls checkout")
 	assert.Equal(t, 1, names.Calls[0].At)
 
+	type place struct {
+		Path, Side string
+		Line, At   int
+		Library    bool
+		Text       []string
+	}
+	var hover struct{ Text string }
+	var found struct{ Places []place }
+	page.ask(t, "hover", `{"path":"main.go","side":"head","line":4,"at":3}`, &hover)
+	assert.Contains(t, hover.Text, "func checkout() int")
+	page.ask(t, "definition", `{"path":"main.go","side":"head","line":4,"at":3}`, &found)
+	assert.Equal(t, []place{{Path: "main.go", Side: "head", Line: 8, At: 5}}, found.Places)
+	page.ask(t, "definition", `{"path":"main.go","side":"base","line":10,"at":29}`, &found)
+	assert.Equal(t, []place{{Path: "main.go", Side: "base", Line: 12, At: 5}}, found.Places)
+	assert.Contains(t, page.ask(t, "hover", `{"path":"notes.txt","side":"head","line":1,"at":0}`, nil), "no language")
+
 	var lines struct {
 		Lines []struct {
 			K, T string

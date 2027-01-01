@@ -318,6 +318,55 @@ const eventually = async (check: () => void) => {
 };
 const ctrl = (key: string) => page.user.keyboard(`{Control>}${key}{/Control}`);
 
+it("looks up the name at the cursor, and closes what it says", async () => {
+	await open();
+	await started();
+	await press("]s]]wK");
+	Trail.answers = { hover: { text: "func charge(ctx context.Context) error" } };
+	await press("{Escape}");
+	await press("K");
+	const said = () => page.screen.queryByRole("region", { name: /^What \w+ is$/ })?.textContent ?? "";
+	await eventually(() => assert.match(said(), /func charge\(ctx context.Context\) error/));
+	const asked = calls("hover").at(-1)!.params as { path: string; line: number; at: number };
+	const line = shop.files[asked.path]!.lines.lines.find(({ n }) => n === asked.line)!;
+	assert.match(line.t.slice(asked.at), /^\w+/, "the cursor is on a name");
+	await press("{Escape}");
+	assert.equal(said(), "");
+	assert.match(await cursorLine(), /charge\(ctx/);
+});
+
+it("goes to where a name is declared, and back to the line", async () => {
+	await open();
+	await started();
+	await press("]s]]");
+	const charge = Object.values(shop.outline.nodes).find(({ short }) => short === "charge")!;
+	Trail.answers = {
+		definition: { places: [{ path: charge.file, side: "head", line: charge.lines[0], at: 5 }] },
+	};
+	await press("gd");
+	await eventually(() => assert.match(document.querySelector("[data-cursor]")!.textContent, /func charge/));
+	assert.match(current(), /charge/);
+	await page.user.keyboard("{Control>}o{/Control}");
+	assert.match(await cursorLine(), /if err := charge\(ctx/);
+});
+
+it("shows a library's declaration in the window, with the code of its file", async () => {
+	await open();
+	await started();
+	await press("]s]]");
+	const text = ["package errors", "", "func New(text string) error {"];
+	Trail.answers = {
+		definition: { places: [{ path: "errors/errors.go", side: "head", line: 3, at: 5, library: true, text }] },
+	};
+	await press("gD");
+	const shown = await page.screen.findByRole("region", { name: "Window" });
+	assert.match(shown.textContent, /library errors\/errors.go/);
+	assert.match(shown.textContent, /func New\(text string\) error/);
+	assert.match(await cursorLine(), /charge\(ctx/, "the review stays where it is");
+	await press("{Enter}cc");
+	await page.screen.findByText(/only for reading/);
+});
+
 it("keeps a comment on the line for the review, and gives the keys back", async () => {
 	await open({ about });
 	await started();

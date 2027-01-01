@@ -29,8 +29,8 @@ export function useReading(outline: Outline | undefined, files: Files, nav: Nav,
 	const lines = file?.lines ?? NO_LINES;
 	const [around, setAround] = useState(true);
 	const of = `${outline?.review} ${here?.file} ${here?.node}`;
-	const [kept, setKept] = useState<Folds>({ of, open: NONE, whole: false });
-	const { open, whole } = kept.of === of ? kept : { open: NONE, whole: false };
+	const [kept, setKept] = useState<Folds>({ of, open: NONE, whole: here?.whole === true });
+	const { open, whole } = kept.of === of ? kept : { open: NONE, whole: here?.whole === true };
 	// A file of its own starts with its unchanged lines folded away, a function with its file around it.
 	const folded = node === undefined ? !whole : !around;
 	const rows = useMemo(() => rowsOf(lines, { node, split, folded, open }), [lines, node, split, folded, open]);
