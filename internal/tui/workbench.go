@@ -153,7 +153,7 @@ func (r *review) railPaneKeys() [][2]string {
 	cur := r.currentRailItem()
 	switch cur.kind {
 	case railOverview:
-		if r.hasSince() {
+		if r.HasSince() {
 			return [][2]string{{"⏎", "open"}, {"gs", "since"}, {"a", "ai"}}
 		}
 		return [][2]string{{"⏎", "open"}, {"a", "ai"}, {"N", "note"}}
@@ -335,10 +335,10 @@ func (r *review) needsYouItems() []railItem {
 }
 
 func (r *review) hasDelta() bool {
-	if r.quietPush() {
+	if r.QuietPush() {
 		return false
 	}
-	if r.hasSince() {
+	if r.HasSince() {
 		return true
 	}
 	if r.State.ReviewedHead != "" && r.Opened != nil && r.State.ReviewedHead != r.Opened.Commits.Head {
@@ -502,7 +502,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 		return nil
 	case "gs":
-		r.SinceOnly = !r.SinceOnly && r.hasSince()
+		r.SinceOnly = !r.SinceOnly && r.HasSince()
 		return r.syncPreview(a)
 	case "R":
 		r.SinceOnly = false
@@ -577,7 +577,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		case "enter":
 			return r.resume(a)
 		case "r":
-			if r.hasSince() {
+			if r.HasSince() {
 				r.SinceOnly = true
 			}
 			return r.resume(a)
@@ -610,7 +610,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 	case railSince:
 		if cmd == "enter" || cmd == "r" {
-			r.SinceOnly = r.hasSince()
+			r.SinceOnly = r.HasSince()
 			return r.resume(a)
 		}
 	case railFinding:
@@ -797,19 +797,7 @@ func (r *review) threadLocation(it railItem) (string, int) {
 	return "", 0
 }
 
-func (r *review) failingChecks() []forge.Check {
-	if r.Pull != nil && len(r.Pull.FailingChecks) > 0 {
-		return r.Pull.FailingChecks
-	}
-	if r.stored != nil && len(r.stored.Failing) > 0 {
-		out := make([]forge.Check, 0, len(r.stored.Failing))
-		for _, c := range r.stored.Failing {
-			out = append(out, forge.Check{Name: c.Name, State: "FAILURE", URL: c.URL})
-		}
-		return out
-	}
-	return nil
-}
+func (r *review) failingChecks() []forge.Check { return reviewing.FailingChecks(r.Pull, r.stored) }
 
 // --- rendering
 
@@ -1324,7 +1312,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		b.add("≡", "description", "", s.markdown(body, inner))
 	}
 
-	if r.quietPush() {
+	if r.QuietPush() {
 		b.add("Δ", "since your review", "", []string{s.muted.Render(clip("  new commits, but nothing this review changes: a merge, a rebase or formatting", inner))})
 	} else if since := r.sinceLines(a, inner); len(since) > 0 {
 		headLabel := "last review"

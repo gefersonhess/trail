@@ -68,6 +68,16 @@ type reviewPage struct {
 	about   string
 	outline outline
 	seen    []string
+	facts   facts
+}
+
+type facts struct {
+	Why      string   `json:"why"`
+	Untested []string `json:"untested"`
+	API      []struct {
+		Change, Subject, Path string
+		Line                  int
+	} `json:"api"`
 }
 
 // take reads the next line of the review, keeping its parts.
@@ -95,6 +105,10 @@ func (p *reviewPage) take(t *testing.T) screenLine {
 		}
 		require.NoError(t, json.Unmarshal(raw, &marks))
 		p.seen = marks.Seen
+	}
+	if raw, ok := got.Parts["facts"]; ok {
+		p.facts = facts{}
+		require.NoError(t, json.Unmarshal(raw, &p.facts))
 	}
 	return got
 }
@@ -256,6 +270,10 @@ func total(prices []int) int {
 	assert.Contains(t, page.ask(t, "lines", `{"path":"gone.go"}`, nil), "gone.go")
 	assert.Contains(t, page.ask(t, "nonsense", `{}`, nil), "doesn't know")
 
+	assert.Equal(t, []string{"refund", "total"}, page.facts.Untested)
+	require.Empty(t, page.ask(t, "why", `{"text":" the release waits on it "}`, nil))
+	page.wait(t, func() bool { return page.facts.Why == "the release waits on it" })
+
 	hunk := page.outline.Nodes[refund].Hunks[0]
 	page.ask(t, "seen", `{"hunks":["`+hunk+`"],"seen":true}`, nil)
 	page.wait(t, func() bool { return len(page.seen) == 1 })
@@ -273,4 +291,9 @@ func total(prices []int) int {
 	require.Empty(t, page.ask(t, "settings", `{"files":["*.txt"]}`, nil))
 	page.wait(t, func() bool { return len(page.outline.Stops) == 2 })
 	assert.Equal(t, []string{"total", "refund"}, page.outline.stops(), "the files they leave out go at once")
+
+	write("total.go", "package main\n\nfunc Total() int { return total(nil) }\n")
+	page.wait(t, func() bool { return len(page.facts.API) > 0 })
+	added := page.facts.API[0]
+	assert.Equal(t, []any{"added", "Total", "total.go", 3}, []any{added.Change, added.Subject, added.Path, added.Line})
 }

@@ -51,6 +51,8 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		return ask(params, func(p draftPart) (any, error) { return s.draft(ctx, p) })
 	case "note":
 		return ask(params, func(p notePart) (any, error) { return s.writeNote(ctx, p) })
+	case "why":
+		return ask(params, func(p struct{ Text string }) (any, error) { return s.why(ctx, p.Text) })
 	case "image":
 		return ask(params, func(p struct {
 			Path string

@@ -89,7 +89,7 @@ export type ReviewProps = {
 export function Review({ client, thing, onAgain, beside: besideChat = false }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about, commits, threads, drafts, notes, ai, settings } = known;
+	const { outline, marks, files, about, commits, threads, drafts, notes, facts, ai, settings } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
 	const split = settings?.layout === "side-by-side";
@@ -403,6 +403,15 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			})
 			.catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
 
+	const toggleSince = () => {
+		if (commits === undefined) return;
+		const { commits: all, since, run: of } = commits;
+		if (of !== undefined) return showCommits();
+		if (since === undefined) return setNav({ ...now, say: t("noReviewBefore") });
+		if (since === 0) return setNav({ ...now, say: t("nothingSince") });
+		showCommits({ first: all.at(-since)!.id, last: all.at(-1)!.id });
+	};
+
 	const goNamed = ({ node, file }: Findable) => {
 		stopLooking();
 		if (outline === undefined) return;
@@ -439,6 +448,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		}
 		if (command === "draw" && section === "code") return draw();
 		if (command === "find" && ground !== undefined) return setLooking("name");
+		if (command === "sinceReview") return toggleSince();
 		if (command === "allCommits") return commits?.run === undefined ? undefined : showCommits();
 		if (section !== "code" && treeCursor === undefined) {
 			if (inSection.current?.run(command) === true) return;
@@ -800,6 +810,15 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 							ai={ai}
 							client={client}
 							empty={count === 0}
+							facts={facts}
+							onEntry={({ path, line, change }) => {
+								const spot = atLine(outline, {
+									path,
+									line: line!,
+									side: change === "removed" ? "base" : "head",
+								});
+								if (spot !== undefined) go(goTo(now, spot, files));
+							}}
 							notes={notes ?? []}
 							onNote={(note) => {
 								const spot = atLine(outline, { ...note, line: lastOf(note) });

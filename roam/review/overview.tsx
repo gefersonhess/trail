@@ -2,10 +2,11 @@ import { Markdown } from "@earendil-works/elanor-markdown/react";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { About, Ai, Note } from "../trail/review-messages.ts";
+import type { About, Ai, Changed, Facts, Note } from "../trail/review-messages.ts";
 import { Blocked, useAsking } from "./agent.tsx";
 import { AgentOverview, isOn } from "./ai-section.tsx";
 import type { ReviewClient } from "./client.ts";
+import { FactsList, Why } from "./facts.tsx";
 import { messages } from "./messages.ts";
 import css from "./review.module.css";
 
@@ -14,6 +15,8 @@ export type OverviewProps = {
 	readonly about: About;
 	readonly ai: Ai | undefined;
 	readonly empty: boolean;
+	readonly facts: Facts | undefined;
+	readonly onEntry: (entry: Changed) => void;
 	readonly notes: readonly Note[];
 	readonly onNote: (note: Note) => void;
 	readonly onStart: () => void;
@@ -21,7 +24,7 @@ export type OverviewProps = {
 };
 
 /** What the change is, before any of its code. */
-export function Overview({ client, about, ai, empty, notes, onNote, onStart, onScope }: OverviewProps) {
+export function Overview({ client, about, ai, empty, facts, onEntry, notes, onNote, onStart, onScope }: OverviewProps) {
 	const { t } = useMessages(messages);
 	const { pull, folder, title, problems } = about;
 	return (
@@ -63,8 +66,10 @@ export function Overview({ client, about, ai, empty, notes, onNote, onStart, onS
 					{problem}
 				</p>
 			))}
+			{facts === undefined ? null : <Why client={client} facts={facts} />}
 			{ai?.missed === undefined ? null : <Missed ai={ai} client={client} missed={ai.missed} />}
 			{ai?.overview === undefined ? null : <AgentOverview ai={ai} />}
+			{facts === undefined ? null : <FactsList facts={facts} onEntry={onEntry} />}
 			{notes.length === 0 ? null : (
 				<section aria-label={t("yourNotes")} className={css.missed}>
 					<h3>{t("yourNotes")}</h3>

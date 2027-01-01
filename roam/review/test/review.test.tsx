@@ -675,6 +675,59 @@ it("reviews a run of the commits, and then the whole change again", async () => 
 	await eventually(() => assert.deepEqual(calls("commits").at(-1)?.params, {}));
 });
 
+it("goes to only what came since the last review with gs, and says when there is nothing", async () => {
+	await open({ commits: commits() });
+	await started();
+	await press("gs");
+	await eventually(() =>
+		assert.deepEqual(calls("commits"), [{ method: "commits", params: { first: "c1", last: "c2" } }]),
+	);
+	Trail.last!.says({ parts: { commits: commits({ first: "c1", last: "c2" }) } });
+	await page.screen.findByRole("button", { name: /2 of 3 commits/ });
+	await started();
+	await press("gs");
+	await eventually(() => assert.deepEqual(calls("commits").at(-1)?.params, {}));
+	Trail.last!.says({ parts: { commits: { ...commits(), since: 0 } } });
+	await page.screen.findByRole("button", { name: "3 commits" });
+	await press("gs");
+	await page.screen.findByText("Nothing was pushed since your last review.");
+	assert.equal(calls("commits").length, 2);
+});
+
+it("says on the overview what fails, why they are here and what others can notice", async () => {
+	const facts = {
+		checks: [
+			{ name: "build", url: "https://ci.test/1" },
+			{ name: "lint", url: "javascript:alert(1)" },
+		],
+		reason: "asked for your review",
+		untested: ["charge"],
+		api: [
+			{
+				change: "changed",
+				subject: "Charge",
+				before: "func Charge()",
+				detail: "func Charge(int)",
+				breaking: true,
+				path: "payments.go",
+				line: 31,
+			},
+		],
+		dependencies: [{ change: "added", subject: "github.com/a/one", detail: "v1.1.0", path: "go.mod" }],
+	} as const;
+	await open({ facts });
+	await started();
+	await page.screen.findByText("asked for your review");
+	assert.equal(page.screen.getByRole("link", { name: "build" }).getAttribute("href"), "https://ci.test/1");
+	assert.equal(page.screen.queryByRole("link", { name: "lint" }), null);
+	await page.user.click(page.screen.getByRole("button", { name: "Write a line on why" }));
+	await page.user.keyboard("jq is down{Enter}");
+	await eventually(() => assert.deepEqual(calls("why"), [{ method: "why", params: { text: "jq is down" } }]));
+	assert.equal(page.screen.getByRole<HTMLButtonElement>("button", { name: /one.*go\.mod/ }).disabled, true);
+	await page.user.click(page.screen.getByRole("button", { name: /Charge.*breaking/ }));
+	assert.match(await cursorLine(), /31/);
+});
+
 const readme = {
 	outline: {
 		...shop.outline,

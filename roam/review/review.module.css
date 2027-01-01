@@ -1023,6 +1023,21 @@
 	font-weight: 600;
 }
 
+.why {
+	display: flex;
+	gap: 8px;
+}
+
+.why input {
+	flex: 1;
+	padding: 3px 8px;
+	border: 1px solid var(--border);
+	border-radius: 4px;
+	background: var(--canvas);
+	color: var(--ink);
+	font: inherit;
+}
+
 .missed ul {
 	margin: 4px 0;
 	padding-inline-start: 2.5ch;

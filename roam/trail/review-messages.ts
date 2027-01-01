@@ -256,6 +256,32 @@ export type Ai = {
 	};
 };
 
+/** A public declaration or a dependency that the change adds, removes or changes. */
+export type Changed = {
+	readonly change: "added" | "removed" | "changed";
+	readonly subject: string;
+	readonly detail?: string;
+	readonly before?: string;
+	readonly breaking?: boolean;
+	readonly path: string;
+	/** Missing for a dependency. One that is removed has its line in the base. */
+	readonly line?: number;
+};
+export type Facts = {
+	/** The ones that failed. */
+	readonly checks: readonly { readonly name: string; readonly url?: string }[];
+	/** Why the pull request is in the list. */
+	readonly reason?: string;
+	/** What the person wrote on why they review it. */
+	readonly why?: string;
+	/** The names of changed functions that no test reaches. */
+	readonly untested: readonly string[];
+	/** What was pushed since the last review changed nothing. */
+	readonly quiet?: boolean;
+	readonly api: readonly Changed[];
+	readonly dependencies: readonly Changed[];
+};
+
 /** The parts of a review, each sent whole when it changes. */
 export type ReviewParts = {
 	readonly about: About;
@@ -265,6 +291,7 @@ export type ReviewParts = {
 	readonly threads: Threads;
 	readonly drafts: Drafts;
 	readonly notes: readonly Note[];
+	readonly facts: Facts;
 	readonly ai: Ai;
 	readonly settings: Settings;
 };
@@ -332,6 +359,7 @@ export type Answers = {
 	readonly refresh: object;
 	readonly draft: { readonly id: string };
 	readonly undraft: object;
+	readonly why: object;
 	readonly note: object;
 	readonly image: { readonly format: "png" | "jpeg" | "gif"; readonly data: string };
 	readonly summary: object;

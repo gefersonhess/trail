@@ -107,7 +107,7 @@ func (s *Session) tell() {
 	if v := s.shown; v != nil {
 		v.State, v.Pull = s.state, s.pull
 		parts["marks"], parts["drafts"], parts["ai"] = s.marks(), s.drafts(), s.ai()
-		parts["notes"] = s.notes()
+		parts["notes"], parts["facts"] = s.notes(), s.facts()
 		if len(s.commits) > 0 {
 			parts["commits"] = s.commitsPart()
 		}
@@ -116,7 +116,7 @@ func (s *Session) tell() {
 			parts["outline"] = v.outline()
 		}
 	}
-	for _, name := range []string{"settings", "about", "outline", "marks", "commits", "threads", "drafts", "notes", "ai"} {
+	for _, name := range []string{"settings", "about", "outline", "marks", "commits", "threads", "drafts", "notes", "facts", "ai"} {
 		if part, ok := parts[name]; ok {
 			s.teller.say(name, part)
 		}

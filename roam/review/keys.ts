@@ -88,6 +88,7 @@ export const KEYS = {
 	draw: { keys: ["gp"], group: "write", about: "have the agent draw this path on a canvas" },
 	commits: { keys: ["C"], group: "view", about: "the commits, to review one or a few" },
 	allCommits: { keys: ["a"], group: "view", about: "the whole change again, after some of its commits" },
+	sinceReview: { keys: ["gs"], group: "view", about: "only the commits since your last review, or all again" },
 	comments: { keys: ["S"], group: "write", about: "your comments, and sending the review" },
 
 	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close what is open" },

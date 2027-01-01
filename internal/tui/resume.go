@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -29,27 +28,6 @@ func (a *App) loadProjections() tea.Cmd {
 		err := a.request(ctx, protocol.MethodReviewProjections, map[string]any{"review": id}, &result)
 		return projectionsMsg{result: result, err: err}
 	})
-}
-
-// hasSince reports whether the server compared the review with a previous
-// one.
-func (r *review) hasSince() bool {
-	if r.Opened == nil {
-		return false
-	}
-	for _, f := range r.Opened.Files {
-		if f.Since != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// quietPush reports whether every push since the last review left the change
-// as it was, such as one that merged the base.
-func (r *review) quietPush() bool {
-	return r.hasSince() && r.State.ReviewedHead != "" && r.State.ReviewedHead != r.Opened.Commits.Head &&
-		!slices.ContainsFunc(r.Opened.Files, func(f protocol.File) bool { return reviewing.NewSince(f.Since) })
 }
 
 func (r *review) meta() []string {
@@ -422,7 +400,7 @@ func (r *review) scopeLine(a *App) string {
 	switch {
 	case r.SinceOnly:
 		line += s.muted.Render(" · gs → " + r.allScope())
-	case r.hasSince():
+	case r.HasSince():
 		other := "since " + short(r.State.ReviewedHead)
 		if n := r.sinceCount(); n >= 0 {
 			other = fmt.Sprintf("%d since %s", n, short(r.State.ReviewedHead))

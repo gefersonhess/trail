@@ -109,6 +109,8 @@ type version struct {
 	final    bool
 	files    map[string]*file
 	run      *commitRun
+	// projections is empty until the server answered.
+	projections protocol.ProjectionsResult
 	// told is true once the page has its outline as it is.
 	told bool
 }
@@ -410,6 +412,7 @@ func (s *Session) show(ctx context.Context, v *version) {
 	}
 	s.shown, s.next, s.adrift = v, nil, map[string]bool{}
 	s.follow(ctx)
+	s.project(ctx, v)
 	if v.run != nil {
 		return
 	}

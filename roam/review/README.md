@@ -77,6 +77,10 @@ if you wrote any. What it suggests is listed until you keep, edit or discard it.
 The code of a pull request goes to an agent only after you allow it for its host, and Trail asks first when others can
 read the chat.
 
+**The overview** (`go`) comes before any code: why you are here, with a line of your own on it, the checks that fail,
+changed functions no test reaches, and what the change does to the public API and the dependencies. `gs` shows only the
+commits since your last review, and the whole change again.
+
 After more than a week away, the overview says which commits and comments are new. Commits that only merge the base don't
 count. The agent can write you a note about the rest.
 

@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -99,18 +98,7 @@ func (r *review) attention() []string {
 	if blocking > 0 {
 		out = append(out, count(blocking, "blocking comment")+" of yours, not sent yet")
 	}
-	untested := map[string]bool{}
-	for _, p := range r.PathList() {
-		for _, u := range p.Untested {
-			untested[u] = true
-		}
-	}
-	if len(untested) > 0 {
-		names := make([]string, 0, len(untested))
-		for id := range untested {
-			names = append(names, r.Short(id))
-		}
-		slices.Sort(names)
+	if names := r.Untested(); len(names) > 0 {
 		out = append(out, count(len(names), "change")+" no test reaches: "+strings.Join(names, ", "))
 	}
 	return out
