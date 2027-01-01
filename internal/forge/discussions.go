@@ -91,7 +91,7 @@ var (
 			comments(first: ` + fmt.Sprint(pageSize) + `, after: $after) {
 				pageInfo { hasNextPage endCursor }
 				nodes {
-					` + commentFields + ` isAnswer
+					` + commentFields + ` isAnswer viewerCanMarkAsAnswer viewerCanUnmarkAsAnswer
 					replies(first: ` + fmt.Sprint(pageSize) + `) {
 						pageInfo { hasNextPage endCursor }
 						nodes { ` + commentFields + ` }
@@ -117,6 +117,15 @@ const addDiscussionComment = `mutation($discussion: ID!, $body: String!, $replyT
 		comment { url }
 	}
 }`
+
+const (
+	markAnswer = `mutation($id: ID!) {
+	markDiscussionCommentAsAnswer(input: {id: $id}) { clientMutationId }
+}`
+	unmarkAnswer = `mutation($id: ID!) {
+	unmarkDiscussionCommentAsAnswer(input: {id: $id}) { clientMutationId }
+}`
+)
 
 type wirePage struct {
 	HasNextPage bool   `json:"hasNextPage"`
@@ -246,8 +255,10 @@ func (c *Client) Discussion(ctx context.Context, repo string, number int) (Discu
 						PageInfo wirePage `json:"pageInfo"`
 						Nodes    []struct {
 							wireDiscussionComment
-							IsAnswer bool        `json:"isAnswer"`
-							Replies  wireReplies `json:"replies"`
+							IsAnswer  bool        `json:"isAnswer"`
+							CanMark   bool        `json:"viewerCanMarkAsAnswer"`
+							CanUnmark bool        `json:"viewerCanUnmarkAsAnswer"`
+							Replies   wireReplies `json:"replies"`
 						} `json:"nodes"`
 					} `json:"comments"`
 				} `json:"discussion"`
@@ -270,7 +281,7 @@ func (c *Client) Discussion(ctx context.Context, repo string, number int) (Discu
 			}
 		}
 		for _, n := range w.Comments.Nodes {
-			t := Thread{ID: n.ID, Answer: n.IsAnswer, Comments: []Comment{n.comment()}}
+			t := Thread{ID: n.ID, Answer: n.IsAnswer, CanAnswer: n.CanMark || n.CanUnmark, Comments: []Comment{n.comment()}}
 			replies := n.Replies
 			for {
 				for _, r := range replies.Nodes {
@@ -328,4 +339,17 @@ func (c *Client) AddDiscussionComment(ctx context.Context, discussionID, replyTo
 		return "", errors.New("posting the discussion comment: GitHub answered without the comment")
 	}
 	return resp.Add.Comment.URL, nil
+}
+
+// MarkAnswer makes the top-level comment commentID the answer of its
+// discussion, or no longer.
+func (c *Client) MarkAnswer(ctx context.Context, commentID string, answer bool) error {
+	query, what := markAnswer, "marking the answer"
+	if !answer {
+		query, what = unmarkAnswer, "unmarking the answer"
+	}
+	if _, err := c.graphql(ctx, query, map[string]any{"id": commentID}, &struct{}{}); err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+	return nil
 }

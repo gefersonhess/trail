@@ -192,6 +192,9 @@ type Comment struct {
 	ReplyTo string `json:"replyTo,omitempty"`
 	// Finding is the AI finding the comment was kept from.
 	Finding string `json:"finding,omitempty"`
+	// Suggested says an agent wrote it and the reviewer didn't edit or keep it
+	// yet.
+	Suggested bool `json:"suggested,omitempty"`
 	// Unselected leaves a comment out of the next send.
 	Unselected bool      `json:"unselected,omitempty"`
 	Sent       bool      `json:"sent,omitempty"`

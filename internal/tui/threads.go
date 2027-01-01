@@ -609,7 +609,11 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 		if c.Sent || reviewing.ThreadOf(c.ReplyTo) != t.ID {
 			continue
 		}
-		add(-1, "", s.warn.Render("● you · reply · not sent: S sends it with the review"))
+		says := "● you · reply · not sent: S sends it with the review"
+		if c.Suggested {
+			says = suggestedDraft
+		}
+		add(-1, "", s.warn.Render(says))
 		add(-1, s.markdown(c.Body, w)...)
 	}
 	return rows

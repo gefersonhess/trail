@@ -77,6 +77,7 @@ type (
 		loaded   bool
 		err      error
 	}
+	answerMarkedMsg   struct{ err error }
 	discussionSentMsg struct {
 		sent []string
 		err  error
@@ -86,6 +87,8 @@ type (
 // discussionWide is the narrowest window that shows the body and the thread
 // side by side beside the rail; below it the thread takes the body's place.
 const discussionWide = 130
+
+const suggestedDraft = "● the agent's suggestion · e makes it yours to send"
 
 // The body's share of the body and thread columns: < and > move it by
 // splitStep, between splitMin and splitMax.
@@ -151,6 +154,12 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 			}
 		}
 		return r.markShownRead(a)
+	case answerMarkedMsg:
+		if msg.err != nil {
+			a.fail("change the answer", msg.err)
+			return nil
+		}
+		return a.openDiscussion()
 	case discussionSentMsg:
 		r.sending = false
 		reviewing.MarkSent(r.State.Comments, msg.sent...)
@@ -316,6 +325,10 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 	case "c":
 		return r.discussionComment(a, ""), true
+	case "e":
+		r.editDiscussionDraft(a)
+	case "x":
+		return r.markAnswer(a), true
 	case "S":
 		return r.sendDiscussion(a), true
 	case "o":
@@ -540,12 +553,42 @@ func (r *review) discussionComment(a *App, quote string) tea.Cmd {
 	return nil
 }
 
+// editDiscussionDraft opens the last draft in the thread under the cursor, or
+// of a top-level comment on the overview.
+func (r *review) editDiscussionDraft(a *App) {
+	thread := ""
+	if t, ok := r.shownThread(); ok && (r.threads.talk.on || r.discItems()[r.dv.cursor].kind == discThread) {
+		thread = t.ID
+	}
+	for i, c := range slices.Backward(r.State.Comments) {
+		if !c.Sent && parentOf(c) == thread {
+			r.openCompose("your draft", c, i, c.Body)
+			return
+		}
+	}
+	a.warn("no draft of yours here")
+}
+
+// markAnswer makes the shown thread's first comment the discussion's answer,
+// or no longer.
+func (r *review) markAnswer(a *App) tea.Cmd {
+	t, ok := r.shownThread()
+	gh := r.discussionForge(a)
+	if !ok || gh == nil || !t.CanAnswer {
+		a.warn("GitHub doesn't let you choose the answer here")
+		return nil
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		return answerMarkedMsg{err: gh.MarkAnswer(ctx, t.ID, !t.Answer)}
+	})
+}
+
 // sendDiscussion posts the drafts in order, each marked sent as soon as
 // GitHub takes it, so a failure leaves only what it didn't post.
 func (r *review) sendDiscussion(a *App) tea.Cmd {
 	var drafts []store.Comment
 	for _, c := range r.State.Comments {
-		if !c.Sent {
+		if !c.Sent && !c.Unselected {
 			drafts = append(drafts, c)
 		}
 	}
@@ -578,7 +621,7 @@ func (r *review) sendDiscussion(a *App) tea.Cmd {
 }
 
 // postDiscussionNow posts one comment at once, from the comment box.
-func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
+func (r *review) postDiscussionNow(a *App, c store.Comment, edit int) tea.Cmd {
 	gh := r.discussionForge(a)
 	if gh == nil || r.disc == nil {
 		a.refuse("post to the discussion", noGitHub(r.target.Discussion.Host))
@@ -587,7 +630,7 @@ func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 	if r.locked(a) {
 		return nil
 	}
-	r.draft(c, -1)
+	r.draft(c, edit)
 	r.sending = true
 	id := r.disc.ID
 	return a.do(func(ctx context.Context) tea.Msg {
@@ -796,7 +839,11 @@ func (r *review) bodyRows(a *App, w int) []string {
 		if c.Sent || c.ReplyTo != "" {
 			continue
 		}
-		rows = append(rows, "", s.warn.Render("● you · comment · not sent: S sends it"))
+		says := "● you · comment · not sent: S sends it"
+		if c.Suggested {
+			says = suggestedDraft
+		}
+		rows = append(rows, "", s.warn.Render(says))
 		rows = append(rows, s.markdown(c.Body, w)...)
 	}
 	return rows

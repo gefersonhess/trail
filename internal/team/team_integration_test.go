@@ -99,7 +99,9 @@ func (g *github) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pull := fmt.Sprintf(`{"number":7,"title":"Two notes","url":"https://github.test/acme/shop/pull/7","author":{"login":"marta"},"reviewRequests":{"nodes":[{"requestedReviewer":{"login":"ana"}}]},
 		"updatedAt":"2026-12-25T08:00:00Z","baseRefName":"main","headRefName":"x","baseRefOid":%q,"headRefOid":%q}`, g.rev("main"), g.rev("refs/pull/7/head"))
 	repository := `{"pullRequests":{"nodes":[` + pull + `]}}`
-	if strings.Contains(string(body), `"number":7`) {
+	if strings.Contains(string(body), `"number":9`) {
+		repository = `{"discussion":{"id":"D9","number":9,"title":"Which notes?"}}`
+	} else if strings.Contains(string(body), `"number":7`) {
 		repository = `{"pullRequest":` + pull + `}`
 	}
 	_, _ = io.WriteString(w, `{"data":{"viewer":{"login":"ana"},"rateLimit":{"remaining":4000,"resetAt":"2026-12-25T10:00:00Z"},"repository":`+repository+`}}`)
@@ -339,6 +341,25 @@ func TestTeam_CheckoutIsThePersonsOwn(t *testing.T) {
 
 	_, err = carla.Checkout(context.Background(), seven)
 	assert.ErrorContains(t, err, "no token for github.test")
+}
+
+func TestTeam_ADiscussionGetsTheDefaultBranch(t *testing.T) {
+	t.Parallel()
+	g := newGitHub(t, "ana-token")
+	out, err := exec.Command("git", "-C", g.remote, "symbolic-ref", "HEAD", "refs/heads/main").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	people := newTeam(t, g, server.Config{})
+	ana, carla := join(t, people, "ana", "ana-token"), join(t, people, "carla", "carla-token")
+	nine := protocol.PullRequest{Host: "github.test", Repo: "acme/shop", Number: 9}
+
+	hers, err := ana.CheckoutMain(context.Background(), nine)
+	require.NoError(t, err)
+	text, err := os.ReadFile(filepath.Join(hers, "notes.txt"))
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", string(text))
+
+	_, err = carla.CheckoutMain(context.Background(), nine)
+	assert.Error(t, err, "GitHub doesn't show them the repository")
 }
 
 func TestTeam_ATokenForAnotherHostIsDropped(t *testing.T) {

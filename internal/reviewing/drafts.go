@@ -124,9 +124,13 @@ func HasSuggestion(body string) bool { return suggestionFence.MatchString(body) 
 
 // Written is c with body as its text, and the lines a suggestion in it is
 // for, which are those c is on. Editing a suggestion doesn't change which
-// those are.
+// those are. What an agent suggested is the reviewer's own from then on, and
+// goes with the next send.
 func Written(c store.Comment, body string, on []string) store.Comment {
 	c.Body = body
+	if c.Suggested {
+		c.Suggested, c.Unselected = false, false
+	}
 	switch {
 	case c.ReplyTo != "" || !HasSuggestion(body):
 		c.Replaces = nil

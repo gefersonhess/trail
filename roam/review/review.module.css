@@ -1129,11 +1129,15 @@
 }
 
 .rendered {
+	display: block;
 	flex: 1;
+	border: 0;
 	min-block-size: 0;
 	overflow: auto;
 	overscroll-behavior: contain;
 	padding-block: 8px 24px;
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
+	font-family: var(--semantic-font-family-ui);
 }
 
 .block {

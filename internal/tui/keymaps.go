@@ -69,6 +69,8 @@ var discussionMap = join(keymap{
 	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread, or on the overview the body; on send, post the drafts"},
 	{keys: []string{"h", "left"}, label: "h", long: "from the thread back to the rail"},
 	{keys: []string{"r", "c"}, label: "r c", long: "reply to the thread, or to the comment under the cursor; a new comment"},
+	{keys: []string{"e"}, label: "e", long: "edit your draft there, or the agent's suggestion, which makes it yours"},
+	{keys: []string{"x"}, label: "x", long: "make the thread's first comment the answer, or no longer"},
 	{keys: []string{"V", "y"}, label: "V y", long: "in the body or a thread: select lines; copy them; c and r quote them"},
 	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the link of the discussion, or of the comment under the cursor; as Markdown"},
 	{keys: []string{"S"}, label: "S", long: "post the drafts, in order"},

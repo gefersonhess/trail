@@ -330,16 +330,27 @@ func (p *Person) Clone(ctx context.Context, pull protocol.PullRequest, commits .
 	return dir, nil
 }
 
+// CheckoutMain is a folder of the person's own with the repository's default
+// branch, for an agent to work in on a discussion, which no change belongs to.
+func (p *Person) CheckoutMain(ctx context.Context, discussion protocol.PullRequest) (string, error) {
+	// The clone is the team's: GitHub says whether the person may read it.
+	if _, _, err := p.Forge(discussion.Host).Discussion(ctx, discussion.Repo, discussion.Number); err != nil {
+		return "", fmt.Errorf("asking for the discussion: %w", err)
+	}
+	token, err := p.token(discussion.Host)(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := p.team.clones.Update(ctx, discussion.Host, discussion.Repo, token); err != nil {
+		return "", fmt.Errorf("bringing the clone up to date: %w", err)
+	}
+	return p.checkout(ctx, discussion, p.team.clones.Path(discussion.Host, discussion.Repo), fmt.Sprintf("discussion-%d", discussion.Number), "HEAD")
+}
+
 // Checkout is a folder of the person's own with the pull request's branch
 // checked out, for an agent to work in. It moves to a new head until someone
 // changes something there.
 func (p *Person) Checkout(ctx context.Context, pull protocol.PullRequest) (string, error) {
-	select {
-	case p.checkouts <- struct{}{}:
-		defer func() { <-p.checkouts }()
-	case <-ctx.Done():
-		return "", fmt.Errorf("waiting for another checkout: %w", ctx.Err())
-	}
 	pr, err := p.pull(ctx, pull)
 	if err != nil {
 		return "", err
@@ -348,17 +359,28 @@ func (p *Person) Checkout(ctx context.Context, pull protocol.PullRequest) (strin
 	if err != nil {
 		return "", err
 	}
+	return p.checkout(ctx, pull, clone, pr.HeadRef, pr.HeadSHA)
+}
+
+// checkout puts rev of clone in the folder for of, on branch.
+func (p *Person) checkout(ctx context.Context, of protocol.PullRequest, clone, branch, rev string) (string, error) {
+	select {
+	case p.checkouts <- struct{}{}:
+		defer func() { <-p.checkouts }()
+	case <-ctx.Done():
+		return "", fmt.Errorf("waiting for another checkout: %w", ctx.Err())
+	}
 	repo, err := git.Open(ctx, clone)
 	if err != nil {
 		return "", fmt.Errorf("opening the clone: %w", err)
 	}
-	head, err := repo.Resolve(ctx, pr.HeadSHA)
+	head, err := repo.Resolve(ctx, rev)
 	if err != nil {
 		return "", fmt.Errorf("finding the head: %w", err)
 	}
-	dir := filepath.Join(p.dir, "checkouts", pull.Host, filepath.FromSlash(pull.Repo), strconv.Itoa(pull.Number))
-	if err := repo.Checkout(ctx, dir, p.team.cfg.Remote(pull.Host, pull.Repo), pr.HeadRef, head); err != nil {
-		return "", fmt.Errorf("checking out the pull request: %w", err)
+	dir := filepath.Join(p.dir, "checkouts", of.Host, filepath.FromSlash(of.Repo), strconv.Itoa(of.Number))
+	if err := repo.Checkout(ctx, dir, p.team.cfg.Remote(of.Host, of.Repo), branch, head); err != nil {
+		return "", fmt.Errorf("checking it out: %w", err)
 	}
 	return dir, nil
 }

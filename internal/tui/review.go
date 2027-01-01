@@ -306,7 +306,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case hoverMsg, declaredMsg, sentMsg, postedMsg, resolvedMsg, editMsg:
 		return r.updatePopups(a, msg)
-	case discussionMsg, discussionSentMsg:
+	case discussionMsg, answerMarkedMsg, discussionSentMsg:
 		return r.updateDiscussion(a, msg)
 	}
 	return nil

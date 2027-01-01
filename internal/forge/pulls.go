@@ -71,8 +71,10 @@ type Thread struct {
 	Outdated bool
 	// Answer marks a discussion thread whose first comment is the accepted
 	// answer of a Q&A discussion.
-	Answer   bool
-	Comments []Comment
+	Answer bool
+	// CanAnswer says the reviewer may make it the answer, or no longer.
+	CanAnswer bool
+	Comments  []Comment
 }
 
 type Comment struct {

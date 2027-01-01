@@ -22,7 +22,11 @@ import (
 // ChatMessage is what a reviewer says to an agent, and the part of the review
 // it is about (ADR 0042).
 type ChatMessage struct {
-	Pull  protocol.PullRequest
+	Pull protocol.PullRequest
+	// Discussion says that Pull is a discussion, which shares its numbers with
+	// the repository's pull requests.
+	Discussion bool
+
 	Title string
 	URL   string
 	// Head is the commit under review.
@@ -216,10 +220,24 @@ func (s *Session) blocked() error {
 	if s.opts.Pull == nil {
 		return nil
 	}
-	if h, ok := s.cfg.Host(s.opts.Pull.Host); !ok || !h.AI {
-		return fmt.Errorf("the code on %s doesn't go to an agent until you allow it", s.opts.Pull.Host)
+	return allowed(s.cfg, s.opts.Pull.Host)
+}
+
+// allowed says why no agent gets what is on host.
+func allowed(cfg config.Config, host string) error {
+	if h, ok := cfg.Host(host); !ok || !h.AI {
+		return fmt.Errorf("the code on %s doesn't go to an agent until you allow it", host)
 	}
 	return nil
+}
+
+func allowHost(cfg *config.Config, host string) {
+	i := slices.IndexFunc(cfg.Hosts, func(h config.Host) bool { return h.Name == host })
+	if i < 0 {
+		cfg.Hosts = append(cfg.Hosts, config.Host{Name: host})
+		i = len(cfg.Hosts) - 1
+	}
+	cfg.Hosts[i].AI = true
 }
 
 func (s *Session) readConfig(context.Context) func(context.Context) {
@@ -256,14 +274,7 @@ func (s *Session) allow() (any, error) {
 	if s.opts.Pull == nil {
 		return nil, errNoPull
 	}
-	return s.changeConfig(func(cfg *config.Config) {
-		i := slices.IndexFunc(cfg.Hosts, func(h config.Host) bool { return h.Name == s.opts.Pull.Host })
-		if i < 0 {
-			cfg.Hosts = append(cfg.Hosts, config.Host{Name: s.opts.Pull.Host})
-			i = len(cfg.Hosts) - 1
-		}
-		cfg.Hosts[i].AI = true
-	})
+	return s.changeConfig(func(cfg *config.Config) { allowHost(cfg, s.opts.Pull.Host) })
 }
 
 // chatReady is a message about the whole change, for a review an agent may
@@ -659,11 +670,16 @@ func (s *Session) suggest(ctx context.Context, asked Suggestions) (string, error
 	if err != nil {
 		return "", err
 	}
-	text := fmt.Sprintf("Shown to the reviewer as suggestions: %d. They keep, edit or discard each one; nothing is sent to GitHub.", len(findings))
+	return suggested(len(findings), refused), nil
+}
+
+// suggested tells the agent what became of its suggestions.
+func suggested(shown int, refused []string) string {
+	text := fmt.Sprintf("Shown to the reviewer as suggestions: %d. They keep, edit or discard each one; nothing is sent to GitHub.", shown)
 	if len(refused) > 0 {
 		text += "\nNot shown:\n" + strings.Join(refused, "\n")
 	}
-	return text, nil
+	return text
 }
 
 // findingOf checks that c points at something in the review.

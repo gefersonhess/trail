@@ -255,7 +255,7 @@ func (s *Session) draft(ctx context.Context, p draftPart) (any, error) {
 
 func (s *Session) undraft(ctx context.Context, ids []string) (any, error) {
 	return s.changeState(ctx, func(st *store.ReviewState) {
-		st.Comments = slices.DeleteFunc(st.Comments, func(c store.Comment) bool { return !c.Sent && slices.Contains(ids, c.ID) })
+		dropDrafts(st, ids)
 	})
 }
 

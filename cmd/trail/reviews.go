@@ -93,6 +93,42 @@ func (h *hub) review(ctx context.Context, id string, begin reviewStart, queue <-
 	return nil
 }
 
+// discussion keeps one discussion open for a page until the queue is closed.
+func (h *hub) discussion(ctx context.Context, id string, begin reviewStart, queue <-chan toScreen) (err error) {
+	if begin.Pull == nil {
+		return errors.New("a discussion needs its number")
+	}
+	person, err := h.join(ctx, begin.Person, begin.Own, begin.Tokens)
+	if err != nil {
+		return fmt.Errorf("starting: %w", err)
+	}
+	defer func() { err = errors.Join(err, person.Leave()) }()
+	opts := reviewing.DiscussionOptions{
+		Discussion: *begin.Pull, Store: person.Store(), Forge: person.Forge(begin.Pull.Host), ConfigPath: person.ConfigPath(),
+		Tell: func(part string, value json.RawMessage) {
+			h.send(fromScreen{Screen: id, Parts: map[string]json.RawMessage{part: value}})
+		},
+	}
+	talk := &talk{waiting: map[int]chan discussed{}}
+	if begin.Discuss {
+		opts.Chat = func(ctx context.Context, m reviewing.ChatMessage) (string, error) {
+			folder, err := person.CheckoutMain(ctx, m.Pull)
+			if err != nil {
+				return "", fmt.Errorf("checking out the repository: %w", err)
+			}
+			return talk.say(ctx, m, folder, func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) })
+		}
+	}
+	session := reviewing.NewDiscussion(opts)
+	var running sync.WaitGroup
+	runCtx, stop := context.WithCancel(ctx)
+	defer running.Wait()
+	defer stop()
+	guard.Go(runCtx, &running, func() { session.Run(runCtx) })
+	h.answer(ctx, id, queue, asked{ask: session.Ask, agent: session.Agent, discussed: talk.answer})
+	return nil
+}
+
 // dial opens a protocol session as the person, which hangUp ends.
 func (h *hub) dial(ctx context.Context, person *team.Person, folder string) (conn *reviewing.Conn, hangUp func() error) {
 	toServer, fromPage := io.Pipe()

@@ -32,6 +32,8 @@ type discuss struct {
 	// Ask names a question whose answer a page shows beside the code.
 	Ask           string `json:"ask,omitempty"`
 	OthersMayRead bool   `json:"othersMayRead,omitempty"`
+	// Discussion says that Number is a discussion's.
+	Discussion bool `json:"discussion,omitempty"`
 	// Folder is a checkout of the pull request, on a message to its own chat
 	// rather than the session around the screen. That chat opens, and gets the
 	// message when Text isn't empty.
@@ -69,7 +71,7 @@ func (t *talk) say(ctx context.Context, m reviewing.ChatMessage, folder string, 
 
 	send(discuss{
 		ID: id, Host: m.Pull.Host, Repo: m.Pull.Repo, Number: m.Pull.Number,
-		Title: m.Title, URL: m.URL, Head: m.Head,
+		Title: m.Title, URL: m.URL, Head: m.Head, Discussion: m.Discussion,
 		About: m.About, Material: m.Material, Text: m.Text, Ask: m.Ask, OthersMayRead: m.OthersMayRead, Folder: folder,
 	})
 	ctx, cancel := context.WithTimeoutCause(ctx, discussWait, errDiscussLate)

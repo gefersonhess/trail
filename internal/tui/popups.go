@@ -591,9 +591,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		text := strings.TrimSpace(p.text.Value())
 		if r.target.Discussion != nil && text != "" {
 			r.popup = nil
-			c := p.comment
-			c.Body = text
-			return r.postDiscussionNow(a, c)
+			return r.postDiscussionNow(a, reviewing.Written(p.comment, text, nil), p.edit)
 		}
 		gh := r.forge(a)
 		if p.thread != nil && p.flip && gh != nil {
