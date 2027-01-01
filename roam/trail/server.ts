@@ -57,7 +57,7 @@ import {
 	Waiting,
 } from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
-import { REVIEW_PATH } from "./review-messages.ts";
+import { PullRequest, REVIEW_PATH } from "./review-messages.ts";
 import { addressOf, Reviews, targetOf } from "./reviews.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
 import { type Place, Screens } from "./screens.ts";
@@ -84,6 +84,7 @@ const Everyone = trailPlugin.local("everyone", {
 		waiting: map(Waiting),
 		/** Their open inbox row. */
 		rowOf: method(obj({ person: PersonId }), nullable(str())),
+		chatOf: method(obj({ person: PersonId, pull: PullRequest }), obj({ session: nullable(SessionId) })),
 		saveToken: method(obj({ person: str(), host: str(), token: str() })),
 		removeToken: method(obj({ person: str(), host: str() })),
 		readReview: method(obj({ session: SessionId }), Said),
@@ -253,6 +254,7 @@ export default defineFacet((host, self) => {
 				return null;
 			},
 			waiting: own.derive([waiting], ([now]) => now),
+			chatOf: async ({ person, pull }) => ({ session: (await chats.of(person, pull)) ?? null }),
 			rowOf: ({ person }) => alerts.value.rowOf(person),
 			readReview: async ({ session }) => ({ text: await screens.value.ask(session, { read: true }) }),
 			readDiff: async ({ session, path }) => ({ text: await screens.value.ask(session, { diff: path }) }),
@@ -297,6 +299,7 @@ export default defineFacet((host, self) => {
 					),
 				review: async ({ tab, target }, ctx) =>
 					signIns.urlToken({ signIn: signInIn(ctx), path: [REVIEWS, tab, addressOf(target)].join("/") }, ctx),
+				chatOf: (pull, ctx) => everyone.chatOf({ person, pull }, ctx),
 				saveToken: (given, ctx) => everyone.saveToken({ person, ...given }, ctx),
 				waiting: own.derive([everyone.waiting], ([now]) => now[person] ?? { count: 0, first: [] }),
 				sawReviews: async (ctx) => {

@@ -41,14 +41,17 @@ export type Pi = {
 };
 
 /** A real Pi Roam server with this plugin, installed as people do: without its own copy of Pi Roam. `source` puts trail's
- * own beside it, as in the repository. Without `settings`, its owner is like everybody else. */
+ * own beside it, as in the repository. Without `settings`, its owner is like everybody else. `review` puts the
+ * plugin of the reviews beside it. */
 export async function piWithTrail({
 	plugins = [],
 	source = false,
+	review = false,
 	settings = { onePerson: false },
 	...options
 }: Partial<Parameters<typeof testServer>[0]> & {
 	readonly source?: boolean;
+	readonly review?: boolean;
 	readonly settings?: object;
 } = {}): Promise<Pi> {
 	const [root, state, home] = [await folder("plugin"), await folder("state"), await folder("data")];
@@ -60,7 +63,14 @@ export async function piWithTrail({
 	const installed = (path: string) => !["node_modules", "test"].includes(basename(path));
 	await cp(ROOT, repository, { recursive: true, filter: installed });
 	process.env.XDG_STATE_HOME = state;
-	const server = await testServer({ plugins: [join(repository, "trail"), ...plugins], dataDir, ...options }, context);
+	const server = await testServer(
+		{
+			plugins: [join(repository, "trail"), ...(review ? [join(repository, "review")] : []), ...plugins],
+			dataDir,
+			...options,
+		},
+		context,
+	);
 	// The vault's key comes a moment after a Pi's first start, and a token needs it.
 	await server.host.root(async (ctx) => {
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;

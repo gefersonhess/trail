@@ -409,7 +409,8 @@
 .overview {
 	overflow-y: auto;
 	padding: 20px 24px;
-	--semantic-font-family-prose: var(--semantic-font-family-ui);
+	--semantic-typography-prose-primary: var(--semantic-typography-primary);
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-ui);
 	font-family: var(--semantic-font-family-ui);
 }
 

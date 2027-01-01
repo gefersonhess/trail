@@ -1,4 +1,19 @@
-import { editor, obj, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	editor,
+	int,
+	method,
+	NAME_MAX,
+	obj,
+	PersonId,
+	Server,
+	type Static,
+	str,
+	ThingId,
+	viewer,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
 import { ReviewTarget } from "../trail/review-messages.ts";
 import { messages } from "./messages.ts";
 import { reviewPlugin } from "./plugin.ts";
@@ -17,8 +32,31 @@ export const ReviewKind = reviewPlugin.thing("review", {
 });
 export const ReviewView = reviewPlugin.view("review");
 
-export const Shelves = reviewPlugin.selection("shelves", {
-	kinds: [Shelf],
-	depth: "below",
-	sort: [{ by: "touchedAt", dir: "desc" }],
+const Place = { workspace: WorkspaceId, thing: ThingId };
+const Progress = { seen: int({ min: 0 }), total: int({ min: 0 }) };
+const Ongoing = obj({ ...Place, target: ReviewTarget, name: str(), ...Progress });
+export type Ongoing = Static<typeof Ongoing>;
+
+/** A person's ongoing reviews: each pull request or folder once. */
+export const MyReviews = reviewPlugin.remote("mine", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({ person: PersonId }),
+	state: { reviews: arr(Ongoing) },
+	methods: {
+		/** The review of `target`, made when they have none. */
+		open: method(obj({ target: ReviewTarget, name: str({ min: 1, max: NAME_MAX }) }), obj(Place)),
+		/** What the page learned of a review of theirs by opening it. */
+		tell: method(
+			obj({
+				thing: ThingId,
+				name: str({ min: 1, max: NAME_MAX }),
+				...Progress,
+				/** Its pull request was merged or closed: it leaves the list. */
+				over: bool(),
+			}),
+		),
+		remove: method(obj({ thing: ThingId })),
+	},
 });

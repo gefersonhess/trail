@@ -74,6 +74,7 @@ const open = async (saved: boolean, shown = <Page />) => {
 										url: `/x/gefersonhess.trail/screen/${tab}${session === undefined ? "" : `/${session}`}?once=${calls.length}`,
 									}),
 									review: async () => ({ url: "" }),
+									chatOf: async () => ({ session: null }),
 									saveToken: async (given) => {
 										calls.push(given);
 										hosts.set([{ host: "github.com", saved: true }]);

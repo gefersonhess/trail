@@ -2,13 +2,13 @@ import { int, obj, opt, SessionId, type Static, str } from "@earendil-works/pi-r
 
 export const REVIEW_PATH = "review";
 
-const Pull = obj({
+export const PullRequest = obj({
 	host: str({ min: 1, max: 253 }),
 	repo: str({ pattern: "^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$" }),
 	number: int({ min: 1 }),
 });
 /** What a review is of: a pull request, or the changes in the folder a session's agent works in. */
-export const ReviewTarget = obj({ pull: opt(Pull), session: opt(SessionId) });
+export const ReviewTarget = obj({ pull: opt(PullRequest), session: opt(SessionId) });
 export type ReviewTarget = Static<typeof ReviewTarget>;
 
 /** A question of the page's, in the words of docs/sessions.md. */
@@ -35,6 +35,8 @@ export type About = {
 		readonly head?: string;
 		readonly body?: string;
 		readonly checks?: string;
+		/** What GitHub calls it; missing until GitHub answered. */
+		readonly state?: "OPEN" | "CLOSED" | "MERGED";
 	};
 	readonly folder?: {
 		readonly path: string;

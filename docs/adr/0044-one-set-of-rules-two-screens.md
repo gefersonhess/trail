@@ -2,7 +2,7 @@
 
 - Feature Name: `shared_review_rules`
 - Start Date: 2027-01-01
-- RFC PR: none yet
+- RFC PR: [#303](https://github.com/gefersonhess/trail/pull/303)
 - Tracking Issue: [#268](https://github.com/gefersonhess/trail/issues/268)
 - Supersedes: "One app, two ways to draw it" and "The page" in [ADR 0043](0043-a-page-for-pi-roam.md), for a review. Its rules on a session's folder, the agent's tools, sending and the terminal's own files stay.
 - Keeps: people, tokens and access from [ADR 0041](0041-the-terminal-app-in-pi-roam.md), and what may reach an agent or GitHub from [ADR 0042](0042-discussing-a-review-in-a-roam-session.md).

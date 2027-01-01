@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Pull } from "./chats.ts";
-import type { Suggest } from "./own.ts";
+import type { Suggest, Waiting as WaitingNow } from "./own.ts";
 import type { ReviewCall, ReviewParts, ToReviewPage } from "./review-messages.ts";
 
 const EXIT_USAGE = 2;
@@ -52,9 +52,7 @@ export type Ask =
 	| { readonly suggest: Static<typeof Suggest> };
 export type AskAnswer = { readonly id: string; readonly text?: string; readonly error?: string };
 /** What needs a person, for their inbox (docs/adr/0043). */
-export type Waiting = {
-	readonly count: number;
-	readonly first: readonly { readonly name: string; readonly title: string; readonly reason: string }[];
+export type Waiting = Static<typeof WaitingNow> & {
 	/** Some came or changed in a way they asked to hear about. */
 	readonly news?: true;
 };

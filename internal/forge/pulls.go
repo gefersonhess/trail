@@ -19,16 +19,18 @@ const (
 )
 
 type PullRequest struct {
-	Number    int
-	Title     string
-	Body      string
-	URL       string
-	Author    string
-	BaseRef   string
-	HeadRef   string
-	BaseSHA   string
-	HeadSHA   string
-	Draft     bool
+	Number  int
+	Title   string
+	Body    string
+	URL     string
+	Author  string
+	BaseRef string
+	HeadRef string
+	BaseSHA string
+	HeadSHA string
+	Draft   bool
+	// State is OPEN, CLOSED or MERGED.
+	State     string
 	Labels    []string
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -102,7 +104,7 @@ type RequestEvent struct {
 }
 
 const pullFields = `
-	number title body url isDraft createdAt updatedAt
+	number title body url isDraft state createdAt updatedAt
 	author { login }
 	labels(first: 20) { nodes { name } }
 	baseRefName headRefName baseRefOid headRefOid
@@ -151,6 +153,7 @@ type wirePull struct {
 	Body      string    `json:"body"`
 	URL       string    `json:"url"`
 	IsDraft   bool      `json:"isDraft"`
+	State     string    `json:"state"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Author    *login    `json:"author"`
@@ -308,7 +311,7 @@ func (w wirePull) pull() PullRequest {
 	p := PullRequest{
 		Number: w.Number, Title: w.Title, Body: lf(w.Body), URL: w.URL, Author: w.Author.name(),
 		BaseRef: w.BaseRef, HeadRef: w.HeadRef, BaseSHA: w.BaseOid, HeadSHA: w.HeadOid,
-		Draft: w.IsDraft, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
+		Draft: w.IsDraft, State: w.State, CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	for _, l := range w.Labels.Nodes {
 		p.Labels = append(p.Labels, l.Name)

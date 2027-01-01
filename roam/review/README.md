@@ -1,10 +1,28 @@
 # Trail review
 
-A review as a thing in Pi Roam: its call tree, its code, and keys that move through both.
+A review as a page of its own in Pi Roam: its call tree, its code, and keys that move through both.
 
-It installs together with [Trail](../README.md), which runs `trail` and keeps the sign-in to GitHub. Without that
+It installs together with [Trail](../trail/README.md), which runs `trail` and keeps the sign-in to GitHub. Without that
 plugin a review can't open.
 
-Press `?` in a review for its keys. How Trail serves a review to this page is in
-[docs/sessions.md](../../docs/sessions.md), and why it is built this way in
+## Start a review
+
+- Press ⌘K (Ctrl+K) and pick **Review a pull request**. It lists the ones that need you, and takes a pasted link or
+  `owner/repo#12`.
+- In a session, ⌘K and **Review this session's changes**, or **+** next to Chat and **Review changes**.
+
+A pull request has one review, however you open it. Your reviews are under **Trail** in the sidebar with how much of each
+you have seen, and an amber dot on one that needs you. Only you can open them. A review leaves the list once its pull
+request is merged or closed and you open another, or when you remove it.
+
+The chat you already have with the agent about a pull request moves beside its review, with its messages.
+
+## Move through it
+
+Press `?` in a review for its keys.
+
+Threads, comments, sending and the agent are not on this page yet. Use Trail for them: both show the same review, and
+what you have seen counts in both.
+
+How Trail serves a review to this page is in [docs/sessions.md](../../docs/sessions.md), and why it is built this way in
 [ADR 0044](../../docs/adr/0044-one-set-of-rules-two-screens.md).

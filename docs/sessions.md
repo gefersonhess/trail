@@ -31,7 +31,7 @@ A part comes when it changes, whole:
 
 | Part | What is in it |
 | --- | --- |
-| `about` | Title, the pull request or the folder, and `status`: `opening`, `loading` (the language server), `walking` (finding callers, `done` of `total`), `ready` or `failed` with `error`. `newer` is true while a newer version opens behind this one. `problems` are sentences for the reader. |
+| `about` | Title, the pull request (with `state`: `OPEN`, `CLOSED` or `MERGED`) or the folder, and `status`: `opening`, `loading` (the language server), `walking` (finding callers, `done` of `total`), `ready` or `failed` with `error`. `newer` is true while a newer version opens behind this one. `problems` are sentences for the reader. |
 | `outline` | The change: `files`, `hunks`, `nodes`, `paths` with the rows of the call tree, `groups` of files on no path, `hidden` files, `stops` and `callers`. `review` is its id. |
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
 

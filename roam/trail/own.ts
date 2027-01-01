@@ -4,6 +4,7 @@ import {
 	described,
 	int,
 	method,
+	nullable,
 	obj,
 	oneOf,
 	opt,
@@ -17,7 +18,7 @@ import {
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { trailPlugin } from "./plugin.ts";
-import { ReviewTarget } from "./review-messages.ts";
+import { PullRequest, ReviewTarget } from "./review-messages.ts";
 
 export const TrailApp = trailPlugin.app("app");
 
@@ -31,7 +32,10 @@ const Host = obj({ host: str(), saved: bool() });
 export type Host = Static<typeof Host>;
 
 /** The pull requests that need a person, the first few by name. */
-export const Waiting = obj({ count: int(), first: arr(obj({ name: str(), title: str(), reason: str() })) });
+export const Waiting = obj({
+	count: int(),
+	first: arr(obj({ name: str(), title: str(), reason: str(), pull: opt(PullRequest) })),
+});
 
 /** The one row of a person's inbox that says pull requests need them. */
 export const ReviewsWaiting = trailPlugin.request("reviews-waiting", {
@@ -62,6 +66,8 @@ export const MyTrail = trailPlugin.remote("mine", {
 		screen: method(ScreenPlace, obj({ url: str() })),
 		/** Where the page follows a review of theirs, open in that tab. */
 		review: method(obj({ tab: TabId, target: ReviewTarget }), obj({ url: str() })),
+		/** Their chat for a pull request, when they have one. */
+		chatOf: method(PullRequest, obj({ session: nullable(SessionId) })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
 		removeToken: method(obj({ host: str() })),
 		/** Closes their inbox row: they are on the Reviews page. */

@@ -19,7 +19,7 @@ import type { Chat } from "./screen-messages.ts";
 import css from "./trail.module.css";
 
 /** The session with Trail open beside its chat, as Pi Roam's coding app writes it. */
-const inRoam = ({ pi, session }: Chat) => `/w/${pi}/${session}/-/~side/${TrailPane.part}?app=${CodingApp}`;
+const inRoam = ({ session }: Chat) => `/at/w/${session}/-/~side/${TrailPane.part}?app=${CodingApp}`;
 
 const NO_READ = [] as const;
 

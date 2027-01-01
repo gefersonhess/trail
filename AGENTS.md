@@ -17,8 +17,8 @@ and `-tags=integration`, and govulncheck. The integration tests run `git`,
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
-The Pi Roam plugin in `roam/` ([ADR 0040](docs/adr/0040-trail-in-pi-roam.md)) is TypeScript and has its
-own check: `npm run check`, `npm test` and `npm run test:page` in that folder.
+The Pi Roam plugins in `roam/` are TypeScript: `roam/trail` ([ADR 0040](docs/adr/0040-trail-in-pi-roam.md))
+and `roam/review` ([ADR 0044](docs/adr/0044-one-set-of-rules-two-screens.md)). They share one check: `npm run check`, `npm test` and `npm run test:page` in that folder.
 
 ## Commits and pull requests
 

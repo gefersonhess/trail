@@ -862,8 +862,9 @@ Below 80 columns one box shows at a time: `⏎` opens a category and `esc`,
 
 A [Pi Roam](https://pi.dev/roam) server can run trail in the browser, for you or
 for a team. It is the same app with the same keys, drawn as a web page.
-[`roam/README.md`](../roam/README.md) says how to install it and what differs
-from the terminal.
+[`roam/trail/README.md`](../roam/trail/README.md) says how to install it and what
+differs from the terminal. A review can also open as a page of its own there:
+[`roam/review/README.md`](../roam/review/README.md).
 
 **The mouse.** Drag over lines of code to select them. A menu under them asks the
 agent, comments, writes a note or copies. Hold Shift to select text as on any

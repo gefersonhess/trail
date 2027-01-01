@@ -4,6 +4,8 @@ import { messages } from "./messages.ts";
 import { MyTrail, TrailApp } from "./own.ts";
 import css from "./trail.module.css";
 
+/** How many pull requests the inbox row names. */
+const NAMED = 5;
 const WAITING = ["waiting"] as const;
 type Answer = { readonly tomorrow: boolean };
 
@@ -29,7 +31,7 @@ export function WaitingForm({ answer, canAnswer, pending }: RequestFormProps<{ r
 	return (
 		<div className={css.waiting}>
 			<ul>
-				{now?.first.map(({ name, title, reason }) => (
+				{now?.first.slice(0, NAMED).map(({ name, title, reason }) => (
 					<li key={name}>
 						<span className={css.about}>{name}</span> {title} <span className={css.about}>{reason}</span>
 					</li>

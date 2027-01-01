@@ -1,0 +1,116 @@
+import { SideNavigation } from "@earendil-works/elanor-react";
+import { sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	homePath,
+	useAction,
+	useHeld,
+	useLinkHref,
+	useLinks,
+	useMessages,
+	usePageView,
+} from "@earendil-works/pi-roam/v1/web";
+import { useState } from "react";
+import { MyTrail, TrailApp } from "../trail/own.ts";
+import { MyReviews, type Ongoing } from "./contract.ts";
+import { messages } from "./messages.ts";
+import css from "./rail.module.css";
+import { ReviewPullCommand, ReviewSessionCommand } from "./start.tsx";
+
+const REVIEWS = ["reviews"] as const;
+const WAITING = ["waiting"] as const;
+const OPEN = "gefersonhess.review.open";
+
+/** Trail in Pi Roam's sidebar: how many reviews are going on, and each of them. */
+export function TrailSection(_props: { readonly root: WorkspaceId }) {
+	const { t } = useMessages(messages);
+	const mine = useHeld(MyReviews, {}, REVIEWS);
+	const trail = useHeld(MyTrail, {}, WAITING);
+	const action = useAction(mine.kind === "ready" ? mine.held : undefined);
+	const href = useLinkHref();
+	const links = useLinks();
+	const page = usePageView();
+	const shown = page.kind === "app" || page.kind === "target" ? page.target : undefined;
+	const session = shown?.kind === "workspace" && isSession(page) ? sessionOf(shown.workspace) : undefined;
+	const [open, setOpen] = useState(() => localStorage.getItem(OPEN) !== "no");
+	if (mine.kind !== "ready") return null;
+	const { reviews } = mine.held.data;
+	const waiting = trail.kind === "ready" ? trail.held.data.waiting.first : [];
+	const needsYou = ({ target: { pull } }: Ongoing) =>
+		pull !== undefined &&
+		waiting.some(
+			(one) => one.pull?.host === pull.host && one.pull.repo === pull.repo && one.pull.number === pull.number,
+		);
+	const { plain } = mine.held;
+	const remove = ({ thing }: Ongoing) => void action.run((ctx) => plain.remove({ thing }, ctx));
+	const toggle = () => {
+		localStorage.setItem(OPEN, open ? "no" : "yes");
+		setOpen(!open);
+	};
+	return (
+		<SideNavigation.Root aria-label={t("trail")}>
+			<ReviewPullCommand />
+			{session === undefined ? null : <ReviewSessionCommand session={session} />}
+			<SideNavigation.List>
+				<SideNavigation.Item className={css.row}>
+					<button
+						aria-expanded={open}
+						aria-label={t("ongoing")}
+						className={css.fold}
+						disabled={reviews.length === 0}
+						onClick={toggle}
+						type="button"
+					>
+						{reviews.length === 0 ? "" : open ? "▾" : "▸"}
+					</button>
+					<SideNavigation.Link className={css.link} href={href(homePath([], TrailApp))}>
+						<strong>{t("trail")}</strong>
+						<span className={css.end}>
+							{reviews.some(needsYou) ? <Dot /> : null}
+							{reviews.length}
+						</span>
+					</SideNavigation.Link>
+				</SideNavigation.Item>
+				{open
+					? reviews.map((review) => (
+							<SideNavigation.Item className={css.row} key={review.thing}>
+								<SideNavigation.Link
+									active={shown?.kind === "thing" && shown.thing === review.thing}
+									className={`${css.link} ${css.review}`}
+									href={links.href({ kind: "thing", workspace: review.workspace, thing: review.thing })}
+									title={review.name}
+								>
+									<span className={css.name}>{review.name}</span>
+									<span className={css.end}>
+										{needsYou(review) ? <Dot /> : null}
+										{review.total === 0 ? "" : t("progress", review.seen, review.total)}
+									</span>
+								</SideNavigation.Link>
+								<button
+									aria-label={`${t("remove")}: ${review.name}`}
+									className={css.remove}
+									onClick={() => remove(review)}
+									title={t("remove")}
+									type="button"
+								>
+									×
+								</button>
+							</SideNavigation.Item>
+						))
+					: null}
+			</SideNavigation.List>
+		</SideNavigation.Root>
+	);
+}
+
+const isSession = (page: ReturnType<typeof usePageView>) =>
+	"path" in page && page.path.at(-1)?.kind === SessionWorkspace.name;
+
+function Dot() {
+	const { t } = useMessages(messages);
+	return (
+		<span aria-label={t("needsYou")} className={css.dot} role="img">
+			●
+		</span>
+	);
+}

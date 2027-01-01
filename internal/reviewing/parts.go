@@ -32,6 +32,7 @@ type (
 		Head   string `json:"head,omitempty"`
 		Body   string `json:"body,omitempty"`
 		Checks string `json:"checks,omitempty"`
+		State  string `json:"state,omitempty"`
 	}
 	folderPart struct {
 		Path   string `json:"path"`
@@ -167,7 +168,7 @@ func (s *Session) about() aboutPart {
 	case s.pull != nil:
 		out.Title = s.pull.Title
 		out.Pull.URL, out.Pull.Author, out.Pull.Base, out.Pull.Head = s.pull.URL, s.pull.Author, s.pull.BaseRef, s.pull.HeadRef
-		out.Pull.Body, out.Pull.Checks = s.pull.Body, s.pull.Checks
+		out.Pull.Body, out.Pull.Checks, out.Pull.State = s.pull.Body, s.pull.Checks, s.pull.State
 	case s.stored != nil:
 		out.Title, out.Pull.URL, out.Pull.Author, out.Pull.Body = s.stored.Title, s.stored.URL, s.stored.Author, s.stored.Body
 	}

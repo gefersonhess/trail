@@ -53,6 +53,11 @@ export class Chats {
 		return key === undefined ? undefined : pullOf(key);
 	}
 
+	/** The person's chat for `pull`, when one was made. */
+	async of(person: PersonId, pull: Pull): Promise<SessionId | undefined> {
+		return (await this.#kept.read())[person]?.[keyOf(pull)];
+	}
+
 	/** The person's chat for `pull`, made in `folder` when they have none that they can still write to. */
 	open(pull: Pull, title: string, folder: string, ctx: Ctx<PiRoamPrincipal>, person: Person): Promise<ChatPlace> {
 		const key = JSON.stringify([person.person, keyOf(pull)]);
