@@ -93,17 +93,30 @@ export default defineFacet((host) => {
 						? []
 						: reviews
 								.filter(({ over }) => over !== true)
-								.map(({ thing, target, name, seen, total, waiting = 0, drafts = 0, sent = false }) => ({
-									workspace: shelf,
-									thing,
-									target,
-									name,
-									seen,
-									total,
-									waiting,
-									drafts,
-									sent,
-								}));
+								.map(
+									({
+										thing,
+										target,
+										name,
+										seen,
+										total,
+										waiting = 0,
+										drafts = 0,
+										suggested = 0,
+										sent = false,
+									}) => ({
+										workspace: shelf,
+										thing,
+										target,
+										name,
+										seen,
+										total,
+										waiting,
+										drafts,
+										suggested,
+										sent,
+									}),
+								);
 				}),
 				open: (asked, ctx) => shelves.open(person, mine, asked, ctx),
 				tell: (told, ctx) => shelves.tell(person, mine, told, ctx),

@@ -15,7 +15,8 @@ nothing here may come from a browser unchecked.
 {"screen": "r1", "review": {"person": "p1", "tokens": [{"host": "github.com", "token": "…"}], "pull": {"host": "github.com", "repo": "acme/shop", "number": 12}}}
 ```
 
-`folder` takes the place of `pull` to review a folder's own changes. `"own": true`
+`"discuss": true` says that the plugin has an agent to talk to
+([Talking to the agent](#talking-to-the-agent)). `folder` takes the place of `pull` to review a folder's own changes. `"own": true`
 uses the sign-in and the settings of whoever runs the process.
 
 `{"screen": "r1", "end": true}` closes it, and the last line of a screen is
@@ -36,6 +37,7 @@ A part comes when it changes, whole:
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
 | `threads` | `viewer`, who the token belongs to, and the pull request's `threads` with their `comments`. Only for a pull request, once GitHub answered. |
 | `drafts` | `drafts`, the comments and replies not sent yet, in the order they go out; `verdict` and `body` of the review; `sending` while GitHub takes something; `reviewed` once a review went out at the commit on screen. A draft has `thread` when it is a reply, `leftOut` when the next send skips it, and `adrift` when its line's text is gone. |
+| `ai` | What is between the reviewer and the agent, which nobody else sees: `findings`, what the agent suggests, each with its `state` (`kept`, `dismissed` or none yet); `asked`, the questions with their answers; the agent's `overview`, `older` when it is about an earlier commit; the reviewer's `instructions`. `blocked` says why no agent gets this code, and `canAllow` that the reviewer can change that. `missed` has the commits and comments `since` a last visit more than 7 days ago, without commits that only merge the base. |
 
 `stops` are the changes in the order of their numbers. Number 1 is the first.
 `callers` are who calls each function, in the order the tree shows them:
@@ -75,9 +77,46 @@ order.
 | `markdown` | | The review as `text` to paste anywhere. |
 | `scope` | `scope`: `uncommitted` or `branch` | Changes what a folder's review covers. |
 | `refresh` | | Asks GitHub, or reads the folder, now. |
+| `question` | `text`; what it is about: `path`, `side`, `line` and `endLine`, or a `thread`, a `draft` or a `finding`, or nothing for the whole change; `kind`: none, `review`, `note`, `fix` or `comments`; `othersMayRead` | Asks the agent. Answers with the question's `id` and the `session` of the chat, or with `othersCanRead` when nothing was sent because others can open that chat. |
+| `chat` | | Opens the chat without a word. Answers with its `session`. |
+| `answered` | `id`, `answer` or `failed` | Brings the agent's answer from the chat. |
+| `deeper` | `id` | The reviewer went on with a question in the chat. |
+| `forget` | `id` | Takes a question away. |
+| `finding` | `id`, `state`: `dismissed` or empty | Discards what the agent suggested, or brings it back. `draft` and `post` take the id as `finding`, which keeps it. |
+| `instructions` | `text` | What goes along with every review the agent is asked for. Kept in `config.toml`. |
+| `allow` | | Lets the host's code go to an agent. Kept in `config.toml`. |
 
 Only `send`, `post` and `resolve` write to GitHub, one at a time. What GitHub
 took leaves the drafts. When it took a review without saying so, trail looks for
 it on the pull request before it says that sending failed.
 
 Positions in a line count UTF-16 units, as JavaScript does.
+
+## Talking to the agent
+
+The agent is the one of a Pi Roam session: the pull request's own chat, or the
+session whose folder is reviewed. trail says what the reviewer asks, and the
+plugin puts it in that chat in their name:
+
+```json
+{"screen": "r1", "discuss": {"id": 3, "host": "github.com", "repo": "acme/shop", "number": 12, "title": "Retry", "url": "…", "head": "4f1c…", "about": "main.go:26 to 31", "material": "The code there: …", "text": "Why three times?", "folder": "/…/checkouts/shop-12", "ask": "q9"}}
+{"screen": "r1", "discussed": {"id": 3, "session": "s1"}}
+```
+
+`folder` is the pull request's checkout, where its chat works. Without it the line
+is for the session under review. An empty `text` only opens the chat. `discussed`
+has `othersCanRead` when nothing was said, or `error`.
+
+`ask` names the question. The plugin keeps it on the message, so the page finds
+the answer in the chat: what the agent ended that turn with. It sends it back
+with `answered`.
+
+The agent reads the review the same way, while it is open:
+
+```json
+{"screen": "r1", "ask": {"id": "a1", "diff": "main.go", "othersCanRead": false}}
+{"screen": "r1", "answer": {"id": "a1", "text": "  12 func total() int {\n…"}}
+```
+
+`read` gives the whole review as text, `diff` one file, and `suggest` adds
+findings, which only the reviewer turns into comments.

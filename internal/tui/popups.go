@@ -51,7 +51,9 @@ type popup struct {
 	// auto-scroll.
 	askCtx    askContext
 	askScoped bool
-	follow    bool
+	// For popupAsk: the box the question was typed in, for the answer to go to.
+	askedIn *popup
+	follow  bool
 
 	// For popupDiscuss: whether it is on its way, and whether it came back
 	// because the session isn't private.
@@ -737,6 +739,7 @@ func (r *review) askInstead(a *App) tea.Cmd {
 	if cmd := r.openAskAbout(a, ctx); cmd != nil || question == "" || r.popup.kind != popupAsk {
 		return cmd
 	}
+	r.popup.askedIn = p
 	return r.ask(a, ctx, question)
 }
 

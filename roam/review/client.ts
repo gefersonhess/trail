@@ -1,11 +1,13 @@
-import type { Context } from "@earendil-works/pi-roam/v1";
+import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
 import type { Action } from "@earendil-works/pi-roam/v1/web";
 import { Connection } from "../trail/connection.ts";
 import type {
 	About,
+	Ai,
 	Answers,
 	Drafts,
 	FromReviewPage,
+	InChat,
 	Marks,
 	Outline,
 	Place,
@@ -28,6 +30,9 @@ export type Known = {
 	readonly marks?: Marks;
 	readonly threads?: Threads;
 	readonly drafts?: Drafts;
+	readonly ai?: Ai;
+	/** The session of the review's chat, once it was opened. */
+	readonly chat?: SessionId;
 	readonly files: Files;
 };
 
@@ -81,6 +86,13 @@ export class ReviewClient {
 			this.#waiting.set(call.id, { call, resolve, reject });
 			this.#connection.send({ call });
 		}) as Promise<Answers[M]>;
+	}
+
+	/** Asks the agent in the review's chat, or only opens the chat. */
+	async say(method: "question" | "chat", params: object): Promise<InChat> {
+		const answer = await this.ask(method, params);
+		if (answer.session !== undefined) this.#set({ chat: answer.session as SessionId });
+		return answer;
 	}
 
 	/** Has `path` read, when it wasn't, and kept up to date from now on. */

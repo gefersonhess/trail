@@ -14,7 +14,10 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import type { CodeLine, Kind, Side } from "../trail/review-messages.ts";
+import type { CodeLine, Finding, Kind, Side } from "../trail/review-messages.ts";
+import { Listening } from "./agent.tsx";
+import { AiSection } from "./ai-section.tsx";
+import { type AskedAbout, Chat, useSuggestions } from "./chat.tsx";
 import type { ReviewClient } from "./client.ts";
 import type { Chip, CodeHandle } from "./code.tsx";
 import { InCode, type Open, placed } from "./in-code.tsx";
@@ -32,11 +35,12 @@ import css from "./review.module.css";
 import { hunkAt, isInside, lineOfRow, type Row, rowOfLine } from "./rows.ts";
 import { CommentsSection, type SectionHandle, ThreadsSection } from "./section.tsx";
 import { useSections } from "./sections.ts";
+import { prefill } from "./talk.tsx";
 import { indexOf, toRow, travel, type View } from "./travel.ts";
 import { Band, Tree, type TreeProps } from "./tree.tsx";
 import { itemAt, type TreeItem, treeOf } from "./tree-rows.ts";
 import { opened, Window, type WindowHandle } from "./window.tsx";
-import { atLine, countsOf, lastOf, linesOf, nextSaid, saidAt, waitsOnYou } from "./writing.ts";
+import { atLine, countsOf, type Lines, lastOf, linesOf, nextSaid, placeName, saidAt, waitsOnYou } from "./writing.ts";
 
 /** How long lines stay on screen before they count as seen. */
 const SEEN_MS = 400;
@@ -58,13 +62,15 @@ export type ReviewProps = {
 	/** The review in Pi Roam, whose place in the sidebar can hold the path. */
 	readonly thing?: ThingId;
 	readonly onAgain: () => void;
+	/** It shows beside the chat of the session it is of. */
+	readonly beside?: boolean;
 };
 
 /** A review on screen: its call tree, its code, and the keys that move through both. */
-export function Review({ client, thing, onAgain }: ReviewProps) {
+export function Review({ client, thing, onAgain, beside: besideChat = false }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about, threads, drafts } = known;
+	const { outline, marks, files, about, threads, drafts, ai } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
 	const [split, setSplit] = useKept("split", false);
@@ -81,6 +87,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const [peek, setPeek] = useState<{ readonly nav: Nav; readonly top: number }>();
 	const [section, setSection] = useSections(thing);
 	const [open, setOpen] = useState<Open>();
+	const [chat, setChat] = useState<{ readonly about?: AskedAbout }>();
 	const inSection = useRef<SectionHandle>(null);
 	const root = useRef<HTMLDivElement>(null);
 	const code = useRef<CodeHandle>(null);
@@ -142,7 +149,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const moved = (to: Nav, inWindow: boolean) => (inWindow ? openWindow(to) : go(to));
 
 	/** What is said on the cursor's line. */
-	const said = saidAt(threads, drafts, here?.file ?? "", side ?? "head", line);
+	const said = saidAt(threads, drafts, ai, here?.file ?? "", side ?? "head", line);
 	const showing = open?.lines.path === here?.file ? placed(open, lines) : undefined;
 	const close = () => {
 		setOpen(undefined);
@@ -154,8 +161,8 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	/** Opens what is said on a line, the cursor's unless it is another. */
 	const talk = (start: Pick<Open, "replying" | "editing"> = {}, on = { side: side!, line: line! }) => {
 		if (here === undefined) return;
-		const { threads: open, drafts: mine } = saidAt(threads, drafts, here.file, on.side, on.line);
-		if (open.length + mine.length > 0) setOpen({ lines: { path: here.file, ...on }, ...start });
+		const all = Object.values(saidAt(threads, drafts, ai, here.file, on.side, on.line));
+		if (all.some((some) => some.length > 0)) setOpen({ lines: { path: here.file, ...on }, ...start });
 	};
 	const write = (kind: Kind, focus: boolean) => {
 		if (here === undefined) return;
@@ -168,7 +175,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const chipsOf = (one: CodeLine, of: Side): readonly Chip[] => {
 		const line = of === "head" ? one.n : one.o;
 		if (here === undefined || line === undefined) return [];
-		const on = saidAt(threads, drafts, here.file, of, line);
+		const on = saidAt(threads, drafts, ai, here.file, of, line);
 		const go = () => talk({}, { side: of, line });
 		return [
 			...on.threads.map((thread): Chip => {
@@ -181,8 +188,65 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				};
 			}),
 			...on.drafts.map(({ id, kind }): Chip => ({ key: id, text: t("saidByYou", t(kind)), tone: "you", go })),
+			...on.findings.map(({ id, kind }): Chip => ({ key: id, text: `◆ ${t(kind)}`, tone: "agent", go })),
+			...on.asked.map(
+				({ id, answer, failed }): Chip => ({
+					key: id,
+					text: `◆ ${t(answer === undefined && failed !== true ? "asking" : "asked")}`,
+					tone: "agent",
+					go,
+				}),
+			),
 		];
 	};
+	/** Starts a comment with the agent's words, for the person to edit. */
+	const writeWith = (lines: Lines, kind: Kind, text: string, finding?: string) => {
+		prefill(client, { what: "new", lines, kind }, text);
+		const numbered = files[lines.path]?.lines?.find(
+			(one) => (lines.side === "head" ? one.n : one.o) === lastOf(lines),
+		);
+		setOpen({
+			lines,
+			writing: { kind, text: numbered?.t ?? "", focus: true, ...(finding === undefined ? {} : { finding }) },
+		});
+	};
+	const editFinding = ({ id, path, line, endLine, kind, text, thread }: Finding) => {
+		const on = thread === undefined ? undefined : threads?.threads.find((one) => one.id === thread);
+		const at = on ?? { path, line, endLine };
+		const spot = outline && at.line !== undefined ? atLine(outline, at) : undefined;
+		if (spot === undefined || at.line === undefined) return;
+		go(goTo(now, spot, files));
+		setSection("code");
+		const lines = {
+			path: at.path,
+			side: "head",
+			line: at.line,
+			...(endLine === undefined ? {} : { endLine }),
+		} as const;
+		if (on === undefined) return writeWith(lines, kind, text, id);
+		prefill(client, { what: "reply", thread: on }, text);
+		setOpen({ lines, replying: on.id });
+	};
+	/** Opens the chat beside the review, with the selected lines, unless the review is beside it already. */
+	const openChat = () => {
+		if (besideChat) return;
+		if (ai?.blocked !== undefined) return setSection("ai");
+		const on =
+			selected === undefined || here === undefined
+				? undefined
+				: linesOf(rows.slice(selected[0], selected[1] + 1), lines, split ? here.side : "head");
+		const about =
+			on === undefined || here === undefined || outline === undefined
+				? undefined
+				: {
+						name: placeName(outline, { path: here.file, ...on }),
+						path: here.file,
+						...on,
+						code: textOf(rows.slice(selected![0], selected![1] + 1), lines, here.side),
+					};
+		setChat(about === undefined ? {} : { about });
+	};
+	useSuggestions(client, editFinding);
 	const openRow = showing === undefined ? -1 : rowOfLine(rows, lines, showing.lines.side, lastOf(showing.lines));
 
 	const mark = (hunks: readonly string[]) => client.mark(hunks, !hunks.every((id) => seen.has(id)));
@@ -233,7 +297,8 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 			case "pathSidebar":
 				return place.put(PLACES[command]);
 		}
-		if (command === "threads" || command === "comments") {
+		if (command === "chat") return chat === undefined ? openChat() : setChat(undefined);
+		if (command === "threads" || command === "comments" || command === "ai") {
 			if (command === "threads" && about?.pull === undefined) return;
 			setPeek(undefined);
 			return setSection(section === command ? "code" : command);
@@ -271,6 +336,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				return showing === undefined ? talk() : close();
 			case "unfold":
 				return read.unfold(row);
+			case "ask":
 			case "comment":
 				return write("blocking", true);
 			case "commentQuestion":
@@ -413,8 +479,8 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 		run(command, undefined);
 	};
 
-	const counts = countsOf(threads, drafts);
-	const Section = { threads: ThreadsSection, comments: CommentsSection, code: undefined }[section];
+	const counts = countsOf(threads, drafts, ai);
+	const Section = { ai: AiSection, threads: ThreadsSection, comments: CommentsSection, code: undefined }[section];
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: the keys are for everything in the review.
@@ -463,6 +529,16 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				>
 					{t("path")}: {t(`at_${place.hidden ? "hidden" : place.at}`)} ▾
 				</button>
+				{slot !== undefined || ai === undefined ? null : (
+					<button aria-pressed={section === "ai"} onClick={() => run("ai", undefined)} type="button">
+						{t("aiCount", counts.suggested)}
+					</button>
+				)}
+				{besideChat || ai === undefined ? null : (
+					<button aria-pressed={chat !== undefined} onClick={() => run("chat", undefined)} type="button">
+						<span className={css.agent}>◆</span> {t(chat === undefined ? "openChat" : "closeChat")}
+					</button>
+				)}
 				{section === "comments" ? null : (
 					<button data-main="" onClick={() => setSection("comments")} type="button">
 						{t(about.pull === undefined ? "commentsCount" : "sendReview", counts.drafts)}
@@ -493,6 +569,8 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 						<Section
 							client={client}
 							key={section}
+							onChat={openChat}
+							onEdit={editFinding}
 							onKeys={() => root.current?.focus({ preventScroll: true })}
 							onNew={() => {
 								const to = here === undefined ? travel("nextStop", 1, now, ground!, view())! : now;
@@ -514,6 +592,8 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 					{Section !== undefined ? null : here === undefined ? (
 						<Overview
 							about={about}
+							ai={ai}
+							client={client}
 							empty={count === 0}
 							onScope={(scope) => void client.ask("scope", { scope }).catch(() => {})}
 							onStart={() => run("nextStop", 1)}
@@ -552,8 +632,14 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 												what: (
 													<InCode
 														client={client}
+														onChat={openChat}
 														onClose={close}
-														onOpen={setOpen}
+														onOpen={(to) => {
+															setOpen(to);
+															setAnchor(undefined);
+															if (to.writing === undefined) root.current?.focus({ preventScroll: true });
+														}}
+														onWrite={writeWith}
 														open={showing}
 														pull={about.pull}
 													/>
@@ -580,6 +666,18 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 						</div>
 					)}
 				</main>
+				{chat === undefined ? null : (
+					<Chat
+						asked={chat}
+						client={client}
+						name={about.pull === undefined ? t("chatAboutChanges") : t("chatAbout", about.pull.number)}
+						onBack={() => root.current?.focus({ preventScroll: true })}
+						onClose={() => {
+							setChat(undefined);
+							root.current?.focus({ preventScroll: true });
+						}}
+					/>
+				)}
 			</div>
 			{where === "bottom" ? band : null}
 			<footer className={css.foot}>
@@ -593,6 +691,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				</span>
 				<kbd className={css.typed}>{typed}</kbd>
 			</footer>
+			<Listening client={client} />
 			{help ? <KeyPage onClose={() => setHelp(false)} /> : null}
 			{known.link === "ended" || known.link === "moved" ? (
 				<div className={css.over} role="alert">
@@ -642,7 +741,8 @@ function Above({ outline, nav, here, onRun }: AboveProps) {
 			)}
 			{after === undefined ? null : (
 				<button onClick={() => onRun("nextStop", 1)} tabIndex={-1} type="button">
-					<kbd>]s</kbd> <b>{stopName(outline, after)}</b> {howNext(outline, here, after)}
+					<kbd>]s</kbd> <b>{stopName(outline, after)}</b>{" "}
+					<span className={css.more}>{howNext(outline, here, after)}</span>
 				</button>
 			)}
 		</div>

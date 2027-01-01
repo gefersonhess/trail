@@ -10,7 +10,8 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { Draft, Outline, Thread, Verdict } from "../trail/review-messages.ts";
+import type { Ai, Draft, Finding, Outline, Thread, Verdict } from "../trail/review-messages.ts";
+import { Suggested, TalkPrivately, useAsking } from "./agent.tsx";
 import type { ReviewClient } from "./client.ts";
 import type { Command } from "./keys.ts";
 import { messages } from "./messages.ts";
@@ -19,6 +20,7 @@ import css from "./review.module.css";
 import { Composer, Resolve, Talk, useAsked } from "./talk.tsx";
 import { TextBox, type TextBoxHandle } from "./text-box.tsx";
 import {
+	askedAt,
 	atLine,
 	draftGroups,
 	excerpt,
@@ -26,6 +28,7 @@ import {
 	type Filter,
 	type Lines,
 	type Listed,
+	lastOf,
 	placeName,
 	threadGroups,
 	toSend,
@@ -42,6 +45,10 @@ export type SectionProps = {
 	readonly onKeys: () => void;
 	/** Shows a line in the code. */
 	readonly onShow: (spot: Spot) => void;
+	/** Opens the chat with the agent. */
+	readonly onChat: () => void;
+	/** Opens what the agent found as a comment to edit. */
+	readonly onEdit: (finding: Finding) => void;
 	/** Goes to the code to choose lines for something new. */
 	readonly onNew: () => void;
 	readonly ref: Ref<SectionHandle>;
@@ -53,7 +60,7 @@ const MAX_LINES = 8;
 type Named = { readonly id: string };
 
 /** The item that is picked in a list, which stays near its place when its items come and go. */
-function usePicked<T extends Named>(groups: readonly Listed<T>[]) {
+export function usePicked<T extends Named>(groups: readonly Listed<T>[]) {
 	const items = groups.flatMap((group) => group.items);
 	const [kept, setKept] = useState({ id: "", at: 0 });
 	const found = items.findIndex(({ id }) => id === kept.id);
@@ -82,7 +89,17 @@ type ListProps<T> = {
 	readonly row: (item: T) => { readonly name: string; readonly end: ReactNode; readonly text: string };
 };
 
-function List<T extends Named>({ title, groups, picked, onPick, onNew, newLabel, extra, none, row }: ListProps<T>) {
+export function List<T extends Named>({
+	title,
+	groups,
+	picked,
+	onPick,
+	onNew,
+	newLabel,
+	extra,
+	none,
+	row,
+}: ListProps<T>) {
 	const { t } = useMessages(messages);
 	const list = useRef<HTMLElement>(null);
 	useEffect(() => {
@@ -128,7 +145,7 @@ function List<T extends Named>({ title, groups, picked, onPick, onNew, newLabel,
 	);
 }
 
-const firstWords = (body: string): string => /\S.*/.exec(body)?.[0].trim() ?? "";
+export const firstWords = (body: string): string => /\S.*/.exec(body)?.[0].trim() ?? "";
 
 type OnProps = {
 	readonly client: ReviewClient;
@@ -140,7 +157,7 @@ type OnProps = {
 };
 
 /** What a thread or a comment is on: its place, a few lines of its code, and what can be done with it. */
-function On({ client, outline, lines, about, onShow, children }: OnProps) {
+export function On({ client, outline, lines, about, onShow, children }: OnProps) {
 	const { t } = useMessages(messages);
 	const { path, side = "head", line, endLine } = lines;
 	const spot = atLine(outline, lines);
@@ -183,7 +200,7 @@ function On({ client, outline, lines, about, onShow, children }: OnProps) {
 }
 
 /** The pull request's threads: who waits for whom, and the conversation that is picked. */
-export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: SectionProps) {
+export function ThreadsSection({ client, outline, onKeys, onShow, onNew, onChat, ref }: SectionProps) {
 	const { t } = useMessages(messages);
 	const { threads } = useSyncExternalStore(client.subscribe, client.known);
 	const [filter, setFilter] = useState<Filter>("all");
@@ -253,6 +270,7 @@ export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: 
 						client={client}
 						focus={false}
 						key={picked.id}
+						onChat={onChat}
 						onReplying={onKeys}
 						ref={reply}
 						replying
@@ -264,12 +282,19 @@ export function ThreadsSection({ client, outline, onKeys, onShow, onNew, ref }: 
 	);
 }
 
+const suggestedGroup = (ai: Ai | undefined): readonly Listed<Finding>[] => {
+	const items = ai?.findings.filter(({ state }) => state === undefined) ?? [];
+	return items.length === 0 ? [] : [{ group: "suggestedByAgent", items }];
+};
+
 /** The person's comments that are not sent yet, and the review they go out with. */
-export function CommentsSection({ client, outline, onKeys, onShow, onNew, ref }: SectionProps) {
+export function CommentsSection({ client, outline, onKeys, onShow, onNew, onChat, onEdit, ref }: SectionProps) {
 	const { t } = useMessages(messages);
-	const { drafts, threads, about } = useSyncExternalStore(client.subscribe, client.known);
-	const groups = draftGroups(drafts);
-	const { picked, pick, move } = usePicked<Draft>(groups);
+	const { drafts, threads, about, ai } = useSyncExternalStore(client.subscribe, client.known);
+	const groups: readonly Listed<Draft | Finding>[] = [...draftGroups(drafts), ...suggestedGroup(ai)];
+	const { picked: item, pick, move } = usePicked(groups);
+	const finding = item !== undefined && "text" in item ? item : undefined;
+	const picked = item !== undefined && "body" in item ? item : undefined;
 	const box = useRef<TextBoxHandle>(null);
 	const { error, run } = useAsked();
 	const onGitHub = about?.pull !== undefined;
@@ -279,12 +304,15 @@ export function CommentsSection({ client, outline, onKeys, onShow, onNew, ref }:
 	useImperativeHandle(ref, () => ({
 		run: (command) => {
 			if (move(command)) return true;
-			if (picked === undefined) return false;
-			if (command === "open") {
-				const spot = atLine(outline, linesOf(picked));
+			if (finding !== undefined && command === "edit") onEdit(finding);
+			else if (finding !== undefined && command === "drop")
+				void run(() => client.ask("finding", { id: finding.id, state: "dismissed" }));
+			else if (item === undefined) return false;
+			else if (command === "open") {
+				const spot = atLine(outline, "text" in item ? item : linesOf(item));
 				if (spot !== undefined) onShow(spot);
 			} else if (command === "edit") box.current?.focus();
-			else if (command === "drop") drop(picked);
+			else if (command === "drop" && picked !== undefined) drop(picked);
 			else return false;
 			return true;
 		},
@@ -297,19 +325,35 @@ export function CommentsSection({ client, outline, onKeys, onShow, onNew, ref }:
 				none={t("noComments")}
 				onNew={onNew}
 				onPick={pick}
-				picked={picked?.id}
-				row={(draft) => ({
-					name: placeName(outline, linesOf(draft)),
-					end: (
-						<span className={css.size} data-kind={draft.kind}>
-							{t(draft.thread === undefined ? draft.kind : "aReply")}
-						</span>
-					),
-					text: firstWords(draft.body),
-				})}
+				picked={item?.id}
+				row={(one) =>
+					"text" in one
+						? {
+								name: placeName(outline, one),
+								end: <span className={css.agent}>{t("new")}</span>,
+								text: firstWords(one.text),
+							}
+						: {
+								name: placeName(outline, linesOf(one)),
+								end: (
+									<span className={css.size} data-kind={one.kind}>
+										{t(one.thread === undefined ? one.kind : "aReply")}
+									</span>
+								),
+								text: firstWords(one.body),
+							}
+				}
 				title={t("comments")}
 			/>
 			<div className={css.detail}>
+				{finding === undefined ? null : (
+					<>
+						<On client={client} lines={finding} onShow={onShow} outline={outline}>
+							{null}
+						</On>
+						<Suggested client={client} finding={finding} key={finding.id} onEdit={onEdit} />
+					</>
+				)}
 				{picked === undefined ? null : (
 					<>
 						<On
@@ -353,10 +397,20 @@ export function CommentsSection({ client, outline, onKeys, onShow, onNew, ref }:
 							ref={box}
 							writing={{ what: "edit", draft: picked }}
 						/>
+						{ai?.blocked === undefined && picked.thread === undefined ? (
+							<TalkPrivately
+								asked={askedAt(ai, picked.path, picked.side, lastOf(picked))}
+								client={client}
+								key={picked.id}
+								onChat={onChat}
+								subject={{ draft: picked.id }}
+								use={{ label: t("useWording"), take: (text) => box.current?.addLines(text, 0) }}
+							/>
+						) : null}
 					</>
 				)}
 				{error === undefined ? null : <p className={css.problem}>{error}</p>}
-				{onGitHub ? <Send client={client} onKeys={onKeys} /> : <CopyAll client={client} />}
+				{onGitHub ? <Send client={client} onKeys={onKeys} /> : <CopyAll client={client} onChat={onChat} />}
 			</div>
 		</div>
 	);
@@ -437,10 +491,12 @@ function Send({ client, onKeys }: Pick<SectionProps, "client" | "onKeys">) {
 }
 
 /** A folder's review goes nowhere by itself: the person takes it along. */
-function CopyAll({ client }: Pick<SectionProps, "client">) {
+function CopyAll({ client, onChat }: Pick<SectionProps, "client" | "onChat">) {
 	const { t } = useMessages(messages);
 	const { busy, error, run } = useAsked();
 	const [copied, setCopied] = useState(false);
+	const { ask, busy: isAsking, notice } = useAsking(client);
+	const { ai, drafts } = useSyncExternalStore(client.subscribe, client.known);
 	const copy = () =>
 		void run(async () => {
 			const { text } = await client.ask("markdown", {});
@@ -450,11 +506,22 @@ function CopyAll({ client }: Pick<SectionProps, "client">) {
 	return (
 		<section className={css.send}>
 			<div>
+				{ai === undefined || ai.blocked !== undefined ? null : (
+					<button
+						data-main=""
+						disabled={isAsking || toSend(drafts).length === 0}
+						onClick={() => ask({ kind: "comments" }, onChat)}
+						type="button"
+					>
+						{t("giveToAgent")}
+					</button>
+				)}
 				<button disabled={busy} onClick={copy} type="button">
 					{t("copyAll")}
 				</button>
 				{copied ? <output>{t("copied")}</output> : null}
 			</div>
+			{notice}
 			{error === undefined ? null : <p className={css.problem}>{error}</p>}
 		</section>
 	);

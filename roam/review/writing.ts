@@ -1,7 +1,10 @@
 import type {
+	Ai,
+	Asked,
 	CodeLine,
 	Draft,
 	Drafts,
+	Finding,
 	Kind,
 	Outline,
 	Side,
@@ -104,22 +107,54 @@ export const draftGroups = (of: Drafts | undefined) =>
 	]);
 
 /** What waits for the person in a review, as its rows in the sidebar say it. */
-export const countsOf = (threads: Threads | undefined, drafts: Drafts | undefined) => ({
+export const countsOf = (threads: Threads | undefined, drafts: Drafts | undefined, ai: Ai | undefined) => ({
+	suggested: ai?.findings.filter(({ state }) => state === undefined).length ?? 0,
 	waiting: threadGroups(threads).find(({ group }) => group === "waitingOnYou")?.items.length ?? 0,
 	drafts: toSend(drafts).length,
 	sent: drafts?.reviewed === true,
 });
 
-/** What is said on a line: the threads on GitHub and the person's own comments, each at its last line. */
+/** What the person asked the agent about a line. */
+export const askedAt = (ai: Ai | undefined, path: string, side: Side, line: number): readonly Asked[] =>
+	ai?.asked.filter(
+		(one) =>
+			one.thread === undefined &&
+			one.path === path &&
+			(one.side ?? "head") === side &&
+			one.line !== undefined &&
+			lastOf({ line: one.line, endLine: one.endLine }) === line,
+	) ?? [];
+
+export type Said = {
+	readonly threads: readonly Thread[];
+	readonly drafts: readonly Draft[];
+	readonly asked: readonly Asked[];
+	readonly findings: readonly Finding[];
+};
+
+/** What is said on a line: the threads on GitHub and the person's own comments, each at its last line, and what is
+ * between them and the agent. */
 export function saidAt(
 	threads: Threads | undefined,
 	drafts: Drafts | undefined,
+	ai: Ai | undefined,
 	path: string,
 	side: Side,
 	line: number | undefined,
-): { readonly threads: readonly Thread[]; readonly drafts: readonly Draft[] } {
-	if (line === undefined) return { threads: [], drafts: [] };
+): Said {
+	if (line === undefined) return { threads: [], drafts: [], asked: [], findings: [] };
 	return {
+		asked: askedAt(ai, path, side, line),
+		findings:
+			ai?.findings.filter(
+				(one) =>
+					side === "head" &&
+					one.state === undefined &&
+					one.thread === undefined &&
+					one.path === path &&
+					one.line !== undefined &&
+					lastOf({ line: one.line, endLine: one.endLine }) === line,
+			) ?? [],
 		threads: side === "base" ? [] : (threads?.threads.filter((one) => one.path === path && one.line === line) ?? []),
 		drafts:
 			drafts?.drafts.filter(

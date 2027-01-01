@@ -19,6 +19,7 @@ const review = (number: number, name: string): Ongoing => ({
 	total: 9,
 	waiting: 0,
 	drafts: 0,
+	suggested: 0,
 	sent: false,
 });
 

@@ -38,7 +38,9 @@ const reviewsOf = ({ client }: Someone) => {
 	return {
 		open: (target: ReviewTarget, name = "#12 acme/shop") => call((mine, ctx) => mine.open({ target, name }, ctx)),
 		tell: (told: { thing: ThingId; name: string; seen: number; total: number; over?: boolean }) =>
-			call((mine, ctx) => mine.tell({ over: false, waiting: 0, drafts: 0, sent: false, ...told }, ctx)),
+			call((mine, ctx) =>
+				mine.tell({ over: false, waiting: 0, drafts: 0, suggested: 0, sent: false, ...told }, ctx),
+			),
 		remove: (thing: ThingId) => call((mine, ctx) => mine.remove({ thing }, ctx)),
 		list: (count: number) => call((mine, ctx) => until(mine.reviews, (now) => now.length === count, ctx)),
 		target: ({ workspace, thing }: { workspace: WorkspaceId; thing: ThingId }) =>

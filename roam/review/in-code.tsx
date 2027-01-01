@@ -1,5 +1,8 @@
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { About, CodeLine, Kind } from "../trail/review-messages.ts";
+import { Quick, Suggested } from "./agent.tsx";
 import type { ReviewClient } from "./client.ts";
+import { messages } from "./messages.ts";
 import { Composer, Mine, Talk } from "./talk.tsx";
 import { type Lines, lastOf, saidAt } from "./writing.ts";
 
@@ -7,7 +10,12 @@ import { type Lines, lastOf, saidAt } from "./writing.ts";
 export type Open = {
 	readonly lines: Lines;
 	/** A new comment, with the text of its last line, which it follows. */
-	readonly writing?: { readonly kind: Kind; readonly text: string; readonly focus: boolean };
+	readonly writing?: {
+		readonly kind: Kind;
+		readonly text: string;
+		readonly focus: boolean;
+		readonly finding?: string;
+	};
 	/** The thread whose reply is being written, and the comment that is being changed. */
 	readonly replying?: string | undefined;
 	readonly editing?: string | undefined;
@@ -43,9 +51,14 @@ type InCodeProps = {
 	readonly pull: About["pull"];
 	readonly onOpen: (open: Open) => void;
 	readonly onClose: () => void;
+	/** Opens the chat with the agent. */
+	readonly onChat: () => void;
+	/** Starts a comment with a text, for the person to edit. */
+	readonly onWrite: (lines: Lines, kind: Kind, text: string, finding?: string) => void;
 };
 
-export function InCode({ client, open, pull, onOpen, onClose }: InCodeProps) {
+export function InCode({ client, open, pull, onOpen, onClose, onChat, onWrite }: InCodeProps) {
+	const { t } = useMessages(messages);
 	const { lines, writing, replying, editing } = open;
 	const onGitHub = pull !== undefined;
 	if (writing !== undefined) {
@@ -55,14 +68,19 @@ export function InCode({ client, open, pull, onOpen, onClose }: InCodeProps) {
 				focus={writing.focus}
 				key={`${lines.path} ${writing.text} ${writing.kind}`}
 				onClose={onClose}
-				onDone={onClose}
+				onDone={() => onOpen({ lines })}
 				onGitHub={onGitHub}
-				writing={{ what: "new", lines, kind: writing.kind }}
+				writing={{
+					what: "new",
+					lines,
+					kind: writing.kind,
+					...(writing.finding === undefined ? {} : { finding: writing.finding }),
+				}}
 			/>
 		);
 	}
-	const { threads, drafts } = client.known();
-	const said = saidAt(threads, drafts, lines.path, lines.side, lastOf(lines));
+	const { threads, drafts, ai } = client.known();
+	const said = saidAt(threads, drafts, ai, lines.path, lines.side, lastOf(lines));
 	return (
 		<>
 			{said.threads.map((thread) => (
@@ -70,6 +88,7 @@ export function InCode({ client, open, pull, onOpen, onClose }: InCodeProps) {
 					client={client}
 					focus
 					key={thread.id}
+					onChat={onChat}
 					onReplying={(now) => (now ? onOpen({ lines, replying: thread.id }) : onClose())}
 					replying={replying === thread.id}
 					thread={thread}
@@ -85,6 +104,31 @@ export function InCode({ client, open, pull, onOpen, onClose }: InCodeProps) {
 					onGitHub={onGitHub}
 				/>
 			))}
+			{said.findings.map((finding) => (
+				<Suggested
+					client={client}
+					finding={finding}
+					key={finding.id}
+					onEdit={({ id, kind, text }) => onWrite(placeOf(finding, lines), kind, text, id)}
+				/>
+			))}
+			{said.asked.map((asked) => (
+				<Quick
+					asked={asked}
+					client={client}
+					key={asked.id}
+					onChat={onChat}
+					title={t("youAskedAbout", asked.line ?? 0, lastOf(placeOf(asked, lines)))}
+					use={{
+						label: t("makeComment"),
+						take: (text) => onWrite(placeOf(asked, lines), "blocking", text),
+					}}
+				/>
+			))}
 		</>
 	);
 }
+
+/** The lines something is on, which end at the line that is open. */
+const placeOf = ({ line, endLine }: Partial<Lines>, { path, side, ...open }: Lines): Lines =>
+	line === undefined ? { path, side, ...open } : { path, side, line, ...(endLine === undefined ? {} : { endLine }) };

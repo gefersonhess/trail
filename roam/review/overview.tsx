@@ -1,18 +1,25 @@
 import { Markdown } from "@earendil-works/elanor-markdown/react";
+import type { EpochMs } from "@earendil-works/pi-roam/v1";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import type { About } from "../trail/review-messages.ts";
+import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
+import type { About, Ai } from "../trail/review-messages.ts";
+import { Blocked, useAsking } from "./agent.tsx";
+import { AgentOverview, isOn } from "./ai-section.tsx";
+import type { ReviewClient } from "./client.ts";
 import { messages } from "./messages.ts";
 import css from "./review.module.css";
 
 export type OverviewProps = {
+	readonly client: ReviewClient;
 	readonly about: About;
+	readonly ai: Ai | undefined;
 	readonly empty: boolean;
 	readonly onStart: () => void;
 	readonly onScope: (scope: "uncommitted" | "branch") => void;
 };
 
 /** What the change is, before any of its code. */
-export function Overview({ about, empty, onStart, onScope }: OverviewProps) {
+export function Overview({ client, about, ai, empty, onStart, onScope }: OverviewProps) {
 	const { t } = useMessages(messages);
 	const { pull, folder, title, problems } = about;
 	return (
@@ -54,6 +61,8 @@ export function Overview({ about, empty, onStart, onScope }: OverviewProps) {
 					{problem}
 				</p>
 			))}
+			{ai?.missed === undefined ? null : <Missed ai={ai} client={client} missed={ai.missed} />}
+			{ai?.overview === undefined ? null : <AgentOverview ai={ai} />}
 			{empty ? (
 				<p>{t("nothing")}</p>
 			) : (
@@ -67,5 +76,51 @@ export function Overview({ about, empty, onStart, onScope }: OverviewProps) {
 				<Markdown text={pull.body!} />
 			)}
 		</article>
+	);
+}
+
+type MissedProps = {
+	readonly client: ReviewClient;
+	readonly ai: Ai;
+	readonly missed: NonNullable<Ai["missed"]>;
+};
+
+/** What happened since a visit that was long ago, which needs no agent, and a note on it, which does. */
+function Missed({ client, ai, missed: { since, commits, comments } }: MissedProps) {
+	const { t } = useMessages(messages);
+	const { ask, busy, notice } = useAsking(client);
+	const isWriting = isOn(ai, "note");
+	return (
+		<section aria-label={t("missed")} className={css.missed}>
+			<h3>
+				{t("missed")} <TimeAgo at={Date.parse(since) as EpochMs} />
+			</h3>
+			{[
+				{ title: t("missedCommits", commits.length), all: commits },
+				{ title: t("missedComments", comments.length), all: comments },
+			].map(({ title, all }) =>
+				all.length === 0 ? null : (
+					<details key={title} open={all.length <= 5}>
+						<summary>{title}</summary>
+						<ul>
+							{all.map((one, i) => (
+								// biome-ignore lint/suspicious/noArrayIndexKey: two commits can have one subject, and the list never changes.
+								<li key={i}>{one}</li>
+							))}
+						</ul>
+					</details>
+				),
+			)}
+			{ai.blocked === undefined ? (
+				<div className={css.buttons}>
+					<button disabled={busy || isWriting} onClick={() => ask({ kind: "note" })} type="button">
+						<span className={css.agent}>◆</span> {t(isWriting ? "writingNote" : "writeNote")}
+					</button>
+				</div>
+			) : (
+				<Blocked ai={ai} client={client} />
+			)}
+			{notice}
+		</section>
 	);
 }

@@ -603,7 +603,8 @@ it. AI findings stay unfolded. `za` again unfolds them.
 
 The comment box offers three things for what you typed: `ctrl+s` keeps it as
 a comment for the review, `ctrl+y` starts a thread on GitHub at once, and
-`ctrl+e` asks the agent, which only you see.
+`ctrl+e` asks the agent, which only you see; `ctrl+s` on its answer brings it
+back to the box, to edit and keep as your comment.
 
 To suggest other code, press `ctrl+g` in the comment box. It adds a
 ` ```suggestion ` block with the comment's line, or the lines `V` selected, and

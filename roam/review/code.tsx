@@ -30,7 +30,7 @@ export type Hint = { readonly keys: string; readonly name: string; readonly go: 
 export type Chip = {
 	readonly key: string;
 	readonly text: string;
-	readonly tone: "you" | "them" | "quiet";
+	readonly tone: "you" | "them" | "quiet" | "agent";
 	readonly go: () => void;
 };
 

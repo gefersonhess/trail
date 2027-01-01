@@ -107,6 +107,11 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 								</SideNavigation.Item>
 								{shown?.kind === "thing" && shown.thing === review.thing ? (
 									<>
+										<SectionRow
+											count={review.suggested === 0 ? "" : t("suggestedRow", review.suggested)}
+											section="ai"
+											thing={review.thing}
+										/>
 										{review.target.pull === undefined ? null : (
 											<SectionRow
 												count={review.waiting === 0 ? "" : t("waitingRow", review.waiting)}

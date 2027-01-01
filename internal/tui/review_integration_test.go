@@ -488,7 +488,7 @@ func TestReview_AIMarkerAndBackground(t *testing.T) {
 }
 
 // The box under a line asks the agent too: what was typed goes to it, about
-// that line, and no comment is kept.
+// that line, and no comment is kept. The answer can become one.
 func TestReview_AsksTheAgentFromTheCommentBox(t *testing.T) {
 	t.Parallel()
 	repo := shopRepo(t)
@@ -510,13 +510,17 @@ func TestReview_AsksTheAgentFromTheCommentBox(t *testing.T) {
 	waitForText(t, tm, "ctrl+e ask the agent")
 	tm.Type("does this truncate?")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlE})
-	waitForText(t, tm, "Integer division truncates fractional cents.")
-	view := ansi.Strip(quit(t, tm))
-
+	waitForText(t, tm, "make it a comment")
 	prompt := <-prompts
 	assert.Contains(t, prompt, "Focused context (shop.go:14 · Total)")
 	assert.Contains(t, prompt, "Their question: does this truncate?")
-	assert.Contains(t, view, "comments         0 to send")
+
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	tm.Type("A Round up?")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "comments         1 to send")
+	view := ansi.Strip(quit(t, tm))
+	assert.Contains(t, view, "Integer division truncates fractional cents. Round up?")
 }
 
 // Pressing i inside a path opens the floating Ask AI palette anchored to the

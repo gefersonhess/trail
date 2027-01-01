@@ -45,7 +45,26 @@ a comment for yourself. A folder's comments can be copied as Markdown.
 
 Under the review in Pi Roam's sidebar, **threads** and **comments** open the same lists and say how many wait.
 
-The agent is not on this page yet. Use Trail for it: both show the same review, comments and threads.
+## The agent
+
+Nobody else sees what is in a blue frame, and nothing in one goes to GitHub.
+
+**Ask about the code** with `ca` on a line or on selected lines, or with `ctrl+e` in the box you are writing in. The
+answer shows under the line. **Make it a comment** puts it in a box for you to edit first. A thread and a comment of yours
+have **Ask the agent about this** too, and on your own pull request a thread has **Fix this**.
+
+**Go deeper** with `gc`, which opens the review's chat on the right. Your questions are already in it, and lines you
+selected go into its message box. A pull request has a chat of its own, which works in its own copy of the code. A
+session's changes use that session's chat.
+
+`A` opens the agent's part of the review. The agent reviews the change only when you ask it there, with your instructions
+if you wrote any. What it suggests is listed until you keep, edit or discard it.
+
+The code of a pull request goes to an agent only after you allow it for its host, and Trail asks first when others can
+read the chat.
+
+After more than a week away, the overview says which commits and comments are new. Commits that only merge the base don't
+count. The agent can write you a note about the rest.
 
 How Trail serves a review to this page is in [docs/sessions.md](../../docs/sessions.md), and why it is built this way in
 [ADR 0044](../../docs/adr/0044-one-set-of-rules-two-screens.md).

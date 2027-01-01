@@ -4,6 +4,7 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type Ref, useImperativeHandle, useRef, useState } from "react";
 import type { Draft, Kind, Thread, ThreadComment } from "../trail/review-messages.ts";
+import { Suggested, TalkPrivately, useAsking } from "./agent.tsx";
 import type { ReviewClient } from "./client.ts";
 import { messages } from "./messages.ts";
 import css from "./review.module.css";
@@ -12,7 +13,7 @@ import { excerpt, hasSuggestion, KINDS, type Lines, lastOf, suggestion } from ".
 
 /** What a box writes: a comment on lines, a change to one, or a reply. */
 export type Writing =
-	| { readonly what: "new"; readonly lines: Lines; readonly kind: Kind }
+	| { readonly what: "new"; readonly lines: Lines; readonly kind: Kind; readonly finding?: string }
 	| { readonly what: "edit"; readonly draft: Draft }
 	| { readonly what: "reply"; readonly thread: Thread };
 
@@ -44,6 +45,12 @@ const keyOf = (writing: Writing): string => {
 	return `${path} ${side} ${line} ${lastOf(writing.lines)}`;
 };
 
+/** Puts a text in the box that is about to open, after what was typed there before. */
+export function prefill(client: ReviewClient, writing: Writing, text: string): void {
+	const typed = client.typed.get(keyOf(writing))?.trim() ?? "";
+	client.typed.set(keyOf(writing), typed === "" || typed === text ? text : `${typed}\n\n${text}`);
+}
+
 export type ComposerProps = {
 	readonly client: ReviewClient;
 	readonly writing: Writing;
@@ -66,6 +73,8 @@ export function Composer({ client, writing, onGitHub, onDone, onClose, focus = f
 	);
 	const box = useRef<TextBoxHandle>(null);
 	const { busy, error, run } = useAsked();
+	const { ask, busy: isAsking, notice } = useAsking(client);
+	const canAsk = writing.what === "new" && client.known().ai?.blocked === undefined;
 	useImperativeHandle(ref, () => box.current!);
 
 	const lines = writing.what === "reply" ? undefined : writing.what === "edit" ? writing.draft : writing.lines;
@@ -82,6 +91,7 @@ export function Composer({ client, writing, onGitHub, onDone, onClose, focus = f
 
 	const written = {
 		...(writing.what === "new" ? writing.lines : {}),
+		...(writing.what === "new" && writing.finding !== undefined ? { finding: writing.finding } : {}),
 		...(writing.what === "edit" ? { id: writing.draft.id, leftOut: writing.draft.leftOut } : {}),
 		...(writing.what === "reply" ? { thread: writing.thread.id } : {}),
 		kind,
@@ -100,10 +110,18 @@ export function Composer({ client, writing, onGitHub, onDone, onClose, focus = f
 	const suggest = () => {
 		if (code.length > 0) box.current?.addLines(suggestion(code), 1);
 	};
+	const question = () => {
+		if (isEmpty || !canAsk || writing.what !== "new") return;
+		ask({ ...writing.lines, text: body }, () => {
+			client.typed.delete(key);
+			onDone();
+		});
+	};
 	const typed = (name: string): boolean => {
 		if (name === "ctrl+s") keep();
 		else if (name === "ctrl+y") post();
 		else if (name === "ctrl+g") suggest();
+		else if (name === "ctrl+e" && canAsk) question();
 		else if (name === "Tab" && !isReply) setKind(KINDS[(KINDS.indexOf(kind) + 1) % KINDS.length]!);
 		else return false;
 		return true;
@@ -156,6 +174,11 @@ export function Composer({ client, writing, onGitHub, onDone, onClose, focus = f
 			/>
 			<div className={css.buttons}>
 				{writing.what === "reply" ? [postButton, keepButton] : [keepButton, postButton]}
+				{canAsk ? (
+					<button disabled={isAsking || isEmpty} onClick={question} title={t("askAbout")} type="button">
+						<span className={css.agent}>◆</span> {t("askAgent")} <kbd>ctrl+e</kbd>
+					</button>
+				) : null}
 				{writing.what === "reply" && onGitHub && writing.thread.resolved !== true ? (
 					<button disabled={busy || isEmpty} onClick={() => post(true)} type="button">
 						{t("replyAndResolve")}
@@ -181,6 +204,7 @@ export function Composer({ client, writing, onGitHub, onDone, onClose, focus = f
 					</button>
 				)}
 			</div>
+			{notice}
 			{error === undefined ? null : (
 				<p className={css.problem} role="alert">
 					{error}
@@ -265,17 +289,31 @@ export type TalkProps = {
 	/** Starts with its reply box open. */
 	readonly replying: boolean;
 	readonly onReplying: (replying: boolean) => void;
+	/** Opens the chat with the agent. */
+	readonly onChat: () => void;
 	/** Puts the cursor in the reply box. */
 	readonly focus: boolean;
 	readonly ref?: Ref<TextBoxHandle>;
 };
 
 /** A thread on GitHub, with the person's replies that are not sent yet. */
-export function Talk({ client, thread, replying, onReplying, focus, ref }: TalkProps) {
+export function Talk({ client, thread, replying, onReplying, onChat, focus, ref }: TalkProps) {
 	const { t } = useMessages(messages);
-	const { threads, drafts } = client.known();
+	const { threads, drafts, ai, about } = client.known();
+	const box = useRef<TextBoxHandle>(null);
+	useImperativeHandle(ref, () => ({
+		focus: () => box.current?.focus(),
+		addLines: (text, row) => box.current?.addLines(text, row),
+	}));
 	const [editing, setEditing] = useState<string>();
 	const [sent, setSent] = useState(0);
+	const suggested = ai?.findings.filter((one) => one.thread === thread.id && one.state === undefined) ?? [];
+	/** Starts a reply with a text, for the person to edit. */
+	const reply = (text: string) => {
+		if (box.current !== null) return box.current.addLines(text, 0);
+		prefill(client, { what: "reply", thread }, text);
+		onReplying(true);
+	};
 	const replies = drafts?.drafts.filter((draft) => draft.thread === thread.id) ?? [];
 	return (
 		<div className={css.talk}>
@@ -303,7 +341,7 @@ export function Talk({ client, thread, replying, onReplying, focus, ref }: TalkP
 						onReplying(false);
 					}}
 					onGitHub
-					ref={ref}
+					ref={box}
 					writing={{ what: "reply", thread }}
 				/>
 			) : (
@@ -314,7 +352,45 @@ export function Talk({ client, thread, replying, onReplying, focus, ref }: TalkP
 					<Resolve client={client} thread={thread} />
 				</div>
 			)}
+			{suggested.map((finding) => (
+				<Suggested client={client} finding={finding} key={finding.id} onEdit={({ text }) => reply(text)} />
+			))}
+			{ai === undefined || ai.blocked !== undefined ? null : (
+				<>
+					<TalkPrivately
+						asked={ai.asked.filter((one) => one.thread === thread.id)}
+						client={client}
+						onChat={onChat}
+						subject={{ thread: thread.id }}
+						use={{ label: t("writeReply"), take: reply }}
+					/>
+					{about?.pull?.author !== undefined && about.pull.author === threads?.viewer ? (
+						<FixThis client={client} onChat={onChat} thread={thread} />
+					) : null}
+				</>
+			)}
 		</div>
+	);
+}
+
+/** Has the agent change the person's own pull request as a thread asks. */
+function FixThis({ client, thread, onChat }: Pick<TalkProps, "client" | "thread" | "onChat">) {
+	const { t } = useMessages(messages);
+	const { ask, busy, notice } = useAsking(client);
+	return (
+		<>
+			<div className={css.buttons}>
+				<button
+					disabled={busy}
+					onClick={() => ask({ kind: "fix", thread: thread.id }, onChat)}
+					title={t("fixAbout")}
+					type="button"
+				>
+					<span className={css.agent}>◆</span> {t("fixThis")}
+				</button>
+			</div>
+			{notice}
+		</>
 	);
 }
 

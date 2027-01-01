@@ -550,6 +550,13 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		p.follow = false
 		p.top += 8
 		return nil
+	case "ctrl+s":
+		if answer := r.answerFor(p); answer != "" {
+			r.popup = p.askedIn
+			r.popup.text = newText(answer)
+			r.popup.text.Edit()
+		}
+		return nil
 	case "enter":
 		q := strings.TrimSpace(p.text.Value())
 		if q == "" {
@@ -584,6 +591,14 @@ func (r *review) askPopupKey(a *App, msg tea.KeyMsg) tea.Cmd {
 	return nil
 }
 
+// answerFor is the last answer, once there is one to write a comment from.
+func (r *review) answerFor(p *popup) string {
+	if p.askedIn == nil || r.aiRun != aiIdle || r.aiErr != "" || r.State.AI == nil || len(r.State.AI.Asked) == 0 {
+		return ""
+	}
+	return r.State.AI.Asked[len(r.State.AI.Asked)-1].Answer
+}
+
 func newAskLine() *textBox {
 	t := newTextLine("")
 	t.Placeholder = "ask about this change"
@@ -609,6 +624,9 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 				history = append(history, "  "+wl)
 			}
 			history = append(history, s.ai.Bold(true).Render("ai"))
+			if q.Answer == "" {
+				history = append(history, s.muted.Render("  in the chat of this review in Pi Roam"))
+			}
 			for _, wl := range s.markdown(q.Answer, max(innerW-2, 20)) {
 				history = append(history, "  "+wl)
 			}
@@ -664,6 +682,9 @@ func (r *review) askPopupBody(a *App, p *popup, w, height int) ([]string, [][2]s
 	body = append(body, s.border.Render(strings.Repeat("─", innerW)), s.body.Render("> ")+p.text.line(s, innerW-2), "")
 	keys := [][2]string{{"⏎", "ask"}, {"ctrl+u/d", "scroll"}}
 	keys = append(keys, p.text.keys("close")...)
+	if r.answerFor(p) != "" {
+		keys = slices.Insert(keys, 1, [2]string{"ctrl+s", "make it a comment"})
+	}
 	if p.askCtx.extra != "" {
 		keys = slices.Insert(keys, 1, [2]string{"tab", "context"})
 	}

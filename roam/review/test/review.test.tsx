@@ -13,6 +13,7 @@ import { shop } from "./shop.ts";
 class Trail extends EventTarget {
 	static readonly OPEN = 1;
 	static last: Trail | undefined;
+	static answers: Readonly<Record<string, object>> = {};
 	static parts: NonNullable<ToReviewPage["parts"]>;
 	readyState = 0;
 	readonly calls: ReviewCall[] = [];
@@ -33,10 +34,13 @@ class Trail extends EventTarget {
 		const { call } = JSON.parse(text) as FromReviewPage;
 		this.calls.push(call);
 		const file = shop.files[(call.params as { path?: string }).path ?? ""];
-		const value = { lines: file?.lines, names: file?.names, send: { url: "https://ghe.test/review", sent: 1 } }[
-			call.method
-		];
-		setTimeout(() => this.says({ result: { id: call.id, value: value ?? null } } as ToReviewPage));
+		const value = {
+			lines: file?.lines,
+			names: file?.names,
+			send: { url: "https://ghe.test/review", sent: 1 },
+			...Trail.answers,
+		}[call.method];
+		setTimeout(() => this.says({ result: { id: call.id, value: value ?? {} } } as ToReviewPage));
 	}
 	close(): void {
 		this.readyState = 3;
@@ -53,6 +57,7 @@ let again: number;
 
 const open = async (parts: Partial<typeof Trail.parts> = {}) => {
 	Trail.parts = { about: shop.about, outline: shop.outline, marks: { seen: [] }, ...parts };
+	Trail.answers = {};
 	again = 0;
 	client = new ReviewClient(
 		async () => ({ url: "/x/gefersonhess.trail/review/one/two" }),
@@ -441,4 +446,119 @@ it("edits, leaves out and drops a comment", async () => {
 	assert.equal((calls("draft")[1]!.params as { body: string }).body, "Can renewals skip it? Please.");
 	await press("cd");
 	assert.deepEqual(calls("undraft")[0]?.params, { ids: ["d1"] });
+});
+
+const ai = { findings: [], asked: [], instructions: "" };
+const onLine31 = { path: "payments.go", side: "head", line: 31 } as const;
+
+it("asks the agent about a line, and shows what it answers there", async () => {
+	await open({ about, drafts, ai });
+	await started();
+	await press("]t");
+	await press("ca");
+	await page.user.keyboard("Is it safe?");
+	await ctrl("e");
+	await eventually(() =>
+		assert.deepEqual(calls("question"), [{ method: "question", params: { ...onLine31, text: "Is it safe?" } }]),
+	);
+	assert.deepEqual(calls("draft"), []);
+	const asked = { ...onLine31, id: "q1", question: "Is it safe?" };
+	Trail.last!.says({ parts: { ai: { ...ai, asked: [asked] } } });
+	await page.screen.findByText(/The agent is on it/);
+	Trail.last!.says({ parts: { ai: { ...ai, asked: [{ ...asked, answer: "Only on weekdays." }] } } });
+	await eventually(() => assert.match(document.body.textContent ?? "", /Only on weekdays/));
+	page.screen.getByText("you asked about line 31", { exact: false });
+	await page.user.click(page.screen.getByRole("button", { name: "Make it a comment" }));
+	assert.equal(page.screen.getByRole<HTMLTextAreaElement>("textbox").value, "Only on weekdays.");
+	await ctrl("s");
+	await eventually(() =>
+		assert.deepEqual(calls("draft")[0]?.params, { ...onLine31, kind: "blocking", body: "Only on weekdays." }),
+	);
+});
+
+it("asks the person before the code goes where others read it", async () => {
+	await open({ about, ai });
+	Trail.answers = { question: { othersCanRead: true } };
+	await started();
+	await press("]sca");
+	await page.user.keyboard("Why?");
+	await ctrl("e");
+	await page.user.click(await page.screen.findByRole("button", { name: "Send it" }));
+	await eventually(() =>
+		assert.deepEqual(
+			calls("question").map(({ params }) => (params as { othersMayRead?: boolean }).othersMayRead),
+			[undefined, true],
+		),
+	);
+});
+
+it("keeps, edits and discards what the agent suggests", async () => {
+	const finding = { id: "f1", path: "payments.go", line: 31, kind: "nit", text: "Name the limit." } as const;
+	await open({ about, drafts, ai: { ...ai, overview: "It charges.", findings: [finding] } });
+	await started();
+	await press("A");
+	await page.user.click(page.screen.getByRole("button", { name: /Name the limit/ }));
+	await page.user.click(page.screen.getByRole("button", { name: "Keep" }));
+	assert.deepEqual(calls("draft")[0]?.params, { ...onLine31, finding: "f1", kind: "nit", body: "Name the limit." });
+	await press("cd");
+	assert.deepEqual(calls("finding")[0]?.params, { id: "f1", state: "dismissed" });
+	await press("ce");
+	await page.user.keyboard("A Please.");
+	await ctrl("s");
+	await eventually(() =>
+		assert.deepEqual(calls("draft")[1]?.params, {
+			...onLine31,
+			finding: "f1",
+			kind: "nit",
+			body: "Name the limit. Please.",
+		}),
+	);
+});
+
+it("has the agent review the change only when asked, with the person's instructions", async () => {
+	await open({ about, ai: { ...ai, blocked: "the code on ghe.test doesn't go to an agent", canAllow: true } });
+	await started();
+	await press("A");
+	assert.equal(page.screen.getByRole<HTMLButtonElement>("button", { name: "Ask for a review" }).disabled, true);
+	await page.user.click(page.screen.getByRole("button", { name: "Allow it" }));
+	assert.equal(calls("allow").length, 1);
+	Trail.last!.says({ parts: { ai } });
+	await eventually(() =>
+		assert.equal(page.screen.getByRole<HTMLButtonElement>("button", { name: "Ask for a review" }).disabled, false),
+	);
+	assert.deepEqual(calls("question"), []);
+	await page.user.click(page.screen.getByRole("textbox", { name: "Your instructions, for every review" }));
+	await page.user.keyboard("Mind the locks.");
+	await page.user.click(page.screen.getByRole("button", { name: "Ask for a review" }));
+	await eventually(() =>
+		assert.deepEqual(calls("instructions", "question"), [
+			{ method: "instructions", params: { text: "Mind the locks." } },
+			{ method: "question", params: { kind: "review" } },
+		]),
+	);
+});
+
+it("says what happened since a visit long ago, without the agent", async () => {
+	const missed = { since: "2026-12-01T10:00:00Z", commits: ["Retry the charge"], comments: ["marta: Done."] };
+	await open({ about, ai: { ...ai, missed } });
+	await started();
+	page.screen.getByText("Retry the charge");
+	page.screen.getByText("1 new comment");
+	assert.deepEqual(calls("question"), []);
+	await page.user.click(page.screen.getByRole("button", { name: /catch-up note/ }));
+	assert.deepEqual(calls("question")[0]?.params, { kind: "note" });
+});
+
+it("starts a reply from what the agent said of a thread, and has it fix the person's own pull request", async () => {
+	const asked = [{ id: "q1", thread: "answered", question: "Is that so?", answer: "It is, see the log." }];
+	await open({ about: { ...about, pull: { ...about.pull, author: "ana" } }, threads, ai: { ...ai, asked } });
+	await started();
+	await press("T");
+	await page.user.click(page.screen.getByRole("button", { name: "Write a reply from this" }));
+	assert.equal(
+		page.screen.getByRole<HTMLTextAreaElement>("textbox", { name: "your reply" }).value.trim(),
+		"It is, see the log.",
+	);
+	await page.user.click(page.screen.getByRole("button", { name: /Fix this/ }));
+	assert.deepEqual(calls("question")[0]?.params, { kind: "fix", thread: "answered" });
 });

@@ -71,6 +71,9 @@ export const KEYS = {
 	resolve: { keys: ["x"], group: "write", about: "resolve the thread, or open it again" },
 	filter: { keys: ["f"], group: "write", about: "among the threads: all, open, outdated or resolved ones" },
 	threads: { keys: ["T"], group: "write", about: "the threads, and back to the code" },
+	ask: { keys: ["ca"], group: "write", about: "ask the agent about the line or the selected ones" },
+	ai: { keys: ["A"], group: "write", about: "what the agent says, and its review" },
+	chat: { keys: ["gc"], group: "write", about: "the chat with the agent, beside the review" },
 	comments: { keys: ["S"], group: "write", about: "your comments, and sending the review" },
 
 	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close what is open" },

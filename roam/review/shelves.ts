@@ -32,6 +32,7 @@ export const Kept = obj({
 			total: int({ min: 0 }),
 			waiting: opt(int({ min: 0 })),
 			drafts: opt(int({ min: 0 })),
+			suggested: opt(int({ min: 0 })),
 			sent: opt(bool()),
 			over: opt(bool()),
 		}),
@@ -54,6 +55,7 @@ type Told = {
 	readonly total: number;
 	readonly waiting: number;
 	readonly drafts: number;
+	readonly suggested: number;
 	readonly sent: boolean;
 	readonly over: boolean;
 };

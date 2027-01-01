@@ -40,6 +40,8 @@ const Progress = {
 	waiting: int({ min: 0 }),
 	/** The comments that go out with the review. */
 	drafts: int({ min: 0 }),
+	/** What the agent suggests and the person didn't answer yet. */
+	suggested: int({ min: 0 }),
 	/** A review went out at the commit on screen. */
 	sent: bool(),
 };
