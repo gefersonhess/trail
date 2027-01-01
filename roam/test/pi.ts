@@ -15,6 +15,7 @@ import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { owner, person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MyTrail } from "../own.ts";
+import type { ReviewTarget } from "../review-messages.ts";
 import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -94,6 +95,8 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		principal,
 		discussedIn: () => call(async (mine) => mine.discussedIn.value),
 		address,
+		review: async (tab: string, target: ReviewTarget) =>
+			(await call((mine, ctx) => mine.review({ tab, target }, ctx))).url,
 		waiting: () => call(async (mine) => mine.waiting.value),
 		terminal: () => call(async (mine) => mine.terminal.value),
 		sawReviews: () => call((mine, ctx) => mine.sawReviews(ctx)),
@@ -101,9 +104,7 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
 		removeToken: (host: string) => call((mine, ctx) => mine.removeToken({ host }, ctx)),
 		open: async (tab: string, session?: SessionId, chat?: SessionId) => {
-			// A test's sign-in is a header: only a real one can be put in an address.
-			const { pathname } = new URL(await address(tab, session), "http://pi");
-			const screen = new Screen(`ws://127.0.0.1:${server.port}${pathname}`, server.token(principal));
+			const screen = new Screen(server, principal, await address(tab, session));
 			screens.push(screen);
 			await screen.opened;
 			screen.send({ size: [120, 40], ...(chat === undefined ? {} : { chat }) });
@@ -114,16 +115,18 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 
 const textOf = (spans: readonly Span[]) => spans.map(([text]) => text).join("");
 
-/** A page's end of a screen: what it was told, and the text it shows now. */
-export class Screen {
+/** A page's end of a socket: what it was told. */
+export class Wire<Told> {
 	readonly socket: WebSocket;
 	readonly opened: Promise<void>;
 	readonly closed: Promise<number>;
-	readonly messages: ToPage[] = [];
-	#page: Partial<Parts> = {};
+	readonly messages: Told[] = [];
 	#heard: (() => void)[] = [];
 
-	constructor(url: string, token?: string) {
+	/** As `principal`, or as nobody: a test's sign-in is a header, and only a real one can be put in an address. */
+	constructor({ port, token: tokenOf }: TestServer, principal: PiRoamPrincipal | undefined, address: string) {
+		const url = `ws://127.0.0.1:${port}${new URL(address, "http://pi").pathname}`;
+		const token = principal === undefined ? undefined : tokenOf(principal);
 		// Node's own option, which the browser's type doesn't have.
 		const options = token === undefined ? undefined : { headers: { authorization: `Bearer ${token}` } };
 		this.socket = new WebSocket(url, options as unknown as undefined);
@@ -135,25 +138,46 @@ export class Screen {
 			this.socket.onclose = ({ code }) => resolve(code);
 		});
 		this.socket.onmessage = ({ data }) => {
-			const message = JSON.parse(String(data)) as ToPage;
+			const message = JSON.parse(String(data)) as Told;
 			this.messages.push(message);
-			this.#page = { ...this.#page, ...message.page };
 			for (const heard of this.#heard.splice(0)) heard();
 		};
 	}
 
+	send(message: object): void {
+		this.socket.send(JSON.stringify(message));
+	}
+
+	async until(done: () => boolean, what: () => string): Promise<void> {
+		const late = Date.now() + 60_000;
+		while (!done()) {
+			if (Date.now() > late) throw new Error(`never came: ${what()}`);
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, 1_000);
+				this.#heard.push(() => {
+					clearTimeout(timer);
+					resolve();
+				});
+			});
+		}
+	}
+}
+
+/** A page's end of a screen, and the text it shows now. */
+export class Screen extends Wire<ToPage> {
 	get text(): string {
-		const { columns = [], popup, notes = [] } = this.#page;
+		const page: Partial<Parts> = Object.assign({}, ...this.messages.map((message) => message.page));
+		const { columns = [], popup, notes = [] } = page;
 		const count = columns.reduce((sum, { boxes }) => sum + boxes, 0);
-		const boxes = Array.from({ length: count }, (_, i) => this.#page[`box${i}`]);
+		const boxes = Array.from({ length: count }, (_, i) => page[`box${i}`]);
 		return [popup, ...boxes]
 			.flatMap((box) => [box?.title, ...(box?.rows ?? []).map(({ s = [], o = [] }) => textOf([...s, ...o]))])
 			.concat(notes.map(({ text }) => text))
 			.join("\n");
 	}
 
-	send(message: FromPage): void {
-		this.socket.send(JSON.stringify(message));
+	override send(message: FromPage): void {
+		super.send(message);
 	}
 
 	async shows(text: string): Promise<void> {
@@ -171,20 +195,6 @@ export class Screen {
 			() => "the end",
 		);
 		return last()?.error;
-	}
-
-	async until(done: () => boolean, what: () => string): Promise<void> {
-		const late = Date.now() + 60_000;
-		while (!done()) {
-			if (Date.now() > late) throw new Error(`never came: ${what()}`);
-			await new Promise<void>((resolve) => {
-				const timer = setTimeout(resolve, 1_000);
-				this.#heard.push(() => {
-					clearTimeout(timer);
-					resolve();
-				});
-			});
-		}
 	}
 }
 

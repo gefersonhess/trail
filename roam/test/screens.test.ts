@@ -83,8 +83,7 @@ describe("whose screen", () => {
 
 	it("needs a sign-in", async () => {
 		const ana = await pi.join("Ana");
-		const { pathname } = new URL(await ana.address("one"), "http://pi");
-		await assert.rejects(new Screen(`ws://127.0.0.1:${pi.server.port}${pathname}`).opened, /refused/);
+		await assert.rejects(new Screen(pi.server, undefined, await ana.address("one")).opened, /refused/);
 	});
 
 	it("is never an agent's or the server's", async () => {

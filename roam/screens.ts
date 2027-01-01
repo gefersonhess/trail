@@ -72,6 +72,7 @@ export class Screens<Ctx> {
 	readonly #asked = new Map<string, (answer: AskAnswer) => void>();
 	/** The person each line of the process that only follows is about. */
 	readonly #following = new Map<string, string>();
+	readonly #lent = new Map<string, (line: Line) => void>();
 	#again: ReturnType<typeof setTimeout> | undefined;
 	#process: TrailProcess | undefined;
 	#closed = false;
@@ -135,6 +136,19 @@ export class Screens<Ctx> {
 		this.#asked.delete(id);
 		if (answer.error !== undefined) throw invalid("args", `trail: ${answer.error}`);
 		return answer.text ?? "";
+	}
+
+	/**
+	 * The one trail, for a part of the plugin that shows something else than a screen. It hears the lines named `id` once
+	 * it gave `onLine`, the last of them an `end`.
+	 */
+	lend(id: string, onLine?: (line: Line) => void): TrailProcess | undefined {
+		if (onLine !== undefined) this.#lent.set(id, onLine);
+		return this.#lent.has(id) ? this.#running() : undefined;
+	}
+
+	giveBack(id: string): void {
+		if (this.#lent.delete(id) && this.#process?.ended === false) this.#process.endScreen(id);
 	}
 
 	/** Follows the pull requests of everyone with a token, with the tokens they have now. */
@@ -240,6 +254,7 @@ export class Screens<Ctx> {
 				onLine: (line, text) => this.#receive(line, text),
 				onEnd: (reason) => {
 					for (const screen of [...this.#byKey.values()]) this.#end(screen, { end: true, error: reason });
+					for (const [id, onLine] of [...this.#lent]) onLine({ screen: id, end: true, error: reason });
 					if (this.#following.size === 0 || this.#closed) return;
 					this.#following.clear();
 					this.#again = setTimeout(() => this.#followAgain(), FOLLOW_AGAIN_MS);
@@ -259,6 +274,11 @@ export class Screens<Ctx> {
 		const followed = this.#following.get(line.screen);
 		if (followed !== undefined) {
 			if (line.waiting !== undefined) this.#host.waiting(followed, line.waiting);
+			return;
+		}
+		const lent = this.#lent.get(line.screen);
+		if (lent !== undefined) {
+			lent(line);
 			return;
 		}
 		if (line.answer !== undefined) {

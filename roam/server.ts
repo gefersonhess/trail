@@ -57,11 +57,14 @@ import {
 	Waiting,
 } from "./own.ts";
 import { trailPlugin } from "./plugin.ts";
+import { REVIEW_PATH } from "./review-messages.ts";
+import { addressOf, Reviews, targetOf } from "./reviews.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
 import { type Place, Screens } from "./screens.ts";
 import { Tokens } from "./tokens.ts";
 
 const SCREENS = trailPlugin.route(SCREEN_PATH);
+const REVIEWS = trailPlugin.route(REVIEW_PATH);
 
 const ToolSwitches = trailPlugin.thingValue(TrailTools, "switches", switchesValue(TOOL_SWITCHES));
 
@@ -136,16 +139,17 @@ export default defineFacet((host, self) => {
 			async () => new Alerts(runtime.value.host, join(runtime.value.stateDir, "gefersonhess.trail.alerts.json")),
 			(running) => running.close(),
 		);
+		const signInOf = async (person: string, ctx: Context) => {
+			if (person === terminal()) return OWN;
+			const theirs = await tokens.of(person, ctx);
+			await read();
+			return { tokens: theirs };
+		};
 		const screens = own.open(
 			async () =>
 				new Screens<Ctx<PiRoamPrincipal>>({
 					program: () => programOf(settingsOf(state.value)),
-					signInOf: async (person, ctx) => {
-						if (person === terminal()) return OWN;
-						const theirs = await tokens.of(person, ctx);
-						await read();
-						return { tokens: theirs };
-					},
+					signInOf,
 					othersRead: (session, person, ctx) =>
 						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
 					followed: () =>
@@ -183,6 +187,28 @@ export default defineFacet((host, self) => {
 				}),
 			(running) => running.close(),
 		);
+		const reviews = own.open(
+			async () =>
+				new Reviews<Ctx<PiRoamPrincipal>>({
+					screens: screens.value,
+					signInOf,
+					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
+				}),
+			(running) => running.close(),
+		);
+		const attachReview = async (socket: WebSocketHandle, { params }: HttpRequest, connection: Ctx) => {
+			const ctx = connection as Ctx<PiRoamPrincipal>;
+			const target = targetOf(params.target ?? "");
+			if (ctx.principal?.kind !== "person" || target === undefined) {
+				socket.close(CLOSE_REFUSED, "refused");
+				return;
+			}
+			reviews.value.attach(socket, ctx.principal.person, params.tab ?? "", target, ctx);
+		};
+		const restart = (person: string) => {
+			screens.value.restart(person);
+			reviews.value.restart(person);
+		};
 		const follow = async () => screens.value.follow();
 		own.on(state, follow);
 		const attach = async (socket: WebSocketHandle, { params: { tab, session } }: HttpRequest, connection: Ctx) => {
@@ -195,7 +221,13 @@ export default defineFacet((host, self) => {
 			}
 			screens.value.attach(socket, caller.person, place as Place, ctx);
 		};
-		own.contribute(Http, { sockets: { [`${SCREENS}/:tab`]: attach, [`${SCREENS}/:tab/:session`]: attach } });
+		own.contribute(Http, {
+			sockets: {
+				[`${SCREENS}/:tab`]: attach,
+				[`${SCREENS}/:tab/:session`]: attach,
+				[`${REVIEWS}/:tab/:target`]: attachReview,
+			},
+		});
 		return {
 			hosts: own.derive([state], ([now]) => [...hostsOf(settingsOf(now))]),
 			saved: own.derive([saved], ([now]) => now),
@@ -209,14 +241,14 @@ export default defineFacet((host, self) => {
 				}
 				await tokens.save(person, name, token.trim(), ctx);
 				await read();
-				screens.value.restart(person);
+				restart(person);
 				await follow();
 				return null;
 			},
 			removeToken: async ({ person, host: name }) => {
 				await tokens.remove(person, name);
 				await read();
-				screens.value.restart(person);
+				restart(person);
 				await follow();
 				return null;
 			},
@@ -255,19 +287,16 @@ export default defineFacet((host, self) => {
 				),
 				terminal: own.derive([everyone.terminal], ([owner]) => owner === person),
 				discussedIn: own.derive([everyone.discussedIn], ([sessions]) => sessions[person] ?? []),
-				screen: async ({ tab, session }, ctx) => {
-					const caller = ctx.principal;
-					if (caller?.kind !== "person" || caller.signIn === undefined) {
-						throw forbidden("trail: a screen needs a sign-in", { message: messages.message("noSignIn") });
-					}
-					return signIns.urlToken(
+				screen: async ({ tab, session }, ctx) =>
+					signIns.urlToken(
 						{
-							signIn: caller.signIn,
+							signIn: signInIn(ctx),
 							path: [SCREENS, tab, ...(session === undefined ? [] : [session])].join("/"),
 						},
 						ctx,
-					);
-				},
+					),
+				review: async ({ tab, target }, ctx) =>
+					signIns.urlToken({ signIn: signInIn(ctx), path: [REVIEWS, tab, addressOf(target)].join("/") }, ctx),
 				saveToken: (given, ctx) => everyone.saveToken({ person, ...given }, ctx),
 				waiting: own.derive([everyone.waiting], ([now]) => now[person] ?? { count: 0, first: [] }),
 				sawReviews: async (ctx) => {
@@ -288,6 +317,13 @@ export default defineFacet((host, self) => {
 		},
 	);
 });
+
+function signInIn({ principal }: Ctx<PiRoamPrincipal>) {
+	if (principal?.kind !== "person" || principal.signIn === undefined) {
+		throw forbidden("trail: a screen needs a sign-in", { message: messages.message("noSignIn") });
+	}
+	return principal.signIn;
+}
 
 const OWN = { tokens: [], own: true } as const;
 const NOT_AN_AGENT = deny("trail: only a session's agents use its tools");

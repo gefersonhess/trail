@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Pull } from "./chats.ts";
 import type { Suggest } from "./own.ts";
+import type { ReviewCall, ReviewParts, ToReviewPage } from "./review-messages.ts";
 
 const EXIT_USAGE = 2;
 const STDERR_LINES = 5;
@@ -23,6 +24,9 @@ export type Begin = {
 	/** The pull request whose own chat the screen is beside. */
 	readonly pull?: Pull;
 };
+/** A review the page draws itself (docs/sessions.md): of a pull request, or of a folder the person may read. */
+export type BeginReview = Pick<Begin, "person" | "tokens" | "own"> &
+	({ readonly pull: Pull } | { readonly folder: string });
 /** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
 export type Discuss = {
 	readonly id: number;
@@ -61,6 +65,8 @@ export type Line = {
 	readonly error?: string;
 	readonly discuss?: Discuss;
 	readonly answer?: AskAnswer;
+	readonly parts?: Partial<ReviewParts>;
+	readonly result?: NonNullable<ToReviewPage["result"]>;
 };
 
 export type ProcessEvents = {
@@ -117,6 +123,14 @@ export class TrailProcess {
 	/** Tells what needs a person on `screen`, which shows nothing, until it ends. */
 	follow(screen: string, begin: Pick<Begin, "person" | "tokens" | "own">): void {
 		this.#send({ screen, follow: begin });
+	}
+
+	review(screen: string, begin: BeginReview): void {
+		this.#send({ screen, review: begin });
+	}
+
+	call(screen: string, call: ReviewCall): void {
+		this.#send({ screen, call });
 	}
 
 	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {

@@ -17,6 +17,7 @@ import {
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { trailPlugin } from "./plugin.ts";
+import { ReviewTarget } from "./review-messages.ts";
 
 export const TrailApp = trailPlugin.app("app");
 
@@ -59,6 +60,8 @@ export const MyTrail = trailPlugin.remote("mine", {
 	},
 	methods: {
 		screen: method(ScreenPlace, obj({ url: str() })),
+		/** Where the page follows a review of theirs, open in that tab. */
+		review: method(obj({ tab: TabId, target: ReviewTarget }), obj({ url: str() })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
 		removeToken: method(obj({ host: str() })),
 		/** Closes their inbox row: they are on the Reviews page. */
