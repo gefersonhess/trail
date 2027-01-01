@@ -18,17 +18,29 @@ export type TextBoxProps = {
 	readonly onClose: () => void;
 	/** Takes the keys as soon as it shows. */
 	readonly focus?: boolean;
+	/** Types on after a text that only starts what the person will write. */
+	readonly started?: boolean;
 	readonly ref?: Ref<TextBoxHandle>;
 };
 
 const MAX_ROWS = 12;
 
 /** A text box with Vim's modes, as every box of Trail has. */
-export function TextBox({ label, placeholder, text, onText, onKey, onClose, focus = false, ref }: TextBoxProps) {
+export function TextBox({
+	label,
+	placeholder,
+	text,
+	onText,
+	onKey,
+	onClose,
+	focus = false,
+	started = false,
+	ref,
+}: TextBoxProps) {
 	const [vim] = useState(() => {
-		const started = new Vim(text);
-		started.edit();
-		return started;
+		const editor = new Vim(text);
+		if (!started) editor.edit();
+		return editor;
 	});
 	const [mode, setMode] = useState<Mode>(vim.mode);
 	const [moves, setMoves] = useState(0);

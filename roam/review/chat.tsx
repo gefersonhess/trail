@@ -24,7 +24,7 @@ import {
 import type { Finding } from "../trail/review-messages.ts";
 import { show } from "../trail/suggestions.ts";
 import { keptAs } from "./agent.tsx";
-import type { ReviewClient } from "./client.ts";
+import type { Known, ReviewClient } from "./client.ts";
 import { messages } from "./messages.ts";
 import css from "./review.module.css";
 import type { Lines } from "./writing.ts";
@@ -35,7 +35,7 @@ const NO_READ = [] as const;
 export type AskedAbout = Lines & { readonly name: string; readonly code: string };
 
 export type ChatProps = {
-	readonly client: ReviewClient;
+	readonly client: Pick<ReviewClient, "subscribe" | "say"> & { readonly known: () => Pick<Known, "chat"> };
 	readonly name: string;
 	/** A new one each time the chat is asked for. */
 	readonly asked: { readonly about?: AskedAbout };

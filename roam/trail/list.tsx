@@ -6,6 +6,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState, useSyncExtern
 import { MyReviews, type Ongoing } from "../review/contract.ts";
 import { KeyPage } from "../review/key-page.tsx";
 import look from "../review/review.module.css";
+import { DiscussionPage } from "./discussion.tsx";
 import css from "./list.module.css";
 import { ListClient } from "./list-client.ts";
 import { type Command, KEYS, press } from "./list-keys.ts";
@@ -49,6 +50,8 @@ export function ListPage({ mine, onAgain }: ListPageProps) {
 	const client = useListClient(mine, "list");
 	const { link, error } = useSyncExternalStore(client.subscribe, client.known);
 	const [repositories, setRepositories] = useState(false);
+	const [discussion, setDiscussion] = useState<ListPull>();
+	const [at, setAt] = useState<At>({ view: { filter: "" }, cursor: { key: "", at: 0 } });
 	if (link === "moved" || link === "ended") {
 		return (
 			<div className={`${look.look} ${look.review}`}>
@@ -61,16 +64,34 @@ export function ListPage({ mine, onAgain }: ListPageProps) {
 			</div>
 		);
 	}
+	if (discussion !== undefined)
+		return (
+			<DiscussionPage key={keyOf(discussion)} mine={mine} of={discussion} onBack={() => setDiscussion(undefined)} />
+		);
 	return repositories ? (
 		<Repositories client={client} mine={mine} onBack={() => setRepositories(false)} />
 	) : (
-		<PullList client={client} onRepositories={() => setRepositories(true)} />
+		<PullList
+			at={at}
+			client={client}
+			onAt={setAt}
+			onDiscussion={setDiscussion}
+			onRepositories={() => setRepositories(true)}
+		/>
 	);
 }
 
-type PullListProps = { readonly client: ListClient; readonly onRepositories: () => void };
+/** Where a person is in the list, which they come back to. */
+type At = { readonly view: View; readonly cursor: { readonly key: string; readonly at: number } };
+type PullListProps = {
+	readonly client: ListClient;
+	readonly at: At;
+	readonly onAt: (at: At) => void;
+	readonly onDiscussion: (one: ListPull) => void;
+	readonly onRepositories: () => void;
+};
 
-function PullList({ client, onRepositories }: PullListProps) {
+function PullList({ client, at: { view, cursor }, onAt, onDiscussion, onRepositories }: PullListProps) {
 	const { t } = useMessages(messages);
 	const { list, hosts = NO_HOSTS } = useSyncExternalStore(client.subscribe, client.known);
 	const pulls = list?.pulls ?? NO_PULLS;
@@ -78,8 +99,6 @@ function PullList({ client, onRepositories }: PullListProps) {
 	const held = reviews.kind === "ready" ? reviews.held : undefined;
 	const starting = useAction(held);
 	const links = useLinks();
-	const [view, setView] = useState<View>({ filter: "" });
-	const [cursor, setCursor] = useState({ key: "", at: 0 });
 	const [every, setEvery] = useState(false);
 	const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 	const [typed, setTyped] = useState("");
@@ -100,12 +119,9 @@ function PullList({ client, onRepositories }: PullListProps) {
 	const pull = shown[at];
 	const goTo = (to: number) => {
 		const next = Math.min(Math.max(to, 0), shown.length - 1);
-		if (shown[next] !== undefined) setCursor({ key: keyOf(shown[next]), at: next });
+		if (shown[next] !== undefined) onAt({ view, cursor: { key: keyOf(shown[next]), at: next } });
 	};
-	const show = (change: Partial<View>) => {
-		setView({ ...view, ...change });
-		setCursor({ key: "", at: 0 });
-	};
+	const show = (change: Partial<View>) => onAt({ view: { ...view, ...change }, cursor: { key: "", at: 0 } });
 	const progress = useMemo(
 		() =>
 			new Map(
@@ -124,7 +140,7 @@ function PullList({ client, onRepositories }: PullListProps) {
 	};
 	const open = (one: ListPull) => {
 		const { host, repo, number, title, discussion } = one;
-		if (discussion === true) return onGitHub(one);
+		if (discussion === true) return onDiscussion(one);
 		if (held === undefined) return;
 		void starting.run(async (ctx) => {
 			const place = await held.plain.open(
@@ -524,7 +540,7 @@ type DetailsProps = {
 function Details({ pull, review, pending, onRun }: DetailsProps) {
 	const { t } = useMessages(messages);
 	const checks = CHECKS[pull.checks as keyof typeof CHECKS];
-	const start = pull.discussion === true ? "openOnGitHub" : review === undefined ? "startReview" : "carryOn";
+	const start = pull.discussion === true ? "readDiscussion" : review === undefined ? "startReview" : "carryOn";
 	return (
 		<section aria-label={pull.title} className={css.details}>
 			<header>
@@ -543,15 +559,13 @@ function Details({ pull, review, pending, onRun }: DetailsProps) {
 					{t(pull.section === "done" ? "notDone" : "done")} <kbd>d</kbd>
 				</button>
 				{pull.discussion === true ? null : (
-					<>
-						<button disabled={pull.sizing === true} onClick={() => onRun("size")} type="button">
-							{t(pull.sizing === true ? "measuring" : "measure")} <kbd>s</kbd>
-						</button>
-						<button onClick={() => onRun("github")} type="button">
-							{t("openOnGitHub")} <kbd>o</kbd>
-						</button>
-					</>
+					<button disabled={pull.sizing === true} onClick={() => onRun("size")} type="button">
+						{t(pull.sizing === true ? "measuring" : "measure")} <kbd>s</kbd>
+					</button>
 				)}
+				<button onClick={() => onRun("github")} type="button">
+					{t("openOnGitHub")} <kbd>o</kbd>
+				</button>
 				<button data-main="" disabled={pending} onClick={() => onRun("open")} type="button">
 					{t(start)} <kbd>⏎</kbd>
 				</button>

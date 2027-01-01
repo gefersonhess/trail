@@ -22,7 +22,7 @@ export type Subject = Partial<Lines> & {
 };
 
 /** Asks the agent, and the person first where others read its chat. */
-export function useAsking(client: ReviewClient) {
+export function useAsking(client: Pick<ReviewClient, "say">) {
 	const { t } = useMessages(messages);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string>();
@@ -69,7 +69,13 @@ export function useAsking(client: ReviewClient) {
 }
 
 /** Lets a host's code go to the person's agent, which only they can decide. */
-export function Blocked({ client, ai }: { readonly client: ReviewClient; readonly ai: Ai }) {
+export function Blocked({
+	client,
+	ai,
+}: {
+	readonly client: { readonly ask: (method: "allow", params: object) => Promise<unknown> };
+	readonly ai: Pick<Ai, "blocked" | "canAllow">;
+}) {
 	const { t } = useMessages(messages);
 	const [error, setError] = useState<string>();
 	if (ai.blocked === undefined) return null;

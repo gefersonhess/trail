@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import type { Pull } from "./chats.ts";
+import type { DiscussionParts } from "./discussion-messages.ts";
 import type { ListParts } from "./list-messages.ts";
 import type { Suggest, Waiting as WaitingNow } from "./own.ts";
 import type { ReviewCall, ReviewParts, ToReviewPage } from "./review-messages.ts";
@@ -37,6 +38,8 @@ export type Discuss = {
 	readonly host: string;
 	readonly repo: string;
 	readonly number: number;
+	/** The number is a discussion's. */
+	readonly discussion?: true;
 	readonly title: string;
 	readonly url?: string;
 	readonly head: string;
@@ -74,7 +77,7 @@ export type Line = {
 	readonly error?: string;
 	readonly discuss?: Discuss;
 	readonly answer?: AskAnswer;
-	readonly parts?: Partial<ReviewParts & ListParts>;
+	readonly parts?: Partial<ReviewParts & ListParts & DiscussionParts>;
 	readonly result?: NonNullable<ToReviewPage["result"]>;
 };
 
@@ -136,6 +139,11 @@ export class TrailProcess {
 
 	review(screen: string, begin: BeginReview): void {
 		this.#send({ screen, review: begin });
+	}
+
+	/** Opens a GitHub discussion for a page that draws it. */
+	discussion(screen: string, begin: BeginReview): void {
+		this.#send({ screen, discussion: begin });
 	}
 
 	/** Tells the page a person's pull requests and settings (docs/sessions.md). */

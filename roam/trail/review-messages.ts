@@ -10,8 +10,13 @@ export const PullRequest = obj({
 /** What a review is of: a pull request, or the changes in the folder a session's agent works in. */
 export const ReviewTarget = obj({ pull: opt(PullRequest), session: opt(SessionId) });
 export type ReviewTarget = Static<typeof ReviewTarget>;
-/** What a page follows over its socket: a review, or the person's list of pull requests and their settings. */
-export const PageTarget = obj({ pull: opt(PullRequest), session: opt(SessionId), list: opt(bool()) });
+/** What a page follows over its socket: a review, a discussion, or the person's list of pull requests and their settings. */
+export const PageTarget = obj({
+	pull: opt(PullRequest),
+	session: opt(SessionId),
+	discussion: opt(PullRequest),
+	list: opt(bool()),
+});
 export type PageTarget = Static<typeof PageTarget>;
 
 /** A question of the page's, in the words of docs/sessions.md. */

@@ -9,6 +9,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import type { DiscussionParts } from "../discussion-messages.ts";
 import type { ListParts } from "../list-messages.ts";
 import type { About, Answers, Marks, Outline, PageTarget, ToReviewPage } from "../review-messages.ts";
 import { CLOSE_MOVED, CLOSE_REFUSED } from "../screen-messages.ts";
@@ -151,6 +152,19 @@ describe("a review", () => {
 			() => "the failure",
 		);
 		assert.match(part<About>(wire, "about")?.error ?? "", /token/);
+	});
+
+	it("opens a discussion, and says why GitHub doesn't show it", async () => {
+		const ana = await pi.join("Ana");
+		const wire = await open(ana, { discussion: { host: "github.com", repo: "acme/shop", number: 418 } });
+		const problem = () =>
+			(wire.messages.at(-1)?.parts as Partial<DiscussionParts> | undefined)?.discussion?.problem ?? "";
+		await wire.until(
+			() => problem() !== "",
+			() => "the problem",
+		);
+		assert.match(problem(), /token/);
+		assert.match((await ask(wire, "send", {})).error ?? "", /discussion/);
 	});
 
 	it("opens a review that failed anew, once its page comes back", async () => {

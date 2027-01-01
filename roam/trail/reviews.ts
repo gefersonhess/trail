@@ -53,7 +53,7 @@ export class Reviews<Ctx> {
 
 	/** Shows `person`'s review of `target` on `socket`, opening it when it isn't. */
 	attach(socket: WebSocketHandle, person: string, tab: string, target: PageTarget, ctx: Ctx): void {
-		const key = JSON.stringify([person, tab, target.pull ?? target.session ?? "list"]);
+		const key = JSON.stringify([person, tab, target]);
 		let review = this.#open.get(key);
 		if (review !== undefined && hasFailed(review)) {
 			this.#forget(review);
@@ -93,8 +93,8 @@ export class Reviews<Ctx> {
 	async ask(session: SessionId, ask: AgentAsk): Promise<AskAnswer | undefined> {
 		const open = [...this.#open.values()].filter(isReview).sort((a, b) => b.used - a.used);
 		const chats = await Promise.all(
-			open.map(({ person, target: { pull, session } }) =>
-				pull === undefined ? session : this.#host.chatOf(person, pull),
+			open.map(({ person, target: { pull, discussion = pull, session } }) =>
+				discussion === undefined ? session : this.#host.chatOf(person, discussion),
 			),
 		);
 		const review = open[chats.indexOf(session)];
@@ -141,6 +141,18 @@ export class Reviews<Ctx> {
 					this.#host.screens
 						.lend(review.id, (line) => this.#receive(review, line))
 						?.list(review.id, { person: review.person, ...signIn });
+				return;
+			}
+			if (target.discussion !== undefined) {
+				if (this.#open.get(review.key) === review)
+					this.#host.screens
+						.lend(review.id, (line) => this.#receive(review, line))
+						?.discussion(review.id, {
+							person: review.person,
+							...signIn,
+							discuss: true,
+							pull: target.discussion,
+						});
 				return;
 			}
 			const folder = session === undefined ? undefined : await this.#host.folderOf(session, ctx);
@@ -223,8 +235,10 @@ export function targetOf(text: string): PageTarget | undefined {
 	try {
 		const target: unknown = JSON.parse(Buffer.from(text, "base64url").toString());
 		if (checkValue(PageTarget, target) !== undefined) return undefined;
-		const { pull, session, list } = target as PageTarget;
-		return [pull, session, list].filter((one) => one !== undefined).length === 1 ? (target as PageTarget) : undefined;
+		const { pull, session, discussion, list } = target as PageTarget;
+		return [pull, session, discussion, list].filter((one) => one !== undefined).length === 1
+			? (target as PageTarget)
+			: undefined;
 	} catch {
 		return undefined;
 	}

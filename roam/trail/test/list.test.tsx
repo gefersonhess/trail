@@ -5,6 +5,7 @@ import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
 import { MyReviews, type Ongoing } from "../../review/contract.ts";
 import reviewWeb from "../../review/web.tsx";
+import type { DiscussionParts, GitHubDiscussion, ToDiscussionPage } from "../discussion-messages.ts";
 import type { ListHost, ListParts, ListPull, ToListPage } from "../list-messages.ts";
 import { MyTrail } from "../own.ts";
 import { TrailPreferences } from "../preferences.tsx";
@@ -16,7 +17,7 @@ import trailWeb from "../web.tsx";
 class Trail extends EventTarget {
 	static readonly OPEN = 1;
 	static last: Trail;
-	static parts: Partial<ListParts>;
+	static parts: Partial<ListParts & DiscussionParts>;
 	static error: string | undefined;
 	static calls: ReviewCall[] = [];
 	readyState = 0;
@@ -42,7 +43,7 @@ class Trail extends EventTarget {
 	close(): void {
 		this.readyState = 3;
 	}
-	says(message: ToListPage): void {
+	says(message: ToListPage | ToDiscussionPage): void {
 		this.onmessage?.({ data: JSON.stringify(message) });
 	}
 }
@@ -112,7 +113,7 @@ const RealSocket = globalThis.WebSocket;
 let page: PageStandIns;
 let opened: unknown[];
 
-const open = async (parts: Partial<ListParts> = {}, shown = <TrailAppView />) => {
+const open = async (parts: Partial<ListParts & DiscussionParts> = {}, shown = <TrailAppView />) => {
 	Trail.parts = { list: { pulls }, hosts, settings, ...parts };
 	Trail.calls = [];
 	Trail.error = undefined;
@@ -288,4 +289,92 @@ it("changes the person's own settings among their preferences", async () => {
 		{ method: "settings", params: { tint: true } },
 		{ method: "settings", params: { titles: ["dep(*", "release(*"] } },
 	]);
+});
+
+const said = (id: string, author: string, body: string) => ({
+	id,
+	author,
+	body,
+	url: `https://github.com/acme/shop/discussions/418#${id}`,
+	at: "2026-12-30T10:00:00Z",
+});
+const discussion: GitHubDiscussion = {
+	read: true,
+	title: "Retry twice?",
+	url: "https://github.com/acme/shop/discussions/418",
+	author: "dan",
+	body: "How often do we retry?",
+	at: "2026-12-29T10:00:00Z",
+	category: "Q&A",
+	viewer: "ana",
+	threads: [
+		{ id: "A", unread: 0, comments: [said("A", "bo", "Once.")] },
+		{ id: "B", unread: 2, canAnswer: true, comments: [said("B", "eve", "Twice."), said("B1", "marta", "Sure?")] },
+	],
+	drafts: [],
+	sending: false,
+	ai: {},
+};
+const written = () => called().filter(({ method }) => method !== "read");
+const openDiscussion = async (more: Partial<GitHubDiscussion> = {}) => {
+	await open({
+		list: { pulls: [pull(418, "Retry twice?", { discussion: true })] },
+		discussion: { ...discussion, ...more },
+	});
+	await listed();
+	await press("{Enter}");
+	await page.screen.findByRole("navigation", { name: "Threads" });
+};
+
+it("reads a discussion, what is new first, and goes back to the list", async () => {
+	await openDiscussion();
+	const rows = () => [...page.screen.getByRole("navigation", { name: "Threads" }).querySelectorAll("button")];
+	assert.deepEqual(
+		rows().map((row) => row.textContent),
+		["danHow often do we retry?", "eve2 newTwice.", "bo1Once."],
+	);
+	await press("]n");
+	page.screen.getByText("Sure?");
+	assert.deepEqual(called().at(-1), { method: "read", params: { thread: "B" } });
+	await press("q");
+	await page.screen.findByRole("listbox");
+});
+
+it("replies in a discussion, comments on it and sends the drafts", async () => {
+	await openDiscussion();
+	await press("]n{Enter}jr");
+	await page.user.keyboard("no{Control>}s{/Control}");
+	const drafts = [{ id: "d1", thread: "B", body: "@marta no" }];
+	Trail.last.says({ parts: { discussion: { ...discussion, drafts } } });
+	await page.screen.findByText("@marta no");
+	await press("S");
+	await press("c");
+	await page.user.keyboard("Thanks{Control>}y{/Control}");
+	assert.deepEqual(written(), [
+		{ method: "draft", params: { thread: "B", body: "@marta no" } },
+		{ method: "send", params: {} },
+		{ method: "post", params: { body: "Thanks" } },
+	]);
+});
+
+it("marks the answer, and has the agent write one to keep", async () => {
+	const drafts = [{ id: "d1", thread: "B", body: "Twice, see retry.go.", suggested: true }];
+	await openDiscussion({ drafts });
+	assert.ok((page.screen.getByRole("button", { name: /Nothing to send/ }) as HTMLButtonElement).disabled);
+	await press("]nx");
+	await page.user.click(page.screen.getByRole("button", { name: "Keep it" }));
+	assert.deepEqual(written(), [
+		{ method: "answer", params: { thread: "B", answer: true } },
+		{ method: "draft", params: { id: "d1", body: "Twice, see retry.go." } },
+	]);
+});
+
+it("takes no comments on a locked discussion, and says why no agent reads it", async () => {
+	await openDiscussion({ locked: true });
+	await press("c");
+	assert.equal(page.screen.queryByRole("textbox"), null);
+	page.screen.getByText(/GitHub takes no new comments/);
+	Trail.last.says({ parts: { discussion: { ...discussion, ai: { blocked: "not allowed yet", canAllow: true } } } });
+	await page.screen.findByText("not allowed yet");
+	assert.equal(page.screen.queryByRole("button", { name: /Suggest an answer/ }), null);
 });
