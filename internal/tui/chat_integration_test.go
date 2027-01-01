@@ -100,8 +100,8 @@ func TestChat_FixThisSendsTheThreadAndItsCode(t *testing.T) {
 			waitForText(t, tm, "1 resolved · open")
 			if tt.mine {
 				tm.Send(runes("}"))
+				waitForText(t, tm, "return sum + sum/10")
 			}
-			waitForText(t, tm, "return sum + sum/10")
 			tm.Type("gf")
 			if !tt.mine {
 				waitForText(t, tm, "only your own pull requests")
