@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -188,7 +187,10 @@ func (r *review) crumbs(a *App) []string {
 	}
 	if r.diffFocused(a) {
 		pv := &r.pv
-		out = append(out, pv.current().file, fmt.Sprintf("step %d/%d", pv.at+1, len(pv.steps)))
+		out = append(out, pv.current().file)
+		if at := r.number(); at != "" {
+			out = append(out, at)
+		}
 		if f, _ := a.focusOf("workbench", r.workbenchPanes(a)); f.name == "this line" {
 			out = append(out, "this line")
 		}

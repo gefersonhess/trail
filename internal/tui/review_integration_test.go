@@ -96,6 +96,7 @@ func TestReview_CommentAndSend(t *testing.T) {
 
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
+	keys(tm, "]", "c")
 	tm.Send(runes("K"))
 	waitForText(t, tm, "j k scroll")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEsc})
@@ -135,6 +136,7 @@ func TestReview_ZaFoldsCommentsToTheGutter(t *testing.T) {
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
+	keys(tm, "]", "c")
 	tm.Send(runes("c"))
 	tm.Send(runes("q"))
 	waitForText(t, tm, "question comment")
@@ -506,6 +508,7 @@ func TestReview_AskAIFromPathWithContext(t *testing.T) {
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "sum + sum/10")
+	keys(tm, "]", "c")
 
 	tm.Send(runes("i"))
 	waitForText(t, tm, "shop.go:14 · Total")
@@ -725,11 +728,11 @@ func TestReview_ContextStepInAnUnchangedFile(t *testing.T) {
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "return sum + sum/10")
 	tm.Send(runes("["))
-	tm.Send(runes("s"))
+	tm.Send(runes("["))
 	waitForText(t, tm, "return Total(items)")
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Contains(t, view, "step 1/2")
+	assert.Contains(t, view, "not changed")
 	assert.NotContains(t, view, "isn't loaded")
 	assert.Contains(t, view, "func Checkout(items []int) int {")
 }
@@ -1023,9 +1026,10 @@ func TestReview_FindingUnderItsLine(t *testing.T) {
 	waitForText(t, tm, "1 open finding (?1)")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "◆ ai · line 14")
+	keys(tm, "]", "c")
 	tm.Send(runes("j"))
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
-	waitForAll(t, tm, "this line  y make it my comment", "› step 2/2 › this line")
+	waitForAll(t, tm, "this line  y make it my comment", "› change 1/2 › this line")
 	tm.Send(runes("y"))
 	waitForText(t, tm, "ctrl+s save")
 	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
@@ -1063,6 +1067,7 @@ func TestReview_FindingUnderItsLineSideBySide(t *testing.T) {
 	waitForText(t, tm, "Should tax round down?")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
 	waitForText(t, tm, "◆ ai · line 14")
+	keys(tm, "]", "c")
 	tm.Send(tea.KeyMsg{Type: tea.KeyTab})
 	waitForText(t, tm, "this line  y make it my comment")
 	tm.Send(runes("y"))
@@ -1466,10 +1471,9 @@ func Checkout(items []int) Order {
 	assert.Len(t, st.Seen, 1, "the reformatted hunk was on screen")
 }
 
-// Once every change on a path is seen, the app says so and opens the next
-// path; when that path's one change shows as it opens, it says the review
-// is through and stays.
-func TestReview_PathDoneOpensTheNext(t *testing.T) {
+// Once every change on a path is seen, the app says so and stays: ]u goes to
+// what is left, and after the last one the review is through.
+func TestReview_PathDoneSaysSo(t *testing.T) {
 	t.Parallel()
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test",
@@ -1478,12 +1482,10 @@ func TestReview_PathDoneOpensTheNext(t *testing.T) {
 	waitForText(t, tm, "2 paths through the change")
 
 	tm.Send(runes("1"))
-	waitForAll(t, tm, "✓ path 1 reviewed", "all paths reviewed")
-	view := ansi.Strip(quit(t, tm))
-
-	assert.Contains(t, view, "✓ path 1 reviewed: Total · 1 change · → path 2")
-	assert.Contains(t, view, "all paths reviewed · S to send")
-	assert.Contains(t, view, "Return › Refund", "the last path stays open")
+	waitForText(t, tm, "✓ path 1 reviewed: Total · 1 change · ]u for what is left")
+	keys(tm, "]", "u")
+	waitForText(t, tm, "all paths reviewed · S to send")
+	quit(t, tm)
 }
 
 // d, D and V then d remove drafts from the send pane once y confirms; any

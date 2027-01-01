@@ -2,7 +2,10 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
 func (a *App) jumpHints() bool {
@@ -12,28 +15,31 @@ func (a *App) jumpHints() bool {
 
 // enterChips are the functions the keys enter from the step's lines: on the
 // cursor's line ]] for its first call into the path, 2]] for its second and
-// so on; and ]s on the line calling the next step, which then shows no ]].
-// It reports whether ]s found its line.
-func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
+// so on; and ]s for the call to the next change, on any line.
+func (r *review) enterChips(a *App, lines []diffLine) map[int]string {
 	pv := &r.pv
 	if !a.jumpHints() || len(lines) == 0 {
-		return nil, false
+		return nil
 	}
-	var keys = map[int][]string{}
-	next, placed := r.nextStep(pv.at, 1), false
-	if next >= 0 && next < len(pv.steps) {
-		for i, l := range lines {
-			if !l.dim && slicesHasStep(r.calls(l), next) {
-				keys[i] = append(keys[i], "]s "+r.stepName(next))
-				placed = true
-				break
-			}
-		}
+	next := ""
+	stops := r.Stops()
+	if at := r.Beside(stops, r.here(), 1); at >= 0 {
+		next = stops[at].Node
 	}
-	if pv.cursor < len(lines) && len(keys[pv.cursor]) == 0 {
+	toNext := func(c call) bool { return next != "" && pv.steps[c.step].node.ID == next }
+	keys := map[int][]string{}
+	if at := slices.IndexFunc(lines, func(l diffLine) bool { return !l.dim && slices.ContainsFunc(r.calls(l), toNext) }); at >= 0 {
+		keys[at] = []string{"]s " + r.Short(next)}
+	}
+	if pv.cursor < len(lines) {
+		hinted := len(keys[pv.cursor]) > 0
+		keys[pv.cursor] = nil
 		for k, c := range r.calls(lines[pv.cursor]) {
 			key := "]]"
-			if k > 0 {
+			switch {
+			case hinted && toNext(c):
+				key = "]s"
+			case k > 0:
 				key = fmt.Sprintf("%d]]", k+1)
 			}
 			keys[pv.cursor] = append(keys[pv.cursor], key+" "+c.name)
@@ -41,43 +47,45 @@ func (r *review) enterChips(a *App, lines []diffLine) (map[int]string, bool) {
 	}
 	out := map[int]string{}
 	for i, ks := range keys {
+		if len(ks) == 0 {
+			continue
+		}
 		out[i] = a.styles.chipAnsi.render(" " + strings.Join(ks, "  ") + " ")
 	}
-	return out, placed
+	return out
 }
 
-func slicesHasStep(cs []call, step int) bool {
-	for _, c := range cs {
-		if c.step == step {
-			return true
-		}
-	}
-	return false
-}
-
-// nextStepTag names the next step in the diff box's title when no line of
-// this one calls it.
-func (r *review) nextStepTag(a *App, placed bool) string {
-	pv := &r.pv
-	next := r.nextStep(pv.at, 1)
-	if !a.jumpHints() || placed || next < 0 || next >= len(pv.steps) {
+// stopsTag names the previous and the next change in the diff box's title, and
+// how the next one hangs together with this.
+func (r *review) stopsTag(a *App) string {
+	if !a.jumpHints() {
 		return ""
 	}
-	return "]s → " + r.stepName(next)
+	stops, here := r.Stops(), r.here()
+	var out []string
+	if at := r.Beside(stops, here, 1); at >= 0 {
+		next := "]s → " + r.stopName(stops[at])
+		if how := r.how(stops[at]); how != "" {
+			next += ", " + how
+		}
+		out = append(out, next)
+	}
+	if at := r.Beside(stops, here, -1); at >= 0 {
+		out = append(out, "[s ← "+r.stopName(stops[at]))
+	}
+	return strings.Join(out, " · ")
 }
 
-// stepName is what a hint calls a step: its function, and its file when
-// that isn't the current step's.
-func (r *review) stepName(i int) string {
-	pv := &r.pv
-	s := pv.steps[i]
-	if s.node == nil {
-		return s.file
+// stopName is what a hint calls a change: its function, and its file when that
+// isn't the one on screen.
+func (r *review) stopName(s reviewing.Stop) string {
+	if s.Node == "" {
+		return s.File
 	}
-	if s.file != pv.current().file {
-		return s.node.Short + " · " + s.file
+	if s.File != r.pv.current().file {
+		return r.Short(s.Node) + " · " + s.File
 	}
-	return s.node.Short
+	return r.Short(s.Node)
 }
 
 // underlines are the byte ranges of l's text naming a function ]] enters.

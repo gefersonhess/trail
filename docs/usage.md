@@ -540,10 +540,14 @@ Previewing a path or step from the rail never marks hunks as seen; pressing `⏎
 or `l` focuses the diff so scrolling marks visible hunks seen.
 
 When scrolling marks the last change of a path seen, a notice says so
-(`✓ path 1 reviewed: Total · → path 2`) and the next path with changes left
-opens, after the current one and then from the top. Once none is left, the
-notice ends with `all paths reviewed · S to send` and the diff stays where
-it is. A review with a single path neither shows the notice nor moves.
+(`✓ path 1 reviewed: Total · ]u for what is left`) and the diff stays where it
+is. Once nothing is left it says `all paths reviewed · S to send`. A review with
+a single path doesn't show the notice.
+
+The changes are numbered from first to last, and the title says where you are
+(`change 3/10`), what comes next and how it hangs together with this function
+(`]s → refund, another branch`), and what came before. `]s` and `[s` follow
+these numbers, whatever you have seen.
 
 The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).
 Its findings become comments only through `y`, and you edit them first.
@@ -615,14 +619,17 @@ when that text is gone, the note stays near where it was and says
 
 | Keys | What they do |
 | --- | --- |
-| `]s` `[s` | Next and previous step |
-| `]c` `[c` | Next and previous change, across steps |
+| `]s` `[s` | Next and previous change, in the order of their numbers |
+| `]u` | Next change you have not seen |
+| `]c` `[c` | Next and previous changed line, on to the next function |
 | `]h` `]t` | Next hunk, next thread, comment or note |
-| `]]` `2]]` `[[` | Enter the function the line's first call into the path goes into, `2]]` its second; on a line without one, go down to the next call; `[[` back |
+| `]]` `2]]` | Into the function the line calls, `2]]` its second call; on a line without one, down to the next call |
+| `[[` `2[[` | Out to the line that calls this function: the caller you came by first, then the others |
+| `ctrl+o` `[o` `]o` | Back to the line you were on before a jump; `]o` forward again |
 | `K` `gd` | The step's whole function, peek a definition |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
 | `p` | A Markdown file rendered, or as source |
-| `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
+| `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line that calls the next change |
 | `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit; `ctrl+g` in the box suggests other code |

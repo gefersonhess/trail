@@ -61,7 +61,7 @@ func TestWorkbench_PaneKeysFocusThePaneAndEscReturnsToTheRail(t *testing.T) {
 	t.Parallel()
 	tm := runTypeReview(t)
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "step 3/4")
+	waitForText(t, tm, "change 1/2")
 
 	tm.Send(runes("T"))
 	waitForText(t, tm, "› review › threads")
@@ -98,7 +98,7 @@ func TestWorkbench_PreviewNamesItsScrollKeys(t *testing.T) {
 		want    bool
 	}{
 		{name: "the overview", want: true},
-		{name: "a diff", keys: []tea.KeyMsg{runes("G")}, waitFor: "step ", want: false},
+		{name: "a diff", keys: []tea.KeyMsg{runes("G")}, waitFor: "change ", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

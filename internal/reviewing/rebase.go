@@ -61,7 +61,7 @@ func rebaseList[T any](base, mine, theirs []T, id func(T) string) []T {
 	find := func(list []T, want string) int {
 		return slices.IndexFunc(list, func(v T) bool { return id(v) == want })
 	}
-	var out []T
+	out := make([]T, 0, len(theirs))
 	for _, v := range theirs {
 		if find(base, id(v)) >= 0 && find(mine, id(v)) < 0 {
 			continue
@@ -78,6 +78,9 @@ func rebaseList[T any](base, mine, theirs []T, id func(T) string) []T {
 			// One brought back goes where it was.
 			out = slices.Insert(out, min(i, len(out)), v)
 		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

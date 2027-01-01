@@ -41,15 +41,18 @@ func (r *review) key(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 	var handled bool
 	cmd := r.holdRail(func() tea.Cmd {
 		var cmd tea.Cmd
+		r.arrived(a, false)
 		cmd, handled = r.keyIn(a, msg)
+		r.arrived(a, r.moves.jumping)
+		r.moves.jumping = false
 		return cmd
 	})
 	return cmd, handled
 }
 
 func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
-	r.jumped = false
 	if r.popup != nil {
+		r.moves.jumping = true
 		return r.popupKey(a, msg), true
 	}
 	k := msg.String()
@@ -86,6 +89,7 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		if cmd, ok := r.pathFocusKey(a, cmd); ok {
 			return cmd, true
 		}
+		r.moves.jumping = jumps[cmd]
 		return r.pathKey(a, cmd, n), true
 	case list != "":
 		if list == "threads" && (cmd == "h" || cmd == "left") && r.threads.talk.on {
@@ -140,12 +144,12 @@ func (r *review) openAtLine(a *App, path string, line int) tea.Cmd {
 	for _, n := range r.ChangedNodes() {
 		if n.Path == path && line >= n.Lines[0] && line <= n.Lines[1] {
 			cmd := r.openNode(a, n.ID)
-			r.pv.cursorTo = line
+			r.pv.land = landing{line: line}
 			r.pv.firstChange(a, r)
 			return cmd
 		}
 	}
-	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), cursorTo: line}
+	r.pv = pathView{title: path, steps: []step{{file: path, row: -1}}, visual: -1, side: a.sideBySide(), land: landing{line: line}}
 	r.wb.inDiff = true
 	a.setFocus("workbench", r.workbenchPanes(a), "diff")
 	return r.goStep(a, 0)

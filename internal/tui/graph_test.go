@@ -149,7 +149,7 @@ func TestGraph_StepsSkipTypeUses(t *testing.T) {
 	tm := teatest.NewTestModel(t, app, teatest.WithInitialTermSize(120, 40))
 	waitForText(t, tm, "1 path through the change")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "step 3/4")
+	waitForText(t, tm, "change 1/2")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "main › New › Server.setupBackup", "the path opens on the change, under its callers")
@@ -548,11 +548,11 @@ func TestGraph_FoldConvergingCallers(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(rail, "backupKeyAAD"))
 }
 
-// ]s skips ┆ joins, folded caller-chain fan-in rows, already-seen ● steps, and
-// ◇ callers whose subtree has no unreviewed changes left; [s can still step
-// back to the step just reviewed; ]c crosses directly to the next unseen change.
-func TestPathView_StepSkipsRepeatsAndSeen(t *testing.T) {
+// ]s and [s go by the numbers of the changes, the same both ways whatever was
+// seen: never to a ┆ join, a folded caller chain or a caller that didn't change.
+func TestPathView_ChangesInTheirOrder(t *testing.T) {
 	t.Parallel()
+	ctrlO := tea.KeyMsg{Type: tea.KeyCtrlO}
 	tests := []struct {
 		name    string
 		keys    []tea.KeyMsg
@@ -561,7 +561,7 @@ func TestPathView_StepSkipsRepeatsAndSeen(t *testing.T) {
 		notWant []string
 	}{
 		{
-			name: "forward ]s skips joins and folded caller chains",
+			name: "]s skips joins and folded caller chains",
 			keys: []tea.KeyMsg{
 				{Type: tea.KeyEnter},
 				runes("]"), runes("s"),
@@ -569,18 +569,31 @@ func TestPathView_StepSkipsRepeatsAndSeen(t *testing.T) {
 				runes("]"), runes("s"),
 			},
 			waitFor: "setupRoutes › BackupDEK",
-			want:    []string{"setupRoutes › BackupDEK", "]s → restoreHandler"},
-			notWant: []string{"]s → resolveKey"},
+			want:    []string{"change 4/5", "]s → RestoreTenant, another", "another branch: createDEK calls BackupDEK"},
 		},
 		{
-			name: "backward [s returns to just-reviewed ● step",
-			keys: []tea.KeyMsg{
-				{Type: tea.KeyEnter},
-				runes("]"), runes("s"),
-				runes("["), runes("s"),
-			},
-			waitFor: "setupRoutes › backupHandler › BackupTenant",
-			want:    []string{"setupRoutes › backupHandler › BackupTenant"},
+			name:    "[s undoes ]s though it was seen",
+			keys:    []tea.KeyMsg{{Type: tea.KeyEnter}, runes("2"), runes("]"), runes("s"), runes("["), runes("s")},
+			waitFor: "change 2/5",
+			want:    []string{"change 2/5"},
+		},
+		{
+			name:    "]s says when it was the last",
+			keys:    []tea.KeyMsg{{Type: tea.KeyEnter}, runes("9"), runes("]"), runes("s"), runes("]"), runes("s")},
+			waitFor: "that was the last change",
+			want:    []string{"change 5/5"},
+		},
+		{
+			name:    "ctrl+o undoes the last jump",
+			keys:    []tea.KeyMsg{{Type: tea.KeyEnter}, runes("]"), runes("s"), runes("3"), runes("]"), runes("s"), ctrlO},
+			waitFor: "change 2/5",
+			want:    []string{"change 2/5"},
+		},
+		{
+			name:    "]o goes forward again",
+			keys:    []tea.KeyMsg{{Type: tea.KeyEnter}, runes("]"), runes("s"), runes("3"), runes("]"), runes("s"), ctrlO, runes("["), runes("o"), runes("]"), runes("o")},
+			waitFor: "change 2/5",
+			want:    []string{"change 2/5"},
 		},
 		{
 			name: "]c crosses directly to next unseen changed step, skipping ◇ caller",
@@ -650,7 +663,7 @@ func TestGraph_TypeOnlyPathOpensTheType(t *testing.T) {
 	tm.Send(runes("a"))
 	waitForText(t, tm, "○ keyBackuper")
 	tm.Send(tea.KeyMsg{Type: tea.KeyEnter})
-	waitForText(t, tm, "step 1/1")
+	waitForText(t, tm, "change 1/1")
 	view := ansi.Strip(quit(t, tm))
 
 	assert.Contains(t, view, "line11() // changed", "the type's hunk is on screen")

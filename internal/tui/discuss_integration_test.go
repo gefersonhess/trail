@@ -80,7 +80,7 @@ func TestDiscuss_SendsThePartUnderTheCursor(t *testing.T) {
 		discussWhole bool
 	}{
 		{
-			name: "a line in the diff", keys: []tea.KeyMsg{runes("1")}, shows: []string{"return sum + sum/10"},
+			name: "a line in the diff", keys: []tea.KeyMsg{runes("1"), runes("]c")}, shows: []string{"return sum + sum/10", ""},
 			about: "shop.go:", material: []string{"return sum + sum/10"},
 		},
 		{

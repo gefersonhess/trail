@@ -248,7 +248,7 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 // The function being reviewed marks the calls ]] enters: each call into a
 // step of the path underlined, the cursor's line naming them in the order
 // they are made, ]] for the first and 2]] for the second, and ]s the next
-// step, C, where F calls it, alone on that line.
+// change, G, where F calls it.
 func TestPathView_EnterHints(t *testing.T) {
 	t.Parallel()
 	off := false
@@ -259,9 +259,9 @@ func TestPathView_EnterHints(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  2]] G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
-		{name: "the next step where it is called", want: []string{"]s C"}},
-		{name: "the next step's line, without ]]", keys: []tea.KeyMsg{runes("6"), runes("j")}, want: []string{"]s C"}, notWant: []string{"]] C"}},
+		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  ]s G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
+		{name: "the next step where it is called", want: []string{"]s G"}},
+		{name: "a call to what did not change", keys: []tea.KeyMsg{runes("6"), runes("j")}, want: []string{"]] C"}, notWant: []string{"]s C"}},
 		{name: "one call on the line", keys: []tea.KeyMsg{runes("1"), runes("1"), runes("j")}, want: []string{"]] G"}, notWant: []string{"2]]"}},
 		{name: "off in settings", review: config.Review{JumpHints: &off}, keys: []tea.KeyMsg{runes("j")}, notWant: []string{"]] H", "]s G"}},
 	}
@@ -301,10 +301,14 @@ func TestPathView_Follow(t *testing.T) {
 		want string
 	}{
 		{name: "the first call", keys: []tea.KeyMsg{runes("j"), runes("]"), runes("]")}, want: "F › H"},
-		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › C › G"},
+		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › G"},
 		{name: "past the line's calls", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("]"), runes("]")}, want: "this line makes 2 calls into the path"},
-		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  2]] G"},
+		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  ]s G"},
 		{name: "then into it", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]"), runes("]"), runes("]")}, want: "F › H"},
+		{name: "and back out to the line it came from", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]"), runes("["), runes("[")}, want: "]] H  ]s G"},
+		{name: "out to the caller the tree shows", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("["), runes("[")}, want: "F › C "},
+		{name: "out to the second caller", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("2"), runes("["), runes("[")}, want: "┏━ F "},
+		{name: "where the path starts", keys: []tea.KeyMsg{runes("["), runes("[")}, want: "F is where this path starts"},
 		{name: "no call below", keys: []tea.KeyMsg{runes("G"), runes("]"), runes("]")}, want: "no call into the path below"},
 	}
 	for _, tt := range tests {
@@ -338,7 +342,7 @@ func TestPathView_GraphTree(t *testing.T) {
 		onRoute [3]bool
 	}{
 		{name: "on the entry"},
-		{name: "two levels down", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("]"), runes("s")}, onRoute: [3]bool{true, true, false}},
+		{name: "two levels down", keys: []tea.KeyMsg{runes("]"), runes("s")}, onRoute: [3]bool{true, true, false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -475,8 +479,8 @@ func TestPathView_BreadcrumbNamesTheStepAndThisLine(t *testing.T) {
 		return strings.SplitN(ansi.Strip(openLongFile(t, config.Review{}, keys...).View()), "\n", 2)[0]
 	}
 
-	assert.Regexp(t, `› step 1/\d+ *$`, header(runes("1"), runes("j")))
-	assert.Regexp(t, `› step 2/\d+ *$`, header(runes("]"), runes("s")))
+	assert.Regexp(t, `› change 1/\d+ *$`, header(runes("1"), runes("j")))
+	assert.Regexp(t, `› change 2/\d+ *$`, header(runes("]"), runes("s")))
 }
 
 // ? draws the keys over the screen, the focused box's first, then the
@@ -487,7 +491,7 @@ func TestPathView_KeysOverlay(t *testing.T) {
 
 	assert.Contains(t, view, "┏━ keys · diff ━")
 	assert.Regexp(t, `┃ diff +┃`, view, "the focused box's keys come first")
-	assert.Regexp(t, `]s \[s +next and previous step`, view)
+	assert.Regexp(t, `]s \[s +next and previous change`, view)
 	assert.Regexp(t, `ce cd +edit or delete your comment`, view)
 	assert.Contains(t, strings.Split(view, "\n")[1], "┏━ F", "the screen stays drawn around the overlay")
 	assert.Contains(t, view, "j k scroll · / filter · esc close")

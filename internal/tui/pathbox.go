@@ -342,7 +342,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 
 // diffTag names the file shown, what lined its versions up, where in the
 // path the step sits, and its test coverage.
-func (r *review) diffTag(a *App, placed bool) string {
+func (r *review) diffTag(a *App) string {
 	pv := &r.pv
 	cur := pv.current()
 	file := cur.file
@@ -356,8 +356,8 @@ func (r *review) diffTag(a *App, placed bool) string {
 			tag = file + " · rendered"
 		}
 	}
-	if len(pv.steps) > 0 {
-		tag += fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
+	if at := r.number(); at != "" {
+		tag += " · " + at
 	}
 	if cur.node != nil && pv.path != nil {
 		var tests []string
@@ -375,8 +375,8 @@ func (r *review) diffTag(a *App, placed bool) string {
 	if r.foldComments {
 		tag += " · comments folded"
 	}
-	if next := r.nextStepTag(a, placed); next != "" {
-		tag += " · " + next
+	if stops := r.stopsTag(a); stops != "" {
+		tag += " · " + stops
 	}
 	return tag
 }

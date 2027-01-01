@@ -181,7 +181,7 @@ type Stop struct {
 // Stops are the changes in the order they are numbered, across the whole
 // review. It doesn't depend on what was seen, so the way back is the way there.
 func (r *Review) Stops() []Stop {
-	var out []Stop
+	out := []Stop{}
 	numbered := map[string]bool{}
 	for i, p := range r.PathList() {
 		if r.SinceOnly && !r.PathSince(p) {
@@ -203,6 +203,36 @@ func (r *Review) Stops() []Stop {
 		}
 	}
 	return out
+}
+
+// Beside is the stop after here (dir 1) or before it (dir -1), or -1 when
+// there is none. Between stops, such as at a caller that didn't change, it goes
+// by where the tree shows here.
+func (r *Review) Beside(stops []Stop, here Stop, dir int) int {
+	in := func(i int) int {
+		if i < 0 || i >= len(stops) {
+			return -1
+		}
+		return i
+	}
+	if at := slices.IndexFunc(stops, func(s Stop) bool {
+		return s.Node == here.Node && (here.Node != "" || s.File == here.File)
+	}); at >= 0 {
+		return in(at + dir)
+	}
+	paths := r.PathList()
+	if here.Path < 0 || here.Path >= len(paths) {
+		return in(min(dir, 0))
+	}
+	rows := r.CallRows(paths[here.Path])
+	place := func(row int) int { return slices.IndexFunc(rows, func(c CallRow) bool { return c.At == row }) }
+	below := slices.IndexFunc(stops, func(s Stop) bool {
+		return s.Path < 0 || s.Path > here.Path || s.Path == here.Path && place(s.Row) >= place(here.Row)
+	})
+	if below < 0 {
+		below = len(stops)
+	}
+	return in(below + min(dir, 0))
 }
 
 // StopSeen reports whether everything at a stop has been seen.

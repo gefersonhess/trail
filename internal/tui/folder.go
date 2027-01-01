@@ -267,7 +267,9 @@ type spot struct {
 	pathID, node string
 	inDiff       bool
 	file, group  string
-	line, top    int
+	at           landing
+	top          int
+	route        []string
 	side, trim   bool
 }
 
@@ -283,13 +285,16 @@ func (r *review) spot(a *App) spot {
 		return p
 	}
 	st := r.pv.current()
-	p.file, p.pathID, p.node, p.group = st.file, r.pv.pathID, "", p.rail.group
+	p.file, p.pathID, p.node, p.group, p.route = st.file, r.pv.pathID, "", p.rail.group, r.pv.route
 	if st.node != nil {
 		p.node = st.node.ID
 	}
 	for i, l := range r.lines(a) {
 		if i <= r.pv.cursor && l.new > 0 {
-			p.line = l.new
+			p.at.line = l.new
+		}
+		if i == r.pv.cursor && l.kind == lineDel {
+			p.at.old = l.old
 		}
 	}
 	p.top = r.pv.cursor - r.pv.top
@@ -320,12 +325,12 @@ func (r *review) goTo(a *App, p spot) tea.Cmd {
 	case changed && slices.Contains(r.FileGroups()[reviewing.Group(p.group)], p.file):
 		cmd = r.openFiles(a, p.group, p.file)
 	case changed:
-		cmd = r.openAtLine(a, p.file, p.line)
+		cmd = r.openAtLine(a, p.file, p.at.line)
 	default:
 		r.pv, r.wb.inDiff, r.wb.cursor = pathView{visual: -1, side: p.side}, false, 0
 		return nil
 	}
-	r.pv.side, r.pv.trim, r.pv.cursorTo = p.side, p.trim, p.line
+	r.pv.side, r.pv.trim, r.pv.land, r.pv.route = p.side, p.trim, p.at, p.route
 	r.pv.firstChange(a, r)
 	r.pv.top = max(r.pv.cursor-p.top, 0)
 	r.pv.clamp(a)

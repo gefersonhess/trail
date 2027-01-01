@@ -1202,11 +1202,11 @@ func (r *review) rightBox(a *App, w, height int, state boxState, lineFocused boo
 		keys = r.rightPaneKeys()
 	}
 	if r.showsDiff() {
-		chips, placed := r.enterChips(a, r.lines(a))
+		chips := r.enterChips(a, r.lines(a))
 		rows, exact := r.diffRows(a, w-4, max(height-2, 1), lineFocused, chips)
 		return a.render(box{
 			title: r.chain(),
-			tag:   r.diffTag(a, placed),
+			tag:   r.diffTag(a),
 			tone:  toneStructure,
 			rows:  rows,
 			exact: exact && w >= 8,
