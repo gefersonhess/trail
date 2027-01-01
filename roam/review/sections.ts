@@ -2,7 +2,7 @@ import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 /** What a review shows beside its call tree. */
-export type Section = "code" | "ai" | "threads" | "comments";
+export type Section = "code" | "ai" | "threads" | "comments" | "commits";
 
 const shown = new Map<ThingId | undefined, Section>();
 const listeners = new Set<() => void>();

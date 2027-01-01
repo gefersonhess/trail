@@ -77,7 +77,11 @@ func (s *Session) threads() threadsPart {
 		return out
 	}
 	for _, t := range s.pull.Threads {
-		part := threadPart{ID: t.ID, Path: t.Path, Line: t.Line, Resolved: t.Resolved, Outdated: t.Outdated, Comments: []commentPart{}}
+		line := t.Line
+		if s.isOlder() {
+			line = 0
+		}
+		part := threadPart{ID: t.ID, Path: t.Path, Line: line, Resolved: t.Resolved, Outdated: t.Outdated, Comments: []commentPart{}}
 		for _, c := range t.Comments {
 			part.Comments = append(part.Comments, commentPart{ID: c.ID, URL: c.URL, Author: c.Author, Body: c.Body, At: c.CreatedAt})
 		}
@@ -297,6 +301,9 @@ type sentAnswer struct {
 func (s *Session) send(ctx context.Context) (any, error) {
 	var out sentAnswer
 	err := s.sendOne(ctx, func(ctx context.Context, post Poster) error {
+		if s.partial() {
+			return errPartial
+		}
 		s.placeAll(ctx)
 		s.mu.Lock()
 		state, adrift := s.state, maps.Clone(s.adrift)
@@ -327,6 +334,9 @@ func (s *Session) postNow(ctx context.Context, p draftPart, resolve *bool) (any,
 		c, err := s.comment(ctx, p)
 		if err != nil {
 			return err
+		}
+		if c.ReplyTo == "" && c.Side == store.SideBase && s.partial() {
+			return errPartial
 		}
 		s.mu.Lock()
 		adrift := s.adrift[c.ID]

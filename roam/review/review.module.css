@@ -879,6 +879,24 @@
 	background: color-mix(in srgb, var(--accent) 22%, var(--canvas));
 }
 
+.look .entry[data-marked]:not([aria-current]) {
+	background: color-mix(in srgb, var(--accent) 10%, var(--canvas));
+}
+
+.commit {
+	display: flex;
+	flex-direction: column;
+	color: var(--muted);
+}
+
+.commit strong {
+	color: var(--ink);
+}
+
+.commit code {
+	font-family: var(--code);
+}
+
 .entry > span:first-child {
 	display: flex;
 	gap: 1ch;

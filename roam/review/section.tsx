@@ -10,7 +10,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import type { Ai, Draft, Finding, Outline, Thread, Verdict } from "../trail/review-messages.ts";
+import type { Ai, Commits, Draft, Finding, Outline, Thread, Verdict } from "../trail/review-messages.ts";
 import { Suggested, TalkPrivately, useAsking } from "./agent.tsx";
 import type { ReviewClient } from "./client.ts";
 import type { Command } from "./keys.ts";
@@ -51,6 +51,8 @@ export type SectionProps = {
 	readonly onEdit: (finding: Finding) => void;
 	/** Goes to the code to choose lines for something new. */
 	readonly onNew: () => void;
+	/** Shows some of the commits, or all of them. */
+	readonly onCommits: (run?: Commits["run"]) => void;
 	readonly ref: Ref<SectionHandle>;
 };
 
@@ -82,8 +84,10 @@ type ListProps<T> = {
 	readonly groups: readonly Listed<T>[];
 	readonly picked: string | undefined;
 	readonly onPick: (id: string) => void;
-	readonly onNew: () => void;
-	readonly newLabel: string;
+	/** What is marked besides the one that is picked. */
+	readonly marked?: ReadonlySet<string>;
+	readonly onNew?: () => void;
+	readonly newLabel?: string;
 	readonly extra?: ReactNode;
 	readonly none: string;
 	readonly row: (item: T) => { readonly name: string; readonly end: ReactNode; readonly text: string };
@@ -94,6 +98,7 @@ export function List<T extends Named>({
 	groups,
 	picked,
 	onPick,
+	marked,
 	onNew,
 	newLabel,
 	extra,
@@ -111,9 +116,11 @@ export function List<T extends Named>({
 			<header>
 				<strong>{title}</strong>
 				{extra}
-				<button onClick={onNew} type="button">
-					{newLabel}
-				</button>
+				{onNew === undefined ? null : (
+					<button onClick={onNew} type="button">
+						{newLabel}
+					</button>
+				)}
 			</header>
 			{groups.length === 0 ? <p className={css.quiet}>{none}</p> : null}
 			{groups.map(({ group, items }) => (
@@ -127,6 +134,7 @@ export function List<T extends Named>({
 							<button
 								aria-current={item.id === picked ? "true" : undefined}
 								className={css.entry}
+								data-marked={marked?.has(item.id) === true ? "" : undefined}
 								key={item.id}
 								onClick={() => onPick(item.id)}
 								type="button"

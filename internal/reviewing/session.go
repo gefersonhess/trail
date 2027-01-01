@@ -75,12 +75,17 @@ type Session struct {
 	state   store.ReviewState
 	unread  bool
 	// saves counts them, so a state read before one isn't taken after it.
-	saves    int
-	stored   *store.Pull
-	pull     *forge.PullRequest
-	viewer   string
-	folder   protocol.FolderResult
-	scope    Scope
+	saves  int
+	stored *store.Pull
+	pull   *forge.PullRequest
+	viewer string
+	folder protocol.FolderResult
+	scope  Scope
+	// run is the part of the commits to review, nil for the whole change.
+	run *commitRun
+	// commits are the whole change's, up to its head.
+	commits  []protocol.Commit
+	head     string
 	failure  string
 	problems map[string]string
 	// adrift are the drafts whose line's text is gone from the version on screen.
@@ -103,7 +108,7 @@ type version struct {
 	failed   string
 	final    bool
 	files    map[string]*file
-	commits  []protocol.Commit
+	run      *commitRun
 	// told is true once the page has its outline as it is.
 	told bool
 }
@@ -300,12 +305,20 @@ func (s *Session) target() (params protocol.OpenParams, head string) {
 	params = protocol.OpenParams{Ignore: s.cfg.Review.Ignore, Previous: s.state.ReviewedHead}
 	if s.opts.Folder == "" {
 		params.Pull = s.opts.Pull
+	} else {
+		params.RepoPath = s.opts.Folder
+	}
+	if run := s.run; run != nil {
+		params.Previous, params.Base, params.Head = "", run.First+"^", run.Last
+		return params, params.Base + ".." + params.Head
+	}
+	if s.opts.Folder == "" {
 		if s.pull != nil {
 			head = s.pull.HeadSHA
 		}
 		return params, head
 	}
-	params.RepoPath, params.Base, params.Head = s.opts.Folder, s.folder.Head, s.folder.Snapshot
+	params.Base, params.Head = s.folder.Head, s.folder.Snapshot
 	if s.scope == ScopeBranch {
 		params.Base = s.folder.Trunk
 	}
@@ -326,12 +339,12 @@ func (s *Session) open(ctx context.Context) {
 		return
 	}
 	s.opening = true
-	scope := s.scope
+	scope, run := s.scope, s.run
 	params, head := s.target()
 	s.work(ctx, func(ctx context.Context) func(context.Context) {
 		result, err := Open(ctx, s.conn, params)
 		return func(ctx context.Context) {
-			if scope != s.scope {
+			if scope != s.scope || run != s.run {
 				s.opening, s.early = false, nil
 				if err == nil {
 					s.close(ctx, result.Review)
@@ -348,19 +361,23 @@ func (s *Session) opened(ctx context.Context, head string, ignore []string, resu
 	s.opening = false
 	if err != nil {
 		s.skipped = head
-		if s.shown == nil {
+		what := "The newest version couldn't be opened"
+		switch {
+		case s.shown == nil:
 			s.failure = reason(err)
 			return
+		case s.run != s.shown.run:
+			s.run, what = s.shown.run, "Those commits couldn't be opened"
 		}
-		s.problem("open", "The newest version couldn't be opened", err)
+		s.problem("open", what, err)
 		return
 	}
 	s.failure = ""
 	delete(s.problems, "open")
-	v := &version{head: head, ignore: ignore, files: map[string]*file{}, Review: Review{
+	v := &version{head: head, run: s.run, ignore: ignore, files: map[string]*file{}, Review: Review{
 		Opened: &result, Nodes: map[string]protocol.Node{}, Hunks: map[string]protocol.Hunk{}, Files: map[string]protocol.File{},
 	}}
-	if s.opts.Pull != nil {
+	if s.opts.Pull != nil && s.run == nil {
 		v.head = result.Commits.Head
 	}
 	v.Index(result.Nodes)
@@ -370,10 +387,13 @@ func (s *Session) opened(ctx context.Context, head string, ignore []string, resu
 	for _, f := range result.Files {
 		v.Files[f.Path] = f
 	}
-	if s.shown == nil {
+	switch {
+	case s.shown == nil:
 		s.show(ctx, v)
 		s.saw(ctx)
-	} else {
+	case s.shown.run != v.run:
+		s.show(ctx, v)
+	default:
 		s.next = v
 	}
 	early := s.early
@@ -389,14 +409,20 @@ func (s *Session) show(ctx context.Context, v *version) {
 		s.close(ctx, old.Opened.Review)
 	}
 	s.shown, s.next, s.adrift = v, nil, map[string]bool{}
-	s.save(ctx, func(st *store.ReviewState) { st.LastHead, st.Opened = v.Opened.Commits.Head, time.Now() })
 	s.follow(ctx)
+	if v.run != nil {
+		return
+	}
+	s.save(ctx, func(st *store.ReviewState) { st.LastHead, st.Opened = v.Opened.Commits.Head, time.Now() })
 	s.work(ctx, func(ctx context.Context) func(context.Context) {
 		var out protocol.CommitsResult
 		err := s.conn.Call(ctx, protocol.MethodReviewCommits, map[string]any{"review": v.Opened.Review}, &out)
 		return func(context.Context) {
-			if v == s.shown && !s.problem("commits", "The commits can't be listed", err) {
-				v.commits = out.Commits
+			if v != s.shown && (err != nil || s.shown.run == nil) {
+				return
+			}
+			if !s.problem("commits", "The commits can't be listed", err) {
+				s.commits, s.head = out.Commits, v.Opened.Commits.Head
 			}
 		}
 	})
@@ -406,7 +432,7 @@ func (s *Session) show(ctx context.Context, v *version) {
 // that came while nobody was at the page isn't seen.
 func (s *Session) saw(ctx context.Context) {
 	p, head := s.opts.Pull, s.shown.Opened.Commits.Head
-	if p == nil || head == s.sawHead {
+	if p == nil || s.shown.run != nil || head == s.sawHead {
 		return
 	}
 	s.sawHead = head

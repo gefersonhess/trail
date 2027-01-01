@@ -37,6 +37,7 @@ A part comes when it changes, whole:
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
 | `threads` | `viewer`, who the token belongs to, and the pull request's `threads` with their `comments`. Only for a pull request, once GitHub answered. |
 | `drafts` | `drafts`, the comments and replies not sent yet, in the order they go out; `verdict` and `body` of the review; `sending` while GitHub takes something; `reviewed` once a review went out at the commit on screen. A draft has `thread` when it is a reply, `leftOut` when the next send skips it, and `adrift` when its line's text is gone. |
+| `commits` | The `commits` of the whole change, oldest first, as `review/commits` lists them. `since` is how many came after the last review, when it was of one of them. `run` is the `first` and `last` commit on screen when it isn't all of them; a thread then has a `line` only when `last` is the newest. |
 | `ai` | What is between the reviewer and the agent, which nobody else sees: `findings`, what the agent suggests, each with its `state` (`kept`, `dismissed` or none yet); `asked`, the questions with their answers; the agent's `overview`, `older` when it is about an earlier commit. `blocked` says why no agent gets this code, and `canAllow` that the reviewer can change that. `missed` has the commits and comments `since` a last visit more than 7 days ago, without commits that only merge the base. |
 | `settings` | What the reviewer set for every review and for their list: `layout` (`unified` or `side-by-side`), `tint`, `seenOnScroll`, the `instructions` for an AI review, the patterns of `files` left out of reviews, and the `titles`, `labels` and `authors` left out of the list. |
 
@@ -79,6 +80,7 @@ order.
 | `resolve` | `thread`, `resolved` | Resolves a thread, or opens it again. |
 | `markdown` | | The review as `text` to paste anywhere. |
 | `scope` | `scope`: `uncommitted` or `branch` | Changes what a folder's review covers. |
+| `commits` | `first`, `last`, or neither | Reviews only the commits from one to the other, or the whole change again. What was seen and written stays. `send`, and `post` on the base side, wait for the whole change. |
 | `refresh` | | Asks GitHub, or reads the folder, now. |
 | `question` | `text`; what it is about: `path`, `side`, `line` and `endLine`, or a `thread`, a `draft` or a `finding`, or nothing for the whole change; `kind`: none, `review`, `note`, `fix` or `comments`; `othersMayRead` | Asks the agent. Answers with the question's `id` and the `session` of the chat, or with `othersCanRead` when nothing was sent because others can open that chat. |
 | `chat` | | Opens the chat without a word. Answers with its `session`. |

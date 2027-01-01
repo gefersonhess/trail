@@ -2,6 +2,7 @@ package reviewing_test
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -95,12 +96,14 @@ func server(t *testing.T, text []string) (io.Reader, io.WriteCloser) {
 			var req struct {
 				ID     int64
 				Method string
+				Params struct{ Base, Head string }
 			}
 			if json.Unmarshal(lines.Bytes(), &req) != nil {
 				return
 			}
+			opened := protocol.Commits{Base: cmp.Or(req.Params.Base, "b"), Head: cmp.Or(req.Params.Head, "h"), MergeBase: "m"}
 			answer := map[string]string{
-				protocol.MethodReviewOpen: `{"review":"r1","commits":{"base":"b","head":"h","mergeBase":"m"},
+				protocol.MethodReviewOpen: `{"review":"r` + opened.Head + `","commits":{"base":"` + opened.Base + `","head":"` + opened.Head + `","mergeBase":"m"},
 					"files":[{"path":"a.go","status":"modified","hunks":["h1"]}],"hunks":[{"id":"h1","path":"a.go","old":{"start":1,"count":1},"new":{"start":1,"count":3}}],"nodes":[],"ignored":[]}`,
 				protocol.MethodReviewFileDiff: string(diff),
 				protocol.MethodReviewCommits: `{"commits":[{"id":"c1","subject":"first"},{"id":"c2","subject":"second"},

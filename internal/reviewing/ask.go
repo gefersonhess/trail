@@ -45,6 +45,8 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		})
 	case "scope":
 		return ask(params, func(p struct{ Scope Scope }) (any, error) { return s.changeScope(ctx, p.Scope) })
+	case "commits":
+		return ask(params, func(p commitRun) (any, error) { return s.changeRun(ctx, p) })
 	case "draft":
 		return ask(params, func(p draftPart) (any, error) { return s.draft(ctx, p) })
 	case "undraft":
@@ -145,13 +147,8 @@ func (s *Session) changeScope(ctx context.Context, scope Scope) (any, error) {
 		case scope != ScopeUncommitted && scope != ScopeBranch:
 			err = fmt.Errorf("%w: scope %q", ErrAsk, scope)
 		default:
-			// What opens behind the screen is of the other scope.
-			s.scope = scope
-			if s.next != nil {
-				s.close(ctx, s.next.Opened.Review)
-				s.next = nil
-			}
-			s.openNewer(ctx)
+			s.scope, s.run = scope, nil
+			s.openOther(ctx)
 		}
 	})
 	return struct{}{}, err

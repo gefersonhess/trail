@@ -173,7 +173,7 @@ function Dot() {
 
 type SectionRowProps = {
 	readonly thing: ThingId;
-	readonly section: Exclude<Section, "code">;
+	readonly section: Exclude<Section, "code" | "commits">;
 	readonly count: string;
 	readonly needsYou?: boolean;
 };

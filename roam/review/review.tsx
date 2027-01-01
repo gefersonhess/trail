@@ -14,12 +14,13 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import type { CodeLine, Finding, Kind, Side } from "../trail/review-messages.ts";
+import type { CodeLine, Commits, Finding, Kind, Side } from "../trail/review-messages.ts";
 import { Listening } from "./agent.tsx";
 import { AiSection } from "./ai-section.tsx";
 import { type AskedAbout, Chat, useSuggestions } from "./chat.tsx";
 import { LIBRARY, type ReviewClient } from "./client.ts";
 import type { Chip, CodeHandle } from "./code.tsx";
+import { CommitsSection, sizeOfRun } from "./commits.tsx";
 import { InCode, type Open, placed } from "./in-code.tsx";
 import { useKept } from "./kept.ts";
 import { KeyPage } from "./key-page.tsx";
@@ -71,7 +72,7 @@ export type ReviewProps = {
 export function Review({ client, thing, onAgain, beside: besideChat = false }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about, threads, drafts, ai, settings } = known;
+	const { outline, marks, files, about, commits, threads, drafts, ai, settings } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
 	const split = settings?.layout === "side-by-side";
@@ -297,6 +298,15 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		return true;
 	};
 
+	const showCommits = (run?: Commits["run"]) =>
+		void client
+			.ask("commits", run ?? {})
+			.then(() => {
+				setNav(START);
+				setSection("code");
+			})
+			.catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
+
 	const run = (command: Command, count: number | undefined) => {
 		if (help) {
 			setHelp(false);
@@ -314,11 +324,13 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				return place.put(PLACES[command]);
 		}
 		if (command === "chat") return chat === undefined ? openChat() : setChat(undefined);
-		if (command === "threads" || command === "comments" || command === "ai") {
+		if (command === "threads" || command === "comments" || command === "ai" || command === "commits") {
+			if (command === "commits" && commits === undefined) return;
 			if (command === "threads" && about?.pull === undefined) return;
 			setPeek(undefined);
 			return setSection(section === command ? "code" : command);
 		}
+		if (command === "allCommits") return commits?.run === undefined ? undefined : showCommits();
 		if (section !== "code" && treeCursor === undefined) {
 			if (inSection.current?.run(command) === true) return;
 			if (command === "escape") return setSection("code");
@@ -497,7 +509,13 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	};
 
 	const counts = countsOf(threads, drafts, ai);
-	const Section = { ai: AiSection, threads: ThreadsSection, comments: CommentsSection, code: undefined }[section];
+	const Section = {
+		ai: AiSection,
+		threads: ThreadsSection,
+		comments: CommentsSection,
+		commits: CommitsSection,
+		code: undefined,
+	}[section];
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: the keys are for everything in the review.
@@ -532,6 +550,16 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				) : (
 					<button onClick={() => setSection("code")} type="button">
 						{t("backToCode")} <kbd>esc</kbd>
+					</button>
+				)}
+				{commits?.run === undefined ? null : (
+					<button data-run="" onClick={() => showCommits()} title={t("allCommits")} type="button">
+						{t("someCommits", sizeOfRun(commits), commits.commits.length)} ×
+					</button>
+				)}
+				{commits === undefined ? null : (
+					<button aria-pressed={section === "commits"} onClick={() => run("commits", undefined)} type="button">
+						{t("commitsCount", commits.commits.length)}
 					</button>
 				)}
 				{about.pull === undefined || slot !== undefined ? null : (
@@ -588,6 +616,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 							client={client}
 							key={section}
 							onChat={openChat}
+							onCommits={showCommits}
 							onEdit={editFinding}
 							onKeys={() => root.current?.focus({ preventScroll: true })}
 							onNew={() => {

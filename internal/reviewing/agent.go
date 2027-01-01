@@ -204,7 +204,7 @@ func (s *Session) missed() Missed {
 	if s.pull != nil {
 		threads = s.pull.Threads
 	}
-	return s.away.Missed(s.shown.Opened.Commits.Head, s.shown.commits, threads, s.viewer)
+	return s.away.Missed(s.head, s.commits, threads, s.viewer)
 }
 
 // blocked says why no agent gets this code. Whoever talks to a session already

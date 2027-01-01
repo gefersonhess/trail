@@ -160,6 +160,23 @@ export type Draft = Written & {
 	/** Its line's text is gone. */
 	readonly adrift?: boolean;
 };
+export type Commit = {
+	readonly id: string;
+	readonly short: string;
+	readonly subject: string;
+	readonly author: string;
+	readonly date: string;
+	readonly merge?: boolean;
+};
+/** The commits of the whole change, oldest first. */
+export type Commits = {
+	readonly commits: readonly Commit[];
+	/** How many came after the person's last review. */
+	readonly since?: number;
+	/** The ones on screen, when it isn't all of them. */
+	readonly run?: { readonly first: string; readonly last: string };
+};
+
 /** What the person wrote and didn't send yet. */
 export type Drafts = {
 	readonly drafts: readonly Draft[];
@@ -225,6 +242,7 @@ export type ReviewParts = {
 	readonly about: About;
 	readonly outline: Outline;
 	readonly marks: Marks;
+	readonly commits: Commits;
 	readonly threads: Threads;
 	readonly drafts: Drafts;
 	readonly ai: Ai;
@@ -290,6 +308,7 @@ export type Answers = {
 	readonly seen: object;
 	readonly place: object;
 	readonly scope: object;
+	readonly commits: object;
 	readonly refresh: object;
 	readonly draft: { readonly id: string };
 	readonly undraft: object;

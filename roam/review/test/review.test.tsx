@@ -37,6 +37,7 @@ class Trail extends EventTarget {
 		const value = {
 			lines: file?.lines,
 			names: file?.names,
+			hover: { text: "" },
 			send: { url: "https://ghe.test/review", sent: 1 },
 			...Trail.answers,
 		}[call.method];
@@ -634,4 +635,32 @@ it("starts a reply from what the agent said of a thread, and has it fix the pers
 	);
 	await page.user.click(page.screen.getByRole("button", { name: /Fix this/ }));
 	assert.deepEqual(calls("question")[0]?.params, { kind: "fix", thread: "answered" });
+});
+
+const commits = (run?: { first: string; last: string }) => ({
+	commits: ["first", "second", "third"].map((subject, i) => ({
+		id: `c${i}`,
+		short: `c${i}`,
+		subject,
+		author: "ana",
+		date: "2026-12-20T10:00:00Z",
+	})),
+	since: 2,
+	...(run === undefined ? {} : { run }),
+});
+
+it("reviews a run of the commits, and then the whole change again", async () => {
+	await open({ commits: commits() });
+	await started();
+	await press("C");
+	await page.screen.findByText("since your review");
+	await press("jVj{Enter}");
+	await eventually(() =>
+		assert.deepEqual(calls("commits"), [{ method: "commits", params: { first: "c1", last: "c2" } }]),
+	);
+	Trail.last!.says({ parts: { commits: commits({ first: "c1", last: "c2" }) } });
+	await page.screen.findByRole("button", { name: /2 of 3 commits/ });
+	await started();
+	await press("a");
+	await eventually(() => assert.deepEqual(calls("commits").at(-1)?.params, {}));
 });

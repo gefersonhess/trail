@@ -79,6 +79,8 @@ export const KEYS = {
 	ask: { keys: ["ca"], group: "write", about: "ask the agent about the line or the selected ones" },
 	ai: { keys: ["A"], group: "write", about: "what the agent says, and its review" },
 	chat: { keys: ["gc"], group: "write", about: "the chat with the agent, beside the review" },
+	commits: { keys: ["C"], group: "view", about: "the commits, to review one or a few" },
+	allCommits: { keys: ["a"], group: "view", about: "the whole change again, after some of its commits" },
 	comments: { keys: ["S"], group: "write", about: "your comments, and sending the review" },
 
 	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close what is open" },

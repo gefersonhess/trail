@@ -108,13 +108,15 @@ also mean it started.
   ([ADR 0016](adr/0016-trail-watch.md)). Everything is read from commits, so
   a work tree is never needed.
 - **`repo.host`, `repo.name` and `pull`** open a pull request in place of
-  `repo.path`, `base`, `head` and `fetch`:
+  `repo.path` and `fetch`:
   `"repo": {"host": "github.com", "name": "acme/api"}, "pull": 412`. Only a
   server that several people share takes this form. There a folder is error
   1002, unless it is the one the session was started for
   ([ADR 0043](adr/0043-a-page-for-pi-roam.md)). A pull request is error 1002 on
   a server that opens folders.
-  The host names the two commits, asked with the person's own token before
+  `base` and `head` beside it narrow the review to some of its commits, such as
+  `"base": "4f1c9e2^", "head": "4f1c9e2"` for one. They come together or not at all.
+  The host names the pull request's two commits, asked with the person's own token before
   anything on disk is looked at. When it doesn't show them the pull request the
   answer is error 1014, and error 1011 when it can't be reached. `runBuild` is
   error -32602 there.
