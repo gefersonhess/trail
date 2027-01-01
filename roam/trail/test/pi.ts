@@ -15,7 +15,7 @@ import { FileVaultKind } from "@earendil-works/pi-roam/v1/secrets";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { owner, person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MyTrail } from "../own.ts";
-import type { ReviewTarget } from "../review-messages.ts";
+import type { PageTarget } from "../review-messages.ts";
 import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -103,7 +103,7 @@ async function someone(server: TestServer, principal: PiRoamPrincipal, screens: 
 		principal,
 		discussedIn: () => call(async (mine) => mine.discussedIn.value),
 		address,
-		review: async (tab: string, target: ReviewTarget) =>
+		review: async (tab: string, target: PageTarget) =>
 			(await call((mine, ctx) => mine.review({ tab, target }, ctx))).url,
 		waiting: () => call(async (mine) => mine.waiting.value),
 		terminal: () => call(async (mine) => mine.terminal.value),

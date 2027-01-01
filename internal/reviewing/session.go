@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,7 +40,6 @@ type SessionOptions struct {
 	Version string
 	Pull    *protocol.PullRequest
 	Folder  string
-	Ignore  []string
 	Store   *store.Store
 	// Forge reads the pull request as the reviewer.
 	Forge *forge.Client
@@ -88,13 +88,17 @@ type Session struct {
 	sending bool
 	cfg     config.Config
 	away    Visit
-	sent    map[string]string
+	teller  teller
+	// sawHead is the head the inbox last heard was looked at.
+	sawHead string
 }
 
 // version is the change at one head.
 type version struct {
 	Review
-	head     string
+	head string
+	// ignore are the files it was asked to leave out.
+	ignore   []string
 	progress *protocol.Progress
 	failed   string
 	final    bool
@@ -114,7 +118,7 @@ func NewSession(conn *Conn, opts SessionOptions) *Session {
 	s := &Session{
 		opts: opts, conn: conn, scope: ScopeUncommitted,
 		applies: make(chan func(context.Context)), nudge: make(chan struct{}, 1),
-		problems: map[string]string{}, adrift: map[string]bool{}, sent: map[string]string{},
+		problems: map[string]string{}, adrift: map[string]bool{}, teller: teller{tell: opts.Tell, sent: map[string]string{}},
 	}
 	if p := opts.Pull; p != nil {
 		s.key = store.PullKey(p.Host, p.Repo, p.Number)
@@ -293,7 +297,7 @@ func (s *Session) problem(name, what string, err error) bool {
 
 // target is what to open now, and the head it is at when that is known.
 func (s *Session) target() (params protocol.OpenParams, head string) {
-	params = protocol.OpenParams{Ignore: s.opts.Ignore, Previous: s.state.ReviewedHead}
+	params = protocol.OpenParams{Ignore: s.cfg.Review.Ignore, Previous: s.state.ReviewedHead}
 	if s.opts.Folder == "" {
 		params.Pull = s.opts.Pull
 		if s.pull != nil {
@@ -309,7 +313,8 @@ func (s *Session) target() (params protocol.OpenParams, head string) {
 }
 
 func (s *Session) openNewer(ctx context.Context) {
-	if _, head := s.target(); s.shown != nil && (head == s.shown.head || head == s.skipped) {
+	params, head := s.target()
+	if s.shown != nil && (head == s.skipped || head == s.shown.head && slices.Equal(params.Ignore, s.shown.ignore)) {
 		return
 	}
 	s.open(ctx)
@@ -334,12 +339,12 @@ func (s *Session) open(ctx context.Context) {
 				s.openNewer(ctx)
 				return
 			}
-			s.opened(ctx, head, result, err)
+			s.opened(ctx, head, params.Ignore, result, err)
 		}
 	})
 }
 
-func (s *Session) opened(ctx context.Context, head string, result protocol.OpenResult, err error) {
+func (s *Session) opened(ctx context.Context, head string, ignore []string, result protocol.OpenResult, err error) {
 	s.opening = false
 	if err != nil {
 		s.skipped = head
@@ -352,7 +357,7 @@ func (s *Session) opened(ctx context.Context, head string, result protocol.OpenR
 	}
 	s.failure = ""
 	delete(s.problems, "open")
-	v := &version{head: head, files: map[string]*file{}, Review: Review{
+	v := &version{head: head, ignore: ignore, files: map[string]*file{}, Review: Review{
 		Opened: &result, Nodes: map[string]protocol.Node{}, Hunks: map[string]protocol.Hunk{}, Files: map[string]protocol.File{},
 	}}
 	if s.opts.Pull != nil {
@@ -367,6 +372,7 @@ func (s *Session) opened(ctx context.Context, head string, result protocol.OpenR
 	}
 	if s.shown == nil {
 		s.show(ctx, v)
+		s.saw(ctx)
 	} else {
 		s.next = v
 	}
@@ -394,6 +400,19 @@ func (s *Session) show(ctx context.Context, v *version) {
 			}
 		}
 	})
+}
+
+// saw tells the inbox that the reviewer looked at the version on screen. One
+// that came while nobody was at the page isn't seen.
+func (s *Session) saw(ctx context.Context) {
+	p, head := s.opts.Pull, s.shown.Opened.Commits.Head
+	if p == nil || head == s.sawHead {
+		return
+	}
+	s.sawHead = head
+	if err := s.opts.Store.MarkSeen(ctx, p.Host, p.Repo, p.Number, head); err != nil && !errors.Is(err, store.ErrNotFound) {
+		logging.From(ctx).Warn("review.mark_seen", "error", err)
+	}
 }
 
 // follow puts the drafts on their lines, which takes reading their files.

@@ -5,6 +5,7 @@ import {
 	int,
 	method,
 	NAME_MAX,
+	nullable,
 	obj,
 	PersonId,
 	Server,
@@ -30,6 +31,8 @@ export const ReviewKind = reviewPlugin.thing("review", {
 	methods: {},
 	ticks: { read: { label: messages.message("read"), for: "people", gives: ["target"], atLeast: viewer } },
 });
+/** The pull requests to review, shown where the reviews are kept so that Pi Roam's sidebar stays. */
+export const PullsView = reviewPlugin.view("pulls");
 export const ReviewView = reviewPlugin.view("review");
 
 const Place = { workspace: WorkspaceId, thing: ThingId };
@@ -54,8 +57,14 @@ export const MyReviews = reviewPlugin.remote("mine", {
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	state: { reviews: arr(Ongoing) },
+	state: {
+		reviews: arr(Ongoing),
+		/** Where they are kept, once one was made. */
+		shelf: nullable(WorkspaceId),
+	},
 	methods: {
+		/** The place for their reviews, which shows the pull requests they can review. */
+		place: method(obj({}), obj({ workspace: WorkspaceId })),
 		/** The review of `target`, made when they have none. */
 		open: method(obj({ target: ReviewTarget, name: str({ min: 1, max: NAME_MAX }) }), obj(Place)),
 		/** What the page learned of a review of theirs by opening it. */

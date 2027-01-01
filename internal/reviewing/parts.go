@@ -1,7 +1,6 @@
 package reviewing
 
 import (
-	"encoding/json"
 	"slices"
 
 	"github.com/gefersonhess/trail/internal/protocol"
@@ -101,7 +100,7 @@ type (
 
 // tell sends every part that changed since it was last sent.
 func (s *Session) tell() {
-	parts := map[string]any{"about": s.about()}
+	parts := map[string]any{"about": s.about(), "settings": settingsOf(s.cfg)}
 	if s.pull != nil {
 		parts["threads"] = s.threads()
 	}
@@ -113,17 +112,10 @@ func (s *Session) tell() {
 			parts["outline"] = v.outline()
 		}
 	}
-	for _, name := range []string{"about", "outline", "marks", "threads", "drafts", "ai"} {
-		part, ok := parts[name]
-		if !ok {
-			continue
+	for _, name := range []string{"settings", "about", "outline", "marks", "threads", "drafts", "ai"} {
+		if part, ok := parts[name]; ok {
+			s.teller.say(name, part)
 		}
-		data, err := json.Marshal(part)
-		if err != nil || s.sent[name] == string(data) {
-			continue
-		}
-		s.sent[name] = string(data)
-		s.opts.Tell(name, data)
 	}
 }
 

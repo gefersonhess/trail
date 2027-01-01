@@ -37,7 +37,8 @@ A part comes when it changes, whole:
 | `marks` | `seen`, the ids of the hunks seen, and `place`, the line the reviewer was last on. |
 | `threads` | `viewer`, who the token belongs to, and the pull request's `threads` with their `comments`. Only for a pull request, once GitHub answered. |
 | `drafts` | `drafts`, the comments and replies not sent yet, in the order they go out; `verdict` and `body` of the review; `sending` while GitHub takes something; `reviewed` once a review went out at the commit on screen. A draft has `thread` when it is a reply, `leftOut` when the next send skips it, and `adrift` when its line's text is gone. |
-| `ai` | What is between the reviewer and the agent, which nobody else sees: `findings`, what the agent suggests, each with its `state` (`kept`, `dismissed` or none yet); `asked`, the questions with their answers; the agent's `overview`, `older` when it is about an earlier commit; the reviewer's `instructions`. `blocked` says why no agent gets this code, and `canAllow` that the reviewer can change that. `missed` has the commits and comments `since` a last visit more than 7 days ago, without commits that only merge the base. |
+| `ai` | What is between the reviewer and the agent, which nobody else sees: `findings`, what the agent suggests, each with its `state` (`kept`, `dismissed` or none yet); `asked`, the questions with their answers; the agent's `overview`, `older` when it is about an earlier commit. `blocked` says why no agent gets this code, and `canAllow` that the reviewer can change that. `missed` has the commits and comments `since` a last visit more than 7 days ago, without commits that only merge the base. |
+| `settings` | What the reviewer set for every review and for their list: `layout` (`unified` or `side-by-side`), `tint`, `seenOnScroll`, the `instructions` for an AI review, the patterns of `files` left out of reviews, and the `titles`, `labels` and `authors` left out of the list. |
 
 `stops` are the changes in the order of their numbers. Number 1 is the first.
 `callers` are who calls each function, in the order the tree shows them:
@@ -85,7 +86,7 @@ order.
 | `deeper` | `id` | The reviewer went on with a question in the chat. |
 | `forget` | `id` | Takes a question away. |
 | `finding` | `id`, `state`: `dismissed` or empty | Discards what the agent suggested, or brings it back. `draft` and `post` take the id as `finding`, which keeps it. |
-| `instructions` | `text` | What goes along with every review the agent is asked for. Kept in `config.toml`. |
+| `settings` | any of the part's settings | Changes those, in `config.toml`. Every open review and the terminal app follow within seconds; a changed list of files opens the review anew behind the one on screen. |
 | `allow` | | Lets the host's code go to an agent. Kept in `config.toml`. |
 
 Only `send`, `post` and `resolve` write to GitHub, one at a time. What GitHub
@@ -93,6 +94,34 @@ took leaves the drafts. When it took a review without saying so, trail looks for
 it on the pull request before it says that sending failed.
 
 Positions in a line count UTF-16 units, as JavaScript does.
+
+## The list of pull requests
+
+```json
+{"screen": "l1", "list": {"person": "p1", "tokens": [{"host": "github.com", "token": "…"}]}}
+```
+
+It is told and asked like a review, and has these parts:
+
+| Part | What is in it |
+| --- | --- |
+| `list` | `pulls`, in order of how pressing they are, each with its `section` (`waiting`, `requested`, `yours`, `watching` or `done`), the `event` that brought it there with its `tone` (`urgent`, `new`, `bad` or `quiet`) and a `reason` in words, its `checks` with the names of the `failing` ones, the `commits` since the last review, the `answers` it got, and its `size` once measured. `problem` says why there is no list. |
+| `hosts` | The hosts with their `repos`, and for each what to `watch` (`all` or `involved`), what to `notify` about (`requests`, `replies`, `pushes`), and whether `drafts` and `discussions` are listed. `ai` allows the host's code to go to an agent. `listed` is false for a host nothing was set for, `polled` is when GitHub was last asked, and `error` why it didn't answer. |
+| `settings` | As in a review. |
+
+| Method | Params | What it does |
+| --- | --- | --- |
+| `done` | `host`, `repo`, `number`, `done` | Takes it off the list until it changes. |
+| `mute` | `host`, `repo`, `number`, `muted` | Stops its alerts. |
+| `size` | `host`, `repo`, `number` | Opens it to count its paths, its changed functions and the changes no test reaches. |
+| `settings` | any of the part's settings | Changes those. |
+| `follow`, `unfollow` | `host`, `repo` | Adds or removes a repository. Its pull requests go with it. |
+| `repo` | `host`, `repo`, and any of `watch`, `notify`, `drafts`, `discussions` | Changes what is listed of it. An empty `notify` means no alerts. |
+| `host` | `host`, `ai` | Lets its code go to an agent, or not. |
+| `forgetHost` | `host` | Removes it with its repositories. |
+
+What is changed here is in the person's `config.toml`, which the terminal app
+reads again when it changes.
 
 ## Talking to the agent
 

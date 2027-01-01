@@ -130,8 +130,9 @@ func TestPoll(t *testing.T) {
 	assert.Empty(t, polls[0].Error)
 }
 
-// Run forgets the last poll of a host the config no longer lists.
-func TestRun_ForgetsRemovedHosts(t *testing.T) {
+// Run forgets the last poll of a host the config no longer lists, and the pull
+// requests of a repository.
+func TestRun_ForgetsWhatIsNotFollowed(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -139,6 +140,7 @@ func TestRun_ForgetsRemovedHosts(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
 	require.NoError(t, db.RecordPoll(ctx, store.Poll{Host: "https://gone.example", At: time.Now(), Error: "lookup https: no such host", Remaining: -1}))
+	require.NoError(t, db.PutPulls(ctx, "github.acme.internal", "accounts/gone", []store.Pull{{Number: 1}}))
 	w := &watch.Watcher{
 		Store: db, Forge: fakeGitHub(t, 200, answer),
 		Config: func() (config.Config, error) {
@@ -153,6 +155,7 @@ func TestRun_ForgetsRemovedHosts(t *testing.T) {
 		polls, err := db.Polls(ctx)
 		return err == nil && len(polls) == 1 && polls[0].Host == "github.acme.internal"
 	}, 5*time.Second, 20*time.Millisecond)
+	assert.Empty(t, numbers(t, db))
 	cancel()
 	wg.Wait()
 	require.ErrorIs(t, <-done, context.Canceled)

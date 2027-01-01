@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -107,6 +108,7 @@ func (a *App) updateInbox(msg tea.Msg) (tea.Cmd, bool) {
 	in := &a.inbox
 	switch msg := msg.(type) {
 	case tickMsg:
+		a.rereadConfig()
 		return tea.Batch(a.checkVersion(), a.tick()), true
 	case versionMsg:
 		if int64(msg) != in.version || !in.loaded {
@@ -143,14 +145,6 @@ func (a *App) failedPolls(polls []store.Poll) {
 	}
 }
 
-// sectionOf is where a pull request shows: done ones under done.
-func sectionOf(p store.Pull) store.Section {
-	if p.Done {
-		return store.SectionDone
-	}
-	return p.Section
-}
-
 func (a *App) sectionPulls() []store.Pull {
 	in := &a.inbox
 	if in.all {
@@ -169,7 +163,7 @@ func (a *App) pullsIn(want store.Section) []store.Pull {
 	in := &a.inbox
 	var out []store.Pull
 	for _, p := range in.pulls {
-		if sectionOf(p) != want || !a.inRepo(p) {
+		if reviewing.SectionOf(p) != want || !a.inRepo(p) {
 			continue
 		}
 		if in.filter != "" && !fuzzy(strings.ToLower(fmt.Sprintf("%s %s #%d %s", p.Title, p.Repo, p.Number, p.Author)), strings.ToLower(in.filter)) {
@@ -177,7 +171,7 @@ func (a *App) pullsIn(want store.Section) []store.Pull {
 		}
 		out = append(out, p)
 	}
-	slices.SortStableFunc(out, byEvent)
+	slices.SortStableFunc(out, reviewing.ByEvent)
 	return out
 }
 
@@ -389,7 +383,7 @@ func (a *App) inboxLines(height int) []string {
 	counts := map[store.Section]int{}
 	for _, p := range in.pulls {
 		if a.inRepo(p) {
-			counts[sectionOf(p)]++
+			counts[reviewing.SectionOf(p)]++
 		}
 	}
 	sideW := sidebarWidth(a.width)
@@ -710,50 +704,6 @@ func (a *App) repoRows(w int) []string {
 // tagW is the width of what happened: "2 comments" fits.
 const tagW = 10
 
-// tag is what happened to p, in a word or two.
-func tag(p store.Pull) string {
-	switch {
-	case p.Badge != "":
-		return p.Badge
-	case p.Draft:
-		return "draft"
-	case p.Section == store.SectionWatching && p.Author != "":
-		return "by " + p.Author
-	case p.Section == store.SectionYours:
-		return "waiting"
-	}
-	return ""
-}
-
-// events rank what happened, most pressing first; a pull request whose tag
-// names none of them comes after all of them.
-var events = []string{"replies", "again", "new", "changes", "failing", "comments", "updated", "draft"}
-
-func eventRank(p store.Pull) int {
-	t := tag(p)
-	if _, rest, ok := strings.Cut(t, " "); ok && t[0] >= '0' && t[0] <= '9' {
-		t = rest
-	}
-	switch t {
-	case "reply":
-		t = "replies"
-	case "comment":
-		t = "comments"
-	}
-	if i := slices.Index(events, t); i >= 0 {
-		return i
-	}
-	return len(events)
-}
-
-// byEvent orders pull requests by what happened, then newest first.
-func byEvent(a, b store.Pull) int {
-	if c := eventRank(a) - eventRank(b); c != 0 {
-		return c
-	}
-	return b.UpdatedAt.Compare(a.UpdatedAt)
-}
-
 // pullColumns is what the rows of one section share, so their columns line up.
 type pullColumns struct {
 	numberW, whereW, sizeW, ageW int
@@ -854,7 +804,7 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	switch {
 	case p.Section == store.SectionWatching || p.Section == store.SectionDone || p.Done || p.Draft:
 		bar = s.p.Muted
-	case p.Section == store.SectionWaiting && eventRank(p) == 0:
+	case reviewing.Urgent(p):
 		bar = s.p.Warn
 	case p.Section == store.SectionYours && p.Badge != "":
 		bar = s.p.Danger
@@ -869,7 +819,7 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	gap := style.Render("  ")
 	line := style.Foreground(bar).Render(edge) + style.Render(" ") +
 		style.Foreground(s.p.Muted).Render(cell(fmt.Sprintf("#%d", p.Number), l.numberW, false)) + gap +
-		style.Foreground(bar).Render(cell(tag(p), tagW, false)) + gap
+		style.Foreground(bar).Render(cell(reviewing.Event(p), tagW, false)) + gap
 	var tail string
 	r := l.widths(w)
 	if r.where > 0 {

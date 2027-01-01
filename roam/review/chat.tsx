@@ -69,6 +69,7 @@ export function Chat({ client, name, asked, onBack, onClose }: ChatProps) {
 		<section
 			aria-label={name}
 			className={css.chat}
+			data-roam=""
 			data-keep=""
 			onKeyDown={(event) => event.stopPropagation()}
 			onKeyDownCapture={keydown}

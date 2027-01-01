@@ -263,7 +263,7 @@ ai = false                 # true lets this host's code go to the AI agent
 name = "accounts/api"
 watch = "all"              # or "involved": only pull requests you're part of
 drafts = false             # leave draft pull requests out; default true
-notify = ["requests", "replies", "pushes"]
+notify = ["requests", "replies", "pushes"]   # ["none"] for no alerts
 ignore_titles = ["release(*"]     # added to [inbox]'s rules
 ignore_labels = ["no-review"]
 ignore_authors = ["release-bot"]
@@ -841,10 +841,13 @@ the right shows the selected
 category's settings, with every value in one column. A host shows its sign
 in, how often it's checked and whether its code may go to the AI agent, then
 its repositories in a table, with what each watches, whether it lists draft
-pull requests and what notifies you.
+pull requests and GitHub Discussions, and what notifies you.
 The host's box says when `trail watch` last polled it and how many API calls
 are left this hour. The header names the category, then the repository
 under the cursor: `github.acme.internal › accounts/api`.
+
+A change made elsewhere, on the page in Pi Roam or in an editor, shows here
+within a second.
 
 The line under the boxes shows the selected setting's choices, with the
 current one in brackets, and what it does:
@@ -861,7 +864,7 @@ current one in brackets, and what it does:
 | `⏎` `space` | Change the value: cycle or toggle it |
 | `a` | Add a repository to the host, or a host |
 | `d` | Remove the repository, or the host |
-| `w` `D` `N` | On a repository: what to watch, whether drafts are listed, what notifies you |
+| `w` `D` `C` `N` | On a repository: what to watch, whether drafts and GitHub Discussions are listed, what notifies you |
 
 In ai, **instructions** are how the review prompt opens: what you ask of
 the agent. `⏎` edits them in a text box under the boxes, starting from

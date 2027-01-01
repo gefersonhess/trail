@@ -1,6 +1,12 @@
 import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
-import { type About, type FromReviewPage, ReviewTarget, type ToReviewPage } from "./review-messages.ts";
+import {
+	type About,
+	type FromReviewPage,
+	PageTarget,
+	type ReviewTarget,
+	type ToReviewPage,
+} from "./review-messages.ts";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED } from "./screen-messages.ts";
 import { type AgentAsk, ASK_MS, type Screens, type ScreensHost, type SignIn } from "./screens.ts";
 import type { AskAnswer, Discuss, DiscussAnswer, Line } from "./trail-process.ts";
@@ -24,7 +30,7 @@ type Review<Ctx> = {
 	readonly id: string;
 	readonly key: string;
 	readonly person: string;
-	readonly target: ReviewTarget;
+	readonly target: PageTarget;
 	/** The call its page is on, as the person. */
 	ctx: Ctx;
 	/** When its page last said something. */
@@ -35,7 +41,7 @@ type Review<Ctx> = {
 	timer?: ReturnType<typeof setTimeout>;
 };
 
-/** Every person's open reviews, each found by who Roam says is asking, what it is of and the tab it is in. */
+/** Every person's open reviews and lists of pull requests, each found by who Roam says is asking, what it is of and the tab it is in. */
 export class Reviews<Ctx> {
 	readonly #host: ReviewsHost<Ctx>;
 	readonly #open = new Map<string, Review<Ctx>>();
@@ -46,8 +52,8 @@ export class Reviews<Ctx> {
 	}
 
 	/** Shows `person`'s review of `target` on `socket`, opening it when it isn't. */
-	attach(socket: WebSocketHandle, person: string, tab: string, target: ReviewTarget, ctx: Ctx): void {
-		const key = JSON.stringify([person, tab, target.pull ?? target.session]);
+	attach(socket: WebSocketHandle, person: string, tab: string, target: PageTarget, ctx: Ctx): void {
+		const key = JSON.stringify([person, tab, target.pull ?? target.session ?? "list"]);
 		let review = this.#open.get(key);
 		if (review !== undefined && hasFailed(review)) {
 			this.#forget(review);
@@ -85,7 +91,7 @@ export class Reviews<Ctx> {
 
 	/** Asks the review whose chat `session` is, the one used last, for its agent; undefined when none is open. */
 	async ask(session: SessionId, ask: AgentAsk): Promise<AskAnswer | undefined> {
-		const open = [...this.#open.values()].sort((a, b) => b.used - a.used);
+		const open = [...this.#open.values()].filter(isReview).sort((a, b) => b.used - a.used);
 		const chats = await Promise.all(
 			open.map(({ person, target: { pull, session } }) =>
 				pull === undefined ? session : this.#host.chatOf(person, pull),
@@ -126,10 +132,17 @@ export class Reviews<Ctx> {
 	async #start(review: Review<Ctx>): Promise<void> {
 		const { ctx, target } = review;
 		const { pull, session } = target;
-		const theirs = [...this.#open.values()].filter(({ person }) => person === review.person);
-		if (theirs.length > MAX_REVIEWS) this.#end(theirs[0]!, {});
+		const theirs = [...this.#open.values()].filter((one) => one.person === review.person && isReview(one));
+		if (isReview(review) && theirs.length > MAX_REVIEWS) this.#end(theirs[0]!, {});
 		try {
 			const signIn = await this.#host.signInOf(review.person, ctx);
+			if (target.list === true) {
+				if (this.#open.get(review.key) === review)
+					this.#host.screens
+						.lend(review.id, (line) => this.#receive(review, line))
+						?.list(review.id, { person: review.person, ...signIn });
+				return;
+			}
 			const folder = session === undefined ? undefined : await this.#host.folderOf(session, ctx);
 			if (this.#open.get(review.key) !== review) return;
 			if (pull === undefined && folder === undefined) {
@@ -145,7 +158,7 @@ export class Reviews<Ctx> {
 					...(pull === undefined ? { folder: folder! } : { pull }),
 				});
 		} catch (error) {
-			this.#end(review, { error: `The review can't be opened now: ${(error as Error).message}` });
+			this.#end(review, { error: `Trail can't open this now: ${(error as Error).message}` });
 		}
 	}
 
@@ -203,19 +216,21 @@ export class Reviews<Ctx> {
 const hasFailed = ({ parts }: Pick<Review<unknown>, "parts">) =>
 	(parts.get("about") as About | undefined)?.status === "failed" && !parts.has("outline");
 
-/** What a review is of, as its address says it. */
-export function targetOf(text: string): ReviewTarget | undefined {
+const isReview = ({ target }: Pick<Review<unknown>, "target">) => target.list !== true;
+
+/** What a page follows, as its address says it. */
+export function targetOf(text: string): PageTarget | undefined {
 	try {
 		const target: unknown = JSON.parse(Buffer.from(text, "base64url").toString());
-		if (checkValue(ReviewTarget, target) !== undefined) return undefined;
-		const { pull, session } = target as ReviewTarget;
-		return (pull === undefined) === (session === undefined) ? undefined : (target as ReviewTarget);
+		if (checkValue(PageTarget, target) !== undefined) return undefined;
+		const { pull, session, list } = target as PageTarget;
+		return [pull, session, list].filter((one) => one !== undefined).length === 1 ? (target as PageTarget) : undefined;
 	} catch {
 		return undefined;
 	}
 }
 
-export const addressOf = (target: ReviewTarget) => Buffer.from(JSON.stringify(target)).toString("base64url");
+export const addressOf = (target: PageTarget) => Buffer.from(JSON.stringify(target)).toString("base64url");
 
 function read(text: string): FromReviewPage | undefined {
 	try {

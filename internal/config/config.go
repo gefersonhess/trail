@@ -61,6 +61,8 @@ const (
 	NotifyRequests Notify = "requests"
 	NotifyReplies  Notify = "replies"
 	NotifyPushes   Notify = "pushes"
+	// NotifyNone, alone, is for a repository that is only listed.
+	NotifyNone Notify = "none"
 )
 
 type Agent string
@@ -304,8 +306,8 @@ func (c Config) check() error {
 				return fmt.Errorf("%w: %s/%s: watch must be all or involved", errInvalid, h.Name, r.Name)
 			}
 			for _, n := range r.Notify {
-				if !slices.Contains([]Notify{NotifyRequests, NotifyReplies, NotifyPushes}, n) {
-					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes", errInvalid, h.Name, r.Name)
+				if !slices.Contains([]Notify{NotifyRequests, NotifyReplies, NotifyPushes, NotifyNone}, n) {
+					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes, or none", errInvalid, h.Name, r.Name)
 				}
 			}
 			if err := r.check(); err != nil {

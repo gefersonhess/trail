@@ -12,6 +12,7 @@ import (
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/reviewing"
+	"github.com/gefersonhess/trail/internal/team"
 )
 
 // callsAtOnce is how many of a page's questions are worked on at once.
@@ -52,26 +53,12 @@ func (h *hub) review(ctx context.Context, id string, begin reviewStart, queue <-
 		return fmt.Errorf("starting: %w", err)
 	}
 	defer func() { err = errors.Join(err, person.Leave()) }()
-	cfg, err := person.Config()
-	if err != nil {
-		return err
-	}
-
-	toServer, fromPage := io.Pipe()
-	toPage, fromServer := io.Pipe()
-	var serving, running sync.WaitGroup
-	defer serving.Wait()
-	guard.Go(ctx, &serving, func() {
-		if err := person.Serve(ctx, toServer, fromServer, begin.Folder); err != nil && !errors.Is(err, context.Canceled) {
-			logging.From(ctx).Error("review.serve", "error", err)
-		}
-		_ = fromServer.Close()
-	})
-	conn := reviewing.Dial(ctx, toPage, fromPage)
-	defer func() { err = errors.Join(err, conn.Close()) }()
+	conn, hangUp := h.dial(ctx, person, begin.Folder)
+	defer func() { err = errors.Join(err, hangUp()) }()
+	var running sync.WaitGroup
 
 	opts := reviewing.SessionOptions{
-		Version: h.version, Pull: begin.Pull, Folder: begin.Folder, Ignore: cfg.Review.Ignore, Store: person.Store(),
+		Version: h.version, Pull: begin.Pull, Folder: begin.Folder, Store: person.Store(),
 		ConfigPath: person.ConfigPath(),
 		Tell: func(part string, value json.RawMessage) {
 			h.send(fromScreen{Screen: id, Parts: map[string]json.RawMessage{part: value}})
@@ -102,16 +89,65 @@ func (h *hub) review(ctx context.Context, id string, begin reviewStart, queue <-
 			logging.From(runCtx).Error("review.run", "error", err)
 		}
 	})
-	h.answer(ctx, id, session, talk, queue)
+	h.answer(ctx, id, queue, asked{ask: session.Ask, agent: session.Agent, discussed: talk.answer})
 	return nil
+}
+
+// dial opens a protocol session as the person, which hangUp ends.
+func (h *hub) dial(ctx context.Context, person *team.Person, folder string) (conn *reviewing.Conn, hangUp func() error) {
+	toServer, fromPage := io.Pipe()
+	toPage, fromServer := io.Pipe()
+	var serving sync.WaitGroup
+	guard.Go(ctx, &serving, func() {
+		if err := person.Serve(ctx, toServer, fromServer, folder); err != nil && !errors.Is(err, context.Canceled) {
+			logging.From(ctx).Error("review.serve", "error", err)
+		}
+		_ = fromServer.Close()
+	})
+	conn = reviewing.Dial(ctx, toPage, fromPage)
+	return conn, func() error {
+		defer serving.Wait()
+		return conn.Close()
+	}
+}
+
+// list keeps a page's list of pull requests until the queue is closed.
+func (h *hub) list(ctx context.Context, id string, begin follow, queue <-chan toScreen) (err error) {
+	person, err := h.join(ctx, begin.Person, begin.Own, begin.Tokens)
+	if err != nil {
+		return fmt.Errorf("starting: %w", err)
+	}
+	defer func() { err = errors.Join(err, person.Leave()) }()
+	conn, hangUp := h.dial(ctx, person, "")
+	defer func() { err = errors.Join(err, hangUp()) }()
+	list := reviewing.NewList(conn, reviewing.ListOptions{
+		Version: h.version, Store: person.Store(), ConfigPath: person.ConfigPath(), Hosts: h.people.Hosts(),
+		Tell: func(part string, value json.RawMessage) {
+			h.send(fromScreen{Screen: id, Parts: map[string]json.RawMessage{part: value}})
+		},
+	})
+	var running sync.WaitGroup
+	runCtx, stop := context.WithCancel(ctx)
+	defer running.Wait()
+	defer stop()
+	guard.Go(runCtx, &running, func() { list.Run(runCtx) })
+	h.answer(ctx, id, queue, asked{ask: list.Ask})
+	return nil
+}
+
+// asked answers what a page and its chat's agent ask; a list has no agent.
+type asked struct {
+	ask       func(ctx context.Context, method string, params json.RawMessage) (any, error)
+	agent     func(ctx context.Context, ask reviewing.AgentAsk) reviewing.AgentAnswer
+	discussed func(discussed)
 }
 
 // answer answers the questions of a page and of its chat's agent until the queue is closed. They are
 // answered side by side: a file's diff must not hold up a seen mark.
-func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session, talk *talk, queue <-chan toScreen) {
+func (h *hub) answer(ctx context.Context, id string, queue <-chan toScreen, to asked) {
 	ctx, stop := context.WithCancel(ctx)
-	var asked sync.WaitGroup
-	defer asked.Wait()
+	var working sync.WaitGroup
+	defer working.Wait()
 	defer stop()
 	free := make(chan struct{}, callsAtOnce)
 	for {
@@ -122,11 +158,11 @@ func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session,
 			if !ok {
 				return
 			}
-			if msg.Discussed != nil {
-				talk.answer(*msg.Discussed)
+			if msg.Discussed != nil && to.discussed != nil {
+				to.discussed(*msg.Discussed)
 				continue
 			}
-			if msg.Call == nil && msg.Ask == nil {
+			if msg.Call == nil && (msg.Ask == nil || to.agent == nil) {
 				continue
 			}
 			select {
@@ -134,15 +170,15 @@ func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session,
 			case <-ctx.Done():
 				return
 			}
-			guard.Go(ctx, &asked, func() {
+			guard.Go(ctx, &working, func() {
 				defer func() { <-free }()
-				if msg.Ask != nil {
-					out := session.Agent(ctx, *msg.Ask)
+				if msg.Call == nil {
+					out := to.agent(ctx, *msg.Ask)
 					h.send(fromScreen{Screen: id, Answer: &out})
 					return
 				}
 				call := *msg.Call
-				value, err := guard.Call(func() (any, error) { return session.Ask(ctx, call.Method, call.Params) })
+				value, err := guard.Call(func() (any, error) { return to.ask(ctx, call.Method, call.Params) })
 				out := reviewResult{ID: call.ID, Value: value}
 				if err != nil {
 					out = reviewResult{ID: call.ID, Error: err.Error()}

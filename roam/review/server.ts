@@ -118,6 +118,8 @@ export default defineFacet((host) => {
 									}),
 								);
 				}),
+				shelf: own.derive([everyone.kept], ([all]) => all[person]?.shelf ?? null),
+				place: (_asked, ctx) => shelves.place(person, mine, ctx),
 				open: (asked, ctx) => shelves.open(person, mine, asked, ctx),
 				tell: (told, ctx) => shelves.tell(person, mine, told, ctx),
 				remove: ({ thing }, ctx) => shelves.remove(person, mine, thing, ctx),

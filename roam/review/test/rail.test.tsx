@@ -47,6 +47,8 @@ const open = async () => {
 								reviews.set = (to) => now.set(to);
 								return {
 									reviews: own.derive([now], ([all]) => all),
+									shelf: constant(null),
+									place: async () => ({ workspace: PI }),
 									open: async () => ({ workspace: PI, thing: ids.thing("review-12") }),
 									tell: async () => null,
 									remove: async ({ thing }) => {

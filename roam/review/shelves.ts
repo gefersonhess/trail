@@ -74,7 +74,7 @@ export class Shelves {
 		return this.#inTurn(person, async () => {
 			const key = keyOf(target);
 			const before = await live(mine, ctx);
-			const shelf = before.shelf ?? (await newShelf(mine, ctx));
+			const shelf = await shelfOf(before, mine, ctx);
 			const found = before.reviews.find((review) => keyOf(review.target) === key);
 			if (found !== undefined) return { workspace: shelf, thing: found.thing };
 			const place = await on(shelf, "make", ctx);
@@ -84,6 +84,16 @@ export class Shelves {
 				await removeFrom(shelf, thing, ctx);
 			if (target.pull !== undefined) await bringChat(mine, target.pull, shelf, ctx);
 			return { workspace: shelf, thing };
+		});
+	}
+
+	/** Their place for reviews, made when there is none. */
+	place(person: PersonId, mine: Mine, ctx: Caller): Promise<{ workspace: WorkspaceId }> {
+		return this.#inTurn(person, async () => {
+			const before = await live(mine, ctx);
+			const shelf = await shelfOf(before, mine, ctx);
+			if (shelf !== mine.now().shelf) await mine.keep({ ...before, shelf }, ctx);
+			return { workspace: shelf };
 		});
 	}
 
@@ -144,6 +154,8 @@ async function live({ now, root }: Mine, ctx: Caller): Promise<Kept> {
 
 const piOf = ({ root }: Mine, ctx: Caller): Promise<WorkspaceId> =>
 	root(async (own) => (await own.get(Things, {})).pi({}, own), ctx);
+
+const shelfOf = async ({ shelf }: Kept, mine: Mine, ctx: Caller) => shelf ?? (await newShelf(mine, ctx));
 
 async function newShelf(mine: Mine, ctx: Caller): Promise<WorkspaceId> {
 	const place = await on(await piOf(mine, ctx), "make", ctx);

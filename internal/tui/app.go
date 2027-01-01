@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"sync"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -149,6 +150,8 @@ type App struct {
 	othersMayRead bool
 	styles        styles
 	opts          Options
+	// configAt is when Options.ConfigPath last changed as opts.Config knows it.
+	configAt time.Time
 	// diagrams draws the mermaid blocks of everything rendered as Markdown.
 	diagrams *diagrams
 
@@ -210,7 +213,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			logging.From(ctx).Error(msg, "error", err)
 		},
 		styles: newStyles(opts.Theme, d),
-		opts:   opts,
+		opts:   opts, configAt: changedAt(opts.ConfigPath),
 		screen: screenInbox,
 		width:  designWidth,
 		height: designHeight,

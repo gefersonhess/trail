@@ -3,6 +3,7 @@ import { sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-ro
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	homePath,
+	navigate,
 	useAction,
 	useHeld,
 	useLinkHref,
@@ -10,7 +11,7 @@ import {
 	useMessages,
 	usePageView,
 } from "@earendil-works/pi-roam/v1/web";
-import { Fragment, useState } from "react";
+import { Fragment, type MouseEvent, useState } from "react";
 import { MyTrail, TrailApp } from "../trail/own.ts";
 import { MyReviews, type Ongoing } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -19,7 +20,7 @@ import { useRailSlotRef } from "./rail-slot.ts";
 import { type Section, showSection, useSection } from "./sections.ts";
 import { ReviewPullCommand, ReviewSessionCommand } from "./start.tsx";
 
-const REVIEWS = ["reviews"] as const;
+const REVIEWS = ["reviews", "shelf"] as const;
 const WAITING = ["waiting"] as const;
 const OPEN = "gefersonhess.review.open";
 
@@ -36,7 +37,7 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 	const session = shown?.kind === "workspace" && isSession(page) ? sessionOf(shown.workspace) : undefined;
 	const [open, setOpen] = useState(() => localStorage.getItem(OPEN) !== "no");
 	if (mine.kind !== "ready") return null;
-	const { reviews } = mine.held.data;
+	const { reviews, shelf } = mine.held.data;
 	const waiting = trail.kind === "ready" ? trail.held.data.waiting.first : [];
 	const needsYou = ({ target: { pull }, waiting: threads }: Ongoing) =>
 		threads > 0 ||
@@ -46,6 +47,18 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 			));
 	const { plain } = mine.held;
 	const remove = ({ thing }: Ongoing) => void action.run((ctx) => plain.remove({ thing }, ctx));
+	/** The pull requests show in the person's own place, whose sidebar stays, or else as an app of their own. */
+	const openPulls = (event: MouseEvent) => {
+		if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+		event.preventDefault();
+		void action
+			.run((ctx) => plain.place({}, ctx))
+			.then((asked) =>
+				asked.kind === "done"
+					? links.open({ kind: "workspace", workspace: asked.value.workspace })
+					: navigate(homePath([], TrailApp)),
+			);
+	};
 	const toggle = () => {
 		localStorage.setItem(OPEN, open ? "no" : "yes");
 		setOpen(!open);
@@ -66,7 +79,14 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 					>
 						{reviews.length === 0 ? "" : open ? "▾" : "▸"}
 					</button>
-					<SideNavigation.Link className={css.link} href={href(homePath([], TrailApp))}>
+					<SideNavigation.Link
+						active={shelf !== null && shown?.kind === "workspace" && shown.workspace === shelf}
+						className={css.link}
+						href={
+							shelf === null ? href(homePath([], TrailApp)) : links.href({ kind: "workspace", workspace: shelf })
+						}
+						onClick={openPulls}
+					>
 						<strong>{t("trail")}</strong>
 						<span className={css.end}>
 							{reviews.some(needsYou) ? <Dot /> : null}

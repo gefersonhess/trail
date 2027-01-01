@@ -279,9 +279,37 @@ func (s *Store) RecordPoll(ctx context.Context, p Poll) error {
 	})
 }
 
+// RepoName is a repository on a host.
+type RepoName struct{ Host, Repo string }
+
+// ForgetPulls drops the pull requests of every repository not in keep, such as
+// one taken out of the config.
+func (s *Store) ForgetPulls(ctx context.Context, keep []RepoName) error {
+	pulls, err := s.Pulls(ctx)
+	if err != nil {
+		return err
+	}
+	gone := map[RepoName]bool{}
+	for _, p := range pulls {
+		if name := (RepoName{p.Host, p.Repo}); !slices.Contains(keep, name) {
+			gone[name] = true
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		for name := range gone {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM pulls WHERE host = ? AND repo = ?", name.Host, name.Repo); err != nil {
+				return fmt.Errorf("forgetting a repository's pull requests: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
 // ForgetPolls drops the last poll of every host not in keep, such as one
-// taken out of the config. Pull requests stay: the inbox only shows a host
-// the config lists.
+// taken out of the config.
 func (s *Store) ForgetPolls(ctx context.Context, keep []string) error {
 	rows, err := s.db.QueryContext(ctx, "SELECT host FROM polls")
 	if err != nil {

@@ -1,4 +1,4 @@
-import { int, obj, opt, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
+import { bool, int, obj, opt, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
 
 export const REVIEW_PATH = "review";
 
@@ -10,6 +10,9 @@ export const PullRequest = obj({
 /** What a review is of: a pull request, or the changes in the folder a session's agent works in. */
 export const ReviewTarget = obj({ pull: opt(PullRequest), session: opt(SessionId) });
 export type ReviewTarget = Static<typeof ReviewTarget>;
+/** What a page follows over its socket: a review, or the person's list of pull requests and their settings. */
+export const PageTarget = obj({ pull: opt(PullRequest), session: opt(SessionId), list: opt(bool()) });
+export type PageTarget = Static<typeof PageTarget>;
 
 /** A question of the page's, in the words of docs/sessions.md. */
 export type ReviewCall = { readonly id: number; readonly method: string; readonly params: object };
@@ -209,8 +212,6 @@ export type Ai = {
 	readonly older?: boolean;
 	readonly findings: readonly Finding[];
 	readonly asked: readonly Asked[];
-	/** What the person adds to every AI review. */
-	readonly instructions: string;
 	/** What happened since a last visit that was long ago. */
 	readonly missed?: {
 		readonly since: string;
@@ -227,6 +228,23 @@ export type ReviewParts = {
 	readonly threads: Threads;
 	readonly drafts: Drafts;
 	readonly ai: Ai;
+	readonly settings: Settings;
+};
+
+export type Layout = "unified" | "side-by-side";
+/** What the person set for every review. */
+export type Settings = {
+	readonly layout: Layout;
+	/** A colour behind changed lines. */
+	readonly tint: boolean;
+	readonly seenOnScroll: boolean;
+	/** What goes along with every review they ask the agent for. */
+	readonly instructions: string;
+	/** Patterns of the files left out of reviews; the others say which pull requests are left out of the list. */
+	readonly files: readonly string[];
+	readonly titles: readonly string[];
+	readonly labels: readonly string[];
+	readonly authors: readonly string[];
 };
 
 /** A line of a file's diff. Its names are short since a file has thousands. */
@@ -286,13 +304,14 @@ export type Answers = {
 	readonly deeper: object;
 	readonly forget: object;
 	readonly finding: object;
-	readonly instructions: object;
+	readonly settings: object;
 	readonly allow: object;
 };
 
-export type ToReviewPage = {
-	readonly parts?: Partial<ReviewParts>;
+export type ToPage<Parts> = {
+	readonly parts?: Partial<Parts>;
 	readonly result?: { readonly id: number; readonly value?: unknown; readonly error?: string };
 	readonly end?: true;
 	readonly error?: string;
 };
+export type ToReviewPage = ToPage<ReviewParts>;

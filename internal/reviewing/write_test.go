@@ -287,6 +287,16 @@ func TestSession_Post(t *testing.T) {
 	require.Error(t, page.ask(t, "resolve", `{"thread":"T9","resolved":true}`))
 }
 
+func TestSession_TellsTheInboxWhatWasLookedAt(t *testing.T) {
+	t.Parallel()
+	page := review(t, &github{}, file, store.ReviewState{}, func(o *reviewing.SessionOptions) {
+		require.NoError(t, o.Store.PutPulls(t.Context(), "ghe.test", "acme/shop", []store.Pull{{Number: 12}}))
+	})
+	pull, err := page.store.Pull(t.Context(), "ghe.test", "acme/shop", 12)
+	require.NoError(t, err)
+	assert.Equal(t, "h", pull.SeenHead)
+}
+
 func TestSession_DraftsFollowTheirLine(t *testing.T) {
 	t.Parallel()
 	page := review(t, &github{}, []string{"package a", "", "// A does nothing.", "func A() {}"}, store.ReviewState{Comments: []store.Comment{

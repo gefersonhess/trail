@@ -42,6 +42,7 @@ var settingsMap = join(keymap{
 	{keys: []string{"d"}, label: "d", long: "remove the repository or the host; on instructions, back to trail's own"},
 	{keys: []string{"w"}, label: "w", long: "on a repository: all its pull requests, or only where you're involved"},
 	{keys: []string{"D"}, label: "D", long: "on a repository: whether draft pull requests are listed"},
+	{keys: []string{"C"}, label: "C", long: "on a repository: whether its GitHub Discussions are in the inbox"},
 	{keys: []string{"N"}, label: "N", long: "on a repository: what notifies you"},
 }, moveKeys)
 

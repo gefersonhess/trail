@@ -18,7 +18,14 @@ export function TokenForm({ mine, hosts }: { readonly mine: Held<typeof MyTrail>
 	);
 }
 
-function HostToken({ mine, host: { host, saved } }: { readonly mine: Held<typeof MyTrail>; readonly host: Host }) {
+/** The person's token for one host. */
+export function HostToken({
+	mine,
+	host: { host, saved },
+}: {
+	readonly mine: Held<typeof MyTrail>;
+	readonly host: Host;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(mine);
 	const [token, setToken] = useState("");

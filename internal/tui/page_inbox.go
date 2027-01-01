@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -32,7 +33,7 @@ func (a *App) inboxPage(height int) {
 	all := 0
 	for _, p := range in.pulls {
 		if a.inRepo(p) {
-			sec := sectionOf(p)
+			sec := reviewing.SectionOf(p)
 			counts[sec]++
 			if sec != store.SectionDone {
 				all++
@@ -110,7 +111,7 @@ func (a *App) inboxList(pulls []store.Pull, counts map[store.Section]int, w int)
 	cursorRow := 0
 	var last store.Section
 	for i, p := range pulls {
-		if sec := sectionOf(p); in.all && (i == 0 || sec != last) {
+		if sec := reviewing.SectionOf(p); in.all && (i == 0 || sec != last) {
 			last = sec
 			if i > 0 {
 				rows = append(rows, "")

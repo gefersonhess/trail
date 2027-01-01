@@ -16,10 +16,10 @@ import (
 )
 
 type ai struct {
-	Blocked, Overview, Instructions string
-	CanAllow                        bool
-	Findings                        []struct{ ID, Path, Text, State, Thread string }
-	Asked                           []struct {
+	Blocked, Overview string
+	CanAllow          bool
+	Findings          []struct{ ID, Path, Text, State, Thread string }
+	Asked             []struct {
 		ID, Kind, Path, Question, Answer, Thread string
 		Line                                     int
 		Deeper                                   bool
@@ -80,7 +80,7 @@ func TestSession_Question(t *testing.T) {
 			t.Parallel()
 			var said []reviewing.ChatMessage
 			page := review(t, &github{}, file, store.ReviewState{}, withChat(t, true, &said, nil))
-			require.NoError(t, page.ask(t, "instructions", `{"text":" Mind the money. "}`))
+			require.NoError(t, page.ask(t, "settings", `{"instructions":" Mind the money. "}`))
 
 			require.NoError(t, page.ask(t, "question", tt.params))
 

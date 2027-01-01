@@ -2,7 +2,8 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { CodeIcon, command, thingPage, workspacePage } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { ReviewKind, ReviewView, Shelf } from "./contract.ts";
+import { TrailAppView } from "../trail/trail-app.tsx";
+import { PullsView, ReviewKind, ReviewView, Shelf } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { ReviewPage, SessionReview } from "./page.tsx";
 import { reviewPlugin } from "./plugin.ts";
@@ -11,7 +12,11 @@ import { SessionReviewSide } from "./side.web.ts";
 import { ReviewPull, ReviewSession } from "./start.tsx";
 
 export default defineFacet((_host, self) => {
-	workspacePage(self, Shelf, { title: messages.message("shelf"), icon: CodeIcon });
+	workspacePage(self, Shelf, {
+		title: messages.message("shelf"),
+		icon: CodeIcon,
+		views: [{ id: PullsView, title: messages.message("pulls"), component: TrailAppView }],
+	});
 	thingPage(self, ReviewKind, {
 		title: messages.message("review"),
 		icon: CodeIcon,

@@ -108,11 +108,10 @@ type (
 		CanAllow bool   `json:"canAllow,omitempty"`
 		Overview string `json:"overview,omitempty"`
 		// Older says the agent wrote about a commit before the one on screen.
-		Older        bool          `json:"older,omitempty"`
-		Findings     []findingPart `json:"findings"`
-		Asked        []askedPart   `json:"asked"`
-		Instructions string        `json:"instructions"`
-		Missed       *missedPart   `json:"missed,omitempty"`
+		Older    bool          `json:"older,omitempty"`
+		Findings []findingPart `json:"findings"`
+		Asked    []askedPart   `json:"asked"`
+		Missed   *missedPart   `json:"missed,omitempty"`
 	}
 	findingPart struct {
 		ID      string             `json:"id"`
@@ -167,7 +166,7 @@ type (
 )
 
 func (s *Session) ai() aiPart {
-	out := aiPart{Findings: []findingPart{}, Asked: []askedPart{}, Instructions: s.cfg.AI.Instructions}
+	out := aiPart{Findings: []findingPart{}, Asked: []askedPart{}}
 	if err := s.blocked(); err != nil {
 		out.Blocked, out.CanAllow = err.Error(), !errors.Is(err, errNoChat)
 	}
@@ -228,9 +227,12 @@ func (s *Session) readConfig(context.Context) func(context.Context) {
 		return func(context.Context) {}
 	}
 	cfg, err := config.Load(s.opts.ConfigPath)
-	return func(context.Context) {
+	return func(ctx context.Context) {
 		if err == nil {
 			s.cfg = cfg
+		}
+		if s.shown != nil {
+			s.openNewer(ctx)
 		}
 	}
 }
@@ -239,11 +241,11 @@ func (s *Session) changeConfig(change func(*config.Config)) (any, error) {
 	var err error
 	s.locked(func() {
 		var cfg config.Config
-		if cfg, err = config.Load(s.opts.ConfigPath); err != nil {
-			return
-		}
-		change(&cfg)
-		if err = config.Save(s.opts.ConfigPath, cfg); err == nil {
+		cfg, err = editConfig(s.opts.ConfigPath, func(cfg *config.Config) error {
+			change(cfg)
+			return nil
+		})
+		if err == nil {
 			s.cfg = cfg
 		}
 	})

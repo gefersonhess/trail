@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/gefersonhess/trail/internal/config"
+	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui"
 )
 
@@ -324,4 +325,35 @@ func TestSettings_NumberedCategories(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A change made on the page in Pi Roam shows here, and a later change here
+// keeps it.
+func TestSettings_TakesOverWhatWasChangedElsewhere(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	cfg := config.Config{Hosts: []config.Host{{Name: "github.acme.internal", Repos: []config.Repo{{Name: "accounts/api"}}}}}
+	require.NoError(t, config.Save(path, cfg))
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "trail.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	tm := run(t, tui.Options{Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db, Config: cfg, ConfigPath: path})
+	tm.Send(alt("3"))
+	waitForText(t, tm, "accounts/api")
+
+	cfg.Hosts[0].Repos = append(cfg.Hosts[0].Repos, config.Repo{Name: "platform/hooks"})
+	require.NoError(t, config.Save(path, cfg))
+	waitForText(t, tm, "platform/hooks")
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	tm.Send(runes("j"))
+	waitForText(t, tm, "C discussions")
+	tm.Send(runes("C"))
+	waitForText(t, tm, "saved")
+	quit(t, tm)
+
+	got, err := config.Load(path)
+	require.NoError(t, err)
+	require.Len(t, got.Hosts[0].Repos, 2)
+	assert.True(t, got.Hosts[0].Repos[0].FollowsDiscussions())
 }

@@ -18,7 +18,7 @@ import {
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { messages } from "./messages.ts";
 import { trailPlugin } from "./plugin.ts";
-import { PullRequest, ReviewTarget } from "./review-messages.ts";
+import { PageTarget, PullRequest } from "./review-messages.ts";
 
 export const TrailApp = trailPlugin.app("app");
 
@@ -64,8 +64,8 @@ export const MyTrail = trailPlugin.remote("mine", {
 	},
 	methods: {
 		screen: method(ScreenPlace, obj({ url: str() })),
-		/** Where the page follows a review of theirs, open in that tab. */
-		review: method(obj({ tab: TabId, target: ReviewTarget }), obj({ url: str() })),
+		/** Where the page follows a review or the list of theirs, open in that tab. */
+		review: method(obj({ tab: TabId, target: PageTarget }), obj({ url: str() })),
 		/** Their chat for a pull request, when they have one. */
 		chatOf: method(PullRequest, obj({ session: nullable(SessionId) })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),

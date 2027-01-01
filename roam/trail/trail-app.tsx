@@ -3,6 +3,7 @@ import { RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
 import type { EntryRendererProps, SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent, useState } from "react";
+import { ListPage } from "./list.tsx";
 import { messages } from "./messages.ts";
 import { type DiscussedData, MyTrail } from "./own.ts";
 import { Screen } from "./screen.tsx";
@@ -57,19 +58,15 @@ function Trail({ session }: { readonly session?: SessionId }) {
 			</div>
 		);
 	}
-	return (
-		<Screen key={opened} mine={hold.held} onAgain={() => setOpened(opened + 1)} session={session} tab={tabId()} />
-	);
-}
-
-/** The person's section under Your preferences. */
-export function TokensSection() {
-	const { t } = useMessages(messages);
-	const hold = useHeld(MyTrail, {}, HOSTS);
-	if (hold.kind === "loading") return null;
-	if (hold.kind !== "ready") return <p>{t("peopleOnly")}</p>;
-	if (hold.held.data.terminal) return <p>{t("terminalSignIn")}</p>;
-	return <TokenForm hosts={hold.held.data.hosts} mine={hold.held} />;
+	const again = () => setOpened(opened + 1);
+	if (session === undefined) {
+		return (
+			<div className={css.place}>
+				<ListPage key={opened} mine={hold.held} onAgain={again} />
+			</div>
+		);
+	}
+	return <Screen key={opened} mine={hold.held} onAgain={again} session={session} tab={tabId()} />;
 }
 
 const DISCUSSED_IN = ["discussedIn"] as const;

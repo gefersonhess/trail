@@ -3,7 +3,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
-import type { FromReviewPage, ReviewCall, ToReviewPage } from "../../trail/review-messages.ts";
+import type { FromReviewPage, ReviewCall, Settings, ToReviewPage } from "../../trail/review-messages.ts";
 import { ReviewClient } from "../client.ts";
 import { Review } from "../review.tsx";
 import reviewWeb from "../web.tsx";
@@ -50,13 +50,23 @@ class Trail extends EventTarget {
 	}
 }
 
+const settings: Settings = {
+	layout: "unified",
+	tint: false,
+	seenOnScroll: true,
+	instructions: "",
+	files: [],
+	titles: [],
+	labels: [],
+	authors: [],
+};
 const RealSocket = globalThis.WebSocket;
 let page: PageStandIns;
 let client: ReviewClient;
 let again: number;
 
 const open = async (parts: Partial<typeof Trail.parts> = {}) => {
-	Trail.parts = { about: shop.about, outline: shop.outline, marks: { seen: [] }, ...parts };
+	Trail.parts = { about: shop.about, outline: shop.outline, marks: { seen: [] }, settings, ...parts };
 	Trail.answers = {};
 	again = 0;
 	client = new ReviewClient(
@@ -127,6 +137,20 @@ it("marks as seen what was on screen for a moment, and nothing else", async () =
 	const told = Trail.last!.calls.filter(({ method }) => method === "seen").map(({ params }) => params);
 	const placeOrder = shop.outline.stops[0]!;
 	assert.deepEqual(told, [{ hunks: shop.outline.nodes[placeOrder.node!]!.hunks, seen: true }]);
+});
+
+it("follows what the person set for every review", async () => {
+	await open({ settings: { ...settings, layout: "side-by-side", tint: true, seenOnScroll: false } });
+	await started();
+	await press("]s");
+	const shown = await code();
+	assert.notEqual(shown.querySelector("[data-side='base']"), null);
+	assert.notEqual(shown.closest("[data-tint]"), null);
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	assert.deepEqual(calls("seen"), []);
+	await press("t");
+	assert.deepEqual(calls("settings")[0]?.params, { layout: "unified" });
+	assert.equal(shown.querySelector("[data-side='base']"), null);
 });
 
 it("moves through the call tree with the same keys, and opens what was picked", async () => {
@@ -497,7 +521,7 @@ it("edits, leaves out and drops a comment", async () => {
 	assert.deepEqual(calls("undraft")[0]?.params, { ids: ["d1"] });
 });
 
-const ai = { findings: [], asked: [], instructions: "" };
+const ai = { findings: [], asked: [] };
 const onLine31 = { path: "payments.go", side: "head", line: 31 } as const;
 
 it("asks the agent about a line, and shows what it answers there", async () => {
@@ -580,8 +604,8 @@ it("has the agent review the change only when asked, with the person's instructi
 	await page.user.keyboard("Mind the locks.");
 	await page.user.click(page.screen.getByRole("button", { name: "Ask for a review" }));
 	await eventually(() =>
-		assert.deepEqual(calls("instructions", "question"), [
-			{ method: "instructions", params: { text: "Mind the locks." } },
+		assert.deepEqual(calls("settings", "question"), [
+			{ method: "settings", params: { instructions: "Mind the locks." } },
 			{ method: "question", params: { kind: "review" } },
 		]),
 	);

@@ -10,8 +10,9 @@ import { messages } from "./messages.ts";
 import { Discussed, ReviewsWaiting, TOOL_SWITCHES, TrailApp, TrailTools } from "./own.ts";
 import { TrailPane } from "./own.web.ts";
 import { trailPlugin } from "./plugin.ts";
+import { TrailPreferences } from "./preferences.tsx";
 import { SUGGEST_CARD } from "./suggest-card.tsx";
-import { DiscussedBody, SharedCodeNote, TokensSection, TrailAppView, TrailPaneView } from "./trail-app.tsx";
+import { DiscussedBody, SharedCodeNote, TrailAppView, TrailPaneView } from "./trail-app.tsx";
 import { WaitingCount, WaitingForm } from "./waiting.tsx";
 
 export default defineFacet((_host, self) => {
@@ -26,7 +27,7 @@ export default defineFacet((_host, self) => {
 		name: "trail",
 		title: messages.message("tokensTitle"),
 		icon: CodeIcon,
-		component: TokensSection,
+		component: TrailPreferences,
 	});
 	self.contribute(SessionParts, [
 		sidePart({ token: TrailPane, title: messages.message("app"), icon: CodeIcon, component: TrailPaneView }),

@@ -269,4 +269,8 @@ func total(prices []int) int {
 	page.wait(t, func() bool { return len(page.outline.Stops) == 4 })
 	assert.Equal(t, []string{"total", "refund", "more.txt", "notes.txt"}, page.outline.stops())
 	assert.Equal(t, "ready", page.about)
+
+	require.Empty(t, page.ask(t, "settings", `{"files":["*.txt"]}`, nil))
+	page.wait(t, func() bool { return len(page.outline.Stops) == 2 })
+	assert.Equal(t, []string{"total", "refund"}, page.outline.stops(), "the files they leave out go at once")
 }

@@ -5,6 +5,7 @@ export const messages = reviewPlugin.messages({
 		review: "Review",
 		trail: "Trail",
 		shelf: "Trail reviews",
+		pulls: "Pull requests",
 		read: "Read",
 		connecting: "Opening the review. The first time after an install or an update takes a minute or two.",
 		opening: "Opening the review",

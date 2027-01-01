@@ -1,19 +1,17 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { KEYS } from "./keys.ts";
 import { messages } from "./messages.ts";
+import type { KeyTable } from "./press.ts";
 import css from "./review.module.css";
 
-const GROUPS = {
-	move: "groupMove",
-	window: "groupWindow",
-	cursor: "groupCursor",
-	view: "groupView",
-	line: "groupLine",
-	write: "groupWrite",
-} as const;
+type KeyPageProps = {
+	readonly keys: KeyTable;
+	/** What each group of them is called, in order. */
+	readonly groups: Readonly<Record<string, string>>;
+	readonly onClose: () => void;
+};
 
-/** Every key of the review. */
-export function KeyPage({ onClose }: { readonly onClose: () => void }) {
+/** Every key of a page. */
+export function KeyPage({ keys, groups, onClose }: KeyPageProps) {
 	const { t } = useMessages(messages);
 	return (
 		<section aria-label={t("keysTitle")} className={css.keyPage}>
@@ -24,15 +22,15 @@ export function KeyPage({ onClose }: { readonly onClose: () => void }) {
 				</button>
 			</header>
 			<div>
-				{(Object.keys(GROUPS) as (keyof typeof GROUPS)[]).map((group) => (
+				{Object.entries(groups).map(([group, title]) => (
 					<dl key={group}>
-						<h3>{t(GROUPS[group])}</h3>
-						{Object.values(KEYS)
+						<h3>{title}</h3>
+						{Object.values(keys)
 							.filter((one) => one.group === group)
-							.map(({ keys, about }) => (
+							.map(({ keys: each, about }) => (
 								<div key={about}>
 									<dt>
-										{keys.map((key) => (
+										{each.map((key) => (
 											<kbd key={key}>{key}</kbd>
 										))}
 									</dt>

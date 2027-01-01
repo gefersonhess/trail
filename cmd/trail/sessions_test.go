@@ -302,10 +302,29 @@ func TestSessions_FollowsAnInboxWithoutAnApp(t *testing.T) {
 	s.until(t, "f", ended)
 }
 
+func TestSessions_ListsPullRequests(t *testing.T) {
+	t.Parallel()
+	s := startSessions(t)
+	s.send(t, `{"screen":"l","list":{"person":"ana","tokens":[]}}`)
+	part := func(name, want string) func(string, screenLine) bool {
+		return func(_ string, line screenLine) bool { return strings.Contains(string(line.Parts[name]), want) }
+	}
+	s.until(t, "l", part("list", `"pulls":[]`))
+	s.send(t, `{"screen":"l","call":{"id":1,"method":"follow","params":{"host":"github.test","repo":"acme/shop"}}}`)
+	s.until(t, "l", part("hosts", `"acme/shop"`))
+	s.until(t, "l", func(_ string, line screenLine) bool {
+		return line.Result != nil && line.Result.ID == 1 && line.Result.Error == ""
+	})
+	s.send(t, `{"screen":"l","end":true}`)
+	s.until(t, "l", ended)
+}
+
 func TestSessions_WhoeverRunsItHasTheirTerminalsInbox(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	require.NoError(t, config.Save(filepath.Join(home, "trail", "config.toml"), config.Config{Hosts: []config.Host{{Name: "work.test"}}}))
+	require.NoError(t, config.Save(filepath.Join(home, "trail", "config.toml"), config.Config{Hosts: []config.Host{
+		{Name: "work.test", Repos: []config.Repo{{Name: "acme/shop"}}},
+	}}))
 	db, err := store.Open(t.Context(), filepath.Join(home, "trail", "trail.db"))
 	require.NoError(t, err)
 	require.NoError(t, db.PutPulls(t.Context(), "work.test", "acme/shop", []store.Pull{{

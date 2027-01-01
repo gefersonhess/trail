@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -101,10 +100,8 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		}) (any, error) {
 			return s.finding(ctx, p.ID, p.State)
 		})
-	case "instructions":
-		return ask(params, func(p struct{ Text string }) (any, error) {
-			return s.changeConfig(func(cfg *config.Config) { cfg.AI.Instructions = strings.TrimSpace(p.Text) })
-		})
+	case "settings":
+		return ask(params, func(p settingsChange) (any, error) { return s.changeConfig(p.apply) })
 	case "allow":
 		return s.allow()
 	case "refresh":
@@ -131,6 +128,7 @@ func (s *Session) changeState(ctx context.Context, change func(*store.ReviewStat
 			err = errNotOpen
 			return
 		}
+		s.saw(ctx)
 		s.save(ctx, change)
 	})
 	return struct{}{}, err

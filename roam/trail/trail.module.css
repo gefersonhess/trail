@@ -173,6 +173,16 @@
 	font: inherit;
 }
 
+.token button {
+	padding: 7px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
 .token [role="alert"] {
 	flex-basis: 100%;
 	color: var(--semantic-color-text-negative);

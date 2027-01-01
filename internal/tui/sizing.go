@@ -149,7 +149,7 @@ func (a *App) sizeNote(n reviewing.Notification) (tea.Cmd, bool) {
 		if len(paths.Failed) > 0 {
 			return a.unmeasured(id, p, errors.New(noPaths(paths.Failed[0]))), true
 		}
-		size = measure(paths, w.changes, p.HeadSHA)
+		size = reviewing.Measure(paths, w.changes, p.HeadSHA)
 	case protocol.NotifyFailed:
 		var f protocol.Failed
 		if err := decode(n, &f); err != nil {
@@ -186,18 +186,6 @@ func (a *App) unmeasured(id protocol.ReviewID, p store.Pull, err error) tea.Cmd 
 	delete(a.sizes.busy, pullID(p))
 	a.fail(fmt.Sprintf("measure #%d", p.Number), err)
 	return a.closeReview(id)
-}
-
-// measure counts what the inbox line shows: paths, changed functions, and
-// changes no test reaches.
-func measure(paths protocol.Paths, changes int, head string) store.Size {
-	untested := map[string]bool{}
-	for _, p := range paths.Paths {
-		for _, u := range p.Untested {
-			untested[u] = true
-		}
-	}
-	return store.Size{Head: head, Paths: len(paths.Paths), Changes: changes, Untested: len(untested)}
 }
 
 func (a *App) closeReview(id protocol.ReviewID) tea.Cmd {

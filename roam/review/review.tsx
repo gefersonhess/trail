@@ -71,10 +71,10 @@ export type ReviewProps = {
 export function Review({ client, thing, onAgain, beside: besideChat = false }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about, threads, drafts, ai } = known;
+	const { outline, marks, files, about, threads, drafts, ai, settings } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
-	const [split, setSplit] = useKept("split", false);
+	const split = settings?.layout === "side-by-side";
 	const [width, setWidth] = useKept<number | undefined>("width", undefined);
 	const place = usePathPlace(split);
 	const slot = useRailSlot(thing);
@@ -167,6 +167,10 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		setAnchor(undefined);
 		root.current?.focus({ preventScroll: true });
 	};
+	const toggleSplit = () =>
+		void client
+			.change({ layout: split ? "unified" : "side-by-side" })
+			.catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
 	const asked = (method: "undraft" | "resolve", params: object) =>
 		void client.ask(method, params).catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
 	/** Opens what is said on a line, the cursor's unless it is another. */
@@ -322,7 +326,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		}
 		if (peek !== undefined) return window.current?.run(command, count);
 		if (section === "code" && treeCursor === undefined && lookup.run(command)) return;
-		if (command === "split") return setSplit(!split);
+		if (command === "split") return toggleSplit();
 		if (inTree(command) || ground === undefined) return;
 		if (command === "tree") {
 			if (place.hidden) place.hide();
@@ -414,7 +418,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 	}, [outline, path, lines, node]);
 	const looked = useRef<{ lines: readonly CodeLine[]; at: Set<number> }>({ lines: NO_LINES, at: new Set() });
 	const look = useEffectEvent((first: number, last: number) => {
-		if (document.visibilityState !== "visible") return;
+		if (document.visibilityState !== "visible" || settings?.seenOnScroll === false) return;
 		if (looked.current.lines !== lines) looked.current = { lines, at: new Set() };
 		for (const one of rows.slice(first, last + 1)) {
 			if (one.dim || one.kind === "fold") continue;
@@ -499,6 +503,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		// biome-ignore lint/a11y/noStaticElementInteractions: the keys are for everything in the review.
 		<div
 			className={`${css.look} ${css.review}`}
+			data-tint={settings?.tint === true ? "" : undefined}
 			onKeyDown={keydown}
 			onMouseDown={keepFocus}
 			ref={root}
@@ -521,7 +526,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 					{known.link === "connecting" ? t("connecting") : progress}
 				</span>
 				{section === "code" ? (
-					<button onClick={() => setSplit(!split)} type="button">
+					<button onClick={toggleSplit} type="button">
 						{t(split ? "unified" : "sideBySide")}
 					</button>
 				) : (
@@ -707,7 +712,20 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 				<kbd className={css.typed}>{typed}</kbd>
 			</footer>
 			<Listening client={client} />
-			{help ? <KeyPage onClose={() => setHelp(false)} /> : null}
+			{help ? (
+				<KeyPage
+					groups={{
+						move: t("groupMove"),
+						window: t("groupWindow"),
+						cursor: t("groupCursor"),
+						view: t("groupView"),
+						line: t("groupLine"),
+						write: t("groupWrite"),
+					}}
+					keys={KEYS}
+					onClose={() => setHelp(false)}
+				/>
+			) : null}
 			{known.link === "ended" || known.link === "moved" ? (
 				<div className={css.over} role="alert">
 					<p>{known.link === "moved" ? t("moved") : problem}</p>

@@ -1,3 +1,5 @@
+import { type PressedKeys, pressing } from "./press.ts";
+
 /** What a key does in a review, each with what the page of keys says of it. */
 export const KEYS = {
 	nextStop: { keys: ["]s"], group: "move", about: "next change, in the order of the numbers" },
@@ -100,63 +102,7 @@ export const PEEKS: { readonly [command in Command]?: Command } = {
 	peekDefinition: "definition",
 };
 
-const BY_KEYS = new Map(
-	(Object.keys(KEYS) as Command[]).flatMap((command) => KEYS[command].keys.map((keys) => [keys as string, command])),
-);
-
-/** The keys with names of their own; every other entry of the table is typed a character at a time. */
-const NAMED: Readonly<Record<string, string>> = {
-	ArrowDown: "down",
-	ArrowUp: "up",
-	ArrowLeft: "left",
-	ArrowRight: "right",
-	Home: "home",
-	End: "end",
-	PageDown: "pagedown",
-	PageUp: "pageup",
-	Enter: "enter",
-	Escape: "escape",
-	Tab: "tab",
-};
-const NAMES = new Set(Object.values(NAMED));
-const STARTS = new Set(
-	[...BY_KEYS.keys()].flatMap((keys) =>
-		NAMES.has(keys) || keys.startsWith("ctrl+") ? [] : Array.from(keys.slice(1), (_, i) => keys.slice(0, i + 1)),
-	),
-);
-
-type Press = Pick<KeyboardEvent, "key" | "ctrlKey" | "altKey" | "metaKey"> & {
-	readonly getModifierState: (key: "AltGraph") => boolean;
-};
-
-/** A key as the table names it: the character it typed, whatever a layout needs to type it. */
-function nameOf(event: Press): string | undefined {
-	const { key, ctrlKey, altKey, metaKey } = event;
-	if (metaKey) return undefined;
-	const named = NAMED[key];
-	if (named === undefined && [...key].length !== 1) return undefined;
-	// Windows says ctrl and alt for AltGr, which many layouts need for a bracket.
-	if (named === undefined && (event.getModifierState("AltGraph") || (ctrlKey && altKey))) return key;
-	if (altKey) return undefined;
-	return ctrlKey ? `ctrl+${named ?? key.toLowerCase()}` : (named ?? key);
-}
-
-export type Pressed =
-	| { readonly typed: string }
-	| { readonly typed: ""; readonly command: Command; readonly count: number | undefined }
-	/** Not a key of the review. */
-	| undefined;
+export type Pressed = PressedKeys<Command>;
 
 /** What a key does after `typed`, what was typed so far of a count and a command of several keys. */
-export function press(typed: string, event: Press): Pressed {
-	const name = nameOf(event);
-	if (name === undefined) return undefined;
-	const [, count = "", before = ""] = /^(\d*)(.*)$/.exec(typed) ?? [];
-	if (before === "" && /^\d$/.test(name) && (name !== "0" || count !== "")) return { typed: count + name };
-	const command = BY_KEYS.get(before + name);
-	if (command !== undefined) return { typed: "", command, count: count === "" ? undefined : Number(count) };
-	if (STARTS.has(before + name)) return { typed: count + before + name };
-	// A wrong second key drops the first, and does what it does by itself.
-	if (before === "") return undefined;
-	return name === "escape" ? { typed: "" } : press(count, event);
-}
+export const press = pressing(KEYS);

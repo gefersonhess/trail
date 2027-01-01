@@ -109,12 +109,12 @@ const socket = () =>
 		return FakeSocket.opened.at(-1)!;
 	});
 
-it("asks for a token first, sends it once and opens the screen", async () => {
+it("asks for a token first, sends it once and opens the list", async () => {
 	await open(false);
 	await page.user.type(await page.screen.findByLabelText("Token for github.com"), "github_pat_1");
 	assert.equal(FakeSocket.opened.length, 0);
 	await page.user.click(page.screen.getByRole("button", { name: "Save" }));
-	assert.match((await socket()).url, /\/x\/gefersonhess\.trail\/screen\/[a-z0-9-]+\?/);
+	await page.screen.findByText("Reading your pull requests");
 	assert.deepEqual(calls, [{ host: "github.com", token: "github_pat_1" }]);
 });
 
@@ -143,7 +143,7 @@ const REVIEW = {
 } satisfies Parts;
 
 it("draws the parts that changed and keeps the rest", async () => {
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	const trail = await socket();
 	trail.says({ page: REVIEW });
 	await page.screen.findByText("old");
@@ -161,7 +161,7 @@ it("draws a picture a row at a time, and lets go of it", async () => {
 	URL.createObjectURL = (blob: Blob) => `blob:${made.push(blob)}`;
 	URL.revokeObjectURL = (url) => void freed.push(url);
 	try {
-		await open(true);
+		await open(true, <TrailPaneView session={SESSION} />);
 		const trail = await socket();
 		const rows: readonly Row[] = [0, 1].map((row) => ({ s: [["", "", 40, [7, row]]] }));
 		trail.says({ page: { ...REVIEW, box1: box("diff", rows), pic7: { png: btoa("\x89PNG"), cols: 40, rows: 2 } } });
@@ -186,7 +186,7 @@ it("draws a picture a row at a time, and lets go of it", async () => {
 });
 
 it("says which row of which box the mouse is on", async () => {
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	const trail = await socket();
 	trail.says({ page: REVIEW });
 	await page.user.pointer([
@@ -207,7 +207,7 @@ it("says which row of which box the mouse is on", async () => {
 });
 
 it("offers what can be done with the selected lines, under them", async () => {
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	const trail = await socket();
 	const rows: readonly Row[] = [{ s: [["one", ""]] }, { s: [["two", ""]] }, { s: [["three", ""]] }];
 	trail.says({ page: { ...REVIEW, box1: box("diff", rows, 1) } });
@@ -222,7 +222,7 @@ it("offers what can be done with the selected lines, under them", async () => {
 });
 
 it("sends what is typed and pasted", async () => {
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	const trail = await socket();
 	const field = page.screen.getByLabelText("Trail's screen", { selector: "textarea" });
 	field.focus();
@@ -238,7 +238,7 @@ it("sends what is typed and pasted", async () => {
 });
 
 it("says why trail ended, and starts it again when asked", async () => {
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	(await socket()).says({ end: true, error: "trail stopped (exit code 2)." });
 	await page.screen.findByText("trail stopped (exit code 2).");
 	await page.user.click(page.screen.getByRole("button", { name: "Open trail" }));
@@ -248,7 +248,7 @@ it("says why trail ended, and starts it again when asked", async () => {
 
 it("shows a pull request's chat beside the review, and keeps it over a reload", async () => {
 	const chat = { pi: "p", session: SESSION, name: "acme/shop#7", write: false } as const;
-	await open(true);
+	await open(true, <TrailPaneView session={SESSION} />);
 	const trail = await socket();
 	trail.says({ page: REVIEW });
 	const { href } = location;

@@ -26,7 +26,7 @@
 	outline: none;
 }
 
-.look button:where(:not(.chat *)) {
+.look button:where(:not([data-roam] *)) {
 	font: inherit;
 	color: inherit;
 	background: none;
@@ -41,11 +41,11 @@
 	outline-offset: -1px;
 }
 
-.look a:where(:not(.chat *)) {
+.look a:where(:not([data-roam] *)) {
 	color: var(--accent);
 }
 
-.look kbd:where(:not(.chat *)) {
+.look kbd:where(:not([data-roam] *)) {
 	font: inherit;
 	color: var(--accent);
 }
@@ -533,6 +533,14 @@
 
 .line[data-kind="del"] {
 	color: var(--removed);
+}
+
+.look[data-tint] .line[data-kind="add"] {
+	background: color-mix(in srgb, var(--added) 12%, transparent);
+}
+
+.look[data-tint] .line[data-kind="del"] {
+	background: color-mix(in srgb, var(--removed) 12%, transparent);
 }
 
 .row[data-dim] .line {

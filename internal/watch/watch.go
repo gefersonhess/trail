@@ -61,12 +61,8 @@ func (w *Watcher) Run(ctx context.Context) error {
 			continue
 		}
 		now := time.Now()
-		names := make([]string, len(cfg.Hosts))
-		for i, h := range cfg.Hosts {
-			names[i] = h.Name
-		}
-		if err := w.Store.ForgetPolls(ctx, names); err != nil {
-			logging.From(ctx).Error("watch.forget_polls", "error", err)
+		if err := w.forget(ctx, cfg); err != nil {
+			logging.From(ctx).Error("watch.forget", "error", err)
 		}
 		for _, h := range cfg.Hosts {
 			current := settings{host: h, inbox: cfg.Inbox}
@@ -78,6 +74,22 @@ func (w *Watcher) Run(ctx context.Context) error {
 		}
 		timer.Reset(tick)
 	}
+}
+
+// forget drops what the store has of hosts and repositories cfg no longer lists.
+func (w *Watcher) forget(ctx context.Context, cfg config.Config) error {
+	var hosts []string
+	var repos []store.RepoName
+	for _, h := range cfg.Hosts {
+		hosts = append(hosts, h.Name)
+		for _, r := range h.Repos {
+			repos = append(repos, store.RepoName{Host: h.Name, Repo: r.Name})
+		}
+	}
+	if err := errors.Join(w.Store.ForgetPolls(ctx, hosts), w.Store.ForgetPulls(ctx, repos)); err != nil {
+		return fmt.Errorf("forgetting what isn't followed: %w", err)
+	}
+	return nil
 }
 
 // settings are what a host's poll depends on.

@@ -73,6 +73,9 @@ func New(ctx context.Context, cfg Config) *Team {
 	}
 }
 
+// Hosts are the ones people may follow repositories on.
+func (t *Team) Hosts() []string { return slices.Clone(t.cfg.Hosts) }
+
 // Close stops the language servers, once every person has left.
 func (t *Team) Close(ctx context.Context) {
 	t.server.Close(ctx)

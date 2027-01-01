@@ -73,9 +73,11 @@ type toScreen struct {
 	// Review starts no app either: it opens a review for a page that draws it
 	// itself (ADR 0044), and Call asks it something.
 	Review *reviewStart `json:"review"`
-	Call   *reviewCall  `json:"call"`
-	Size   *[2]int      `json:"size"`
-	Input  string       `json:"input"`
+	// List keeps a page's list of pull requests, which Call asks too.
+	List  *follow     `json:"list"`
+	Call  *reviewCall `json:"call"`
+	Size  *[2]int     `json:"size"`
+	Input string      `json:"input"`
 	// Light says whether the page is light, when it opens and when that changes.
 	Light *bool `json:"light"`
 	// Mouse is what the mouse did on the page.
@@ -87,6 +89,10 @@ type toScreen struct {
 	End bool          `json:"end"`
 	// Discussed answers a Discuss line.
 	Discussed *discussed `json:"discussed"`
+}
+
+func (m toScreen) starts() bool {
+	return m.Start != nil || m.Follow != nil || m.Review != nil || m.List != nil
 }
 
 type fromScreen struct {
@@ -240,7 +246,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 			}
 			queue, open := screens[msg.Screen]
 			switch {
-			case !open && msg.Start == nil && msg.Follow == nil && msg.Review == nil:
+			case !open && !msg.starts():
 				h.send(fromScreen{Screen: msg.Screen, End: true, Error: "this screen isn't open"})
 			case !open:
 				queue = make(chan toScreen, screenQueue)
@@ -254,7 +260,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 					close(queue)
 					screens[msg.Screen] = nil
 				}
-			case msg.Start != nil || msg.Follow != nil || msg.Review != nil:
+			case msg.starts():
 				logging.From(ctx).Warn("sessions.started_twice", "screen", msg.Screen)
 			default:
 				select {
@@ -267,7 +273,7 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 	}
 }
 
-// screen runs the app for one person, opens a review or follows their inbox, until they quit,
+// screen runs the app for one person, opens a review, lists or follows their inbox, until they quit,
 // the screen is ended or the queue is closed.
 func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen) {
 	id, person, run := first.Screen, "", func(context.Context) error { return nil }
@@ -277,6 +283,8 @@ func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen)
 		person, run = begin.Person, func(ctx context.Context) error { return h.follow(ctx, id, *begin, queue) }
 	} else if begin := first.Review; begin != nil {
 		person, run = begin.Person, func(ctx context.Context) error { return h.review(ctx, id, *begin, queue) }
+	} else if begin := first.List; begin != nil {
+		person, run = begin.Person, func(ctx context.Context) error { return h.list(ctx, id, *begin, queue) }
 	}
 	log := logging.From(ctx).With("screen", id, "person", person)
 	ctx = logging.With(ctx, log)

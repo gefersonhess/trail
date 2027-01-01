@@ -874,8 +874,8 @@ func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	here := r.calls(lines[pv.cursor])
 	if len(here) == 0 {
 		for i := pv.cursor + 1; i < len(lines); i++ {
-			if len(r.calls(lines[i])) > 0 {
-				pv.cursor, pv.col = i, max(0, r.calls(lines[i])[0].at)
+			if next := r.calls(lines[i]); len(next) > 0 {
+				pv.cursor, pv.col = i, max(0, next[0].at)
 				pv.clamp(a)
 				return r.markSeen(a)
 			}

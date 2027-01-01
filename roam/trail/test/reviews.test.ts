@@ -9,7 +9,8 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import type { About, Answers, Marks, Outline, ReviewTarget, ToReviewPage } from "../review-messages.ts";
+import type { ListParts } from "../list-messages.ts";
+import type { About, Answers, Marks, Outline, PageTarget, ToReviewPage } from "../review-messages.ts";
 import { CLOSE_MOVED, CLOSE_REFUSED } from "../screen-messages.ts";
 import { type Pi, piWithTrail, running, type Someone, Wire } from "./pi.ts";
 
@@ -57,7 +58,7 @@ const sessionOf = async ({ principal }: Someone): Promise<SessionId> => {
 	return made as string as SessionId;
 };
 
-const open = async (someone: Someone, target: ReviewTarget, tab = "one") => {
+const open = async (someone: Someone, target: PageTarget, tab = "one") => {
 	const wire = new Wire<ToReviewPage>(pi.server, someone.principal, await someone.review(tab, target));
 	wires.push(wire);
 	await wire.opened;
@@ -184,5 +185,34 @@ describe("a review", () => {
 		const wire = await open(ana, { pull: { host: "github.com", repo: "acme/shop", number: 7 } });
 		await ana.saveToken("github.com", "github_pat_ana");
 		assert.equal(await wire.closed, 1012);
+	});
+});
+
+describe("the list of pull requests", () => {
+	it("is each person's own, and follows what they change in it", async () => {
+		const [ana, bruno] = [await pi.join("Ana"), await pi.join("Bruno")];
+		const [hers, his] = [await open(ana, { list: true }), await open(bruno, { list: true })];
+		const told = <P extends keyof ListParts>(wire: typeof hers, name: P) =>
+			(wire.messages as { parts?: Partial<ListParts> }[]).findLast(({ parts }) => parts?.[name] !== undefined)
+				?.parts?.[name] as ListParts[P] | undefined;
+		for (const wire of [hers, his])
+			await wire.until(
+				() => told(wire, "list") !== undefined,
+				() => "the list",
+			);
+		assert.deepEqual(told(hers, "list"), { pulls: [] });
+		await ask(hers, "follow", { host: "github.com", repo: "acme/shop" });
+		await ask(hers, "settings", { layout: "side-by-side" });
+		const reposOf = (wire: typeof hers) => told(wire, "hosts")?.flatMap(({ repos }) => repos.map(({ name }) => name));
+		assert.deepEqual(reposOf(hers), ["acme/shop"]);
+		assert.deepEqual(reposOf(his), []);
+		assert.equal(told(hers, "settings")?.layout, "side-by-side");
+
+		const review = await open(ana, { session: await sessionOf(ana) });
+		await ready(review);
+		assert.equal(
+			review.messages.findLast(({ parts }) => parts?.settings !== undefined)?.parts?.settings?.layout,
+			"side-by-side",
+		);
 	});
 });

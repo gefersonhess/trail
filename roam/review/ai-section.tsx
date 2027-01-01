@@ -121,10 +121,11 @@ type AgentReviewProps = {
 function AgentReview({ client, ai, onChat, onKeys }: AgentReviewProps) {
 	const { t } = useMessages(messages);
 	const { ask, busy, notice } = useAsking(client);
-	const [text, setText] = useState(ai.instructions);
+	const { instructions = "" } = useSyncExternalStore(client.subscribe, client.known).settings ?? {};
+	const [text, setText] = useState(instructions);
 	const isReviewing = isOn(ai, "review");
 	const last = lastReview(ai);
-	const keep = () => (text === ai.instructions ? undefined : client.ask("instructions", { text }));
+	const keep = () => (text === instructions ? undefined : client.change({ instructions: text }));
 	const start = async () => {
 		await keep();
 		ask({ kind: "review" });
