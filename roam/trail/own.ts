@@ -120,6 +120,8 @@ export type DiscussedData = {
 	readonly about: string;
 	readonly material: string;
 	readonly text: string;
+	/** Names a question asked beside the code, which shows the answer there. */
+	readonly ask?: string;
 };
 
 export const Discussed = trailPlugin.entry<DiscussedData>("discussed");

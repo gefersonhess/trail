@@ -107,13 +107,13 @@ func (s *Session) tell() {
 	}
 	if v := s.shown; v != nil {
 		v.State, v.Pull = s.state, s.pull
-		parts["marks"], parts["drafts"] = s.marks(), s.drafts()
+		parts["marks"], parts["drafts"], parts["ai"] = s.marks(), s.drafts(), s.ai()
 		if !v.told {
 			v.told = true
 			parts["outline"] = v.outline()
 		}
 	}
-	for _, name := range []string{"about", "outline", "marks", "threads", "drafts"} {
+	for _, name := range []string{"about", "outline", "marks", "threads", "drafts", "ai"} {
 		part, ok := parts[name]
 		if !ok {
 			continue
@@ -142,7 +142,7 @@ func (s *Session) about() aboutPart {
 			out.Status, out.Done, out.Total = string(p.Phase), p.Done, p.Total
 		}
 	}
-	for _, name := range []string{"state", "save", "open", "pull", "folder"} {
+	for _, name := range []string{"state", "save", "open", "pull", "folder", "commits"} {
 		if what, ok := s.problems[name]; ok {
 			out.Problems = append(out.Problems, what)
 		}

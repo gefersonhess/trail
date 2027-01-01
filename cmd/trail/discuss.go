@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gefersonhess/trail/internal/tui"
+	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
 // discussWait is long because the first message to a session may have to start
@@ -19,16 +19,18 @@ var errDiscussLate = errors.New("the session didn't answer: look in its chat bef
 // discuss is what a reviewer says to the agent of the session around the
 // screen, as a line of trail sessions.
 type discuss struct {
-	ID            int    `json:"id"`
-	Host          string `json:"host"`
-	Repo          string `json:"repo"`
-	Number        int    `json:"number"`
-	Title         string `json:"title"`
-	URL           string `json:"url,omitempty"`
-	Head          string `json:"head"`
-	About         string `json:"about"`
-	Material      string `json:"material"`
-	Text          string `json:"text"`
+	ID       int    `json:"id"`
+	Host     string `json:"host"`
+	Repo     string `json:"repo"`
+	Number   int    `json:"number"`
+	Title    string `json:"title"`
+	URL      string `json:"url,omitempty"`
+	Head     string `json:"head"`
+	About    string `json:"about"`
+	Material string `json:"material"`
+	Text     string `json:"text"`
+	// Ask names a question whose answer a page shows beside the code.
+	Ask           string `json:"ask,omitempty"`
 	OthersMayRead bool   `json:"othersMayRead,omitempty"`
 	// Folder is a checkout of the pull request, on a message to its own chat
 	// rather than the session around the screen. That chat opens, and gets the
@@ -39,8 +41,10 @@ type discuss struct {
 type discussed struct {
 	ID int `json:"id"`
 	// OthersCanRead means it wasn't sent, because others can open the session.
-	OthersCanRead bool   `json:"othersCanRead"`
-	Error         string `json:"error"`
+	OthersCanRead bool `json:"othersCanRead"`
+	// Session is the chat it went to.
+	Session string `json:"session"`
+	Error   string `json:"error"`
 }
 
 // talk matches the answers a screen gets with what it said.
@@ -50,7 +54,7 @@ type talk struct {
 	waiting map[int]chan discussed
 }
 
-func (t *talk) say(ctx context.Context, m tui.SessionMessage, folder string, send func(discuss)) error {
+func (t *talk) say(ctx context.Context, m reviewing.ChatMessage, folder string, send func(discuss)) (session string, err error) {
 	answered := make(chan discussed, 1)
 	t.mu.Lock()
 	t.last++
@@ -66,7 +70,7 @@ func (t *talk) say(ctx context.Context, m tui.SessionMessage, folder string, sen
 	send(discuss{
 		ID: id, Host: m.Pull.Host, Repo: m.Pull.Repo, Number: m.Pull.Number,
 		Title: m.Title, URL: m.URL, Head: m.Head,
-		About: m.About, Material: m.Material, Text: m.Text, OthersMayRead: m.OthersMayRead, Folder: folder,
+		About: m.About, Material: m.Material, Text: m.Text, Ask: m.Ask, OthersMayRead: m.OthersMayRead, Folder: folder,
 	})
 	ctx, cancel := context.WithTimeoutCause(ctx, discussWait, errDiscussLate)
 	defer cancel()
@@ -74,13 +78,13 @@ func (t *talk) say(ctx context.Context, m tui.SessionMessage, folder string, sen
 	case a := <-answered:
 		switch {
 		case a.OthersCanRead:
-			return tui.ErrOthersCanRead
+			return "", reviewing.ErrOthersCanRead
 		case a.Error != "":
-			return errors.New(a.Error)
+			return "", errors.New(a.Error)
 		}
-		return nil
+		return a.Session, nil
 	case <-ctx.Done():
-		return fmt.Errorf("waiting for the session: %w", context.Cause(ctx))
+		return "", fmt.Errorf("waiting for the session: %w", context.Cause(ctx))
 	}
 }
 

@@ -13,27 +13,9 @@ import (
 	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
-// SessionMessage is what a reviewer says to the agent of the session the app is
-// shown in, and the part of the review it is about (ADR 0042).
-type SessionMessage struct {
-	Pull  protocol.PullRequest
-	Title string
-	URL   string
-	// Head is the commit under review.
-	Head string
-	// About names the part: a line, a function, a path or a thread.
-	About string
-	// Material is that part's code or conversation.
-	Material string
-	Text     string
-	// OthersMayRead says the reviewer knows that more people than them can
-	// read the session.
-	OthersMayRead bool
-}
+type SessionMessage = reviewing.ChatMessage
 
-// ErrOthersCanRead is Options.Discuss's answer when the session isn't private
-// and the reviewer hasn't said yet that others may read the code.
-var ErrOthersCanRead = errors.New("other people can read this session")
+var ErrOthersCanRead = reviewing.ErrOthersCanRead
 
 type discussedMsg struct {
 	popup *popup
@@ -115,7 +97,7 @@ func (r *review) discuss(a *App) tea.Cmd {
 	if scoped {
 		m.About, m.Material = p.askCtx.label, p.askCtx.extra
 	} else {
-		m.Material = r.material(a)
+		m.Material = r.material()
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !scoped {

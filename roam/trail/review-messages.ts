@@ -167,6 +167,58 @@ export type Drafts = {
 	readonly reviewed: boolean;
 };
 
+/** What the agent thinks is worth a look. It is a comment only once the person makes it one. */
+export type Finding = {
+	readonly id: string;
+	readonly path: string;
+	readonly line?: number;
+	readonly endLine?: number;
+	/** The thread it would reply to. */
+	readonly thread?: string;
+	readonly kind: Kind;
+	readonly text: string;
+	/** What the agent did to be sure. */
+	readonly checked?: string;
+	readonly state?: "kept" | "dismissed";
+};
+export type AskKind = "review" | "note" | "fix" | "comments";
+/** Something the person asked the agent, in the review's chat. */
+export type Asked = {
+	readonly id: string;
+	/** Missing for a question. */
+	readonly kind?: AskKind;
+	readonly path?: string;
+	readonly side?: Side;
+	readonly line?: number;
+	readonly endLine?: number;
+	readonly thread?: string;
+	readonly question: string;
+	/** Missing until the page found it in the chat. */
+	readonly answer?: string;
+	readonly failed?: boolean;
+	/** They went on with it in the chat. */
+	readonly deeper?: boolean;
+};
+export type Ai = {
+	/** Why no agent gets this code. */
+	readonly blocked?: string;
+	/** The person can change that. */
+	readonly canAllow?: boolean;
+	readonly overview?: string;
+	/** The agent wrote about a commit before the one on screen. */
+	readonly older?: boolean;
+	readonly findings: readonly Finding[];
+	readonly asked: readonly Asked[];
+	/** What the person adds to every AI review. */
+	readonly instructions: string;
+	/** What happened since a last visit that was long ago. */
+	readonly missed?: {
+		readonly since: string;
+		readonly commits: readonly string[];
+		readonly comments: readonly string[];
+	};
+};
+
 /** The parts of a review, each sent whole when it changes. */
 export type ReviewParts = {
 	readonly about: About;
@@ -174,6 +226,7 @@ export type ReviewParts = {
 	readonly marks: Marks;
 	readonly threads: Threads;
 	readonly drafts: Drafts;
+	readonly ai: Ai;
 };
 
 /** A line of a file's diff. Its names are short since a file has thousands. */
@@ -195,6 +248,8 @@ export type CallSpot = {
 	readonly at: number;
 	readonly end: number;
 };
+/** What was said went to the chat of a session, or to none, since others can read it. */
+export type InChat = { readonly session?: string; readonly othersCanRead?: boolean };
 /** Each question's answer. */
 export type Answers = {
 	readonly lines: { readonly review: string; readonly engine: string; readonly lines: readonly CodeLine[] };
@@ -214,6 +269,14 @@ export type Answers = {
 	readonly post: object;
 	readonly resolve: object;
 	readonly markdown: { readonly text: string };
+	readonly question: InChat;
+	readonly chat: InChat;
+	readonly answered: object;
+	readonly deeper: object;
+	readonly forget: object;
+	readonly finding: object;
+	readonly instructions: object;
+	readonly allow: object;
 };
 
 export type ToReviewPage = {

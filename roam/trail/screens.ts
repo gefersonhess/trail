@@ -20,7 +20,7 @@ const MAX_SCREENS = 8;
 /** Output a socket may hold unsent: a page that reads none of it is cut off, and comes back to a whole screen. */
 const MAX_BACKLOG = 8 * 1024 * 1024;
 /** How long an agent waits for a review's answer, such as a file whose diff takes long. */
-const ASK_MS = 60_000;
+export const ASK_MS = 60_000;
 /** How long after trail stopped by itself it starts again to follow people's pull requests. */
 const FOLLOW_AGAIN_MS = 60_000;
 
@@ -36,7 +36,7 @@ export type ScreensHost<Ctx> = {
 	readonly program: () => Program;
 	readonly signInOf: (person: string, ctx: Ctx) => Promise<SignIn>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
-	readonly othersRead: (session: SessionId, person: string, ctx: Ctx) => Promise<boolean>;
+	readonly othersRead: (session: SessionId, person: string) => Promise<boolean>;
 	readonly pullOf: (session: SessionId, person: string) => Promise<Pull | undefined>;
 	readonly chat: (said: Discuss, folder: string, ctx: Ctx) => Promise<ChatPlace>;
 	/** The people whose pull requests are followed when they have no screen too, with their tokens. */
@@ -121,9 +121,7 @@ export class Screens<Ctx> {
 			);
 		}
 		const asked: Ask =
-			"suggest" in ask
-				? ask
-				: { ...ask, othersCanRead: await this.#host.othersRead(session, screen.person, screen.ctx) };
+			"suggest" in ask ? ask : { ...ask, othersCanRead: await this.#host.othersRead(session, screen.person) };
 		const id = crypto.randomUUID();
 		const answer = await new Promise<AskAnswer>((resolve) => {
 			const late = setTimeout(() => resolve({ id, error: "Trail took too long to answer. Try again." }), ASK_MS);

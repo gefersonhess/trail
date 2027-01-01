@@ -96,7 +96,7 @@ func (r *review) lineFindings(file string, l diffLine) []store.Finding {
 		return nil
 	}
 	var out []store.Finding
-	for _, f := range r.openFindings() {
+	for _, f := range r.OpenFindings() {
 		if f.Path == file && max(f.Line, f.EndLine) == l.new {
 			out = append(out, f)
 		}

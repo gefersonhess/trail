@@ -60,7 +60,7 @@ import { trailPlugin } from "./plugin.ts";
 import { PullRequest, REVIEW_PATH } from "./review-messages.ts";
 import { addressOf, Reviews, targetOf } from "./reviews.ts";
 import { CLOSE_REFUSED, SCREEN_PATH } from "./screen-messages.ts";
-import { type Place, Screens } from "./screens.ts";
+import { type AgentAsk, type Place, Screens, type ScreensHost } from "./screens.ts";
 import { Tokens } from "./tokens.ts";
 
 const SCREENS = trailPlugin.route(SCREEN_PATH);
@@ -146,13 +146,33 @@ export default defineFacet((host, self) => {
 			await read();
 			return { tokens: theirs };
 		};
+		/** How what a person says in a review reaches an agent, and who else reads it there. */
+		const talking: Pick<ScreensHost<Ctx<PiRoamPrincipal>>, "chat" | "discuss" | "othersRead"> = {
+			othersRead: (session, person) =>
+				runtime.value.host.root((root) => othersRead(session, person as PersonId, root), BACKGROUND_CONTEXT),
+			chat: ({ host: name, repo, number, title }, folder, ctx) => {
+				const { principal } = ctx;
+				if (principal?.kind !== "person") throw forbidden("trail: only a person has chats");
+				return chats.open({ host: name, repo, number }, title, folder, ctx, principal);
+			},
+			discuss: async (session, said, requestId, ctx) => {
+				const answer = await discuss(runtime.value.host, session, said, requestId, ctx);
+				const { principal } = ctx;
+				if (answer.error !== undefined || answer.othersCanRead === true || principal?.kind !== "person")
+					return answer;
+				await discussions.change((kept) => ({
+					...kept,
+					[principal.person]: [...new Set([...(kept[principal.person] ?? []), session])],
+				}));
+				await readDiscussions();
+				return answer;
+			},
+		};
 		const screens = own.open(
 			async () =>
 				new Screens<Ctx<PiRoamPrincipal>>({
 					program: () => programOf(settingsOf(state.value)),
 					signInOf,
-					othersRead: (session, person, ctx) =>
-						runtime.value.host.root((root) => othersRead(session, person as PersonId, root), ctx),
 					followed: () =>
 						runtime.value.host.root(async (root) => {
 							const mine = terminal();
@@ -167,30 +187,16 @@ export default defineFacet((host, self) => {
 						alerts.value.told(person, { count, first, ...(news === undefined ? {} : { news }) });
 					},
 					pullOf: (session, person) => chats.pullOf(person as PersonId, session),
-					chat: ({ host: name, repo, number, title }, folder, ctx) => {
-						const { principal } = ctx;
-						if (principal?.kind !== "person") throw forbidden("trail: only a person has chats");
-						return chats.open({ host: name, repo, number }, title, folder, ctx, principal);
-					},
+					...talking,
 					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
-					discuss: async (session, said, requestId, ctx) => {
-						const answer = await discuss(runtime.value.host, session, said, requestId, ctx);
-						const { principal } = ctx;
-						if (answer.error !== undefined || answer.othersCanRead === true || principal?.kind !== "person")
-							return answer;
-						await discussions.change((kept) => ({
-							...kept,
-							[principal.person]: [...new Set([...(kept[principal.person] ?? []), session])],
-						}));
-						await readDiscussions();
-						return answer;
-					},
 				}),
 			(running) => running.close(),
 		);
 		const reviews = own.open(
 			async () =>
 				new Reviews<Ctx<PiRoamPrincipal>>({
+					...talking,
+					chatOf: (person, pull) => chats.of(person as PersonId, pull),
 					screens: screens.value,
 					signInOf,
 					folderOf: (session, ctx) => folderOf(runtime.value.host, session, ctx),
@@ -209,6 +215,12 @@ export default defineFacet((host, self) => {
 		const restart = (person: string) => {
 			screens.value.restart(person);
 			reviews.value.restart(person);
+		};
+		const asked = async (session: SessionId, ask: AgentAsk) => {
+			const answer = await reviews.value.ask(session, ask);
+			if (answer === undefined) return { text: await screens.value.ask(session, ask) };
+			if (answer.error !== undefined) throw invalid("args", `trail: ${answer.error}`);
+			return { text: answer.text ?? "" };
 		};
 		const follow = async () => screens.value.follow();
 		own.on(state, follow);
@@ -256,9 +268,9 @@ export default defineFacet((host, self) => {
 			waiting: own.derive([waiting], ([now]) => now),
 			chatOf: async ({ person, pull }) => ({ session: (await chats.of(person, pull)) ?? null }),
 			rowOf: ({ person }) => alerts.value.rowOf(person),
-			readReview: async ({ session }) => ({ text: await screens.value.ask(session, { read: true }) }),
-			readDiff: async ({ session, path }) => ({ text: await screens.value.ask(session, { diff: path }) }),
-			suggest: async ({ session, suggest }) => ({ text: await screens.value.ask(session, { suggest }) }),
+			readReview: ({ session }) => asked(session, { read: true }),
+			readDiff: ({ session, path }) => asked(session, { diff: path }),
+			suggest: ({ session, suggest }) => asked(session, { suggest }),
 		};
 	});
 	serveRequestTypes(self, [ReviewsWaiting]);

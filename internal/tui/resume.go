@@ -204,7 +204,7 @@ func (r *review) drawRow(a *App, rows []reviewing.CallRow, at int, added map[[2]
 		label += " (" + n.Condition + ")"
 	}
 	showSince := false
-	finding := c.Kind == reviewing.NodeRow && hasFinding(n, r.openFindings())
+	finding := c.Kind == reviewing.NodeRow && hasFinding(n, r.OpenFindings())
 	if finding {
 		label = clip(label, avail-4)
 	}

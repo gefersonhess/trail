@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -71,6 +72,37 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		})
 	case "markdown":
 		return s.markdown()
+	case "question":
+		return ask(params, func(p question) (any, error) { return s.question(ctx, p) })
+	case "answered":
+		return ask(params, func(p struct {
+			ID     string
+			Answer string
+			Failed bool
+		}) (any, error) {
+			return s.changeAsked(ctx, p.ID, func(q *store.Asked) { q.Answer, q.Failed = strings.TrimSpace(p.Answer), p.Failed })
+		})
+	case "deeper":
+		return ask(params, func(p struct{ ID string }) (any, error) {
+			return s.changeAsked(ctx, p.ID, func(q *store.Asked) { q.Deeper = true })
+		})
+	case "forget":
+		return ask(params, func(p struct{ ID string }) (any, error) { return s.changeAsked(ctx, p.ID, nil) })
+	case "chat":
+		return s.openChat(ctx)
+	case "finding":
+		return ask(params, func(p struct {
+			ID    string
+			State store.FindingState
+		}) (any, error) {
+			return s.finding(ctx, p.ID, p.State)
+		})
+	case "instructions":
+		return ask(params, func(p struct{ Text string }) (any, error) {
+			return s.changeConfig(func(cfg *config.Config) { cfg.AI.Instructions = strings.TrimSpace(p.Text) })
+		})
+	case "allow":
+		return s.allow()
 	case "refresh":
 		s.Refresh()
 		return struct{}{}, nil

@@ -15,51 +15,16 @@ import (
 
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
-// AgentAsk is what the agent of the session beside the app asks of the review
-// on screen: to read it, to read one file's diff, or to suggest comments
-// (ADR 0043). One of Read, Diff and Suggest is set.
-type AgentAsk struct {
-	ID   string `json:"id"`
-	Read bool   `json:"read"`
-	// Diff is the path of a file.
-	Diff    string       `json:"diff"`
-	Suggest *Suggestions `json:"suggest"`
-	// OthersCanRead says the session isn't private.
-	OthersCanRead bool `json:"othersCanRead"`
-	// Answer gets the answer, once.
-	Answer func(AgentAnswer) `json:"-"`
-}
-
-// Suggestions are comments for the reviewer to keep, edit or discard.
-type Suggestions struct {
-	// Review is what reading the review called it, so a suggestion never lands
-	// on another one that the reviewer opened since.
-	Review   string       `json:"review"`
-	Overview string       `json:"overview"`
-	Comments []Suggestion `json:"comments"`
-}
-
-// Suggestion is one comment on Line of the file's new version, on the lines
-// up to EndLine, or on a thread.
-type Suggestion struct {
-	Path     string `json:"path"`
-	Line     int    `json:"line"`
-	EndLine  int    `json:"endLine"`
-	Thread   string `json:"thread"`
-	Severity string `json:"severity"`
-	Text     string `json:"text"`
-	Checked  string `json:"checked"`
-}
-
-// AgentAnswer answers an AgentAsk with text for the agent to read.
-type AgentAnswer struct {
-	ID    string `json:"id"`
-	Text  string `json:"text,omitempty"`
-	Error string `json:"error,omitempty"`
-}
+type (
+	AgentAsk    = reviewing.AgentAsk
+	Suggestions = reviewing.Suggestions
+	Suggestion  = reviewing.Suggestion
+	AgentAnswer = reviewing.AgentAnswer
+)
 
 type suggestedMsg struct {
 	review   protocol.ReviewID
@@ -156,7 +121,7 @@ func (r *review) agentName() string {
 func (r *review) forAgent(a *App) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Review name: %s\nCommits: %s..%s\n", r.agentName(), short(r.Opened.Commits.Base), short(r.Opened.Commits.Head))
-	b.WriteString(r.material(a))
+	b.WriteString(r.material())
 	b.WriteString("\nFiles:\n")
 	for _, f := range r.Opened.Files {
 		fmt.Fprintf(&b, "- %s\n", f.Path)
@@ -168,10 +133,10 @@ func (r *review) forAgent(a *App) string {
 		about := threadAskContext(t)
 		fmt.Fprintf(&b, "\nOpen %s (id %s):\n%s\n", about.label, t.ID, about.extra)
 	}
-	if fs := r.openFindings(); len(fs) > 0 {
+	if fs := r.OpenFindings(); len(fs) > 0 {
 		b.WriteString("\nSuggestions the reviewer hasn't answered yet:\n")
 		for _, f := range fs {
-			fmt.Fprintf(&b, "- %s: %s\n", findingWhere(f), f.Text)
+			fmt.Fprintf(&b, "- %s: %s\n", reviewing.FindingWhere(f), f.Text)
 		}
 	}
 	if at := r.currentAskContext(a); at.label != wholeChange {

@@ -2,8 +2,8 @@ import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
 import { type About, type FromReviewPage, ReviewTarget, type ToReviewPage } from "./review-messages.ts";
 import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED } from "./screen-messages.ts";
-import type { Screens, SignIn } from "./screens.ts";
-import type { Line } from "./trail-process.ts";
+import { type AgentAsk, ASK_MS, type Screens, type ScreensHost, type SignIn } from "./screens.ts";
+import type { AskAnswer, Discuss, DiscussAnswer, Line } from "./trail-process.ts";
 
 /** How long a review stays open without a page: over a reload, or while the person reads something else. */
 const DETACHED_MS = 10 * 60 * 1000;
@@ -12,17 +12,23 @@ const MAX_REVIEWS = 8;
 const MAX_BACKLOG = 32 * 1024 * 1024;
 const MAX_METHOD = 40;
 
-export type ReviewsHost<Ctx> = {
+export type ReviewsHost<Ctx> = Pick<ScreensHost<Ctx>, "chat" | "discuss" | "othersRead"> & {
+	readonly chatOf: (person: string, pull: NonNullable<ReviewTarget["pull"]>) => Promise<SessionId | undefined>;
 	readonly screens: Pick<Screens<Ctx>, "lend" | "giveBack">;
 	readonly signInOf: (person: string, ctx: Ctx) => Promise<SignIn>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
 };
 
-type Review = {
+type Review<Ctx> = {
 	/** Its name to `trail sessions`: never the page's. */
 	readonly id: string;
 	readonly key: string;
 	readonly person: string;
+	readonly target: ReviewTarget;
+	/** The call its page is on, as the person. */
+	ctx: Ctx;
+	/** When its page last said something. */
+	used: number;
 	/** Each part as it was last told, for a page that comes back. */
 	readonly parts: Map<string, unknown>;
 	socket: WebSocketHandle | undefined;
@@ -32,7 +38,8 @@ type Review = {
 /** Every person's open reviews, each found by who Roam says is asking, what it is of and the tab it is in. */
 export class Reviews<Ctx> {
 	readonly #host: ReviewsHost<Ctx>;
-	readonly #open = new Map<string, Review>();
+	readonly #open = new Map<string, Review<Ctx>>();
+	readonly #asked = new Map<string, (answer: AskAnswer) => void>();
 
 	constructor(host: ReviewsHost<Ctx>) {
 		this.#host = host;
@@ -48,13 +55,15 @@ export class Reviews<Ctx> {
 			review = undefined;
 		}
 		if (review === undefined) {
-			review = { id: crypto.randomUUID(), key, person, parts: new Map(), socket };
+			review = { id: crypto.randomUUID(), key, person, target, ctx, used: Date.now(), parts: new Map(), socket };
 			this.#open.set(key, review);
-			void this.#start(review, target, ctx);
+			void this.#start(review);
 		} else {
 			clearTimeout(review.timer);
 			const before = review.socket;
 			review.socket = socket;
+			review.ctx = ctx;
+			review.used = Date.now();
 			before?.close(CLOSE_MOVED, "moved");
 			if (review.parts.size > 0) socket.send(JSON.stringify({ parts: Object.fromEntries(review.parts) }));
 		}
@@ -62,13 +71,43 @@ export class Reviews<Ctx> {
 		socket.on("message", (data: unknown, binary: boolean) => {
 			const message = binary ? undefined : read(String(data));
 			if (message === undefined) socket.close(CLOSE_REFUSED, "refused");
-			else if (review.socket === socket) this.#host.screens.lend(id)?.call(id, message.call);
+			else if (review.socket === socket) {
+				review.used = Date.now();
+				this.#host.screens.lend(id)?.call(id, message.call);
+			}
 		});
 		socket.once("close", () => {
 			if (review.socket !== socket || this.#open.get(key) !== review) return;
 			review.socket = undefined;
 			review.timer = setTimeout(() => this.#end(review, {}), DETACHED_MS);
 		});
+	}
+
+	/** Asks the review whose chat `session` is, the one used last, for its agent; undefined when none is open. */
+	async ask(session: SessionId, ask: AgentAsk): Promise<AskAnswer | undefined> {
+		const open = [...this.#open.values()].sort((a, b) => b.used - a.used);
+		const chats = await Promise.all(
+			open.map(({ person, target: { pull, session } }) =>
+				pull === undefined ? session : this.#host.chatOf(person, pull),
+			),
+		);
+		const review = open[chats.indexOf(session)];
+		if (review === undefined) return undefined;
+		const asked =
+			"suggest" in ask ? ask : { ...ask, othersCanRead: await this.#host.othersRead(session, review.person) };
+		const id = crypto.randomUUID();
+		try {
+			return await new Promise<AskAnswer>((resolve) => {
+				const late = setTimeout(() => resolve({ id, error: "Trail took too long to answer. Try again." }), ASK_MS);
+				this.#asked.set(id, (said) => {
+					clearTimeout(late);
+					resolve(said);
+				});
+				this.#host.screens.lend(review.id)?.ask(review.id, id, asked);
+			});
+		} finally {
+			this.#asked.delete(id);
+		}
 	}
 
 	/** Ends `person`'s reviews, so their pages open them again with the tokens they have now. */
@@ -84,7 +123,9 @@ export class Reviews<Ctx> {
 		for (const review of this.#open.values()) clearTimeout(review.timer);
 	}
 
-	async #start(review: Review, { pull, session }: ReviewTarget, ctx: Ctx): Promise<void> {
+	async #start(review: Review<Ctx>): Promise<void> {
+		const { ctx, target } = review;
+		const { pull, session } = target;
 		const theirs = [...this.#open.values()].filter(({ person }) => person === review.person);
 		if (theirs.length > MAX_REVIEWS) this.#end(theirs[0]!, {});
 		try {
@@ -100,6 +141,7 @@ export class Reviews<Ctx> {
 				?.review(review.id, {
 					person: review.person,
 					...signIn,
+					discuss: true,
 					...(pull === undefined ? { folder: folder! } : { pull }),
 				});
 		} catch (error) {
@@ -107,7 +149,25 @@ export class Reviews<Ctx> {
 		}
 	}
 
-	#receive(review: Review, { parts, result, end, error }: Line): void {
+	/** Says something in the review's chat as the person, and tells trail where it went. */
+	async #discuss({ id, target, ctx }: Review<Ctx>, said: Discuss): Promise<void> {
+		let answer: DiscussAnswer;
+		try {
+			const session =
+				said.folder === undefined ? target.session : (await this.#host.chat(said, said.folder, ctx)).session;
+			if (session === undefined) throw new Error("This review has no chat.");
+			const sent = said.text === "" ? {} : await this.#host.discuss(session, said, `${id}:${said.id}`, ctx);
+			answer = { ...sent, session };
+		} catch (error) {
+			answer = { error: (error as Error).message };
+		}
+		this.#host.screens.lend(id)?.answer(id, said.id, answer);
+	}
+
+	#receive(review: Review<Ctx>, { parts, result, answer, discuss, end, error }: Line): void {
+		if (answer !== undefined) this.#asked.get(answer.id)?.(answer);
+		if (discuss !== undefined) void this.#discuss(review, discuss);
+		if (answer !== undefined || discuss !== undefined) return;
 		if (end === true) {
 			this.#end(review, error === undefined ? {} : { error });
 			return;
@@ -126,13 +186,13 @@ export class Reviews<Ctx> {
 		socket.send(JSON.stringify(message));
 	}
 
-	#end(review: Review, last: Pick<ToReviewPage, "error">): void {
+	#end(review: Review<Ctx>, last: Pick<ToReviewPage, "error">): void {
 		this.#forget(review);
 		review.socket?.send(JSON.stringify({ end: true, ...last } satisfies ToReviewPage));
 		review.socket?.close(CLOSE_ENDED, "ended");
 	}
 
-	#forget(review: Review): void {
+	#forget(review: Review<Ctx>): void {
 		clearTimeout(review.timer);
 		if (this.#open.get(review.key) === review) this.#open.delete(review.key);
 		this.#host.screens.giveBack(review.id);
@@ -140,7 +200,7 @@ export class Reviews<Ctx> {
 }
 
 /** A review that never opened is opened anew for a page that comes back: its cause may be gone. */
-const hasFailed = ({ parts }: Review) =>
+const hasFailed = ({ parts }: Pick<Review<unknown>, "parts">) =>
 	(parts.get("about") as About | undefined)?.status === "failed" && !parts.has("outline");
 
 /** What a review is of, as its address says it. */

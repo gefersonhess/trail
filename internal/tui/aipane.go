@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -215,7 +216,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	b.rows = slicePreview(a.scrollList("ai", sec.rows, cursorRow, listRoom), 0, listRoom)
 	if len(fs) > 0 {
 		f := fs[r.aiPane.at]
-		b.rows = append(b.rows, a.rule(findingWhere(f), inner))
+		b.rows = append(b.rows, a.rule(reviewing.FindingWhere(f), inner))
 		code := slicePreview(r.findingPreview(a, f, inner, room-listRoom-1, &r.aiPane.top), 0, room-listRoom-1)
 		a.mark(target{pane: onFinding, row: -1}, code)
 		b.rows = append(b.rows, code...)
@@ -228,7 +229,7 @@ func (r *review) findingRow(a *App, f store.Finding, cur bool, w int) string {
 	s := a.styles
 	kind := r.shownKind(f)
 	mark, sevStyle := findingStyle(s, kind)
-	where := " " + findingWhere(f)
+	where := " " + reviewing.FindingWhere(f)
 	if r.State.Findings[f.ID] == store.FindingKept {
 		where = " " + string(kind) + " ✓ kept ·" + where
 	}

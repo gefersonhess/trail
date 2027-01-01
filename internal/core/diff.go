@@ -11,6 +11,8 @@ type CommitInfo struct {
 	Subject string
 	Author  string
 	Date    string
+	// Merge says it has more than one parent.
+	Merge bool
 }
 
 // Line is a 1-based line number.

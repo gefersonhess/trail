@@ -328,7 +328,7 @@ func (r *review) needsYouItems() []railItem {
 		out = append(out, railItem{kind: railSince})
 	}
 
-	for _, f := range r.openFindings() {
+	for _, f := range r.OpenFindings() {
 		if r.shownKind(f) == store.KindBlocking {
 			out = append(out, railItem{kind: railFinding, findingID: f.ID})
 		}
@@ -1132,7 +1132,7 @@ func (r *review) emptyPathsLine(a *App, inner int) string {
 }
 
 func (r *review) pathHasFinding(p protocol.Path) bool {
-	open := r.openFindings()
+	open := r.OpenFindings()
 	return slices.ContainsFunc(p.Rows, func(row protocol.Row) bool {
 		return hasFinding(r.Nodes[row.Node], open)
 	})
@@ -1199,7 +1199,7 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 		}
 		kind := r.shownKind(f)
 		mark, sevStyle := findingStyle(s, kind)
-		where := clipLeft(findingWhere(f), max(inner/2, 8))
+		where := clipLeft(reviewing.FindingWhere(f), max(inner/2, 8))
 		text := clip(firstLine(f.Text), max(inner-lipgloss.Width(where)-4, 6))
 		if isCur {
 			return style.Render(cell(mark+" "+text+" "+where, inner, false))
@@ -1469,7 +1469,7 @@ func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, sta
 	}
 	rows = rows[:room]
 	return a.render(box{
-		title: "ai finding · " + findingWhere(f),
+		title: "ai finding · " + reviewing.FindingWhere(f),
 		tone:  toneAI,
 		rows:  rows,
 		keys:  keys,

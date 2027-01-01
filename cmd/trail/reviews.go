@@ -25,6 +25,9 @@ type reviewStart struct {
 	// person may read Folder.
 	Pull   *protocol.PullRequest `json:"pull"`
 	Folder string                `json:"folder"`
+	// Discuss says that Discuss lines reach an agent: a folder's, or the one
+	// of the pull request's chat.
+	Discuss bool `json:"discuss"`
 }
 
 type reviewCall struct {
@@ -69,12 +72,26 @@ func (h *hub) review(ctx context.Context, id string, begin reviewStart, queue <-
 
 	opts := reviewing.SessionOptions{
 		Version: h.version, Pull: begin.Pull, Folder: begin.Folder, Ignore: cfg.Review.Ignore, Store: person.Store(),
+		ConfigPath: person.ConfigPath(),
 		Tell: func(part string, value json.RawMessage) {
 			h.send(fromScreen{Screen: id, Parts: map[string]json.RawMessage{part: value}})
 		},
 	}
 	if begin.Pull != nil {
 		opts.Forge = person.Forge(begin.Pull.Host)
+	}
+	talk := &talk{waiting: map[int]chan discussed{}}
+	if begin.Discuss {
+		opts.Chat = func(ctx context.Context, m reviewing.ChatMessage) (string, error) {
+			folder := ""
+			if begin.Pull != nil {
+				var err error
+				if folder, err = person.Checkout(ctx, m.Pull); err != nil {
+					return "", fmt.Errorf("checking out the pull request: %w", err)
+				}
+			}
+			return talk.say(ctx, m, folder, func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) })
+		}
 	}
 	session := reviewing.NewSession(conn, opts)
 	runCtx, stop := context.WithCancel(ctx)
@@ -85,13 +102,13 @@ func (h *hub) review(ctx context.Context, id string, begin reviewStart, queue <-
 			logging.From(runCtx).Error("review.run", "error", err)
 		}
 	})
-	h.answer(ctx, id, session, queue)
+	h.answer(ctx, id, session, talk, queue)
 	return nil
 }
 
-// answer answers a page's questions until the queue is closed. They are
+// answer answers the questions of a page and of its chat's agent until the queue is closed. They are
 // answered side by side: a file's diff must not hold up a seen mark.
-func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session, queue <-chan toScreen) {
+func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session, talk *talk, queue <-chan toScreen) {
 	ctx, stop := context.WithCancel(ctx)
 	var asked sync.WaitGroup
 	defer asked.Wait()
@@ -105,10 +122,13 @@ func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session,
 			if !ok {
 				return
 			}
-			if msg.Call == nil {
+			if msg.Discussed != nil {
+				talk.answer(*msg.Discussed)
 				continue
 			}
-			call := *msg.Call
+			if msg.Call == nil && msg.Ask == nil {
+				continue
+			}
 			select {
 			case free <- struct{}{}:
 			case <-ctx.Done():
@@ -116,6 +136,12 @@ func (h *hub) answer(ctx context.Context, id string, session *reviewing.Session,
 			}
 			guard.Go(ctx, &asked, func() {
 				defer func() { <-free }()
+				if msg.Ask != nil {
+					out := session.Agent(ctx, *msg.Ask)
+					h.send(fromScreen{Screen: id, Answer: &out})
+					return
+				}
+				call := *msg.Call
 				value, err := guard.Call(func() (any, error) { return session.Ask(ctx, call.Method, call.Params) })
 				out := reviewResult{ID: call.ID, Value: value}
 				if err != nil {

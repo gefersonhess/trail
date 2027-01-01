@@ -42,26 +42,26 @@ to full ids when the review was opened:
 
 ```sh
 git -C <repo> -c core.quotePath=true --no-pager log -z --reverse --no-color \
-  --format=tformat:%H%x00%h%x00%s%x00%an%x00%cI \
+  --format=tformat:%H%x00%h%x00%s%x00%an%x00%cI%x00%P \
   --end-of-options a858e4a1c6949f5de990fdbaae9f8a62fae5029c..e7025356d9850fc8fc68ce125bdf5357fe9a2026
 ```
 
 - `A..B` is every commit reachable from B but not from A: the branch's own
   commits. `44352cf` on `main` isn't reachable from the head, so it's left out.
 - `--reverse` puts the oldest first, the order the branch was written in.
-- Each commit is five fields: full id, abbreviated id, subject, author name,
-  committer date in strict ISO 8601. `%x00` puts a NUL between fields, and
+- Each commit is six fields: full id, abbreviated id, subject, author name,
+  committer date in strict ISO 8601, and the ids of its parents. `%x00` puts a NUL between fields, and
   `-z` puts one after each commit. A commit message can't hold a NUL, so no
   subject can break the split, whatever characters it has.
 
 What git writes, with each NUL shown as `\0`:
 
 ```
-4096aa4ed27d10bca4b0b8f4db8764466e92d7a5\04096aa4\0feat(api): validate user names\0Ana Lima\02026-12-09T22:19:38+00:00\0e7025356d9850fc8fc68ce125bdf5357fe9a2026\0e702535\0test(api): cover empty names\0Ana Lima\02026-12-09T22:19:38+00:00\0
+4096aa4ed27d10bca4b0b8f4db8764466e92d7a5\04096aa4\0feat(api): validate user names\0Ana Lima\02026-12-09T22:19:38+00:00\0a858e4a1c6949f5de990fdbaae9f8a62fae5029c\0e7025356d9850fc8fc68ce125bdf5357fe9a2026\0e702535\0test(api): cover empty names\0Ana Lima\02026-12-09T22:19:38+00:00\04096aa4ed27d10bca4b0b8f4db8764466e92d7a5\0
 ```
 
-`Repo.Log` splits on NUL and takes the fields five at a time. A count that
-isn't a multiple of five is an error, not a shorter list.
+`Repo.Log` splits on NUL and takes the fields six at a time. A count that
+isn't a multiple of six is an error, not a shorter list.
 
 ### The answer
 

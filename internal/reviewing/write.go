@@ -66,6 +66,8 @@ type (
 		LeftOut bool   `json:"leftOut,omitempty"`
 		// Adrift is a draft whose line's text is gone from the file.
 		Adrift bool `json:"adrift,omitempty"`
+		// Finding is the agent's finding it is made from.
+		Finding string `json:"finding,omitempty"`
 	}
 )
 
@@ -106,8 +108,12 @@ func (s *Session) place(ctx context.Context, path string, f *file) {
 	if f != nil {
 		text = f.side
 	}
-	if PlaceComments(slices.Clone(s.state.Comments), s.adrift, path, text) {
-		s.save(ctx, func(st *store.ReviewState) { PlaceComments(st.Comments, s.adrift, path, text) })
+	_, moved := placeAI(s.state.AI, path, text)
+	if PlaceComments(slices.Clone(s.state.Comments), s.adrift, path, text) || moved {
+		s.save(ctx, func(st *store.ReviewState) {
+			PlaceComments(st.Comments, s.adrift, path, text)
+			st.AI, _ = placeAI(st.AI, path, text)
+		})
 	}
 }
 
@@ -125,6 +131,9 @@ func (s *Session) draftPaths() []string {
 		if Follows(c) {
 			paths[c.Path] = true
 		}
+	}
+	for _, c := range anchored(s.state.AI) {
+		paths[c.Path] = true
 	}
 	return slices.Sorted(maps.Keys(paths))
 }
@@ -172,7 +181,7 @@ func (s *Session) comment(ctx context.Context, p draftPart) (store.Comment, erro
 	}
 	s.mu.Lock()
 	at := slices.IndexFunc(s.state.Comments, func(c store.Comment) bool { return c.ID == p.ID && !c.Sent })
-	c := store.Comment{ID: NewCommentID(), Created: time.Now()}
+	c := store.Comment{ID: NewCommentID(), Created: time.Now(), Finding: p.Finding}
 	if at >= 0 {
 		c = s.state.Comments[at]
 	}
@@ -214,6 +223,9 @@ func (s *Session) comment(ctx context.Context, p draftPart) (store.Comment, erro
 
 // keep writes c over the draft with its id, or adds it.
 func keep(st *store.ReviewState, c store.Comment) {
+	if c.Finding != "" {
+		markFinding(st, c.Finding, store.FindingKept)
+	}
 	if i := slices.IndexFunc(st.Comments, func(o store.Comment) bool { return o.ID == c.ID }); i >= 0 {
 		st.Comments[i] = c
 		return

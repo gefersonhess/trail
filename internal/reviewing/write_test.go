@@ -103,6 +103,8 @@ func server(t *testing.T, text []string) (io.Reader, io.WriteCloser) {
 				protocol.MethodReviewOpen: `{"review":"r1","commits":{"base":"b","head":"h","mergeBase":"m"},
 					"files":[{"path":"a.go","status":"modified","hunks":["h1"]}],"hunks":[{"id":"h1","path":"a.go","old":{"start":1,"count":1},"new":{"start":1,"count":3}}],"nodes":[],"ignored":[]}`,
 				protocol.MethodReviewFileDiff: string(diff),
+				protocol.MethodReviewCommits: `{"commits":[{"id":"c1","subject":"first"},{"id":"c2","subject":"second"},
+					{"id":"c3","subject":"Merge branch 'main'","merge":true}]}`,
 			}[req.Method]
 			if answer == "" {
 				answer = "{}"
@@ -137,7 +139,7 @@ type reviewer struct {
 
 var key = store.PullKey("ghe.test", "acme/shop", 12)
 
-func review(t *testing.T, gh *github, text []string, before store.ReviewState) *reviewer {
+func review(t *testing.T, gh *github, text []string, before store.ReviewState, with ...func(*reviewing.SessionOptions)) *reviewer {
 	t.Helper()
 	srv := httptest.NewServer(gh)
 	t.Cleanup(srv.Close)
@@ -150,7 +152,7 @@ func review(t *testing.T, gh *github, text []string, before store.ReviewState) *
 	r, w := server(t, text)
 	conn := reviewing.Dial(ctx, r, w)
 	page := &reviewer{store: db, parts: map[string]json.RawMessage{}}
-	page.Session = reviewing.NewSession(conn, reviewing.SessionOptions{
+	opts := reviewing.SessionOptions{
 		Pull:  &protocol.PullRequest{Host: "ghe.test", Repo: "acme/shop", Number: 12},
 		Store: db,
 		Forge: forge.New(forge.Endpoints{REST: srv.URL, GraphQL: srv.URL + "/graphql"}, func(context.Context) (string, error) { return "t", nil }, srv.Client()),
@@ -159,7 +161,11 @@ func review(t *testing.T, gh *github, text []string, before store.ReviewState) *
 			defer page.mu.Unlock()
 			page.parts[part] = value
 		},
-	})
+	}
+	for _, change := range with {
+		change(&opts)
+	}
+	page.Session = reviewing.NewSession(conn, opts)
 	done := make(chan error, 1)
 	go func() { done <- page.Run(ctx) }()
 	t.Cleanup(func() {

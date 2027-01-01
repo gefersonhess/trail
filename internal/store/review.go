@@ -130,7 +130,35 @@ type Asked struct {
 	Context  string `json:"context,omitempty"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
+	// The rest is of one asked in a chat (ADR 0044), whose answer comes later.
+	ID   string  `json:"id,omitempty"`
+	Kind AskKind `json:"kind,omitempty"`
+	// Path and the lines are where it was asked, and Thread on which thread.
+	Path    string `json:"path,omitempty"`
+	Side    Side   `json:"side,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	EndLine int    `json:"endLine,omitempty"`
+	// Anchor is the text of its last line, as in Comment.
+	Anchor string    `json:"anchor,omitempty"`
+	Thread string    `json:"thread,omitempty"`
+	At     time.Time `json:"at,omitzero"`
+	// Failed says the agent stopped without an answer.
+	Failed bool `json:"failed,omitempty"`
+	// Deeper says the reviewer went on with it in the chat.
+	Deeper bool `json:"deeper,omitempty"`
 }
+
+// AskKind is what a reviewer wants of the agent.
+type AskKind string
+
+const (
+	AskQuestion AskKind = ""
+	AskReview   AskKind = "review"
+	AskNote     AskKind = "note"
+	AskFix      AskKind = "fix"
+	// AskComments hands over the comments on a folder's changes.
+	AskComments AskKind = "comments"
+)
 
 type Position struct {
 	Step int    `json:"step"`

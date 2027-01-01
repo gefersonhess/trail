@@ -15,7 +15,8 @@ import {
 	testModelProvider,
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fake, type Pi, piWithTrail, type Someone } from "./pi.ts";
+import type { ReviewTarget, ToReviewPage } from "../review-messages.ts";
+import { fake, type Pi, piWithTrail, type Someone, Wire } from "./pi.ts";
 
 const PATH = process.env.PATH ?? "";
 
@@ -25,7 +26,10 @@ const { createInterface } = require("node:readline");
 const say = (line) => console.log(JSON.stringify(line));
 const show = (screen, text) => say({ screen, page: { notes: [{ level: "done", text }] } });
 createInterface({ input: process.stdin }).on("line", (text) => {
-	const { screen, start, input, discussed, ask } = JSON.parse(text);
+	const { screen, start, input, discussed, ask, review, call } = JSON.parse(text);
+	if (review !== undefined) say({ screen, parts: { about: { status: "ready", discuss: review.discuss } } });
+	if (call !== undefined) say({ screen, discuss: { ...call.params, id: call.id } });
+	if (discussed !== undefined) say({ screen, result: { id: discussed.id, value: discussed } });
 	if (start !== undefined) show(screen, "discuss " + (start.discuss === true) + " in " + start.folder + " on #" + start.pull?.number);
 	if (input !== undefined) say({ screen, discuss: JSON.parse(input) });
 	if (discussed !== undefined) show(screen, JSON.stringify(discussed));
@@ -97,6 +101,32 @@ const answerTo = async (someone: Someone, session: SessionId, line: object) => {
 	return JSON.parse(screen.text) as object;
 };
 
+/** Says something in `session`, and waits for its agent to finish. */
+const say = async (someone: Someone, session: SessionId) => {
+	const { principal } = someone;
+	assert.ok(principal.kind === "person");
+	await pi.server.host.root(
+		async (ctx) =>
+			(await ctx.get(SessionControl, { session })).send(
+				{
+					text: "Review it.",
+					author: { kind: "person", person: principal.person, name: principal.name },
+					requestId: "test:1",
+					whenBusy: "followUp",
+				},
+				ctx,
+			),
+		context,
+	);
+	const late = Date.now() + 60_000;
+	for (;;) {
+		const entries = await transcript(someone, session);
+		if (entries.includes("Done.")) return entries.replaceAll("\\", "");
+		assert.ok(Date.now() < late, `the agent never finished: ${entries}`);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+};
+
 describe("discussing a review", () => {
 	it("is only for a screen beside a session", async () => {
 		const ana = await pi.join("Ana");
@@ -163,6 +193,82 @@ describe("discussing a review", () => {
 		assert.match(JSON.stringify(answer), /may not send messages/);
 		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
 		assert.deepEqual(await bruno.discussedIn(), []);
+	});
+});
+
+describe("asking from a review's page", () => {
+	const PULL = { host: "github.com", repo: "acme/shop", number: 7 };
+	const TOOLS = "tools.gefersonhess__trail__tools__";
+	const open = async (someone: Someone, target: ReviewTarget, tab = "one") => {
+		const wire = new Wire<ToReviewPage>(pi.server, someone.principal, await someone.review(tab, target));
+		await wire.opened;
+		await wire.until(
+			() => wire.messages.some(({ parts }) => parts?.about !== undefined),
+			() => "the review",
+		);
+		return wire;
+	};
+	let calls = 0;
+	const ask = async (wire: Wire<ToReviewPage>, params: object) => {
+		const id = ++calls;
+		wire.send({ call: { id, method: "question", params } });
+		const answer = () => wire.messages.find(({ result }) => result?.id === id)?.result?.value;
+		await wire.until(
+			() => answer() !== undefined,
+			() => "an answer",
+		);
+		const { id: _, ...rest } = answer() as Record<string, unknown>;
+		return rest as { session?: SessionId; error?: string; othersCanRead?: boolean };
+	};
+	const editor = async (name: string) => {
+		const someone = await pi.join(name);
+		assert.ok(someone.principal.kind === "person");
+		const by = { kind: "person", person: someone.principal.person } as const;
+		await things.setRole({ workspace: things.pi, party: by, role: "editor", source: by, by }, context);
+		return someone;
+	};
+
+	it("goes to the pull request's own chat, which the answer names", async () => {
+		const ana = await editor("Ana");
+		const wire = await open(ana, { pull: PULL });
+		const quiet = await ask(wire, { ...said, text: "", folder: tmpdir() });
+		const loud = await ask(wire, { ...said, folder: tmpdir(), ask: "q1" });
+		assert.deepEqual(quiet, { session: loud.session });
+		const entries = await transcript(ana, loud.session!);
+		assert.ok(entries.includes('"ask":"q1"'), entries);
+		assert.ok(entries.includes("keep them to a few sentences"), entries);
+		wire.socket.close();
+	});
+
+	it("goes to the session whose folder it reviews, once the person knows who reads it", async () => {
+		const ana = await editor("Ana");
+		const machine = await pi.server.host.root(
+			async (ctx) => until((await ctx.get(OneThing, { kind: ThisDevice.name })).thing, (id) => id !== "", ctx),
+			context,
+		);
+		const session = await sessionOf(ana, true, { kind: "folder", location: { machine, folder: tmpdir() } });
+		const wire = await open(ana, { session });
+		assert.deepEqual(await ask(wire, said), { session, othersCanRead: true });
+		assert.ok(!(await transcript(ana, session)).includes("acme/shop"));
+		assert.deepEqual(await ask(wire, { ...said, othersMayRead: true }), { session });
+		assert.ok((await transcript(ana, session)).includes("acme/shop#7"));
+		wire.socket.close();
+	});
+
+	it("lets the chat's agent read the review, also right after its page closed", async () => {
+		const ana = await editor("Ana");
+		assert.ok(ana.principal.kind === "person");
+		const code = `return (await ${TOOLS}read({})).text;`;
+		const session = await sessionOf(ana, false, null, [callAnswer("codemode", { code }), "Done."]);
+		await writeFile(
+			join(pi.server.dataDir, "gefersonhess.trail.chats.json"),
+			JSON.stringify({ [ana.principal.person]: { "github.com/acme/shop#7": session } }),
+		);
+		const wire = await open(ana, { pull: PULL });
+		wire.socket.close();
+		await wire.closed;
+		const heard = await say(ana, session);
+		assert.ok(heard.includes(`asked {"read":true,"othersCanRead":false}`), heard.slice(-1500));
 	});
 });
 
@@ -261,30 +367,6 @@ describe("the agent's tools", () => {
 		const screen = await someone.open("one", session);
 		await screen.shows("discuss true");
 		return { session, screen };
-	};
-	const say = async (someone: Someone, session: SessionId) => {
-		const { principal } = someone;
-		assert.ok(principal.kind === "person");
-		await pi.server.host.root(
-			async (ctx) =>
-				(await ctx.get(SessionControl, { session })).send(
-					{
-						text: "Review it.",
-						author: { kind: "person", person: principal.person, name: principal.name },
-						requestId: "test:1",
-						whenBusy: "followUp",
-					},
-					ctx,
-				),
-			context,
-		);
-		const late = Date.now() + 60_000;
-		for (;;) {
-			const entries = await transcript(someone, session);
-			if (entries.includes("Done.")) return entries.replaceAll("\\", "");
-			assert.ok(Date.now() < late, `the agent never finished: ${entries}`);
-			await new Promise((resolve) => setTimeout(resolve, 200));
-		}
 	};
 
 	it("reach the review open beside the chat, and say whether others can read it", async () => {

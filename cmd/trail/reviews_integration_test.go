@@ -193,7 +193,7 @@ func total(prices []int) int {
 	start := func(screen string) *reviewPage {
 		s.send(t, fmt.Sprintf(`{"screen":%q,"review":{"person":"ana","folder":%s}}`, screen, folder))
 		p := &reviewPage{sessions: s, screen: screen}
-		p.wait(t, func() bool { return p.about == "ready" && len(p.outline.Paths) > 0 })
+		p.wait(t, func() bool { return p.about == "ready" && len(p.outline.Paths) > 0 && p.seen != nil })
 		return p
 	}
 	page := start("a")

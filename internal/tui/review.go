@@ -33,7 +33,7 @@ type review struct {
 	// named the review; they are applied once it does.
 	early []reviewing.Notification
 	// away is the reviewer's last visit when that was long ago.
-	away visit
+	away reviewing.Visit
 
 	diffs map[string]*diffDoc
 	// loading holds the files whose diff has been asked for.
@@ -235,7 +235,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			r.note(a, n)
 		}
 		r.early = nil
-		if away := longAgo(r.State, time.Now()); away != (visit{}) {
+		if away := reviewing.LongAgo(r.State, time.Now()); away != (reviewing.Visit{}) {
 			r.away = away
 		}
 		r.State.LastHead, r.State.Opened = msg.result.Commits.Head, time.Now()

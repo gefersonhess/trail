@@ -14,4 +14,6 @@ type Commit struct {
 	Subject string `json:"subject"`
 	Author  string `json:"author"`
 	Date    string `json:"date"`
+	// Merge says it joins another branch, usually the base, into this one.
+	Merge bool `json:"merge,omitempty"`
 }

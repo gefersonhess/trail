@@ -26,7 +26,10 @@ export type Begin = {
 };
 /** A review the page draws itself (docs/sessions.md): of a pull request, or of a folder the person may read. */
 export type BeginReview = Pick<Begin, "person" | "tokens" | "own"> &
-	({ readonly pull: Pull } | { readonly folder: string });
+	({ readonly pull: Pull } | { readonly folder: string }) & {
+		/** Its `Discuss` lines reach an agent. */
+		readonly discuss: true;
+	};
 /** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
 export type Discuss = {
 	readonly id: number;
@@ -39,12 +42,19 @@ export type Discuss = {
 	readonly about: string;
 	readonly material: string;
 	readonly text: string;
+	/** Names a question whose answer the page shows beside the code. */
+	readonly ask?: string;
 	/** They know that others can open the session. */
 	readonly othersMayRead?: true;
 	/** A checkout of the pull request: this is for its own chat, which opens, and hears `text` unless it is empty. */
 	readonly folder?: string;
 };
-export type DiscussAnswer = { readonly othersCanRead?: boolean; readonly error?: string };
+export type DiscussAnswer = {
+	/** The chat it went to. */
+	readonly session?: string;
+	readonly othersCanRead?: boolean;
+	readonly error?: string;
+};
 /** What a session's agent asks of the review on a screen (docs/adr/0043). */
 export type Ask =
 	| { readonly read: true; readonly othersCanRead: boolean }

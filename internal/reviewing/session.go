@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
@@ -22,6 +23,7 @@ const (
 	// reading it again.
 	folderShare = 10
 	pullEvery   = 2 * time.Minute
+	configEvery = 5 * time.Second
 )
 
 // Scope is which of a folder's changes a review covers.
@@ -41,6 +43,11 @@ type SessionOptions struct {
 	Store   *store.Store
 	// Forge reads the pull request as the reviewer.
 	Forge *forge.Client
+	// ConfigPath is the reviewer's config.toml.
+	ConfigPath string
+	// Chat says something in the review's own chat, which it opens, and answers
+	// with the chat's session. Nil when there is no agent to talk to.
+	Chat func(ctx context.Context, m ChatMessage) (session string, err error)
 	// Tell gets each part of the review when it changes, one call at a time.
 	Tell func(part string, value json.RawMessage)
 }
@@ -79,6 +86,8 @@ type Session struct {
 	// adrift are the drafts whose line's text is gone from the version on screen.
 	adrift  map[string]bool
 	sending bool
+	cfg     config.Config
+	away    Visit
 	sent    map[string]string
 }
 
@@ -90,6 +99,7 @@ type version struct {
 	failed   string
 	final    bool
 	files    map[string]*file
+	commits  []protocol.Commit
 	// told is true once the page has its outline as it is.
 	told bool
 }
@@ -122,6 +132,8 @@ func (s *Session) Run(ctx context.Context) error {
 
 	state := time.NewTicker(stateEvery)
 	defer state.Stop()
+	settings := time.NewTicker(configEvery)
+	defer settings.Stop()
 	follow := time.NewTimer(pullEvery)
 	defer follow.Stop()
 	if s.opts.Folder != "" {
@@ -169,6 +181,8 @@ func (s *Session) Run(ctx context.Context) error {
 			}
 			seen = now
 			s.work(ctx, s.reread)
+		case <-settings.C:
+			s.work(ctx, s.readConfig)
 		}
 	}
 }
@@ -214,7 +228,10 @@ func (s *Session) begin(ctx context.Context) func(context.Context) {
 		key = store.LocalKey(s.opts.Folder, "worktree", folder.Branch)
 	}
 	state, err := s.opts.Store.ReviewState(ctx, key)
+	settings := s.readConfig(ctx)
 	return func(ctx context.Context) {
+		settings(ctx)
+		s.away = LongAgo(state, time.Now())
 		s.key, s.stored, s.state, s.folder = key, stored, state, folder
 		if err != nil {
 			s.unread = true
@@ -368,6 +385,15 @@ func (s *Session) show(ctx context.Context, v *version) {
 	s.shown, s.next, s.adrift = v, nil, map[string]bool{}
 	s.save(ctx, func(st *store.ReviewState) { st.LastHead, st.Opened = v.Opened.Commits.Head, time.Now() })
 	s.follow(ctx)
+	s.work(ctx, func(ctx context.Context) func(context.Context) {
+		var out protocol.CommitsResult
+		err := s.conn.Call(ctx, protocol.MethodReviewCommits, map[string]any{"review": v.Opened.Review}, &out)
+		return func(context.Context) {
+			if v == s.shown && !s.problem("commits", "The commits can't be listed", err) {
+				v.commits = out.Commits
+			}
+		}
+	})
 }
 
 // follow puts the drafts on their lines, which takes reading their files.

@@ -381,6 +381,11 @@ func TestLog(t *testing.T) {
 	base := f.commit("base")
 	first := f.commit("add 100% of the café")
 	second := f.commit("fix: second\n\nwith a body that isn't part of the subject")
+	f.git("checkout", "-q", "-b", "side", string(first))
+	f.commit("on the side")
+	f.git("checkout", "-q", "-")
+	f.git("merge", "-q", "--no-ff", "-m", "merge the side", "side")
+	merge := core.Commit(f.git("rev-parse", "HEAD"))
 	repo := f.open(context.Background())
 
 	tests := []struct {
@@ -388,6 +393,13 @@ func TestLog(t *testing.T) {
 		from, to core.Commit
 		want     []core.CommitInfo
 	}{
+		{
+			name: "a merge is marked", from: core.Commit(f.git("rev-parse", "side")), to: merge,
+			want: []core.CommitInfo{
+				{ID: second, Short: f.git("rev-parse", "--short", string(second)), Subject: "fix: second", Author: "test", Date: f.git("show", "-s", "--format=%cI", string(second))},
+				{ID: merge, Short: f.git("rev-parse", "--short", string(merge)), Subject: "merge the side", Author: "test", Date: f.git("show", "-s", "--format=%cI", string(merge)), Merge: true},
+			},
+		},
 		{
 			name: "oldest first, from just after from up to to",
 			from: base, to: second,

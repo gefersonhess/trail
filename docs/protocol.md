@@ -305,7 +305,9 @@ third:
   repository needs it to stay unique.
 - **`subject`** is the first line of the message.
 - **`date`** is the committer date in strict ISO 8601, with its offset.
-- Merge commits on the branch are listed too.
+- Merge commits on the branch are listed too, with **`merge`** set to true. A
+  client can leave them out of what is new since a visit: merging the base
+  brings nothing of the branch.
 
 ## review/file
 

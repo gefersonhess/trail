@@ -377,14 +377,18 @@ func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan t
 	talk := &talk{waiting: map[int]chan discussed{}}
 	say := func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) }
 	if begin.Discuss {
-		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error { return talk.say(ctx, m, "", say) }
+		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error {
+			_, err := talk.say(ctx, m, "", say)
+			return err
+		}
 	}
 	opts.OpenChat = func(ctx context.Context, m tui.SessionMessage) error {
 		folder, err := person.Checkout(ctx, m.Pull)
 		if err != nil {
 			return fmt.Errorf("checking out the pull request: %w", err)
 		}
-		return talk.say(ctx, m, folder, say)
+		_, err = talk.say(ctx, m, folder, say)
+		return err
 	}
 	page := &page{show: func(parts map[string]json.RawMessage) {
 		h.send(fromScreen{Screen: id, Page: parts})

@@ -16,7 +16,7 @@ func (r *review) loadCommented(a *App) tea.Cmd {
 			cmds = append(cmds, a.loadDiff(c.Path))
 		}
 	}
-	for _, f := range r.openFindings() {
+	for _, f := range r.OpenFindings() {
 		if f.Anchor != "" {
 			cmds = append(cmds, a.loadDiff(f.Path))
 		}
