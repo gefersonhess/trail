@@ -111,10 +111,7 @@ func newReview(target Review, opts Options) *review {
 	if d := target.Discussion; d != nil {
 		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
 	}
-	if target.scope != scopeNone {
-		key = target.folderKey()
-	}
-	r := &review{target: target, stateKey: key, graphLimit: opts.Config.GraphLimit(), wb: workbench{allOpen: opts.Page}}
+	r := &review{target: target, stateKey: key, graphLimit: opts.Config.GraphLimit()}
 	r.forget()
 	return r
 }
@@ -279,9 +276,6 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		return nil
 	case aiMsg, askedMsg:
 		return r.updateAI(a, msg)
-	case discussedMsg:
-		r.discussed(a, msg)
-		return nil
 	case projectionsMsg:
 		if msg.err != nil {
 			a.fail("load the projections", msg.err)
@@ -438,8 +432,6 @@ func (a *App) loadCommits() tea.Cmd {
 
 func (r *review) title() string {
 	switch {
-	case r.target.scope != scopeNone:
-		return r.folderTitle()
 	case r.Pull != nil:
 		return r.Pull.Title
 	case r.stored != nil && r.stored.Title != "":

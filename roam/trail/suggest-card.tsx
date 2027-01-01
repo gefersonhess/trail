@@ -1,10 +1,13 @@
-import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useAction, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ItemCall, type ToolCard, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useOpenReview } from "../review/open.ts";
+import { SessionReviewSide } from "../review/side.web.ts";
 import { messages } from "./messages.ts";
-import { TrailPane } from "./own.web.ts";
-import type { Suggestion } from "./screen-messages.ts";
-import { useShown } from "./suggestions.ts";
+import { MyTrail } from "./own.ts";
+import { type Shown, type Suggestion, useShown } from "./suggestions.ts";
 import css from "./trail.module.css";
+
+const NOTHING = [] as const;
 
 type Comment = { readonly text: string; readonly where: string };
 
@@ -31,11 +34,21 @@ export const SUGGEST_CARD: ToolCard = {
 	item: SuggestItem,
 };
 
-/** The comments of one `suggest`, each with what the reviewer did with it while Trail is open beside the chat. */
+/** The comments of one `suggest`, each with what the reviewer did with it while the review is open beside the chat. */
 export function SuggestItem({ call }: { readonly call: Pick<ItemCall, "args" | "session"> }) {
 	const { t } = useMessages(messages);
 	const trail = useShown(call.session);
 	const side = useSessionSide();
+	const openReview = useOpenReview();
+	const mine = useHeld(MyTrail, {}, NOTHING);
+	const held = mine.kind === "ready" ? mine.held : undefined;
+	const action = useAction(held);
+	const open = () =>
+		void action.run(async (ctx) => {
+			const { pull } = await held!.plain.pullOf({ session: call.session }, ctx);
+			if (pull === null) side!.open(SessionReviewSide);
+			else openReview!({ pull }, `#${pull.number} ${pull.repo}`);
+		});
 	return (
 		<div className={css.suggest}>
 			{commentsOf(call).map(({ text, where }) => {
@@ -45,12 +58,12 @@ export function SuggestItem({ call }: { readonly call: Pick<ItemCall, "args" | "
 						<p>
 							<span className={css.about}>{where}</span> {text}
 						</p>
-						{now === undefined ? null : <Answers now={now} send={trail!.send} />}
+						{now === undefined ? null : <Answers now={now} answer={trail!.answer} />}
 					</div>
 				);
 			})}
-			{trail === undefined && side !== undefined ? (
-				<button onClick={() => side.open(TrailPane)} type="button">
+			{trail === undefined && side !== undefined && openReview !== undefined && held !== undefined ? (
+				<button onClick={open} type="button">
 					{t("openToAnswer")}
 				</button>
 			) : null}
@@ -58,15 +71,13 @@ export function SuggestItem({ call }: { readonly call: Pick<ItemCall, "args" | "
 	);
 }
 
-type AnswersProps = { readonly now: Suggestion; readonly send: NonNullable<ReturnType<typeof useShown>>["send"] };
-
-function Answers({ now, send }: AnswersProps) {
+function Answers({ now, answer }: { readonly now: Suggestion } & Pick<Shown, "answer">) {
 	const { t } = useMessages(messages);
 	if (now.state !== "open") return <span className={css.about}>{t(now.state)}</span>;
 	return (
 		<span className={css.answers}>
 			{(["keep", "edit", "discard"] as const).map((act) => (
-				<button key={act} onClick={() => send({ finding: { id: now.id, do: act } })} type="button">
+				<button key={act} onClick={() => answer(now.id, act)} type="button">
 					{t(act)}
 				</button>
 			))}

@@ -1,24 +1,15 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
-import {
-	CodeIcon,
-	type Command,
-	useAction,
-	useCommand,
-	useHeld,
-	useLinks,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
+import { CodeIcon, type Command, useCommand, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { CommandGroup, CommandItem, useCommandMenuQuery } from "@earendil-works/pi-roam/v1/web/commands";
 import { MyTrail } from "../trail/own.ts";
 import type { ReviewTarget } from "../trail/review-messages.ts";
-import { MyReviews } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { useOpenReview } from "./open.ts";
 import { reviewPlugin } from "./plugin.ts";
 import { pullIn } from "./pull-in.ts";
 import css from "./start.module.css";
 
 const KNOWN = ["hosts", "waiting"] as const;
-const NOTHING = [] as const;
 
 export const ReviewPull: Command = {
 	id: reviewPlugin.id("review-pull"),
@@ -30,20 +21,6 @@ export const ReviewSession: Command = {
 	title: messages.message("reviewSession"),
 	icon: CodeIcon,
 };
-
-/** Opens the person's review of something, made when they have none; `undefined` while that can't be asked. */
-function useOpenReview() {
-	const mine = useHeld(MyReviews, {}, NOTHING);
-	const links = useLinks();
-	const held = mine.kind === "ready" ? mine.held : undefined;
-	const action = useAction(held);
-	const open = (target: ReviewTarget, name: string) =>
-		void action.run(async (ctx) => {
-			const place = await held!.plain.open({ target, name }, ctx);
-			links.open({ kind: "thing", ...place });
-		});
-	return held === undefined ? undefined : open;
-}
 
 /** ⌘K's Review a pull request: what needs the person, and whatever they paste. */
 export function ReviewPullCommand() {

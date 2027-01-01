@@ -2,6 +2,13 @@ import { bool, int, obj, opt, SessionId, type Static, str } from "@earendil-work
 
 export const REVIEW_PATH = "review";
 
+/** Trail ended it: it opens again only when the person asks. */
+export const CLOSE_ENDED = 4000;
+/** The same tab's page opened somewhere else, such as in a duplicated tab. */
+export const CLOSE_MOVED = 4001;
+/** The page sent something it never sends. */
+export const CLOSE_REFUSED = 4002;
+
 export const PullRequest = obj({
 	host: str({ min: 1, max: 253 }),
 	repo: str({ pattern: "^[A-Za-z0-9._-]{1,100}/[A-Za-z0-9._-]{1,100}$" }),
@@ -213,7 +220,7 @@ export type Finding = {
 	readonly checked?: string;
 	readonly state?: "kept" | "dismissed";
 };
-export type AskKind = "review" | "note" | "fix" | "comments";
+export type AskKind = "review" | "note" | "fix" | "comments" | "draw";
 /** Something the person asked the agent, in the review's chat. */
 export type Asked = {
 	readonly id: string;

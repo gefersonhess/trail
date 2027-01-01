@@ -412,9 +412,6 @@ func (r *review) allScope() string {
 // what gs switches to.
 func (r *review) scopeLine(a *App) string {
 	s := a.styles
-	if other := r.otherFolderScope(); other != "" {
-		return s.accentBold.Render("scope  ") + s.body.Render(r.title()) + s.muted.Render(" · gw → "+other)
-	}
 	label := r.scope()
 	if r.SinceOnly {
 		if n := r.sinceCount(); n >= 0 {
@@ -438,8 +435,6 @@ func (r *review) scopeLine(a *App) string {
 // shortScope is scope in the few cells the rail's top edge has.
 func (r *review) shortScope() string {
 	switch {
-	case r.target.scope == scopeUncommitted && r.reopened == "":
-		return "uncommitted"
 	case r.SinceOnly && r.sinceCount() >= 0:
 		return fmt.Sprintf("Δ %d", r.sinceCount())
 	case r.SinceOnly:

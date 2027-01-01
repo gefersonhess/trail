@@ -4,7 +4,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { callerKey, OneThing, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 
-/** A session that has no agent thing to read must not keep a screen from starting. */
+/** A session that has no agent thing to read must not keep a review from saying so. */
 const WAIT_MS = 5_000;
 
 /**

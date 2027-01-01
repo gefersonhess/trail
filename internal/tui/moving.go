@@ -308,3 +308,104 @@ func (r *review) number() string {
 	}
 	return ""
 }
+
+// spot is where the reviewer is in a review, in names that last from one
+// snapshot to the next.
+type spot struct {
+	rail         railItem
+	pathID, node string
+	inDiff       bool
+	file, group  string
+	at           landing
+	top          int
+	route        []string
+	side, trim   bool
+}
+
+func (r *review) spot(a *App) spot {
+	p := spot{rail: r.currentRailItem(), inDiff: r.wb.inDiff && len(r.pv.steps) > 0, side: r.pv.side, trim: r.pv.trim}
+	if paths := r.PathList(); (p.rail.kind == railPath || p.rail.kind == railStep) && p.rail.path < len(paths) {
+		p.pathID = paths[p.rail.path].ID
+		if row := max(p.rail.row, p.rail.targetRow); row >= 0 && row < len(paths[p.rail.path].Rows) {
+			p.node = paths[p.rail.path].Rows[row].Node
+		}
+	}
+	if !p.inDiff {
+		return p
+	}
+	st := r.pv.current()
+	p.file, p.pathID, p.node, p.group, p.route = st.file, r.pv.pathID, "", p.rail.group, r.pv.route
+	if st.node != nil {
+		p.node = st.node.ID
+	}
+	for i, l := range r.lines(a) {
+		if i <= r.pv.cursor && l.new > 0 {
+			p.at.line = l.new
+		}
+		if i == r.pv.cursor && l.kind == lineDel {
+			p.at.old = l.old
+		}
+	}
+	if p.at != (landing{}) {
+		p.at.col = r.pv.col
+	}
+	p.top = r.pv.cursor - r.pv.top
+	return p
+}
+
+// goTo goes to p, or as near as the change still has.
+func (r *review) goTo(a *App, p spot) tea.Cmd {
+	at, row := r.findStep(p)
+	if !p.inDiff {
+		r.pv = pathView{visual: -1, side: p.side}
+		for i, it := range r.railItems() {
+			if at >= 0 && it.path == at && (it.kind == railPath || it.kind == railStep) {
+				if r.wb.cursor = i; it.kind == p.rail.kind && it.row == row {
+					break
+				}
+			} else if at < 0 && it.kind == p.rail.kind && it.group == p.rail.group && it.file == p.rail.file && it.findingID == p.rail.findingID {
+				r.wb.cursor = i
+				break
+			}
+		}
+		return r.syncPreview(a)
+	}
+	var cmd tea.Cmd
+	switch _, changed := r.Files[p.file]; {
+	case at >= 0:
+		cmd = r.openPath(a, at, row)
+	case changed && slices.Contains(r.FileGroups()[reviewing.Group(p.group)], p.file):
+		cmd = r.openFiles(a, p.group, p.file)
+	case changed:
+		cmd = r.openAtLine(a, p.file, p.at.line)
+	default:
+		r.pv, r.wb.inDiff, r.wb.cursor = pathView{visual: -1, side: p.side}, false, 0
+		return nil
+	}
+	r.pv.side, r.pv.trim, r.pv.land, r.pv.route = p.side, p.trim, p.at, p.route
+	r.pv.firstChange(a, r)
+	r.pv.top = max(r.pv.cursor-p.top, 0)
+	r.pv.clamp(a)
+	return cmd
+}
+
+// findStep is the path p was in and its function's row there, or -1.
+func (r *review) findStep(p spot) (path, row int) {
+	if p.pathID == "" {
+		return -1, -1
+	}
+	for i, one := range r.PathList() {
+		if one.ID != p.pathID {
+			continue
+		}
+		for j, row := range one.Rows {
+			if row.Node == p.node {
+				return i, j
+			}
+		}
+		if p.node == "" {
+			return i, -1
+		}
+	}
+	return -1, -1
+}

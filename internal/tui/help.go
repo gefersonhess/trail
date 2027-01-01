@@ -34,7 +34,7 @@ func (a *App) helpSections() (string, []helpSection) {
 	}
 	switch a.screen {
 	case screenInbox:
-		add("inbox", a.inboxKeys())
+		add("inbox", inboxMap)
 	case screenSettings:
 		add("settings", settingsMap)
 	case screenReview:
@@ -67,7 +67,7 @@ func (a *App) helpSections() (string, []helpSection) {
 			break
 		}
 	}
-	return focused, append(all, helpSection{"everywhere", a.everywhereKeys()}, helpSection{"typing", typingKeys})
+	return focused, append(all, helpSection{"everywhere", globalKeys}, helpSection{"typing", typingKeys})
 }
 
 // helpRows are the overlay's rows, w cells wide, with the filter applied.

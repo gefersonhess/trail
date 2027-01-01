@@ -147,15 +147,12 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	ai := r.State.AI
 	if ai == nil {
 		msg := "a runs an ai review · i asks a question"
-		if a.hasChat() {
-			msg = "a asks the chat's agent for a review · i asks it a question"
-		}
 		switch {
 		case r.aiRun != aiIdle:
 			msg = r.aiStatus(a)
 		case r.aiErr != "":
 			return a.messageBox(b, w, height, state, a.styles.failed(r.aiErr))
-		case !a.hasChat() && r.aiBlocked(a) != "":
+		case r.aiBlocked(a) != "":
 			msg = r.aiBlocked(a)
 		}
 		return a.emptyBox(b.title, b.tone, w, height, state, keys, msg)
@@ -198,7 +195,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	group("◆", "open", 0, open)
 	group("✓", "kept", open, open+kept)
 	group("✗", "dismissed", open+kept, len(fs))
-	if len(ai.Asked) > 0 && !a.opts.Page {
+	if len(ai.Asked) > 0 {
 		var asked []string
 		for _, q := range ai.Asked {
 			asked = append(asked, s.body.Render(clip("  › "+q.Question, inner)))

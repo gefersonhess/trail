@@ -612,6 +612,16 @@ it("has the agent review the change only when asked, with the person's instructi
 	);
 });
 
+it("has the agent draw the path they are on, in the chat", async () => {
+	await open({ about, ai });
+	await started();
+	await press("gp");
+	await page.screen.findByText("Be on a path for the agent to draw it.");
+	await press("]sgp");
+	await eventually(() => assert.deepEqual(calls("question")[0]?.params, { kind: "draw", route: "p1" }));
+	await page.screen.findByRole("button", { name: /Close the chat/ });
+});
+
 it("says what happened since a visit long ago, without the agent", async () => {
 	const missed = { since: "2026-12-01T10:00:00Z", commits: ["Retry the charge"], comments: ["marta: Done."] };
 	await open({ about, ai: { ...ai, missed } });

@@ -22,11 +22,8 @@ import { PageTarget, PullRequest } from "./review-messages.ts";
 
 export const TrailApp = trailPlugin.app("app");
 
-/** A browser tab's own name for its screen, kept over a reload. It picks among one person's screens only. */
+/** A browser tab's own name, kept over a reload. It picks among one person's pages only. */
 export const TabId = str({ pattern: "^[a-z0-9-]{1,64}$" });
-
-/** Where a screen is shown: in that tab, and beside a session's chat or as the app of its own. */
-export const ScreenPlace = obj({ tab: TabId, session: opt(SessionId) });
 
 const Host = obj({ host: str(), saved: bool() });
 export type Host = Static<typeof Host>;
@@ -48,7 +45,7 @@ export const ReviewsWaiting = trailPlugin.request("reviews-waiting", {
 	describe: ({ count }) => (count === 1 ? "Trail: 1 review needs you" : `Trail: ${count} reviews need you`),
 });
 
-/** What a signed-in person may do with trail: open a screen of their own, and keep their GitHub tokens. */
+/** What a signed-in person may do with trail: open their reviews, and keep their GitHub tokens. */
 export const MyTrail = trailPlugin.remote("mine", {
 	version: 1,
 	params: {},
@@ -63,11 +60,12 @@ export const MyTrail = trailPlugin.remote("mine", {
 		waiting: Waiting,
 	},
 	methods: {
-		screen: method(ScreenPlace, obj({ url: str() })),
 		/** Where the page follows a review or the list of theirs, open in that tab. */
 		review: method(obj({ tab: TabId, target: PageTarget }), obj({ url: str() })),
 		/** Their chat for a pull request, when they have one. */
 		chatOf: method(PullRequest, obj({ session: nullable(SessionId) })),
+		/** What a session is their chat for, when it is one. */
+		pullOf: method(obj({ session: SessionId }), obj({ pull: nullable(PullRequest) })),
 		saveToken: method(obj({ host: str(), token: str({ min: 1, max: 1000 }) })),
 		removeToken: method(obj({ host: str() })),
 		/** Closes their inbox row: they are on the Reviews page. */
@@ -98,7 +96,7 @@ export const Suggest = obj({
 	),
 });
 
-/** The review a session's agents may read and comment on: the one a person has open in Trail beside its chat. */
+/** The review a session's agents may read and comment on: the one a person has open whose chat it is. */
 export const TrailAgent = trailPlugin.remote("agent", {
 	version: 1,
 	params: {},

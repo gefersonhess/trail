@@ -4,15 +4,14 @@ import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
 import { type HomeTileProps, homePart, type PixelGlyph } from "@earendil-works/pi-roam/v1/web/home";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ShareParts } from "@earendil-works/pi-roam/v1/web/things";
-import { entryRenderer, SessionParts, sidePart, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
+import { entryRenderer, toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
 import { messages } from "./messages.ts";
 import { Discussed, ReviewsWaiting, TOOL_SWITCHES, TrailApp, TrailTools } from "./own.ts";
-import { TrailPane } from "./own.web.ts";
 import { trailPlugin } from "./plugin.ts";
 import { TrailPreferences } from "./preferences.tsx";
 import { SUGGEST_CARD } from "./suggest-card.tsx";
-import { DiscussedBody, SharedCodeNote, TrailAppView, TrailPaneView } from "./trail-app.tsx";
+import { DiscussedBody, SharedCodeNote, TrailAppView } from "./trail-app.tsx";
 import { WaitingCount, WaitingForm } from "./waiting.tsx";
 
 export default defineFacet((_host, self) => {
@@ -29,9 +28,6 @@ export default defineFacet((_host, self) => {
 		icon: CodeIcon,
 		component: TrailPreferences,
 	});
-	self.contribute(SessionParts, [
-		sidePart({ token: TrailPane, title: messages.message("app"), icon: CodeIcon, component: TrailPaneView }),
-	]);
 	self.contribute(ShareParts, [
 		{ slot: "share", part: trailPlugin.id("shared-code"), order: 20, component: SharedCodeNote },
 		{ slot: "invite", part: trailPlugin.id("invited-to-code"), order: 20, component: SharedCodeNote },

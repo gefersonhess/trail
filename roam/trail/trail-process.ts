@@ -12,27 +12,20 @@ const STDERR_LINES = 5;
 const STOP_TIMEOUT_MS = 5_000;
 
 export type Token = { readonly host: string; readonly token: string };
-export type Begin = {
+/** Who something is for, and what their trail asks GitHub with. */
+export type SignIn = {
 	readonly person: string;
-	readonly cols: number;
-	readonly rows: number;
 	readonly tokens: readonly Token[];
 	/** They own the machine, and have what the `trail` in their terminal has. */
 	readonly own?: true;
-	/** The screen is beside a session's chat, so it may send `Discuss` lines. */
-	readonly discuss?: true;
-	/** The folder the session's agent works in, for a person who may write to it. */
-	readonly folder?: string;
-	/** The pull request whose own chat the screen is beside. */
-	readonly pull?: Pull;
 };
-/** A review the page draws itself (docs/sessions.md): of a pull request, or of a folder the person may read. */
-export type BeginReview = Pick<Begin, "person" | "tokens" | "own"> &
+/** A review (docs/sessions.md): of a pull request, or of a folder the person may write to. */
+export type BeginReview = SignIn &
 	({ readonly pull: Pull } | { readonly folder: string }) & {
 		/** Its `Discuss` lines reach an agent. */
 		readonly discuss: true;
 	};
-/** What a person said about a part of a review, for the agent of the session around the screen (docs/adr/0042). */
+/** What a person said about a part of a review, for an agent (docs/adr/0042). */
 export type Discuss = {
 	readonly id: number;
 	readonly host: string;
@@ -59,7 +52,7 @@ export type DiscussAnswer = {
 	readonly othersCanRead?: boolean;
 	readonly error?: string;
 };
-/** What a session's agent asks of the review on a screen (docs/adr/0043). */
+/** What a session's agent asks of an open review (docs/adr/0043). */
 export type Ask =
 	| { readonly read: true; readonly othersCanRead: boolean }
 	| { readonly diff: string; readonly othersCanRead: boolean }
@@ -82,8 +75,7 @@ export type Line = {
 };
 
 export type ProcessEvents = {
-	/** One line of a screen, and the text it came as. */
-	readonly onLine: (line: Line, text: string) => void;
+	readonly onLine: (line: Line) => void;
 	/** The process is gone, with every screen it ran. */
 	readonly onEnd: (reason: string) => void;
 };
@@ -128,12 +120,8 @@ export class TrailProcess {
 		return this.#ended;
 	}
 
-	start(screen: string, begin: Begin): void {
-		this.#send({ screen, start: begin });
-	}
-
 	/** Tells what needs a person on `screen`, which shows nothing, until it ends. */
-	follow(screen: string, begin: Pick<Begin, "person" | "tokens" | "own">): void {
+	follow(screen: string, begin: SignIn): void {
 		this.#send({ screen, follow: begin });
 	}
 
@@ -147,16 +135,12 @@ export class TrailProcess {
 	}
 
 	/** Tells the page a person's pull requests and settings (docs/sessions.md). */
-	list(screen: string, begin: Pick<Begin, "person" | "tokens" | "own">): void {
+	list(screen: string, begin: SignIn): void {
 		this.#send({ screen, list: begin });
 	}
 
 	call(screen: string, call: ReviewCall): void {
 		this.#send({ screen, call });
-	}
-
-	send(screen: string, message: { readonly size?: readonly [number, number]; readonly input?: string }): void {
-		this.#send({ screen, ...message });
 	}
 
 	answer(screen: string, id: number, answer: DiscussAnswer): void {
@@ -192,7 +176,7 @@ export class TrailProcess {
 			this.#child.kill("SIGKILL");
 			return;
 		}
-		this.#events.onLine(line, text);
+		this.#events.onLine(line);
 	}
 
 	#end(reason: string): void {

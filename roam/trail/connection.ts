@@ -1,6 +1,6 @@
 import { type Context, isChordError, keepConnected, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { Action } from "@earendil-works/pi-roam/v1/web";
-import { CLOSE_ENDED, CLOSE_MOVED } from "./screen-messages.ts";
+import { CLOSE_ENDED, CLOSE_MOVED } from "./review-messages.ts";
 
 export type ConnectionEvents<Told> = {
 	readonly onOpen: () => void;

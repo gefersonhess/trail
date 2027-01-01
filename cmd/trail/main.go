@@ -164,7 +164,7 @@ func run(args []string) int {
 	opts := tui.Options{Theme: theme, ThemeFiles: themeFiles, Version: version, Review: review, Store: db, Forge: forge, Config: cfg, ClonePath: clones.Path, ConfigPath: cfgPath,
 		Agent: runAgent,
 	}
-	if err := runInTerminal(ctx, version, token, opts); err != nil {
+	if err := serveAndRun(ctx, version, token, opts); err != nil {
 		log.Error("app.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail: %v\n", err)
 		return exitFailed
@@ -231,43 +231,30 @@ func chooseTheme(env, configured string, files fs.FS) (tui.Theme, error) {
 	return theme, nil
 }
 
-// runInTerminal runs the app in this process's terminal, with a server of its
-// own.
-func runInTerminal(ctx context.Context, version, token string, opts tui.Options) error {
-	progOpts := []tea.ProgramOption{}
-	if g := graphics(ctx, opts.Config); g != nil {
-		opts.Graphics = g
-		opts.Diagrams = mermaid.New(cacheDir(ctx))
-		progOpts = append(progOpts, tea.WithOutput(g))
-	}
-	return serveAndRun(ctx, opts, func(ctx context.Context, in io.Reader, out io.Writer) error {
-		return server.Serve(ctx, in, out, server.Config{Version: version, GitHubToken: token})
-	}, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
-		return tea.NewProgram(app, append(common, progOpts...)...)
-	})
-}
-
-// serveAndRun connects the app to a session over two pipes and runs the app
-// until the reviewer quits, then lets the session finish what it was doing.
-func serveAndRun(ctx context.Context, opts tui.Options,
-	serve func(ctx context.Context, in io.Reader, out io.Writer) error,
-	program func(app *tui.App, common ...tea.ProgramOption) *tea.Program,
-) error {
+// serveAndRun connects the app to a server over two pipes and runs the app
+// until the reviewer quits, then lets the server finish what it was doing.
+func serveAndRun(ctx context.Context, version, token string, opts tui.Options) error {
 	toServer, fromApp := io.Pipe()
 	toApp, fromServer := io.Pipe()
 
 	var wg sync.WaitGroup
 	var serveErr error
 	guard.Go(ctx, &wg, func() {
-		serveErr = serve(ctx, toServer, fromServer)
+		serveErr = server.Serve(ctx, toServer, fromServer, server.Config{Version: version, GitHubToken: token})
 		// The app reads until the server's output ends.
 		if err := fromServer.Close(); err != nil {
 			logging.From(ctx).Warn("server.output", "error", err)
 		}
 	})
 
+	progOpts := []tea.ProgramOption{tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)}
+	if g := graphics(ctx, opts.Config); g != nil {
+		opts.Graphics = g
+		opts.Diagrams = mermaid.New(cacheDir(ctx))
+		progOpts = append(progOpts, tea.WithOutput(g))
+	}
 	app := tui.New(ctx, toApp, fromApp, opts)
-	_, runErr := program(app, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx)).Run()
+	_, runErr := tea.NewProgram(app, progOpts...).Run()
 	if opts.Graphics != nil {
 		if err := opts.Graphics.Clear(); err != nil {
 			logging.From(ctx).Warn("graphics.clear", "error", err)

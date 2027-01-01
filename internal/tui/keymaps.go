@@ -24,15 +24,6 @@ var inboxMap = join(keymap{
 	{keys: []string{"/"}, label: "/", long: "filter by title, repository or author"},
 }, moveKeys)
 
-// inboxKeys are the inbox's keys; a page's inbox can show every section at
-// once.
-func (a *App) inboxKeys() keymap {
-	if !a.opts.Page {
-		return inboxMap
-	}
-	return join(keymap{{keys: []string{"0"}, label: "0", long: "every section but done"}}, inboxMap)
-}
-
 var settingsMap = join(keymap{
 	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open that category, from either box"},
 	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next category"},
@@ -188,7 +179,7 @@ var sendMap = join(keymap{
 	{keys: []string{"enter"}, label: "⏎", long: "go to the comment's line"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous kind: blocking, questions, nits, replies"},
 	{keys: []string{"y"}, label: "y", long: "copy the review as markdown"},
-	{keys: []string{"S"}, label: "S", long: "send it: to GitHub as one review, or your folder's to the session's agent"},
+	{keys: []string{"S"}, label: "S", long: "send it to GitHub as one review"},
 	{keys: []string{"T", "C"}, label: "T C", long: "the threads and commits panes"},
 	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
 }, moveKeys, widthKeys)

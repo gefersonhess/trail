@@ -436,9 +436,6 @@ func (pv *pathView) firstChange(a *App, r *review) {
 // bodyHeight is the lines the diff has: the window less the tab bar, the
 // status line and the diff box's top and bottom edges.
 func (a *App) bodyHeight() int {
-	if a.opts.Page && a.bodyRows > 0 {
-		return a.bodyRows
-	}
 	height := a.height - 2
 	if a.review != nil {
 		height -= a.review.bandRows(a, height)
@@ -1182,10 +1179,6 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
 	}
 	sep := s.border.Render("│")
-	if a.drawing != nil {
-		blank := s.body.Background(s.p.Border).Render(" ")
-		sep, leftFiller, rightFiller = otherHalf, blank, blank
-	}
 
 	renderPair := func(p pair) entry {
 		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor

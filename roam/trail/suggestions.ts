@@ -1,9 +1,16 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useSyncExternalStore } from "react";
-import type { FromPage, Suggestion } from "./screen-messages.ts";
 
-/** The suggestions of the Trail pane open beside a session on this page, and how to answer them. */
-export type Shown = { readonly suggestions: readonly Suggestion[]; readonly send: (message: FromPage) => void };
+/** A comment the agent suggested, and what the reviewer did with it. */
+export type Suggestion = {
+	readonly id: string;
+	readonly text: string;
+	readonly state: "open" | "kept" | "discarded";
+};
+export type Act = "keep" | "edit" | "discard";
+
+/** The suggestions of the review that shows a session's chat on this page, and how to answer them. */
+export type Shown = { readonly suggestions: readonly Suggestion[]; readonly answer: (id: string, act: Act) => void };
 
 type Board = { readonly shown: Map<SessionId, Shown>; readonly listeners: Set<() => void> };
 const BOARD = Symbol.for("gefersonhess.trail.suggestions");

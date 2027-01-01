@@ -6,47 +6,26 @@ import { type PageStandIns, pageStandIns } from "@earendil-works/pi-roam/v1/test
 import { PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import type { CardArgs } from "@earendil-works/pi-roam/v1/web/transcript";
 import { Discussed, MyTrail, TrailApp } from "../own.ts";
-import type { Box, FromPage, Parts, Row, ToPage } from "../screen-messages.ts";
 import { SuggestItem } from "../suggest-card.tsx";
-import { DiscussedBody, SharedCodeNote, TrailPaneView } from "../trail-app.tsx";
+import { show } from "../suggestions.ts";
+import { DiscussedBody, SharedCodeNote } from "../trail-app.tsx";
 import trailWeb from "../web.tsx";
 
 function Page() {
 	return <PageView current page={usePageView()} />;
 }
 
-/** The server's end of the screens the page opens. */
-class FakeSocket extends EventTarget {
-	static readonly OPEN = 1;
-	static opened: FakeSocket[] = [];
-	readyState = 0;
-	readonly sent: unknown[] = [];
-	readonly url: string;
-	onopen?: () => void;
-	onmessage?: (event: { data: string }) => void;
-	onclose?: (event: { code: number }) => void;
-
-	constructor(url: string | URL) {
-		super();
-		this.url = String(url);
-		FakeSocket.opened.push(this);
-		setTimeout(() => {
-			this.readyState = 1;
-			this.onopen?.();
-		});
-	}
-	send(text: string): void {
-		this.sent.push(JSON.parse(text));
-	}
-	close(): void {
-		this.readyState = 3;
-	}
-	says(message: ToPage): void {
-		this.onmessage?.({ data: JSON.stringify(message) });
-	}
-}
-
 const RealSocket = globalThis.WebSocket;
+/** The list's socket, which hears nothing. */
+class QuietSocket extends EventTarget {
+	static opened = 0;
+	constructor() {
+		super();
+		QuietSocket.opened++;
+	}
+	send() {}
+	close() {}
+}
 let page: PageStandIns;
 let calls: unknown[];
 
@@ -54,8 +33,8 @@ const SESSION = ids.session("review");
 
 const open = async (saved: boolean, shown = <Page />) => {
 	calls = [];
-	FakeSocket.opened = [];
-	globalThis.WebSocket = window.WebSocket = FakeSocket as unknown as typeof WebSocket;
+	QuietSocket.opened = 0;
+	globalThis.WebSocket = window.WebSocket = QuietSocket as unknown as typeof WebSocket;
 	page = await pageStandIns(
 		{
 			tree: { workspace: ids.workspace("pi"), kind: ids.kind("pi.things.pi"), name: "Root" },
@@ -70,11 +49,9 @@ const open = async (saved: boolean, shown = <Page />) => {
 									hosts: own.derive([hosts], ([now]) => now),
 									terminal: constant(false),
 									discussedIn: constant([SESSION]),
-									screen: async ({ tab, session }) => ({
-										url: `/x/gefersonhess.trail/screen/${tab}${session === undefined ? "" : `/${session}`}?once=${calls.length}`,
-									}),
 									review: async () => ({ url: "" }),
 									chatOf: async () => ({ session: null }),
+									pullOf: async () => ({ pull: null }),
 									saveToken: async (given) => {
 										calls.push(given);
 										hosts.set([{ host: "github.com", saved: true }]);
@@ -103,177 +80,13 @@ afterEach(async () => {
 	globalThis.WebSocket = window.WebSocket = RealSocket;
 });
 
-const socket = () =>
-	page.screen.findByLabelText("Trail's screen", { selector: "textarea" }).then(async () => {
-		while (FakeSocket.opened.at(-1)?.readyState !== 1) await new Promise((resolve) => setTimeout(resolve, 5));
-		return FakeSocket.opened.at(-1)!;
-	});
-
 it("asks for a token first, sends it once and opens the list", async () => {
 	await open(false);
 	await page.user.type(await page.screen.findByLabelText("Token for github.com"), "github_pat_1");
-	assert.equal(FakeSocket.opened.length, 0);
+	assert.equal(QuietSocket.opened, 0);
 	await page.user.click(page.screen.getByRole("button", { name: "Save" }));
 	await page.screen.findByText("Reading your pull requests");
 	assert.deepEqual(calls, [{ host: "github.com", token: "github_pat_1" }]);
-});
-
-const HEAD = { tabs: ["inbox", "review"], tab: 1, title: "#7 Add tax", meta: ["marta"], send: true } as const;
-const FOOT = { name: "diff", keys: [["cc", "comment"]], global: [["?", "keys"]] } as const;
-const box = (name: string, rows: readonly Row[], selected = -1): Box => ({
-	name,
-	title: name,
-	tone: "neutral",
-	h: 10,
-	rows,
-	selected,
-});
-const REVIEW = {
-	head: HEAD,
-	foot: FOOT,
-	notes: [],
-	suggestions: [],
-	popup: null,
-	columns: [
-		{ w: 30, boxes: 1 },
-		{ w: 90, boxes: 1 },
-	],
-	box0: box("review", [{ s: [["total", ""]] }]),
-	box1: box("diff", [{ s: [["old", "del-text"]] }, { s: [["new", "add-text bold"]] }]),
-} satisfies Parts;
-
-it("draws the parts that changed and keeps the rest", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	const trail = await socket();
-	trail.says({ page: REVIEW });
-	await page.screen.findByText("old");
-	page.screen.getByText("#7 Add tax");
-	trail.says({ page: { box1: box("diff", [{ s: [["newer", "add-text"]] }]) } });
-	assert.equal((await page.screen.findByText("newer")).dataset.style, "add-text");
-	page.screen.getByText("total");
-	assert.equal(page.screen.queryByText("old"), null);
-});
-
-it("draws a picture a row at a time, and lets go of it", async () => {
-	const made: Blob[] = [];
-	const freed: string[] = [];
-	const { createObjectURL, revokeObjectURL } = URL;
-	URL.createObjectURL = (blob: Blob) => `blob:${made.push(blob)}`;
-	URL.revokeObjectURL = (url) => void freed.push(url);
-	try {
-		await open(true, <TrailPaneView session={SESSION} />);
-		const trail = await socket();
-		const rows: readonly Row[] = [0, 1].map((row) => ({ s: [["", "", 40, [7, row]]] }));
-		trail.says({ page: { ...REVIEW, box1: box("diff", rows), pic7: { png: btoa("\x89PNG"), cols: 40, rows: 2 } } });
-		await page.screen.findByText("total");
-		const images = () => [...document.querySelectorAll<HTMLImageElement>('[data-name="diff"] img')];
-		const url = `blob:${made.length}`;
-		assert.deepEqual(
-			images().map(({ src, style }) => [src, style.marginBlockStart]),
-			[
-				[url, "calc(0 * var(--trail-row))"],
-				[url, "calc(-1 * var(--trail-row))"],
-			],
-		);
-		assert.equal(made[0]!.type, "image/png");
-		assert.deepEqual([...new Uint8Array(await made[0]!.arrayBuffer())], [0x89, 0x50, 0x4e, 0x47]);
-		trail.says({ page: { box1: box("diff", [{ s: [["text", ""]] }]), pic7: null } });
-		await page.screen.findByText("text");
-		assert.deepEqual([images().length, freed.at(-1), freed.length], [0, url, made.length]);
-	} finally {
-		Object.assign(URL, { createObjectURL, revokeObjectURL });
-	}
-});
-
-it("says which row of which box the mouse is on", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	const trail = await socket();
-	trail.says({ page: REVIEW });
-	await page.user.pointer([
-		{ keys: "[MouseLeft>]", target: await page.screen.findByText("old") },
-		{ target: page.screen.getByText("new") },
-		{ keys: "[/MouseLeft]" },
-	]);
-	const mouse = trail.sent.flatMap((sent) => (sent as FromPage).mouse ?? []);
-	assert.deepEqual(
-		mouse.map(({ did, box, row }) => [did, box, row]),
-		[
-			["press", 1, 0],
-			["drag", 1, 1],
-		],
-	);
-	await page.user.click(page.screen.getByText("inbox"));
-	assert.equal((trail.sent.at(-1) as FromPage).mouse?.tab, 0);
-});
-
-it("offers what can be done with the selected lines, under them", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	const trail = await socket();
-	const rows: readonly Row[] = [{ s: [["one", ""]] }, { s: [["two", ""]] }, { s: [["three", ""]] }];
-	trail.says({ page: { ...REVIEW, box1: box("diff", rows, 1) } });
-	const menu = await page.screen.findByRole("menu");
-	const text = page.screen.getByText("one").closest("section")?.textContent ?? "";
-	assert.ok(text.indexOf("two") < text.indexOf("ask agent") && text.indexOf("ask agent") < text.indexOf("three"));
-	await page.user.click(page.screen.getByRole("menuitem", { name: "c comment" }));
-	assert.deepEqual(trail.sent.at(-1), { input: "cc" });
-	trail.says({ page: { popup: { ...box("comment", [{ s: [["why", ""]] }]), under: 1, w: 60 } } });
-	await page.screen.findByRole("dialog", { name: "comment" });
-	assert.equal(menu.isConnected, false, "the box takes the menu's place");
-});
-
-it("sends what is typed and pasted", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	const trail = await socket();
-	const field = page.screen.getByLabelText("Trail's screen", { selector: "textarea" });
-	field.focus();
-	await page.user.keyboard("j{Escape}{Control>}d{/Control}");
-	await page.user.paste("two\nlines");
-	assert.deepEqual(trail.sent, [
-		{ light: false },
-		{ input: "j" },
-		{ input: "\x1b" },
-		{ input: "\x04" },
-		{ input: "\x1b[200~two\nlines\x1b[201~" },
-	]);
-});
-
-it("says why trail ended, and starts it again when asked", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	(await socket()).says({ end: true, error: "trail stopped (exit code 2)." });
-	await page.screen.findByText("trail stopped (exit code 2).");
-	await page.user.click(page.screen.getByRole("button", { name: "Open trail" }));
-	while (FakeSocket.opened.length < 2) await new Promise((resolve) => setTimeout(resolve, 5));
-	assert.equal(new URL(FakeSocket.opened[1]!.url).pathname, new URL(FakeSocket.opened[0]!.url).pathname);
-});
-
-it("shows a pull request's chat beside the review, and keeps it over a reload", async () => {
-	const chat = { pi: "p", session: SESSION, name: "acme/shop#7", write: false } as const;
-	await open(true, <TrailPaneView session={SESSION} />);
-	const trail = await socket();
-	trail.says({ page: REVIEW });
-	const { href } = location;
-	trail.says({ chat });
-	const panel = await page.screen.findByRole("region", { name: "acme/shop#7" });
-	page.screen.getByText("#7 Add tax");
-	assert.equal(location.href, href, "the person stays in Trail");
-
-	const field = page.screen.getByLabelText("Trail's screen", { selector: "textarea" });
-	page.screen.getByRole("link", { name: "open in Pi Roam" }).focus();
-	await page.user.keyboard("{Escape}");
-	assert.equal(document.activeElement, field);
-	assert.ok(panel.isConnected);
-	assert.ok(!trail.sent.some((sent) => (sent as FromPage).input !== undefined), "trail doesn't hear that key");
-
-	page.render(null);
-	page.render(<Page />);
-	(await page.screen.findByRole("link", { name: "open in Pi Roam" })).focus();
-	await page.user.keyboard("{Shift>}{Escape}{/Shift}");
-	assert.equal(page.screen.queryByRole("region", { name: "acme/shop#7" }), null);
-});
-
-it("opens a screen of the session it is beside", async () => {
-	await open(true, <TrailPaneView session={SESSION} />);
-	assert.ok(new URL((await socket()).url).pathname.endsWith(`/${SESSION}`));
 });
 
 it("warns before a session with code in it is shared, and only then", async () => {
@@ -301,7 +114,7 @@ it("links a discussed pull request only to a web page", async () => {
 	while (page.screen.queryByRole("link") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
 });
 
-it("answers the agent's suggestions from the chat while Trail is open beside it", async () => {
+it("answers the agent's suggestions from the chat while their review is open", async () => {
 	const args: CardArgs = {
 		kind: "object",
 		value: {
@@ -311,24 +124,19 @@ it("answers the agent's suggestions from the chat while Trail is open beside it"
 			],
 		},
 	} as const;
-	const chat = (trail: boolean) => (
-		<>
-			<SuggestItem call={{ args, session: SESSION }} />
-			{trail ? <TrailPaneView session={SESSION} /> : null}
-		</>
-	);
-	await open(true, chat(true));
-	const trail = await socket();
-	const waiting = { id: "a", path: "total.go", text: "Round up?", state: "open" } as const;
-	const kept = { id: "b", path: "total.go", text: "Fixed.", state: "kept" } as const;
-	trail.says({ page: { ...REVIEW, suggestions: [waiting, kept] } });
+	const answered: unknown[] = [];
+	const answer = (...given: unknown[]) => void answered.push(given);
+	const waiting = { id: "a", text: "Round up?", state: "open" } as const;
+	const kept = { id: "b", text: "Fixed.", state: "kept" } as const;
+	show(SESSION, { suggestions: [waiting, kept], answer });
+	await open(true, <SuggestItem call={{ args, session: SESSION }} />);
 	await page.user.click(await page.screen.findByRole("button", { name: "Keep" }));
-	assert.deepEqual(trail.sent.at(-1), { finding: { id: "a", do: "keep" } });
+	assert.deepEqual(answered, [["a", "keep"]]);
 	assert.equal(page.screen.getAllByText("Kept as a draft").length, 1);
 
-	trail.says({ page: { suggestions: [{ ...waiting, state: "discarded" }, kept] } });
+	show(SESSION, { suggestions: [{ ...waiting, state: "discarded" }, kept], answer });
 	await page.screen.findByText("Discarded");
-	page.render(chat(false));
+	show(SESSION, undefined);
 	while (page.screen.queryByText("Discarded") !== null) await new Promise((resolve) => setTimeout(resolve, 5));
 	page.screen.getByText("Round up?");
 });

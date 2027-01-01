@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -53,11 +54,6 @@ type askedMsg struct {
 func (r *review) aiBlocked(a *App) string {
 	cfg := a.opts.Config
 	switch {
-	case a.opts.Shared:
-		if a.opts.Discuss != nil {
-			return "trail runs no agent here: i discusses this with the session's agent"
-		}
-		return "open Trail beside a session's chat to discuss this with its agent"
 	case a.opts.Agent == nil || cfg.AI.Agent == config.AgentNone:
 		return "no AI agent: choose one in settings"
 	case r.target.Pull != nil:
@@ -73,16 +69,6 @@ func (r *review) aiBlocked(a *App) string {
 // runAI asks the agent for an overview and findings, given the projections,
 // the paths and the diffs (ADR 0020).
 func (r *review) runAI(a *App) tea.Cmd {
-	if a.hasChat() {
-		cmd := r.openDiscuss(a, askContext{label: wholeChange})
-		if r.popup != nil && r.popup.kind == popupDiscuss {
-			r.popup.text = newTextLine("Review this change and suggest comments on it.")
-			if !r.missed().Nothing() {
-				r.popup.text = newTextLine("Write me a catch-up note: what happened here since my last visit, and what waits for me. Suggest it as the overview.")
-			}
-		}
-		return cmd
-	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("run the AI", why)
 		return nil
@@ -508,9 +494,6 @@ func (r *review) openAsk(a *App) tea.Cmd {
 }
 
 func (r *review) openAskAbout(a *App, ctx askContext) tea.Cmd {
-	if a.hasChat() {
-		return r.openDiscuss(a, ctx)
-	}
 	if why := r.aiBlocked(a); why != "" {
 		a.refuse("ask the AI", why)
 		return nil
@@ -820,4 +803,22 @@ func severityCounts(findings []store.Finding) string {
 		return ""
 	}
 	return " (" + strings.Join(bits, " ") + ")"
+}
+
+func findingKind(severity string) store.CommentKind {
+	switch kind := store.CommentKind(severity); kind {
+	case store.KindBlocking, store.KindQuestion, store.KindNit, store.KindNote:
+		return kind
+	}
+	return store.KindQuestion
+}
+
+// keepAsIs makes f a draft comment of the reviewer's in the agent's words.
+func (r *review) keepAsIs(a *App, f store.Finding) tea.Cmd {
+	c := r.commentOf(f)
+	c.Body, c.Created = f.Text, time.Now()
+	r.draft(c, -1)
+	r.markFinding(f, store.FindingKept)
+	a.done("kept as a draft: S sends it with your review")
+	return a.save()
 }

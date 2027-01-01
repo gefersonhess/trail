@@ -43,6 +43,37 @@ func (r *Review) PathTree(p protocol.Path) string {
 	return strings.Join(names, "\n")
 }
 
+// PathGraph is p's functions, each once, and the calls between them as text.
+func (r *Review) PathGraph(p protocol.Path) string {
+	var b strings.Builder
+	number := map[string]int{}
+	b.WriteString("Functions:\n")
+	for _, row := range p.Rows {
+		n := r.Nodes[row.Node]
+		if _, had := number[n.ID]; had {
+			continue
+		}
+		number[n.ID] = len(number) + 1
+		status := string(n.Status)
+		if n.Status == protocol.NodeContext {
+			status = "not changed"
+		}
+		fmt.Fprintf(&b, "%d. %s (%s) %s:%d\n", number[n.ID], n.Short, status, n.Path, n.Lines[0])
+	}
+	b.WriteString("Calls:\n")
+	for _, e := range p.Edges {
+		if number[e.From] == 0 || number[e.To] == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%d calls %d", number[e.From], number[e.To])
+		if e.Status == protocol.EdgeAdded {
+			b.WriteString(" (new)")
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // Unified writes lines as unified ones with their line numbers.
 func Unified(lines []Line) string {
 	var b strings.Builder

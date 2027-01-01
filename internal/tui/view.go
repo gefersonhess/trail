@@ -85,8 +85,6 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 }
 
 type styles struct {
-	// page is true when a web page draws the app (ADR 0043).
-	page                              bool
 	theme                             Theme
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
@@ -117,7 +115,6 @@ func newStyles(t Theme, d *diagrams) styles {
 	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
 	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
-		page:       t.name == pageThemeName,
 		theme:      t,
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
@@ -379,11 +376,8 @@ func (sc screen) name() string {
 func (a *App) screenLines(height int) []string {
 	switch a.screen {
 	case screenReview:
-		if a.review == nil && a.opts.Folder != "" {
-			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "Reading this session's folder.")
-		}
 		if a.review == nil {
-			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, a.noReview())
+			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, noReview)
 		}
 		if a.review.target.Discussion != nil {
 			return a.review.discussionLines(a, height)
@@ -432,12 +426,4 @@ func count(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-func (a *App) noReview() string {
-	switch {
-	case a.opts.Folder != "":
-		return "No review open. Pick a pull request in the inbox, or press gw for this session's folder"
-	case a.opts.Shared:
-		return "No review open. Pick a pull request in the inbox"
-	}
-	return "No review open. Start one with trail main..feature"
-}
+const noReview = "No review open. Start one with trail main..feature"

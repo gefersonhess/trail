@@ -16,7 +16,6 @@ import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { owner, person, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { MyTrail } from "../own.ts";
 import type { PageTarget } from "../review-messages.ts";
-import type { FromPage, Parts, Span, ToPage } from "../screen-messages.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -76,14 +75,12 @@ export async function piWithTrail({
 		const vault = (await ctx.get(OneThing, { kind: FileVaultKind.name })).thing;
 		await until(vault, (id) => id !== "", ctx);
 	}, context);
-	const screens: Screen[] = [];
 	return {
 		server,
 		state,
-		join: async (name) => someone(server, await person(server, { name }, context), screens),
-		owner: async () => someone(server, await owner(server, context), screens),
+		join: async (name) => someone(server, await person(server, { name }, context)),
+		owner: async () => someone(server, await owner(server, context)),
 		close: async () => {
-			for (const screen of screens) screen.socket.close();
 			await server.close(context);
 			for (const made of [root, state, home]) await rm(made, { recursive: true, force: true });
 		},
@@ -92,36 +89,25 @@ export async function piWithTrail({
 
 export type Someone = Awaited<ReturnType<typeof someone>>;
 
-async function someone(server: TestServer, principal: PiRoamPrincipal, screens: Screen[]) {
+async function someone(server: TestServer, principal: PiRoamPrincipal) {
 	const client = await server.client(principal, context);
 	const call = <T>(run: (mine: Reference<typeof MyTrail>, ctx: Context) => Promise<T>): Promise<T> =>
 		client.root(async (ctx) => run(await ctx.get(MyTrail, {}), ctx), context);
-	const address = async (tab: string, session?: SessionId) =>
-		(await call((mine, ctx) => mine.screen({ tab, ...(session === undefined ? {} : { session }) }, ctx))).url;
 	return {
 		client,
 		principal,
 		discussedIn: () => call(async (mine) => mine.discussedIn.value),
-		address,
 		review: async (tab: string, target: PageTarget) =>
 			(await call((mine, ctx) => mine.review({ tab, target }, ctx))).url,
+		pullOf: async (session: SessionId) => (await call((mine, ctx) => mine.pullOf({ session }, ctx))).pull,
 		waiting: () => call(async (mine) => mine.waiting.value),
 		terminal: () => call(async (mine) => mine.terminal.value),
 		sawReviews: () => call((mine, ctx) => mine.sawReviews(ctx)),
 		hosts: () => call(async (mine) => mine.hosts.value),
 		saveToken: (host: string, token: string) => call((mine, ctx) => mine.saveToken({ host, token }, ctx)),
 		removeToken: (host: string) => call((mine, ctx) => mine.removeToken({ host }, ctx)),
-		open: async (tab: string, session?: SessionId, chat?: SessionId) => {
-			const screen = new Screen(server, principal, await address(tab, session));
-			screens.push(screen);
-			await screen.opened;
-			screen.send({ size: [120, 40], ...(chat === undefined ? {} : { chat }) });
-			return screen;
-		},
 	};
 }
-
-const textOf = (spans: readonly Span[]) => spans.map(([text]) => text).join("");
 
 /** A page's end of a socket: what it was told. */
 export class Wire<Told> {
@@ -168,41 +154,6 @@ export class Wire<Told> {
 				});
 			});
 		}
-	}
-}
-
-/** A page's end of a screen, and the text it shows now. */
-export class Screen extends Wire<ToPage> {
-	get text(): string {
-		const page: Partial<Parts> = Object.assign({}, ...this.messages.map((message) => message.page));
-		const { columns = [], popup, notes = [] } = page;
-		const count = columns.reduce((sum, { boxes }) => sum + boxes, 0);
-		const boxes = Array.from({ length: count }, (_, i) => page[`box${i}`]);
-		return [popup, ...boxes]
-			.flatMap((box) => [box?.title, ...(box?.rows ?? []).map(({ s = [], o = [] }) => textOf([...s, ...o]))])
-			.concat(notes.map(({ text }) => text))
-			.join("\n");
-	}
-
-	override send(message: FromPage): void {
-		super.send(message);
-	}
-
-	async shows(text: string): Promise<void> {
-		await this.until(
-			() => this.text.includes(text),
-			() =>
-				`${text}\n--- the screen shows:\n${this.text}\n--- the last message: ${JSON.stringify(this.messages.at(-1))}`,
-		);
-	}
-
-	async ended(): Promise<string | undefined> {
-		const last = () => this.messages.at(-1);
-		await this.until(
-			() => last()?.end === true,
-			() => "the end",
-		);
-		return last()?.error;
 	}
 }
 

@@ -11,8 +11,16 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import type { DiscussionParts } from "../discussion-messages.ts";
 import type { ListParts } from "../list-messages.ts";
-import type { About, Answers, Marks, Outline, PageTarget, ToReviewPage } from "../review-messages.ts";
-import { CLOSE_MOVED, CLOSE_REFUSED } from "../screen-messages.ts";
+import {
+	type About,
+	type Answers,
+	CLOSE_MOVED,
+	CLOSE_REFUSED,
+	type Marks,
+	type Outline,
+	type PageTarget,
+	type ToReviewPage,
+} from "../review-messages.ts";
 import { type Pi, piWithTrail, running, type Someone, Wire } from "./pi.ts";
 
 let pi: Pi;

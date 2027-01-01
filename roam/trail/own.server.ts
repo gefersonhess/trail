@@ -4,7 +4,7 @@ import { pluginFile } from "@earendil-works/chord/plugins";
 import { arr, bool, int, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { type ConfigState, defineConfigFile } from "@earendil-works/pi-roam/v1/server";
 import { trailPlugin } from "./plugin.ts";
-import type { Program } from "./screens.ts";
+import type { Program } from "./running.ts";
 
 /** Who reports a generation of the file as read: `pi-roam config check` waits for it. */
 export const SETTINGS_REPORTER = trailPlugin.id("settings");

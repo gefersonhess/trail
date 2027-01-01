@@ -15,7 +15,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { CodeLine, Commits, Finding, Kind, Note, Side } from "../trail/review-messages.ts";
-import { Listening } from "./agent.tsx";
+import { Listening, useAsking } from "./agent.tsx";
 import { AiSection } from "./ai-section.tsx";
 import { amongBlocks, blockAt, blocksOf, isMarkdown, linesOfBlocks } from "./blocks.ts";
 import { type AskedAbout, Chat, useSuggestions } from "./chat.tsx";
@@ -347,6 +347,14 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 		setChat(about === undefined ? {} : { about });
 	};
 	useSuggestions(client, editFinding);
+	const drawing = useAsking(client);
+	const draw = () => {
+		const item = treeCursor === undefined ? undefined : items[treeCursor];
+		const path = outline?.paths[item !== undefined && "path" in item ? item.path : (here?.path ?? -1)];
+		if (path === undefined) return setNav({ ...now, say: t("noPathHere") });
+		if (ai?.blocked !== undefined) return setSection("ai");
+		drawing.ask({ kind: "draw", route: path.id }, () => (besideChat ? undefined : setChat({})));
+	};
 	const openRow =
 		showing === undefined
 			? -1
@@ -429,6 +437,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 			setPeek(undefined);
 			return setSection(section === command ? "code" : command);
 		}
+		if (command === "draw" && section === "code") return draw();
 		if (command === "find" && ground !== undefined) return setLooking("name");
 		if (command === "allCommits") return commits?.run === undefined ? undefined : showCommits();
 		if (section !== "code" && treeCursor === undefined) {
@@ -784,6 +793,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 						<Above here={here} nav={now} onRun={run} outline={outline} />
 					)}
 					{now.say === "" || Section !== undefined ? null : <output className={css.say}>{now.say}</output>}
+					{drawing.notice}
 					{Section !== undefined ? null : here === undefined ? (
 						<Overview
 							about={about}

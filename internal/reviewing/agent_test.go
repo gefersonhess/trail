@@ -119,6 +119,7 @@ func TestSession_QuestionWaitsForTheReviewersWord(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"othersCanRead":true}`, string(got))
 	assert.Empty(t, said)
+	require.ErrorIs(t, page.ask(t, "question", `{"kind":"draw","route":"gone"}`), reviewing.ErrAsk)
 	require.NoError(t, page.ask(t, "question", `{"path":"a.go","side":"head","line":3,"text":"why A?","othersMayRead":true}`))
 	assert.Len(t, said, 1)
 }

@@ -341,8 +341,9 @@ func TestSettings_TakesOverWhatWasChangedElsewhere(t *testing.T) {
 	tm.Send(alt("3"))
 	waitForText(t, tm, "accounts/api")
 
-	cfg.Hosts[0].Repos = append(cfg.Hosts[0].Repos, config.Repo{Name: "platform/hooks"})
-	require.NoError(t, config.Save(path, cfg))
+	require.NoError(t, config.Save(path, config.Config{Hosts: []config.Host{
+		{Name: "github.acme.internal", Repos: []config.Repo{{Name: "accounts/api"}, {Name: "platform/hooks"}}},
+	}}))
 	waitForText(t, tm, "platform/hooks")
 	tm.Send(runes("j"))
 	tm.Send(runes("j"))

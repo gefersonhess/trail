@@ -1,15 +1,18 @@
 import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { WebSocketHandle } from "@earendil-works/pi-roam/v1/server";
+import type { ChatPlace } from "./chats.ts";
 import {
 	type About,
+	CLOSE_ENDED,
+	CLOSE_MOVED,
+	CLOSE_REFUSED,
 	type FromReviewPage,
 	PageTarget,
 	type ReviewTarget,
 	type ToReviewPage,
 } from "./review-messages.ts";
-import { CLOSE_ENDED, CLOSE_MOVED, CLOSE_REFUSED } from "./screen-messages.ts";
-import { type AgentAsk, ASK_MS, type Screens, type ScreensHost, type SignIn } from "./screens.ts";
-import type { AskAnswer, Discuss, DiscussAnswer, Line } from "./trail-process.ts";
+import type { Running } from "./running.ts";
+import type { Ask, AskAnswer, Discuss, DiscussAnswer, Line, SignIn } from "./trail-process.ts";
 
 /** How long a review stays open without a page: over a reload, or while the person reads something else. */
 const DETACHED_MS = 10 * 60 * 1000;
@@ -17,11 +20,19 @@ const DETACHED_MS = 10 * 60 * 1000;
 const MAX_REVIEWS = 8;
 const MAX_BACKLOG = 32 * 1024 * 1024;
 const MAX_METHOD = 40;
+/** How long an agent waits for a review's answer, such as a file whose diff takes long. */
+const ASK_MS = 60_000;
 
-export type ReviewsHost<Ctx> = Pick<ScreensHost<Ctx>, "chat" | "discuss" | "othersRead"> & {
+type WithoutOthers<A> = A extends { readonly suggest: unknown } ? A : Omit<A, "othersCanRead">;
+export type AgentAsk = WithoutOthers<Ask>;
+
+export type ReviewsHost<Ctx> = {
+	readonly chat: (said: Discuss, folder: string, ctx: Ctx) => Promise<ChatPlace>;
+	readonly discuss: (session: SessionId, said: Discuss, requestId: string, ctx: Ctx) => Promise<DiscussAnswer>;
+	readonly othersRead: (session: SessionId, person: string) => Promise<boolean>;
 	readonly chatOf: (person: string, pull: NonNullable<ReviewTarget["pull"]>) => Promise<SessionId | undefined>;
-	readonly screens: Pick<Screens<Ctx>, "lend" | "giveBack">;
-	readonly signInOf: (person: string, ctx: Ctx) => Promise<SignIn>;
+	readonly trail: Pick<Running, "lend" | "giveBack">;
+	readonly signInOf: (person: string, ctx: Ctx) => Promise<Omit<SignIn, "person">>;
 	readonly folderOf: (session: SessionId, ctx: Ctx) => Promise<string | undefined>;
 };
 
@@ -79,7 +90,7 @@ export class Reviews<Ctx> {
 			if (message === undefined) socket.close(CLOSE_REFUSED, "refused");
 			else if (review.socket === socket) {
 				review.used = Date.now();
-				this.#host.screens.lend(id)?.call(id, message.call);
+				this.#host.trail.lend(id)?.call(id, message.call);
 			}
 		});
 		socket.once("close", () => {
@@ -109,7 +120,7 @@ export class Reviews<Ctx> {
 					clearTimeout(late);
 					resolve(said);
 				});
-				this.#host.screens.lend(review.id)?.ask(review.id, id, asked);
+				this.#host.trail.lend(review.id)?.ask(review.id, id, asked);
 			});
 		} finally {
 			this.#asked.delete(id);
@@ -138,14 +149,14 @@ export class Reviews<Ctx> {
 			const signIn = await this.#host.signInOf(review.person, ctx);
 			if (target.list === true) {
 				if (this.#open.get(review.key) === review)
-					this.#host.screens
+					this.#host.trail
 						.lend(review.id, (line) => this.#receive(review, line))
 						?.list(review.id, { person: review.person, ...signIn });
 				return;
 			}
 			if (target.discussion !== undefined) {
 				if (this.#open.get(review.key) === review)
-					this.#host.screens
+					this.#host.trail
 						.lend(review.id, (line) => this.#receive(review, line))
 						?.discussion(review.id, {
 							person: review.person,
@@ -161,7 +172,7 @@ export class Reviews<Ctx> {
 				this.#end(review, { error: "This session's agent has no folder on this machine that you may write to." });
 				return;
 			}
-			this.#host.screens
+			this.#host.trail
 				.lend(review.id, (line) => this.#receive(review, line))
 				?.review(review.id, {
 					person: review.person,
@@ -186,7 +197,7 @@ export class Reviews<Ctx> {
 		} catch (error) {
 			answer = { error: (error as Error).message };
 		}
-		this.#host.screens.lend(id)?.answer(id, said.id, answer);
+		this.#host.trail.lend(id)?.answer(id, said.id, answer);
 	}
 
 	#receive(review: Review<Ctx>, { parts, result, answer, discuss, end, error }: Line): void {
@@ -220,7 +231,7 @@ export class Reviews<Ctx> {
 	#forget(review: Review<Ctx>): void {
 		clearTimeout(review.timer);
 		if (this.#open.get(review.key) === review) this.#open.delete(review.key);
-		this.#host.screens.giveBack(review.id);
+		this.#host.trail.giveBack(review.id);
 	}
 }
 

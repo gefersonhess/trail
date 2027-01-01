@@ -72,3 +72,24 @@ func TestReview_CallRows(t *testing.T) {
 	assert.Equal(t, []string{"main", "total", "job", "web", "total", "Config"}, got,
 		"two callers of one function fold into a group, a caller of nothing changed goes, and a type comes last")
 }
+
+func TestReview_PathGraph(t *testing.T) {
+	t.Parallel()
+	r := reviewing.Review{Nodes: map[string]protocol.Node{
+		"main":  {ID: "main", Short: "main", Status: protocol.NodeContext, Path: "main.go", Lines: [2]int{3, 9}},
+		"total": {ID: "total", Short: "Cart.Total", Status: protocol.NodeChanged, Path: "cart.go", Lines: [2]int{7, 12}},
+	}}
+	path := protocol.Path{
+		Rows: []protocol.Row{{Node: "main"}, {Node: "total", Depth: 1}, {Node: "total", Depth: 1, Join: true}},
+		Edges: []protocol.Edge{
+			{From: "main", To: "total", Status: protocol.EdgeAdded},
+			{From: "total", To: "elsewhere"},
+		},
+	}
+
+	assert.Equal(t, `Functions:
+1. main (not changed) main.go:3
+2. Cart.Total (changed) cart.go:7
+Calls:
+1 calls 2 (new)`, r.PathGraph(path))
+}

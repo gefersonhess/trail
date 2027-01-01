@@ -12,8 +12,8 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import type { ReviewTarget } from "../../trail/review-messages.ts";
-import { fake, type Pi, piWithTrail, type Someone } from "../../trail/test/pi.ts";
+import type { ReviewTarget, ToReviewPage } from "../../trail/review-messages.ts";
+import { fake, type Pi, piWithTrail, type Someone, Wire } from "../../trail/test/pi.ts";
 import { MyReviews, ReviewKind } from "../contract.ts";
 
 const PULL = { host: "github.com", repo: "acme/shop", number: 12 };
@@ -103,9 +103,9 @@ describe("the chat of a pull request from before its review", () => {
 	const PATH = process.env.PATH;
 	const TRAIL = `#!${process.execPath}
 require("node:readline").createInterface({ input: process.stdin }).on("line", (text) => {
-	const { screen, start, input } = JSON.parse(text);
-	if (start !== undefined) console.log(JSON.stringify({ screen, page: { notes: [{ level: "done", text: "started" }] } }));
-	if (input !== undefined) console.log(JSON.stringify({ screen, discuss: JSON.parse(input) }));
+	const { screen, call, discussed } = JSON.parse(text);
+	if (call !== undefined) console.log(JSON.stringify({ screen, discuss: { ...call.params, id: call.id } }));
+	if (discussed !== undefined) console.log(JSON.stringify({ screen, result: { id: discussed.id, value: discussed.session } }));
 });
 `;
 	let folder: string;
@@ -118,16 +118,18 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (t
 		await rm(folder, { recursive: true, force: true });
 	});
 
-	const discuss = async (someone: Someone, screenName: string) => {
-		const screen = await someone.open(screenName);
-		await screen.shows("started");
-		const about = { title: "Retry", url: "", head: "abc123", about: "", material: "", text: "" };
-		screen.send({ input: JSON.stringify({ id: 1, ...PULL, ...about, folder }) });
-		const chat = () => screen.messages.find((message) => message.chat !== undefined)?.chat?.session;
-		await screen.until(
+	const discuss = async (someone: Someone, tab: string) => {
+		const address = await someone.review(tab, { pull: PULL });
+		const wire = new Wire<ToReviewPage>(pi.server, someone.principal, address);
+		await wire.opened;
+		const params = { ...PULL, title: "Retry", url: "", head: "abc123", about: "", material: "", text: "", folder };
+		wire.send({ call: { id: 1, method: "chat", params } });
+		const chat = () => wire.messages.find(({ result }) => result?.id === 1)?.result?.value;
+		await wire.until(
 			() => chat() !== undefined,
 			() => "a chat",
 		);
+		wire.socket.close();
 		return chat();
 	};
 

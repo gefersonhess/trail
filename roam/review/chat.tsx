@@ -163,17 +163,16 @@ export function useSuggestions(client: ReviewClient, onEdit: (finding: Finding) 
 		if (chat === undefined || findings === undefined) return;
 		const states = { kept: "kept", dismissed: "discarded" } as const;
 		show(chat, {
-			suggestions: findings.map(({ id, path, text, state }) => ({
+			suggestions: findings.map(({ id, text, state }) => ({
 				id,
-				path,
 				text,
 				state: state === undefined ? "open" : states[state],
 			})),
-			send: ({ finding: said }) => {
-				const finding = findings.find(({ id }) => id === said?.id);
-				if (finding === undefined || said === undefined) return;
-				if (said.do === "edit") edit(finding);
-				else if (said.do === "keep") void client.ask("draft", keptAs(finding)).catch(() => {});
+			answer: (suggestion, act) => {
+				const finding = findings.find(({ id }) => id === suggestion);
+				if (finding === undefined) return;
+				if (act === "edit") edit(finding);
+				else if (act === "keep") void client.ask("draft", keptAs(finding)).catch(() => {});
 				else void client.ask("finding", { id: finding.id, state: "dismissed" }).catch(() => {});
 			},
 		});

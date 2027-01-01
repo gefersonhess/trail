@@ -82,7 +82,7 @@ order.
 | `scope` | `scope`: `uncommitted` or `branch` | Changes what a folder's review covers. |
 | `commits` | `first`, `last`, or neither | Reviews only the commits from one to the other, or the whole change again. What was seen and written stays. `send`, and `post` on the base side, wait for the whole change. |
 | `refresh` | | Asks GitHub, or reads the folder, now. |
-| `question` | `text`; what it is about: `path`, `side`, `line` and `endLine`, or a `thread`, a `draft` or a `finding`, or nothing for the whole change; `kind`: none, `review`, `note`, `fix` or `comments`; `othersMayRead` | Asks the agent. Answers with the question's `id` and the `session` of the chat, or with `othersCanRead` when nothing was sent because others can open that chat. |
+| `question` | `text`; what it is about: `path`, `side`, `line` and `endLine`, or a `thread`, a `draft` or a `finding`, or nothing for the whole change; `kind`: none, `review`, `note`, `fix`, `comments`, or `draw` with the id of a path in `route`; `othersMayRead` | Asks the agent. Answers with the question's `id` and the `session` of the chat, or with `othersCanRead` when nothing was sent because others can open that chat. |
 | `chat` | | Opens the chat without a word. Answers with its `session`. |
 | `answered` | `id`, `answer` or `failed` | Brings the agent's answer from the chat. |
 | `deeper` | `id` | The reviewer went on with a question in the chat. |

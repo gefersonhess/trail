@@ -444,8 +444,6 @@ func (r *review) gotPicture(a *App, msg pictureMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		r.pictures[msg.key] = &picture{why: errorText(msg.err)}
-	} else if _, onPage := a.diagrams.out.(*pagePictures); onPage && len(msg.png) > maxPagePicture {
-		r.pictures[msg.key] = &picture{why: "too large to show here"}
 	} else if a.diagrams.out != nil {
 		id := a.diagrams.out.send(msg.png, msg.cols, msg.rows)
 		r.pictures[msg.key] = &picture{id: id, cols: msg.cols, rows: msg.rows}

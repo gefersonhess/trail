@@ -18,6 +18,8 @@ export type Subject = Partial<Lines> & {
 	readonly thread?: string;
 	readonly draft?: string;
 	readonly finding?: string;
+	/** The id of a path to draw. */
+	readonly route?: string;
 	readonly text?: string;
 };
 

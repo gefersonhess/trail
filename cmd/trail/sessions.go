@@ -16,30 +16,24 @@ import (
 	"sync"
 	"syscall"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
-	"github.com/muesli/termenv"
-
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/guard"
 	"github.com/gefersonhess/trail/internal/logging"
-	"github.com/gefersonhess/trail/internal/mermaid"
-	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/server"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/team"
-	"github.com/gefersonhess/trail/internal/tui"
 )
 
 const sessionsUsage = `usage: trail sessions [-hosts github.com,...] [-max-language-servers 4] [-own]
 
-Runs the app for several people at once over stdin and stdout, one JSON object
+Runs reviews for several people at once over stdin and stdout, one JSON object
 per line (ADR 0041). The Pi Roam plugin starts it. With -own, whoever runs it
 has the settings, inbox and sign-in of their own trail.`
 
 // screenQueue is how many lines a screen may be behind before the next are
-// dropped: its app is stuck then, and must not hold up everyone else's.
+// dropped: it is stuck then, and must not hold up everyone else's.
 const screenQueue = 1024
 
 type hostToken struct {
@@ -47,65 +41,33 @@ type hostToken struct {
 	Token string `json:"token"`
 }
 
-type start struct {
-	Person string `json:"person"`
-	// Own says that the person runs this server: whoever starts the screen has
-	// checked.
-	Own    bool        `json:"own"`
-	Cols   int         `json:"cols"`
-	Rows   int         `json:"rows"`
-	Tokens []hostToken `json:"tokens"`
-	// Discuss says the screen is shown beside an agent that Discuss lines
-	// reach.
-	Discuss bool `json:"discuss"`
-	// Folder is the folder that agent works in, when the person may see it:
-	// whoever starts the screen has checked.
-	Folder string `json:"folder"`
-	// Pull is the pull request whose own chat the screen is beside.
-	Pull *protocol.PullRequest `json:"pull"`
-}
-
 type toScreen struct {
 	Screen string `json:"screen"`
-	Start  *start `json:"start"`
-	// Follow starts no app: it tells what needs the person until it ends.
+	// Follow tells what needs the person until it ends.
 	Follow *follow `json:"follow"`
-	// Review starts no app either: it opens a review for a page that draws it
-	// itself (ADR 0044), and Call asks it something.
+	// Review opens a review for a page (ADR 0044), and Call asks it something.
 	Review *reviewStart `json:"review"`
 	// Discussion opens a GitHub discussion, named in its Pull, for a page.
 	Discussion *reviewStart `json:"discussion"`
 	// List keeps a page's list of pull requests, which Call asks too.
-	List  *follow     `json:"list"`
-	Call  *reviewCall `json:"call"`
-	Size  *[2]int     `json:"size"`
-	Input string      `json:"input"`
-	// Light says whether the page is light, when it opens and when that changes.
-	Light *bool `json:"light"`
-	// Mouse is what the mouse did on the page.
-	Mouse *tui.PageMouse `json:"mouse"`
-	// Finding is what the page did with a suggestion.
-	Finding *tui.PageFinding `json:"finding"`
+	List *follow     `json:"list"`
+	Call *reviewCall `json:"call"`
 	// Ask is from the session's agent; an answer goes back.
-	Ask *tui.AgentAsk `json:"ask"`
-	End bool          `json:"end"`
+	Ask *reviewing.AgentAsk `json:"ask"`
+	End bool                `json:"end"`
 	// Discussed answers a Discuss line.
 	Discussed *discussed `json:"discussed"`
 }
 
 func (m toScreen) starts() bool {
-	return m.Start != nil || m.Follow != nil || m.Review != nil || m.Discussion != nil || m.List != nil
+	return m.Follow != nil || m.Review != nil || m.Discussion != nil || m.List != nil
 }
 
 type fromScreen struct {
 	Screen string `json:"screen"`
-	// Page holds the parts of the page that changed, by name.
-	Page map[string]json.RawMessage `json:"page,omitempty"`
-	Copy string                     `json:"copy,omitempty"`
-	Open string                     `json:"open,omitempty"`
 	// Discuss goes to the session's agent.
-	Discuss *discuss         `json:"discuss,omitempty"`
-	Answer  *tui.AgentAnswer `json:"answer,omitempty"`
+	Discuss *discuss               `json:"discuss,omitempty"`
+	Answer  *reviewing.AgentAnswer `json:"answer,omitempty"`
 	// Parts are those of a review that changed, by name, and Result answers a
 	// Call.
 	Parts  map[string]json.RawMessage `json:"parts,omitempty"`
@@ -146,9 +108,6 @@ func runSessions(args []string, log *slog.Logger) int {
 		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
 		return exitFailed
 	}
-	// stdout is a pipe, so nothing can be asked about the terminal at its end.
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	lipgloss.SetHasDarkBackground(true)
 	version := buildVersion()
 	var terminal *team.Own
 	if *own {
@@ -162,7 +121,7 @@ func runSessions(args []string, log *slog.Logger) int {
 		Server: server.Config{Version: version, MaxLanguageServers: *servers},
 	})
 	defer people.Close(ctx)
-	err = (&hub{people: people, version: version, diagrams: mermaid.New(cacheDir(ctx))}).run(ctx, os.Stdin, out)
+	err = (&hub{people: people, version: version}).run(ctx, os.Stdin, out)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		log.Error("sessions.failed", "error", err)
 		fmt.Fprintf(os.Stderr, "trail sessions: %v\n", err)
@@ -171,15 +130,14 @@ func runSessions(args []string, log *slog.Logger) int {
 	return exitOK
 }
 
-// hub runs one app per screen.
+// hub runs every screen: a review, a discussion, a list of pull requests, or
+// what needs somebody.
 type hub struct {
 	people  *team.Team
 	version string
-	// diagrams draws everyone's, one at a time.
-	diagrams *mermaid.Renderer
-	outbox   chan fromScreen
-	written  chan struct{}
-	running  sync.WaitGroup
+	outbox  chan fromScreen
+	written chan struct{}
+	running sync.WaitGroup
 }
 
 // run reads lines until in ends or ctx is cancelled, then ends every screen.
@@ -275,13 +233,11 @@ func (h *hub) loop(ctx context.Context, lines <-chan []byte) error {
 	}
 }
 
-// screen runs the app for one person, opens a review, lists or follows their inbox, until they quit,
-// the screen is ended or the queue is closed.
+// screen opens what its first line says, until that ends or the queue is
+// closed.
 func (h *hub) screen(ctx context.Context, first toScreen, queue <-chan toScreen) {
 	id, person, run := first.Screen, "", func(context.Context) error { return nil }
-	if begin := first.Start; begin != nil {
-		person, run = begin.Person, func(ctx context.Context) error { return h.runApp(ctx, id, *begin, queue) }
-	} else if begin := first.Follow; begin != nil {
+	if begin := first.Follow; begin != nil {
 		person, run = begin.Person, func(ctx context.Context) error { return h.follow(ctx, id, *begin, queue) }
 	} else if begin := first.Review; begin != nil {
 		person, run = begin.Person, func(ctx context.Context) error { return h.review(ctx, id, *begin, queue) }
@@ -351,115 +307,6 @@ func byHost(tokens []hostToken) map[string]string {
 		out[t.Host] = t.Token
 	}
 	return out
-}
-
-func (h *hub) runApp(ctx context.Context, id string, begin start, queue <-chan toScreen) (err error) {
-	person, err := h.join(ctx, begin.Person, begin.Own, begin.Tokens)
-	if err != nil {
-		return fmt.Errorf("starting: %w", err)
-	}
-	defer func() { err = errors.Join(err, person.Leave()) }()
-	cfg, err := person.Config()
-	if err != nil {
-		return err
-	}
-
-	keys, typed := io.Pipe()
-	var feeding sync.WaitGroup
-	defer feeding.Wait()
-	done := make(chan struct{})
-	defer close(done)
-	// The app stops reading when it ends, and a key on its way must not wait.
-	defer func() { _ = keys.Close() }()
-	opts := tui.Options{
-		Page: true, Diagrams: h.diagrams, Version: h.version, Shared: true, Own: begin.Own, Folder: begin.Folder,
-		Store: person.Store(), Forge: person.Forge, Config: cfg, ConfigPath: person.ConfigPath(),
-		Clipboard: func(_ context.Context, text string) error {
-			h.send(fromScreen{Screen: id, Copy: text})
-			return nil
-		},
-		OpenURL: func(_ context.Context, url string) error {
-			h.send(fromScreen{Screen: id, Open: url})
-			return nil
-		},
-	}
-	if p := begin.Pull; p != nil {
-		opts.Review = &tui.Review{Pull: &tui.PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number}}
-	}
-	talk := &talk{waiting: map[int]chan discussed{}}
-	say := func(d discuss) { h.send(fromScreen{Screen: id, Discuss: &d}) }
-	if begin.Discuss {
-		opts.Discuss = func(ctx context.Context, m tui.SessionMessage) error {
-			_, err := talk.say(ctx, m, "", say)
-			return err
-		}
-	}
-	opts.OpenChat = func(ctx context.Context, m tui.SessionMessage) error {
-		folder, err := person.Checkout(ctx, m.Pull)
-		if err != nil {
-			return fmt.Errorf("checking out the pull request: %w", err)
-		}
-		_, err = talk.say(ctx, m, folder, say)
-		return err
-	}
-	page := &page{show: func(parts map[string]json.RawMessage) {
-		h.send(fromScreen{Screen: id, Page: parts})
-	}}
-	draw := func(next tui.Page) {
-		if err := page.draw(next); err != nil {
-			logging.From(ctx).Error("screen.undrawable", "error", err)
-		}
-	}
-	serve := func(ctx context.Context, in io.Reader, out io.Writer) error {
-		return person.Serve(ctx, in, out, begin.Folder)
-	}
-	return serveAndRun(ctx, opts, serve, func(app *tui.App, common ...tea.ProgramOption) *tea.Program {
-		prog := tea.NewProgram(drawnApp{App: app, show: draw}, append(common,
-			tea.WithInput(keys), tea.WithoutRenderer(), tea.WithoutSignalHandler())...)
-		guard.Go(ctx, &feeding, func() {
-			defer func() { _ = typed.Close() }()
-			prog.Send(tea.WindowSizeMsg{Width: begin.Cols, Height: begin.Rows})
-			answer := func(out tui.AgentAnswer) { h.send(fromScreen{Screen: id, Answer: &out}) }
-			feed(prog, page, talk, answer, typed, queue, done)
-		})
-		return prog
-	})
-}
-
-// feed passes what the page sends to the app, until the app ends.
-func feed(
-	prog *tea.Program, page *page, talk *talk, answer func(tui.AgentAnswer), typed io.Writer, queue <-chan toScreen, done <-chan struct{},
-) {
-	for {
-		select {
-		case <-done:
-			return
-		case msg, ok := <-queue:
-			switch {
-			case !ok:
-				prog.Quit()
-				return
-			case msg.Discussed != nil:
-				talk.answer(*msg.Discussed)
-			case msg.Size != nil:
-				page.forget()
-				prog.Send(tea.WindowSizeMsg{Width: msg.Size[0], Height: msg.Size[1]})
-			case msg.Light != nil:
-				prog.Send(tui.PageLook{Light: *msg.Light})
-			case msg.Mouse != nil:
-				prog.Send(*msg.Mouse)
-			case msg.Finding != nil:
-				prog.Send(*msg.Finding)
-			case msg.Ask != nil:
-				msg.Ask.Answer = answer
-				prog.Send(*msg.Ask)
-			case msg.Input != "":
-				if _, err := io.WriteString(typed, msg.Input); err != nil {
-					return
-				}
-			}
-		}
-	}
 }
 
 func (h *hub) send(msg fromScreen) {

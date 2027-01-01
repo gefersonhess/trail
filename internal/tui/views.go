@@ -323,9 +323,6 @@ func (r *review) selected() []store.Comment {
 }
 
 func (r *review) submit(a *App) tea.Cmd {
-	if r.target.scope != scopeNone && a.opts.Discuss != nil {
-		return r.sendToAgent(a)
-	}
 	gh := r.forge(a)
 	if gh == nil || r.Opened == nil {
 		a.warn("sending needs a pull request; y copies the review as markdown")
@@ -467,14 +464,8 @@ func (r *review) renderSendPane(a *App, w, height int, state boxState, keys [][2
 		where := cell(clipLeft(row[2], widths[2]), widths[2], false)
 		text := mark + row[0] + " " + cell(row[1], widths[1], false) + "  " + where + "  " + clip(row[3], widths[3])
 		drawn := []string{a.fillTo(style.Render(text), style, inner)}
-		if s.page {
-			drawn = append(drawn, r.commentedLine(r.State.Comments[unsent[i]], style, s.p.Muted, inner)...)
-		}
 		a.mark(target{pane: "send", row: i}, drawn)
 		rows = append(rows, drawn...)
-	}
-	if s.page && r.sentURL == "" {
-		end = append(end, r.lastCheck(a, inner)...)
 	}
 	switch {
 	case r.sending:
@@ -532,9 +523,6 @@ func (r *review) commitsKey(a *App, cmd string) tea.Cmd {
 	case "}", "{":
 		r.cl.at = jumpGroup(groupStarts(n, r.commitGroup), r.cl.at, cmd == "}")
 	case "a":
-		if r.target.scope != scopeNone {
-			return a.readFolder(r.target.scope)
-		}
 		return a.reopen(r.target.Base, r.target.Head, "all commits")
 	case "enter":
 		if r.cl.at >= n {

@@ -288,10 +288,6 @@ func (a *App) clickInbox(t target, off int) bool {
 	in := &a.inbox
 	switch t.pane {
 	case "inbox":
-		if a.opts.Page {
-			in.pickSection(t.row)
-			return false
-		}
 		in.section, in.cursor = t.row, 0
 	case "repositories":
 		choices := a.repoChoices()

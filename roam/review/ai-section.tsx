@@ -23,7 +23,7 @@ function groupsOf(ai: Ai | undefined): readonly Listed<Item>[] {
 			group: "youAsked",
 			items:
 				ai?.asked
-					.filter(({ kind }) => kind === undefined || kind === "fix" || kind === "comments")
+					.filter(({ kind }) => kind !== "review" && kind !== "note")
 					.map((asked): Item => ({ id: asked.id, asked }))
 					.reverse() ?? [],
 		},

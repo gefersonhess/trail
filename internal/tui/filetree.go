@@ -14,7 +14,7 @@ func (r *review) groupOpen(group string) bool {
 	if open, ok := r.wb.unfolded[group]; ok {
 		return open
 	}
-	return group != "hidden" && (r.wb.allOpen || len(r.PathList()) == 0)
+	return group != "hidden" && len(r.PathList()) == 0
 }
 
 // treeDirs are the folder rows to draw before file, given the folders the

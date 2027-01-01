@@ -1,13 +1,11 @@
-import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
 import { RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { SharePartProps } from "@earendil-works/pi-roam/v1/web/things";
-import type { EntryRendererProps, SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import type { EntryRendererProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useEffectEvent, useState } from "react";
 import { ListPage } from "./list.tsx";
 import { messages } from "./messages.ts";
 import { type DiscussedData, MyTrail } from "./own.ts";
-import { Screen } from "./screen.tsx";
-import { tabId } from "./tab.ts";
 import { TokenForm } from "./token-form.tsx";
 import css from "./trail.module.css";
 
@@ -29,15 +27,10 @@ export function TrailAppView() {
 		document.addEventListener("visibilitychange", again);
 		return () => document.removeEventListener("visibilitychange", again);
 	}, [waiting]);
-	return <Trail />;
+	return <List />;
 }
 
-/** Trail beside a session's chat, where the person can discuss the review with the session's agent. */
-export const TrailPaneView = ({ session }: Pick<SidePartProps<undefined>, "session">) => (
-	<Trail key={session} session={session} />
-);
-
-function Trail({ session }: { readonly session?: SessionId }) {
+function List() {
 	const { t } = useMessages(messages);
 	const hold = useHeld(MyTrail, {}, HOSTS);
 	const [without, setWithout] = useState(false);
@@ -45,8 +38,7 @@ function Trail({ session }: { readonly session?: SessionId }) {
 	if (hold.kind === "loading") return null;
 	if (hold.kind !== "ready") return <p className={css.said}>{t("peopleOnly")}</p>;
 	const { hosts, terminal } = hold.held.data;
-	// A session's own changes need no token.
-	if (!terminal && !without && session === undefined && !hosts.some(({ saved }) => saved)) {
+	if (!terminal && !without && !hosts.some(({ saved }) => saved)) {
 		return (
 			<div className={css.first}>
 				<h1>{t("app")}</h1>
@@ -58,15 +50,11 @@ function Trail({ session }: { readonly session?: SessionId }) {
 			</div>
 		);
 	}
-	const again = () => setOpened(opened + 1);
-	if (session === undefined) {
-		return (
-			<div className={css.place}>
-				<ListPage key={opened} mine={hold.held} onAgain={again} />
-			</div>
-		);
-	}
-	return <Screen key={opened} mine={hold.held} onAgain={again} session={session} tab={tabId()} />;
+	return (
+		<div className={css.place}>
+			<ListPage key={opened} mine={hold.held} onAgain={() => setOpened(opened + 1)} />
+		</div>
+	);
 }
 
 const DISCUSSED_IN = ["discussedIn"] as const;

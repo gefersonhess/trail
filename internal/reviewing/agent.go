@@ -100,6 +100,7 @@ const (
 	noteText     = "Write me a catch-up note: what happened here since my last visit, and what waits for me. Suggest it as the overview."
 	fixText      = "Fix this, and show me the change before you commit or push it."
 	commentsText = "Here is my review. Please address each comment."
+	drawText     = "Draw this path on a canvas: one box per function, one arrow per call, and mark what changed."
 )
 
 var errNoChat = errors.New("there is no agent to talk to here")
@@ -148,7 +149,7 @@ type (
 	}
 	// question is something for the agent, and the part of the review it is
 	// about: lines, a thread, one of the reviewer's comments, a finding, or
-	// the whole change.
+	// a path to draw, or the whole change.
 	question struct {
 		Kind          store.AskKind
 		Path          string
@@ -158,6 +159,7 @@ type (
 		Thread        string
 		Draft         string
 		Finding       string
+		Route         string
 		Text          string
 		OthersMayRead bool
 	}
@@ -341,6 +343,12 @@ func (s *Session) question(ctx context.Context, p question) (any, error) {
 		if len(comments) == 0 {
 			return nil, errNothing
 		}
+	case store.AskDraw:
+		m.Text = cmp.Or(m.Text, drawText)
+		m.About, m.Material, err = s.drawing(p.Route)
+		if err != nil {
+			return nil, err
+		}
 	case store.AskQuestion:
 		if m.Text == "" {
 			return nil, errEmpty
@@ -367,6 +375,18 @@ func (s *Session) question(ctx context.Context, p question) (any, error) {
 		st.AI.Asked = append(st.AI.Asked, asked)
 	})
 	return chatAnswer{ID: asked.ID, Session: session}, err
+}
+
+// drawing is the path to draw, by its id.
+func (s *Session) drawing(id string) (about, graph string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.shown.PathList() {
+		if p.ID == id {
+			return "path · " + s.shown.PathName(p), s.shown.PathGraph(p), nil
+		}
+	}
+	return "", "", fmt.Errorf("%w: path %q", ErrAsk, id)
 }
 
 // aiOf is ai to change, or a new one at head.

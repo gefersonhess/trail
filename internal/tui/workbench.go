@@ -55,10 +55,8 @@ type railItem struct {
 }
 
 type workbench struct {
-	cursor   int
-	unfolded map[string]bool
-	// allOpen unfolds what the reviewer hasn't folded: a page has the room.
-	allOpen    bool
+	cursor     int
+	unfolded   map[string]bool
 	previewTop int
 	railHidden bool
 	// otherHidden is railHidden of the layout that is not on screen.
@@ -752,10 +750,7 @@ func (r *review) visiblePathIndices() []int {
 }
 
 func (r *review) pathOpen(id string) bool {
-	if open, ok := r.wb.unfolded[id]; ok {
-		return open
-	}
-	return r.wb.allOpen
+	return r.wb.unfolded[id]
 }
 
 func (r *review) toggleFold(cur railItem) {
@@ -918,7 +913,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThread, railSince, railFinding:
 			if !needsHeaderDrawn {
 				needsHeaderDrawn = true
-				rows = append(rows, "", s.railHeading(s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount))))
+				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
 			}
 			first = len(rows)
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
@@ -926,7 +921,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThreads, railCommits, railSend, railAI:
 			if !groupDrawn {
 				groupDrawn = true
-				rows = append(rows, "", s.railHeading(s.accentBold.Render("review")))
+				rows = append(rows, "", s.accentBold.Render("review"))
 			}
 			first = len(rows)
 			name, info := r.paneRow(it.kind)
@@ -983,9 +978,6 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			}
 			onRoute := route(kept, currentAt)
 			drawn := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
-			if s.page {
-				drawn[0] = r.withStepSize(a, drawn[0], kept[at], inner, isCur)
-			}
 			rows = append(rows, drawn...)
 
 		case railFiles:
@@ -1110,7 +1102,7 @@ func (r *review) pathsHeader(a *App, inner int) []string {
 	} else if n := len(r.visiblePathIndices()); n > 0 {
 		label = fmt.Sprintf("paths (%d)", n)
 	}
-	rows := []string{"", s.railHeading(s.accentBold.Render(clip(label, inner)))}
+	rows := []string{"", s.accentBold.Render(clip(label, inner))}
 	if r.Paths != nil {
 		for _, f := range r.Paths.Failed {
 			rows = append(rows, s.body.Render("  ")+s.failed(clip(noPaths(f), inner-4)))
@@ -1279,9 +1271,6 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	head := []string{
 		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
-	}
-	if why := r.folderEmpty(); why != "" {
-		head = append(head, "", s.body.Render(why))
 	}
 	b := sectioned{s: s, w: inner, rows: head}
 

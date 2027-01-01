@@ -158,6 +158,8 @@ const (
 	AskFix      AskKind = "fix"
 	// AskComments hands over the comments on a folder's changes.
 	AskComments AskKind = "comments"
+	// AskDraw draws a path on a canvas of the chat.
+	AskDraw AskKind = "draw"
 )
 
 type Position struct {

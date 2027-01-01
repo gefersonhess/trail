@@ -74,7 +74,7 @@ type reviewPage struct {
 func (p *reviewPage) take(t *testing.T) screenLine {
 	t.Helper()
 	var got screenLine
-	p.until(t, p.screen, func(_ string, line screenLine) bool {
+	p.until(t, p.screen, func(line screenLine) bool {
 		got = line
 		return true
 	})
