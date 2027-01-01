@@ -7,9 +7,21 @@ export const KEYS = {
 	back: { keys: ["ctrl+o", "[o"], group: "move", about: "back to the line you were on" },
 	forward: { keys: ["ctrl+i", "]o"], group: "move", about: "forward again" },
 	nextUnseen: { keys: ["]u"], group: "move", about: "next change you have not seen" },
+	nextHunk: { keys: ["]h"], group: "move", about: "next hunk" },
+	previousHunk: { keys: ["[h"], group: "move", about: "previous hunk" },
 	nextChange: { keys: ["]c"], group: "move", about: "next changed line" },
 	previousChange: { keys: ["[c"], group: "move", about: "previous changed line" },
 	overview: { keys: ["go"], group: "move", about: "the overview" },
+
+	peekNextStop: { keys: ["}s"], group: "window", about: "next change" },
+	peekPreviousStop: { keys: ["{s"], group: "window", about: "previous change" },
+	peekNextUnseen: { keys: ["}u"], group: "window", about: "next change you have not seen" },
+	peekInto: { keys: ["}}"], group: "window", about: "the call on the line; 2}} its second call" },
+	peekOut: { keys: ["{{"], group: "window", about: "who calls this; 2{{ the second caller" },
+	peekNextChange: { keys: ["}c"], group: "window", about: "next changed line" },
+	peekPreviousChange: { keys: ["{c"], group: "window", about: "previous changed line" },
+	peekNextHunk: { keys: ["}h"], group: "window", about: "next hunk" },
+	peekPreviousHunk: { keys: ["{h"], group: "window", about: "previous hunk" },
 
 	down: { keys: ["j", "down"], group: "cursor", about: "line down" },
 	up: { keys: ["k", "up"], group: "cursor", about: "line up" },
@@ -30,7 +42,13 @@ export const KEYS = {
 
 	split: { keys: ["t"], group: "view", about: "side by side, or one column" },
 	fold: { keys: ["o"], group: "view", about: "fold away the code around the change, or show it" },
-	unfold: { keys: ["enter", "za"], group: "view", about: "open the fold on the line" },
+	open: { keys: ["enter"], group: "view", about: "open the fold on the line; in the window, open it here" },
+	unfold: { keys: ["za"], group: "view", about: "open or close the fold on the line" },
+	pathLeft: { keys: ["|h"], group: "view", about: "the path on the left" },
+	pathTop: { keys: ["|k"], group: "view", about: "the path on top" },
+	pathBottom: { keys: ["|j"], group: "view", about: "the path at the bottom" },
+	pathSidebar: { keys: ["|s"], group: "view", about: "the path in Pi Roam's sidebar" },
+	pathHide: { keys: ["\\"], group: "view", about: "hide the path, or bring it back" },
 	tree: { keys: ["tab"], group: "view", about: "to the call tree and back" },
 	keys: { keys: ["?"], group: "view", about: "these keys" },
 
@@ -38,12 +56,25 @@ export const KEYS = {
 	copy: { keys: ["y"], group: "line", about: "copy the line, or the selected ones" },
 	seenHunk: { keys: ["mh"], group: "line", about: "mark the change on the line seen, or not" },
 	seenPath: { keys: ["mr"], group: "line", about: "mark the whole path seen" },
-	escape: { keys: ["escape"], group: "line", about: "drop the selection" },
+	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close the window" },
 } as const satisfies Readonly<
 	Record<string, { readonly keys: readonly string[]; readonly group: string; readonly about: string }>
 >;
 
 export type Command = keyof typeof KEYS;
+
+/** What a key that opens the window does, as the key without shift. */
+export const PEEKS: { readonly [command in Command]?: Command } = {
+	peekNextStop: "nextStop",
+	peekPreviousStop: "previousStop",
+	peekNextUnseen: "nextUnseen",
+	peekInto: "into",
+	peekOut: "out",
+	peekNextChange: "nextChange",
+	peekPreviousChange: "previousChange",
+	peekNextHunk: "nextHunk",
+	peekPreviousHunk: "previousHunk",
+};
 
 const BY_KEYS = new Map(
 	(Object.keys(KEYS) as Command[]).flatMap((command) => KEYS[command].keys.map((keys) => [keys as string, command])),

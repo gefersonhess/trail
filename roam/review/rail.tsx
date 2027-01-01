@@ -1,5 +1,5 @@
 import { SideNavigation } from "@earendil-works/elanor-react";
-import { sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { sessionOf, type ThingId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	homePath,
@@ -10,11 +10,12 @@ import {
 	useMessages,
 	usePageView,
 } from "@earendil-works/pi-roam/v1/web";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { MyTrail, TrailApp } from "../trail/own.ts";
 import { MyReviews, type Ongoing } from "./contract.ts";
 import { messages } from "./messages.ts";
 import css from "./rail.module.css";
+import { useRailSlotRef } from "./rail-slot.ts";
 import { ReviewPullCommand, ReviewSessionCommand } from "./start.tsx";
 
 const REVIEWS = ["reviews"] as const;
@@ -73,35 +74,43 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 				</SideNavigation.Item>
 				{open
 					? reviews.map((review) => (
-							<SideNavigation.Item className={css.row} key={review.thing}>
-								<SideNavigation.Link
-									active={shown?.kind === "thing" && shown.thing === review.thing}
-									className={`${css.link} ${css.review}`}
-									href={links.href({ kind: "thing", workspace: review.workspace, thing: review.thing })}
-									title={review.name}
-								>
-									<span className={css.name}>{review.name}</span>
-									<span className={css.end}>
-										{needsYou(review) ? <Dot /> : null}
-										{review.total === 0 ? "" : t("progress", review.seen, review.total)}
-									</span>
-								</SideNavigation.Link>
-								<button
-									aria-label={`${t("remove")}: ${review.name}`}
-									className={css.remove}
-									onClick={() => remove(review)}
-									title={t("remove")}
-									type="button"
-								>
-									×
-								</button>
-							</SideNavigation.Item>
+							<Fragment key={review.thing}>
+								<SideNavigation.Item className={css.row}>
+									<SideNavigation.Link
+										active={shown?.kind === "thing" && shown.thing === review.thing}
+										className={`${css.link} ${css.review}`}
+										href={links.href({ kind: "thing", workspace: review.workspace, thing: review.thing })}
+										title={review.name}
+									>
+										<span className={css.name}>{review.name}</span>
+										<span className={css.end}>
+											{needsYou(review) ? <Dot /> : null}
+											{review.total === 0 ? "" : t("progress", review.seen, review.total)}
+										</span>
+									</SideNavigation.Link>
+									<button
+										aria-label={`${t("remove")}: ${review.name}`}
+										className={css.remove}
+										onClick={() => remove(review)}
+										title={t("remove")}
+										type="button"
+									>
+										×
+									</button>
+								</SideNavigation.Item>
+								{shown?.kind === "thing" && shown.thing === review.thing ? (
+									<PathSlot thing={review.thing} />
+								) : null}
+							</Fragment>
 						))
 					: null}
 			</SideNavigation.List>
 		</SideNavigation.Root>
 	);
 }
+
+/** Where the review on screen can put its call path. */
+const PathSlot = ({ thing }: { readonly thing: ThingId }) => <SideNavigation.Item ref={useRailSlotRef(thing)} />;
 
 const isSession = (page: ReturnType<typeof usePageView>) =>
 	"path" in page && page.path.at(-1)?.kind === SessionWorkspace.name;

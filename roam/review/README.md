@@ -21,6 +21,15 @@ The chat you already have with the agent about a pull request moves beside its r
 
 Press `?` in a review for its keys.
 
+**The call path** goes where you want it. Press `|` and then `h` for the left, `k` for the top, `j` for the bottom or `s`
+for Pi Roam's own sidebar, or pick one under **Path**. `\` hides it and brings it back. Side by side and one column each
+remember their own place. While Pi Roam's sidebar is folded, a path that lives there shows on top.
+
+**A window over the code** shows somewhere else without leaving where you are. Type a movement key with `}` or `{` in
+place of `]` or `[`: `}s` for the next change, `}}` into the call, `{{` out to the caller. Holding Shift while you click a
+call, a hint or a function in the path does the same. Inside it the plain keys move on and `ctrl+o` goes back a step.
+Enter opens what it shows as the main view, and Esc closes it. What only the window showed doesn't count as seen.
+
 Threads, comments, sending and the agent are not on this page yet. Use Trail for them: both show the same review, and
 what you have seen counts in both.
 

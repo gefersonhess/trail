@@ -1,7 +1,10 @@
+import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import {
+	type CSSProperties,
 	type KeyboardEvent,
-	type ReactNode,
+	type MouseEvent,
+	type PointerEvent,
 	useCallback,
 	useEffect,
 	useEffectEvent,
@@ -10,53 +13,34 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import type { CodeLine, Side } from "../trail/review-messages.ts";
 import type { ReviewClient } from "./client.ts";
-import { Code, type CodeHandle, type Hint } from "./code.tsx";
+import type { CodeHandle } from "./code.tsx";
+import { useKept } from "./kept.ts";
 import { KeyPage } from "./key-page.tsx";
-import { type Command, press } from "./keys.ts";
+import { type Command, PEEKS, press } from "./keys.ts";
 import { messages } from "./messages.ts";
-import {
-	atFile,
-	atRow,
-	type Files,
-	fileName,
-	hunksOf,
-	landed,
-	nameOf,
-	nodeOf,
-	type Spot,
-	seenOf,
-	stopAt,
-	stopName,
-	stopSeen,
-} from "./model.ts";
-import {
-	again,
-	beside,
-	callsOn,
-	goTo,
-	howNext,
-	into,
-	type Nav,
-	out,
-	renewed,
-	START,
-	step,
-	unseen,
-	ways,
-} from "./moves.ts";
+import { atFile, atRow, fileName, hunksOf, nameOf, type Spot, seenOf, stopAt, stopName, stopSeen } from "./model.ts";
+import { beside, goTo, howNext, type Nav, renewed, START } from "./moves.ts";
 import { Overview } from "./overview.tsx";
-import { type Mark, words } from "./pieces.ts";
+import { PathMenu, PLACES, usePathPlace } from "./path-place.tsx";
+import { useRailSlot } from "./rail-slot.ts";
+import { Reading, useReading } from "./reading.tsx";
 import css from "./review.module.css";
-import { hunkAt, isInside, lineOfRow, nextChange, type Row, rowOfLine, rowsOf } from "./rows.ts";
-import { Tree } from "./tree.tsx";
+import { hunkAt, isInside, lineOfRow, type Row } from "./rows.ts";
+import { indexOf, toRow, travel, type View } from "./travel.ts";
+import { Band, Tree, type TreeProps } from "./tree.tsx";
 import { itemAt, type TreeItem, treeOf } from "./tree-rows.ts";
+import { opened, Window, type WindowHandle } from "./window.tsx";
 
 /** How long lines stay on screen before they count as seen. */
 const SEEN_MS = 400;
 const KEEP_MS = 1_000;
+/** As high as the window is drawn. */
+const WINDOW = 264;
 const NO_LINES: readonly CodeLine[] = [];
+const WIDTHS = { least: 160, most: 640 };
 const NONE: ReadonlySet<number> = new Set();
 
 const toggled = (set: ReadonlySet<number>, one: number): ReadonlySet<number> => {
@@ -65,52 +49,57 @@ const toggled = (set: ReadonlySet<number>, one: number): ReadonlySet<number> => 
 	return now;
 };
 
+export type ReviewProps = {
+	readonly client: ReviewClient;
+	/** The review in Pi Roam, whose place in the sidebar can hold the path. */
+	readonly thing?: ThingId;
+	readonly onAgain: () => void;
+};
+
 /** A review on screen: its call tree, its code, and the keys that move through both. */
-export function Review({ client, onAgain }: { readonly client: ReviewClient; readonly onAgain: () => void }) {
+export function Review({ client, thing, onAgain }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
 	const { outline, marks, files, about } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
-	const [split, setSplit] = useState(false);
-	const [folded, setFolded] = useState(false);
-	const [whole, setWhole] = useState(false);
-	const [open, setOpen] = useState(NONE);
+	const [split, setSplit] = useKept("split", false);
+	const [width, setWidth] = useKept<number | undefined>("width", undefined);
+	const place = usePathPlace(split);
+	const slot = useRailSlot(thing);
 	const [anchor, setAnchor] = useState<number>();
 	const [typed, setTyped] = useState("");
 	const [moves, setMoves] = useState(0);
 	const [treeCursor, setTreeCursor] = useState<number>();
+	const [part, setPart] = useState<"paths" | "types" | "files">();
 	const [tree, setTree] = useState({ folded: NONE, whole: NONE });
 	const [help, setHelp] = useState(false);
+	const [peek, setPeek] = useState<{ readonly nav: Nav; readonly top: number }>();
 	const root = useRef<HTMLDivElement>(null);
 	const code = useRef<CodeHandle>(null);
+	const window = useRef<WindowHandle>(null);
 
 	if (outline !== shown) {
 		setShown(outline);
-		setOpen(NONE);
 		setAnchor(undefined);
 		setTreeCursor(undefined);
+		setPeek(undefined);
 		if (outline !== undefined && shown !== undefined) setNav(renewed(nav, shown, outline));
 		else if (outline !== undefined) setNav({ ...START, here: kept(outline, marks?.place) });
 	}
 
 	const seen = useMemo(() => seenOf(marks), [marks]);
-	const here = nav.here === undefined ? undefined : landed(nav.here, files);
-	const now: Nav = { ...nav, here };
-	const file = here === undefined ? undefined : files[here.file];
-	const node = outline === undefined ? undefined : nodeOf(outline, here?.node);
-	const lines = file?.lines ?? NO_LINES;
-	// A file of its own starts with its unchanged lines folded away, a function with its file around it.
-	const folds = node === undefined ? !whole : folded;
-	const rows = useMemo(() => rowsOf(lines, { node, split, folded: folds, open }), [lines, node, split, folds, open]);
-	const row = here === undefined ? -1 : Math.max(0, rowOfLine(rows, lines, here.side, here.line));
+	const read = useReading(outline, files, nav, split);
+	const { now, here, node, lines, rows, row } = read;
 	const items = useMemo(() => (outline === undefined ? [] : treeOf(outline, tree)), [outline, tree]);
 	const ground = outline === undefined ? undefined : { outline, files, seen };
+	const view = (): View => ({ lines, rows, row, split, screen: code.current?.shown() ?? [row, row] });
 
-	const path = here?.file;
+	const wanted = [here?.file, peek?.nav.here?.file];
+	const [path, peeked] = wanted;
 	useEffect(() => {
-		if (path !== undefined && outline !== undefined) client.want(path);
-	}, [client, path, outline]);
+		for (const one of [path, peeked]) if (one !== undefined && outline !== undefined) client.want(one);
+	}, [client, path, peeked, outline]);
 	useEffect(() => root.current?.focus({ preventScroll: true }), []);
 
 	const [side, line, at] = [here?.side, here?.line, here?.node];
@@ -124,33 +113,27 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 	}, [client, path, side, line, at]);
 
 	const go = (to: Nav) => {
-		if (to.here !== undefined && (to.here.file !== here?.file || to.here.node !== here?.node)) {
-			setOpen(NONE);
-			setWhole(false);
+		if (to.back !== nav.back || to.forward !== nav.forward) {
+			setMoves(moves + 1);
+			setAnchor(undefined);
+			setPart(undefined);
 		}
-		if (to.back !== nav.back || to.forward !== nav.forward) setMoves(moves + 1);
-		setAnchor(undefined);
 		setNav(to);
 	};
-	const textAt = (spot: Spot) => lines[indexOf(lines, spot)]?.t ?? "";
-	const along = (to: number) => here !== undefined && setNav({ ...now, here: { ...here, at: to } });
-	const toRow = (to: number, on: Side = here?.side ?? "head", column?: number) => {
-		const next = rows[Math.min(Math.max(to, 0), rows.length - 1)];
-		if (next === undefined || here === undefined) return;
-		const { side, line } = lineOfRow(next, lines, split ? on : "head");
-		setNav({ ...now, say: "", here: { ...here, side, line, at: column ?? here.at } });
+	/** Shows where a move leads in the window, under the line, and leaves the review where it is. */
+	const open = (to: Nav) => {
+		const from = code.current?.below(row);
+		if (to.here === undefined || to.back === now.back || from === undefined) {
+			return setNav({ ...now, say: to.say === "" ? t("nothingThere") : to.say });
+		}
+		const under = from.end + WINDOW <= from.height;
+		const top = under ? from.end : Math.max(0, Math.min(from.end - from.row, from.height) - WINDOW);
+		setPeek({ nav: { ...to, back: [now.here], forward: [] }, top });
 	};
-	/** Moves from the cursor, or from what is on screen when the mouse scrolled away from it. */
-	const byRows = (count: number) => {
-		const [first, last] = code.current?.shown() ?? [row, row];
-		toRow(Math.min(Math.max(row, first), last) + count);
-	};
-	const page = () => {
-		const [first, last] = code.current?.shown() ?? [0, 0];
-		return Math.max(2, last - first + 1);
-	};
+	const moved = (to: Nav, inWindow: boolean) => (inWindow ? open(to) : go(to));
+
 	const mark = (hunks: readonly string[]) => client.mark(hunks, !hunks.every((id) => seen.has(id)));
-	const pick = (item: TreeItem) => {
+	const pick = (item: TreeItem, inWindow: boolean) => {
 		if (outline === undefined) return;
 		switch (item.kind) {
 			case "path":
@@ -162,7 +145,7 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 			case "row":
 			case "file": {
 				const spot = item.kind === "file" ? atFile(outline, item.file) : atRow(outline, item.path, item.index);
-				if (spot !== undefined) go(goTo(now, spot, files));
+				if (spot !== undefined) moved(goTo(now, spot, files), inWindow && here !== undefined);
 				setTreeCursor(undefined);
 			}
 		}
@@ -175,7 +158,7 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 		const at = stops.indexOf(treeCursor);
 		const to = { down: at + 1, up: at - 1, top: 0, bottom: stops.length - 1 }[command as string];
 		if (to !== undefined) setTreeCursor(stops[Math.min(Math.max(to, 0), stops.length - 1)]);
-		else if (command === "unfold" || command === "right") pick(items[treeCursor]!);
+		else if (command === "open" || command === "unfold" || command === "right") pick(items[treeCursor]!, false);
 		else if (command === "escape" || command === "tree" || command === "left") setTreeCursor(undefined);
 		else return false;
 		return true;
@@ -186,92 +169,37 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 			setHelp(false);
 			if (command === "escape" || command === "keys") return;
 		}
-		if (inTree(command)) return;
-		if (command === "keys") return setHelp(true);
-		if (command === "split") return setSplit(!split);
-		if (ground === undefined) return;
-		const n = count ?? 1;
 		switch (command) {
-			case "nextStop":
-			case "previousStop": {
-				let to = now;
-				for (let i = 0; i < n; i++) to = step(to, ground, command === "nextStop" ? 1 : -1);
-				return go(to);
-			}
-			case "nextUnseen":
-				return go(unseen(now, ground));
-			case "into":
-				return go(into(now, ground, n));
-			case "out":
-				return go(out(now, ground, n));
-			case "back":
-			case "forward":
-				return go(again(now, command));
-			case "overview":
-				return go(goTo(now, undefined, files));
-			case "tree": {
-				const at = itemAt(ground.outline, items, here);
-				return setTreeCursor(at < 0 ? items.findIndex(({ kind }) => kind !== "files") : at);
-			}
+			case "keys":
+				return setHelp(true);
+			case "pathHide":
+				return place.hide();
+			case "pathLeft":
+			case "pathTop":
+			case "pathBottom":
+			case "pathSidebar":
+				return place.put(PLACES[command]);
 		}
+		if (peek !== undefined) return window.current?.run(command, count);
+		if (command === "split") return setSplit(!split);
+		if (inTree(command) || ground === undefined) return;
+		if (command === "tree") {
+			if (place.hidden) place.hide();
+			const at = itemAt(ground.outline, items, here);
+			return setTreeCursor(at < 0 ? items.findIndex(({ kind }) => kind !== "files") : at);
+		}
+		const inWindow = PEEKS[command];
+		const to = travel(inWindow ?? command, count, now, ground, view());
+		if (to !== undefined) return inWindow === undefined ? go(to) : open(to);
 		if (here === undefined) return;
-		const text = textAt(here);
 		switch (command) {
-			case "nextChange":
-			case "previousChange": {
-				const way = command === "nextChange" ? 1 : -1;
-				const found = nextChange(rows, lines, row, way);
-				if (found >= 0) return toRow(found, here.side, 0);
-				const to = beside(ground, here, way);
-				return to === undefined
-					? go(step(now, ground, way))
-					: go(onChange(step(now, ground, way), ground.outline, files, way));
-			}
-			case "down":
-				return byRows(n);
-			case "up":
-				return byRows(-n);
-			case "halfDown":
-				return byRows(Math.floor(page() / 2) * n);
-			case "halfUp":
-				return byRows(-Math.floor(page() / 2) * n);
-			case "pageDown":
-				return byRows((page() - 2) * n);
-			case "pageUp":
-				return byRows(-(page() - 2) * n);
-			case "top":
-				return toRow(0);
-			case "bottom":
-				return toRow(count === undefined ? rows.length - 1 : rowOfLine(rows, lines, "head", count));
 			case "center":
 				return code.current?.center(row);
-			case "left":
-				if (split && here.at === 0 && here.side === "head" && pairOf(rows[row], "left"))
-					return toRow(row, "base", 0);
-				return along(Math.max(0, Math.min(here.at, text.length) - n));
-			case "right":
-				if (split && here.at >= text.length - 1 && here.side === "base") return toRow(row, "head", 0);
-				return along(Math.min(Math.max(0, text.length - 1), here.at + n));
-			case "word":
-			case "wordEnd": {
-				const to = words[command === "word" ? "next" : "end"](text, here.at);
-				return to >= 0 ? along(to) : toRow(row + 1, here.side, 0);
-			}
-			case "wordBack": {
-				const to = words.back(text, here.at);
-				return to >= 0 ? along(to) : toRow(row - 1, here.side, Number.MAX_SAFE_INTEGER);
-			}
-			case "lineStart":
-				return along(0);
-			case "lineEnd":
-				return along(Math.max(0, text.length - 1));
 			case "fold":
-				return node === undefined ? setWhole(!whole) : setFolded(!folded);
-			case "unfold": {
-				const fold = rows[row];
-				if (fold?.kind === "fold") setOpen(toggled(open, fold.from));
-				return;
-			}
+				return read.fold();
+			case "open":
+			case "unfold":
+				return read.unfold(row);
 			case "select":
 				return setAnchor(anchor === undefined ? row : undefined);
 			case "copy": {
@@ -335,6 +263,13 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 			);
 	});
 	const looking = useRef<ReturnType<typeof setTimeout>>(undefined);
+	/** A button can go away with its click, and the keys must keep working. */
+	const keepFocus = (event: MouseEvent) => {
+		if ((event.target as Element).closest("button") === null) return;
+		event.preventDefault();
+		root.current?.focus({ preventScroll: true });
+	};
+
 	const onShown = useCallback((first: number, last: number) => {
 		clearTimeout(looking.current);
 		looking.current = setTimeout(() => look(first, last), SEEN_MS);
@@ -342,31 +277,6 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 	useEffect(() => () => clearTimeout(looking.current), []);
 
 	const selected = anchor === undefined ? undefined : ([Math.min(anchor, row), Math.max(anchor, row)] as const);
-	const calls = (one: CodeLine) =>
-		here === undefined || one.n === undefined ? [] : callsOn(files, { ...here, side: "head", line: one.n });
-	const marksOf = (one: CodeLine): readonly Mark[] =>
-		calls(one).flatMap(({ at, end }) => (at < 0 ? [] : [{ from: at, to: end, as: "call" }]));
-	const named = here?.node === undefined ? undefined : file?.names?.[here.node];
-	const hintsOf = (one: CodeLine): readonly Hint[] => {
-		if (outline === undefined || here === undefined) return [];
-		const outward =
-			named !== undefined &&
-			(named.side === "head" ? one.n : one.o) === named.line &&
-			!(named.side === "base" && one.k === "same")
-				? ways(outline, here).map((id, i) => ({
-						keys: `${i === 0 ? "" : i + 1}[[`,
-						name: nameOf(outline, id),
-						go: () => run("out", i + 1),
-					}))
-				: [];
-		const inward = calls(one).map(({ to }, i) => ({
-			keys: `${i === 0 ? "" : i + 1}]]`,
-			name: nameOf(outline, to),
-			go: () => go(into({ ...now, here: { ...here, side: "head", line: one.n! } }, { outline, files, seen }, i + 1)),
-		}));
-		return [...outward, ...inward];
-	};
-
 	const problem =
 		known.link === "ended" ? (known.error ?? t("ended")) : about?.status === "failed" ? about.error : undefined;
 	const openAgain =
@@ -378,7 +288,7 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 	if (outline === undefined || about === undefined) {
 		return (
 			// biome-ignore lint/a11y/noNoninteractiveTabindex: it takes the keys once the review shows.
-			<div className={css.review} ref={root} tabIndex={0}>
+			<div className={`${css.look} ${css.review}`} ref={root} tabIndex={0}>
 				<div className={css.wait} role={problem === undefined ? "status" : "alert"}>
 					{known.link === "moved" ? t("moved") : (problem ?? t(known.link === "live" ? "opening" : "connecting"))}
 					{openAgain}
@@ -397,58 +307,31 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 				: about.newer
 					? t("newer")
 					: "";
-	let body: ReactNode;
-	if (here === undefined) {
-		body = (
-			<Overview
-				about={about}
-				empty={count === 0}
-				onScope={(scope) => void client.ask("scope", { scope }).catch(() => {})}
-				onStart={() => run("nextStop", 1)}
-			/>
-		);
-	} else if (file?.error !== undefined) body = <p className={css.wait}>{file.error}</p>;
-	else if (file?.lines === undefined) body = <p className={css.wait}>{t("reading")}</p>;
-	else if (outline.files.find((one) => one.path === here.file)?.binary === true)
-		body = <p className={css.wait}>{t("binary")}</p>;
-	else {
-		body = (
-			<Code
-				cursor={{ row, side: here.side, at: here.at }}
-				focused={treeCursor === undefined}
-				foldText={(hidden) => t("folded", hidden)}
-				hintsOf={hintsOf}
-				jumped={`${moves} ${lines.length}`}
-				label={t("code")}
-				lines={lines}
-				marksOf={marksOf}
-				onCursor={(to, side, at) => {
-					setAnchor(undefined);
-					setTreeCursor(undefined);
-					toRow(to, side, at);
-				}}
-				onDrag={(to) => {
-					setAnchor(anchor ?? row);
-					toRow(to);
-				}}
-				onShown={onShown}
-				onUnfold={(to) => {
-					const fold = rows[to];
-					if (fold?.kind === "fold") setOpen(toggled(open, fold.from));
-				}}
-				ref={code}
-				rows={rows}
-				selected={selected}
-				split={split}
-			/>
-		);
-	}
+	const where = place.hidden ? undefined : place.at === "sidebar" && slot === undefined ? "top" : place.at;
+	const treeProps: TreeProps = {
+		cursor: treeCursor,
+		folded: tree.folded,
+		here,
+		items,
+		onOverview: () => run("overview", 1),
+		onPick: pick,
+		outline,
+		peek: peek?.nav.here?.node ?? peek?.nav.here?.file,
+		seen,
+		was: nav.was,
+	};
+	const band = where === "top" || where === "bottom" ? <Band {...treeProps} onPart={setPart} part={part} /> : null;
+	const pathChosen = (command: Command) => {
+		setTyped("");
+		run(command, undefined);
+	};
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: the keys are for everything in the review.
 		<div
-			className={css.review}
+			className={`${css.look} ${css.review}`}
 			onKeyDown={keydown}
+			onMouseDown={keepFocus}
 			ref={root}
 			// biome-ignore lint/a11y/noNoninteractiveTabindex: it takes the keys.
 			tabIndex={0}
@@ -468,44 +351,102 @@ export function Review({ client, onAgain }: { readonly client: ReviewClient; rea
 				<span aria-live="polite" className={css.busy}>
 					{known.link === "connecting" ? t("connecting") : progress}
 				</span>
-				<button onClick={() => run("split", 1)} type="button">
+				<button onClick={() => setSplit(!split)} type="button">
 					{t(split ? "unified" : "sideBySide")}
 				</button>
+				<button
+					aria-expanded={typed === "|"}
+					aria-haspopup="menu"
+					onClick={() => setTyped(typed === "|" ? "" : "|")}
+					type="button"
+				>
+					{t("path")}: {t(`at_${place.hidden ? "hidden" : place.at}`)} ▾
+				</button>
 			</header>
+			{typed === "|" ? <PathMenu at={place.at} hidden={place.hidden} onRun={pathChosen} split={split} /> : null}
+			{where === "top" ? band : null}
 			<div className={css.body}>
-				<div className={css.side}>
-					<button
-						aria-current={here === undefined ? "true" : undefined}
-						className={css.item}
-						onClick={() => run("overview", 1)}
-						tabIndex={-1}
-						type="button"
-					>
-						<span className={css.name}>{t("overview")}</span>
-					</button>
-					<Tree
-						cursor={treeCursor}
-						folded={tree.folded}
-						here={here}
-						items={items}
-						onPick={pick}
-						outline={outline}
-						seen={seen}
-						was={nav.was}
-					/>
-				</div>
+				{where === "left" ? (
+					<>
+						<div className={css.side} style={{ inlineSize: width } as CSSProperties}>
+							<Tree {...treeProps} />
+						</div>
+						<Grip label={t("width")} onWidth={setWidth} />
+					</>
+				) : null}
+				{where === "sidebar" && slot !== undefined
+					? createPortal(
+							<div className={`${css.look} ${css.railPath}`}>
+								<Tree {...treeProps} />
+							</div>,
+							slot,
+						)
+					: null}
 				<main className={css.main}>
-					{here === undefined ? null : <Above files={files} here={here} nav={now} onRun={run} outline={outline} />}
+					{here === undefined ? null : <Above here={here} nav={now} onRun={run} outline={outline} />}
 					{now.say === "" ? null : <output className={css.say}>{now.say}</output>}
-					{body}
+					{here === undefined ? (
+						<Overview
+							about={about}
+							empty={count === 0}
+							onScope={(scope) => void client.ask("scope", { scope }).catch(() => {})}
+							onStart={() => run("nextStop", 1)}
+						/>
+					) : (
+						<div className={css.stage}>
+							<Reading
+								files={files}
+								focused={treeCursor === undefined && peek === undefined}
+								jumped={`${moves} ${lines.length}`}
+								label={t("code")}
+								onCursor={(to) => {
+									setAnchor(undefined);
+									setTreeCursor(undefined);
+									setPeek(undefined);
+									go(to);
+								}}
+								onDrag={(to) => {
+									setAnchor(anchor ?? row);
+									go(toRow(now, view(), to));
+								}}
+								onNav={moved}
+								onShown={onShown}
+								outline={outline}
+								read={read}
+								ref={code}
+								seen={seen}
+								selected={selected}
+							/>
+							{peek === undefined ? null : (
+								<Window
+									files={files}
+									nav={peek.nav}
+									onClose={() => setPeek(undefined)}
+									onNav={(to) => setPeek({ ...peek, nav: to })}
+									onOpen={() => {
+										setPeek(undefined);
+										go(opened(now, peek.nav, files));
+									}}
+									outline={outline}
+									ref={window}
+									seen={seen}
+									top={peek.top}
+								/>
+							)}
+						</div>
+					)}
 				</main>
 			</div>
+			{where === "bottom" ? band : null}
 			<footer className={css.foot}>
 				{FOOT.map(([command, keys]) => (
 					<button key={command} onClick={() => run(command, undefined)} tabIndex={-1} type="button">
 						<kbd>{keys}</kbd> {t(command)}
 					</button>
 				))}
+				<span>
+					<kbd>{"}"}</kbd> {t("or")} <kbd>{"{"}</kbd> {t("inAWindow")}
+				</span>
 				<kbd className={css.typed}>{typed}</kbd>
 			</footer>
 			{help ? <KeyPage onClose={() => setHelp(false)} /> : null}
@@ -532,7 +473,6 @@ const FOOT = [
 
 type AboveProps = {
 	readonly outline: NonNullable<ReturnType<ReviewClient["known"]>["outline"]>;
-	readonly files: Files;
 	readonly nav: Nav;
 	readonly here: Spot;
 	readonly onRun: (command: Command, count: number | undefined) => void;
@@ -565,10 +505,23 @@ function Above({ outline, nav, here, onRun }: AboveProps) {
 	);
 }
 
-const indexOf = (lines: readonly CodeLine[], { side, line }: Pick<Spot, "side" | "line">) =>
-	lines.findIndex((one) => (side === "head" ? one.n : one.o) === line);
-
-const pairOf = (row: Row | undefined, side: "left" | "right") => row?.kind === "pair" && row[side] !== undefined;
+/** Drags the edge of the panel before it. */
+function Grip({ label, onWidth }: { readonly label: string; readonly onWidth: (width: number) => void }) {
+	const move = (event: PointerEvent<HTMLElement>) => {
+		if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+		const panel = event.currentTarget.previousElementSibling!.getBoundingClientRect();
+		onWidth(Math.round(Math.min(Math.max(event.clientX - panel.left, WIDTHS.least), WIDTHS.most)));
+	};
+	return (
+		<div
+			aria-hidden
+			className={css.grip}
+			onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+			onPointerMove={move}
+			title={label}
+		/>
+	);
+}
 
 function textOf(rows: readonly Row[], lines: readonly CodeLine[], side: Side): string {
 	return rows
@@ -578,19 +531,6 @@ function textOf(rows: readonly Row[], lines: readonly CodeLine[], side: Side): s
 				: [lines[lineOfRow(row, lines, side).index]!.t],
 		)
 		.join("\n");
-}
-
-/** The same move, landing on the first change of where it leads, or on the last one. */
-function onChange(nav: Nav, outline: NonNullable<AboveProps["outline"]>, files: Files, way: 1 | -1): Nav {
-	const { here } = nav;
-	const lines = here === undefined ? undefined : files[here.file]?.lines;
-	if (here === undefined || lines === undefined) return nav;
-	const rows = rowsOf(lines, { node: nodeOf(outline, here.node), split: false, folded: false, open: NONE });
-	const row = nextChange(rows, lines, way === 1 ? -1 : rows.length, way);
-	if (row < 0) return nav;
-	const { side, line } = lineOfRow(rows[row]!, lines);
-	const { on: _, ...spot } = here;
-	return { ...nav, here: { ...spot, side, line, at: 0 } };
 }
 
 /** Where they left the review, when that is still in it. */

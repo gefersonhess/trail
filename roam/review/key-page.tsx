@@ -3,7 +3,13 @@ import { KEYS } from "./keys.ts";
 import { messages } from "./messages.ts";
 import css from "./review.module.css";
 
-const GROUPS = { move: "groupMove", cursor: "groupCursor", view: "groupView", line: "groupLine" } as const;
+const GROUPS = {
+	move: "groupMove",
+	window: "groupWindow",
+	cursor: "groupCursor",
+	view: "groupView",
+	line: "groupLine",
+} as const;
 
 /** Every key of the review. */
 export function KeyPage({ onClose }: { readonly onClose: () => void }) {

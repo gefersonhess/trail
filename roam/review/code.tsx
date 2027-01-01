@@ -23,7 +23,7 @@ const MARGIN = 3;
 const UNMEASURED = 60;
 
 /** What stands after a line: a key, and where it goes. */
-export type Hint = { readonly keys: string; readonly name: string; readonly go: () => void };
+export type Hint = { readonly keys: string; readonly name: string; readonly go: (inWindow: boolean) => void };
 
 export type CodeProps = {
 	readonly lines: readonly CodeLine[];
@@ -41,6 +41,8 @@ export type CodeProps = {
 	readonly hintsOf: (line: CodeLine) => readonly Hint[];
 	readonly foldText: (count: number) => string;
 	readonly onCursor: (row: number, side: Side | undefined, at: number) => void;
+	/** A click with shift. */
+	readonly onPeek: (row: number, at: number) => void;
 	readonly onDrag: (row: number) => void;
 	readonly onUnfold: (row: number) => void;
 	readonly onShown: (first: number, last: number) => void;
@@ -52,6 +54,8 @@ export type CodeHandle = {
 	/** The rows wholly on screen. */
 	readonly shown: () => readonly [first: number, last: number];
 	readonly center: (row: number) => void;
+	/** Where a row ends, from the top of what shows, and how high a row and all of it are. */
+	readonly below: (row: number) => { readonly end: number; readonly row: number; readonly height: number };
 };
 
 export function Code(props: CodeProps) {
@@ -89,6 +93,7 @@ export function Code(props: CodeProps) {
 	useImperativeHandle(props.ref, () => ({
 		shown,
 		center: (row) => scrollTo(row - Math.floor(height / rowHeight / 2)),
+		below: (row) => ({ end: (row + 1) * rowHeight - (box.current?.scrollTop ?? 0), row: rowHeight, height }),
 	}));
 
 	const follow = useEffectEvent((far: boolean) => {
@@ -146,6 +151,7 @@ export function Code(props: CodeProps) {
 		if (event.button !== 0 || (event.target as Element).closest("button") !== null) return;
 		const at = place(event);
 		if (at === undefined) return;
+		if (event.shiftKey) return props.onPeek(at.row, at.at);
 		dragging.current = at.row;
 		props.onCursor(at.row, at.side, at.at);
 	};
@@ -264,7 +270,7 @@ const Line = memo(function Line({ line, side, cursor, marks = [], hints = [] }: 
 				</span>
 			</div>
 			{hints.map(({ keys, name, go }) => (
-				<button className={css.hint} key={keys} onClick={go} tabIndex={-1} type="button">
+				<button className={css.hint} key={keys} onClick={(event) => go(event.shiftKey)} tabIndex={-1} type="button">
 					<kbd>{keys}</kbd> {name}
 				</button>
 			))}

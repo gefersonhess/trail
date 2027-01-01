@@ -131,3 +131,28 @@ export function hunkAt({ files, hunks }: Outline, file: string, line: CodeLine |
 			return at >= span.start && at < span.start + span.count;
 		});
 }
+
+/** The first row of the next hunk from row `at`, or -1. */
+export function nextHunk(
+	rows: readonly Row[],
+	lines: readonly CodeLine[],
+	outline: Outline,
+	file: string,
+	at: number,
+	way: 1 | -1,
+): number {
+	const hunkOf = (i: number) => {
+		const row = rows[i];
+		if (row === undefined || row.kind === "fold" || row.dim) return undefined;
+		const shown = row.kind === "line" ? [row.line] : [row.left, row.right];
+		return shown.map((k) => (k === undefined ? undefined : hunkAt(outline, file, lines[k]))).find((id) => id);
+	};
+	const now = hunkOf(at);
+	for (let i = at + way; i >= 0 && i < rows.length; i += way) {
+		const id = hunkOf(i);
+		if (id === undefined || id === now) continue;
+		while (way === -1 && hunkOf(i - 1) === id) i--;
+		return i;
+	}
+	return -1;
+}

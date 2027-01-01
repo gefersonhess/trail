@@ -61,6 +61,7 @@ const open = async (parts: Partial<typeof Trail.parts> = {}) => {
 };
 beforeEach(async () => {
 	globalThis.WebSocket = window.WebSocket = Trail as unknown as typeof WebSocket;
+	localStorage.clear();
 	page = await pageStandIns(
 		{
 			tree: { workspace: ids.workspace("pi"), kind: ids.kind("pi.things.pi"), name: "Root" },
@@ -178,4 +179,91 @@ it("lists every key", async () => {
 	await page.screen.findByRole("region", { name: "Keys" });
 	await page.user.keyboard("{Escape}");
 	assert.equal(page.screen.queryByRole("region", { name: "Keys" }), null);
+});
+
+const pathAt = () => {
+	const tree = page.screen.queryByRole("navigation", { name: "Call tree" });
+	if (tree === null) return "hidden";
+	if (tree.closest("main") !== null) throw new Error("the path is inside the code");
+	if (tree.parentElement?.querySelector("main") === null) return "left";
+	const main = document.querySelector("main")!;
+	return (tree.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 ? "above" : "below";
+};
+
+it("puts the path where they ask, and remembers it for each layout", async () => {
+	await open();
+	await started();
+	await press("]s");
+	assert.equal(pathAt(), "left");
+	await press("|j");
+	assert.equal(pathAt(), "below");
+	await press("t");
+	assert.equal(pathAt(), "above");
+	await page.user.keyboard("\\");
+	assert.equal(pathAt(), "hidden");
+	await press("t");
+	assert.equal(pathAt(), "below");
+	await press("t");
+	assert.equal(pathAt(), "hidden");
+	await page.user.keyboard("\\");
+	assert.equal(pathAt(), "above");
+});
+
+it("lists the places of the path while it waits for the key", async () => {
+	await open();
+	await started();
+	await page.user.click(page.screen.getByRole("button", { name: /^Path: left/ }));
+	await page.user.click(page.screen.getByRole("menuitemradio", { name: /On top/ }));
+	assert.equal(page.screen.queryByRole("menu"), null);
+	assert.equal(pathAt(), "above");
+	await press("|");
+	page.screen.getByRole("menu");
+	await page.user.keyboard("{Escape}");
+	assert.equal(page.screen.queryByRole("menu"), null);
+});
+
+const inWindow = () => page.screen.queryByRole("region", { name: "Window" });
+const windowLine = () => inWindow()?.querySelector("[data-cursor]")?.textContent ?? "";
+
+it("shows the next change in a window, and leaves the review where it is", async () => {
+	await open();
+	await started();
+	await press("]s");
+	const before = await cursorLine();
+	await press(">s");
+	assert.match(windowLine(), /func charge/);
+	assert.equal(await cursorLine(), before);
+	await press("]s");
+	assert.match(windowLine(), /func backoff/);
+	await page.user.keyboard("{Control>}o{/Control}");
+	assert.match(windowLine(), /func charge/);
+	await page.user.keyboard("{Control>}o{/Control}");
+	assert.equal(inWindow(), null);
+	assert.equal(await cursorLine(), before);
+});
+
+it("opens what the window shows as the main view, and can go back", async () => {
+	await open();
+	await started();
+	await press("]s");
+	await press(">s");
+	await page.user.keyboard("{Enter}");
+	assert.equal(inWindow(), null);
+	assert.match(await cursorLine(), /func charge/);
+	await page.user.keyboard("{Control>}o{/Control}");
+	assert.match(await cursorLine(), /func placeOrder/);
+});
+
+it("doesn't count what only the window showed as seen", async () => {
+	await open({ marks: { seen: shop.outline.nodes[shop.outline.stops[0]!.node!]!.hunks } });
+	await started();
+	await press("]s");
+	await press(">s");
+	await new Promise((resolve) => setTimeout(resolve, 600));
+	assert.deepEqual(
+		Trail.last!.calls.filter(({ method }) => method === "seen"),
+		[],
+	);
+	await press("q");
+	assert.equal(inWindow(), null);
 });

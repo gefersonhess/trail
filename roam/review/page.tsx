@@ -76,7 +76,7 @@ function Opened({ mine, thing, target, onAgain }: OpenedProps) {
 	return (
 		<>
 			<Progress client={client} thing={thing} />
-			<Review client={client} onAgain={onAgain} />
+			<Review client={client} onAgain={onAgain} thing={thing} />
 		</>
 	);
 }
