@@ -17,6 +17,9 @@ const review = (number: number, name: string): Ongoing => ({
 	name,
 	seen: 3,
 	total: 9,
+	waiting: 0,
+	drafts: 0,
+	sent: false,
 });
 
 let page: PageStandIns;

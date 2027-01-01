@@ -4,11 +4,13 @@ import { Connection } from "../trail/connection.ts";
 import type {
 	About,
 	Answers,
+	Drafts,
 	FromReviewPage,
 	Marks,
 	Outline,
 	Place,
 	ReviewCall,
+	Threads,
 	ToReviewPage,
 } from "../trail/review-messages.ts";
 import type { Files, FileView } from "./model.ts";
@@ -24,6 +26,8 @@ export type Known = {
 	readonly about?: About;
 	readonly outline?: Outline;
 	readonly marks?: Marks;
+	readonly threads?: Threads;
+	readonly drafts?: Drafts;
 	readonly files: Files;
 };
 
@@ -42,6 +46,8 @@ export class ReviewClient {
 	/** A page that comes back may hear an answer meant for the one before. */
 	#next = Math.floor(Math.random() * 2 ** 30);
 	#wanted: string | undefined;
+	/** What was typed in a box that was closed, or left with its section, by where it stood. */
+	readonly typed = new Map<string, string>();
 
 	constructor(address: (ctx: Context) => Promise<{ readonly url: string }>, run: Action["overlap"]) {
 		this.#connection = new Connection(address, run, {

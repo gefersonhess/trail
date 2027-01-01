@@ -79,3 +79,26 @@
 .row:hover .review > .end {
 	visibility: hidden;
 }
+
+.section {
+	display: flex;
+	flex: 1;
+	min-inline-size: 0;
+	padding: 4px 8px 4px 52px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.section:hover,
+.section[aria-current] {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.end[data-needs-you] {
+	color: var(--semantic-color-text-warning);
+}

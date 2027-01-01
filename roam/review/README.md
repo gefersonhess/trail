@@ -30,8 +30,22 @@ place of `]` or `[`: `}s` for the next change, `}}` into the call, `{{` out to t
 call, a hint or a function in the path does the same. Inside it the plain keys move on and `ctrl+o` goes back a step.
 Enter opens what it shows as the main view, and Esc closes it. What only the window showed doesn't count as seen.
 
-Threads, comments, sending and the agent are not on this page yet. Use Trail for them: both show the same review, and
-what you have seen counts in both.
+## Threads and comments
+
+**Comment** with `cc` on a line, on the lines `V` selected, or on the lines you went over with the mouse. The box opens
+under them. `ctrl+s` keeps the comment for the review, and `ctrl+y` starts a thread on GitHub at once. `tab` changes its
+kind and `ctrl+g` adds a code suggestion. The box has Vim's modes, as Trail's other boxes do, and keeps what you typed
+when you close it.
+
+A thread or a comment shows in a few words at the end of its line. Enter opens it there, `r` replies and `x` resolves.
+
+`T` lists the pull request's threads by who waits for whom. `S` lists your comments that are not sent, and the review goes
+out from the end of that list: as a comment, an approval, a request for changes or a draft on GitHub. **Leave out** keeps
+a comment for yourself. A folder's comments can be copied as Markdown.
+
+Under the review in Pi Roam's sidebar, **threads** and **comments** open the same lists and say how many wait.
+
+The agent is not on this page yet. Use Trail for it: both show the same review, comments and threads.
 
 How Trail serves a review to this page is in [docs/sessions.md](../../docs/sessions.md), and why it is built this way in
 [ADR 0044](../../docs/adr/0044-one-set-of-rules-two-screens.md).

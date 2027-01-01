@@ -118,8 +118,63 @@ export type Place = {
 };
 export type Marks = { readonly seen: readonly string[]; readonly place?: Place };
 
+export type ThreadComment = {
+	readonly id: number;
+	readonly url: string;
+	readonly author: string;
+	readonly body: string;
+	readonly at: string;
+};
+export type Thread = {
+	readonly id: string;
+	readonly path: string;
+	/** Missing when its line is gone. */
+	readonly line?: number;
+	readonly resolved?: boolean;
+	readonly outdated?: boolean;
+	readonly comments: readonly ThreadComment[];
+};
+/** The pull request's threads on GitHub, and who the person is there. */
+export type Threads = { readonly viewer: string; readonly threads: readonly Thread[] };
+
+export type Kind = "blocking" | "question" | "nit" | "note";
+export type Verdict = "comment" | "approve" | "request-changes" | "draft";
+/** What a comment or a reply is written on. */
+export type Written = {
+	readonly path: string;
+	readonly side: Side;
+	readonly line: number;
+	readonly endLine?: number;
+	/** The thread a reply answers. */
+	readonly thread?: string;
+	readonly kind: Kind;
+	readonly body: string;
+	/** Not part of the next send. */
+	readonly leftOut?: boolean;
+};
+export type Draft = Written & {
+	readonly id: string;
+	/** Its line's text is gone. */
+	readonly adrift?: boolean;
+};
+/** What the person wrote and didn't send yet. */
+export type Drafts = {
+	readonly drafts: readonly Draft[];
+	readonly verdict: Verdict;
+	readonly body: string;
+	readonly sending: boolean;
+	/** A review went out at the commit on screen. */
+	readonly reviewed: boolean;
+};
+
 /** The parts of a review, each sent whole when it changes. */
-export type ReviewParts = { readonly about: About; readonly outline: Outline; readonly marks: Marks };
+export type ReviewParts = {
+	readonly about: About;
+	readonly outline: Outline;
+	readonly marks: Marks;
+	readonly threads: Threads;
+	readonly drafts: Drafts;
+};
 
 /** A line of a file's diff. Its names are short since a file has thousands. */
 export type CodeLine = {
@@ -152,6 +207,13 @@ export type Answers = {
 	readonly place: object;
 	readonly scope: object;
 	readonly refresh: object;
+	readonly draft: { readonly id: string };
+	readonly undraft: object;
+	readonly summary: object;
+	readonly send: { readonly url: string; readonly sent: number };
+	readonly post: object;
+	readonly resolve: object;
+	readonly markdown: { readonly text: string };
 };
 
 export type ToReviewPage = {

@@ -69,6 +69,8 @@ func (s *Session) Ask(ctx context.Context, method string, params json.RawMessage
 		}) (any, error) {
 			return s.resolve(ctx, p.Thread, p.Resolved)
 		})
+	case "markdown":
+		return s.markdown()
 	case "refresh":
 		s.Refresh()
 		return struct{}{}, nil

@@ -72,6 +72,7 @@ order.
 | `send` | | Sends the review to GitHub: the replies, then everything else as one review. Answers with its `url` and how many comments were `sent`. |
 | `post` | as `draft`, and `resolve`: `true` or `false` | Posts one comment or reply now, and resolves its thread or opens it again. |
 | `resolve` | `thread`, `resolved` | Resolves a thread, or opens it again. |
+| `markdown` | | The review as `text` to paste anywhere. |
 | `scope` | `scope`: `uncommitted` or `branch` | Changes what a folder's review covers. |
 | `refresh` | | Asks GitHub, or reads the folder, now. |
 

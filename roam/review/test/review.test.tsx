@@ -33,8 +33,10 @@ class Trail extends EventTarget {
 		const { call } = JSON.parse(text) as FromReviewPage;
 		this.calls.push(call);
 		const file = shop.files[(call.params as { path?: string }).path ?? ""];
-		const value = { lines: file?.lines, names: file?.names }[call.method] ?? null;
-		setTimeout(() => this.says({ result: { id: call.id, value } } as ToReviewPage));
+		const value = { lines: file?.lines, names: file?.names, send: { url: "https://ghe.test/review", sent: 1 } }[
+			call.method
+		];
+		setTimeout(() => this.says({ result: { id: call.id, value: value ?? null } } as ToReviewPage));
 	}
 	close(): void {
 		this.readyState = 3;
@@ -266,4 +268,174 @@ it("doesn't count what only the window showed as seen", async () => {
 	);
 	await press("q");
 	assert.equal(inWindow(), null);
+});
+
+const about = { ...shop.about, pull: { host: "ghe.test", repo: "acme/shop", number: 12 } };
+const comment = (id: number, author: string, body: string) => ({
+	id,
+	url: "",
+	author,
+	body,
+	at: "2027-01-01T10:00:00Z",
+});
+const threads = {
+	viewer: "ana",
+	threads: [
+		{ id: "asked", path: "payments.go", line: 47, comments: [comment(1, "ana", "Was the save missing before?")] },
+		{
+			id: "answered",
+			path: "payments.go",
+			line: 30,
+			comments: [comment(2, "ana", "Why three times?"), comment(3, "marta", "The gateway drops 1 call in 200.")],
+		},
+		{ id: "done", path: "payments.go", line: 18, resolved: true, comments: [comment(4, "marta", "Done.")] },
+	],
+};
+const draft = { path: "payments.go", side: "head", line: 31, kind: "blocking", body: "Can renewals skip it?" } as const;
+const drafts = {
+	drafts: [{ ...draft, id: "d1" }],
+	verdict: "comment",
+	body: "",
+	sending: false,
+	reviewed: false,
+} as const;
+const calls = (...methods: string[]) =>
+	Trail.last!.calls.filter(({ method }) => methods.includes(method)).map(({ method, params }) => ({ method, params }));
+const eventually = async (check: () => void) => {
+	for (let tries = 0; ; tries++) {
+		try {
+			return check();
+		} catch (error) {
+			if (tries > 100) throw error;
+			await new Promise((done) => setTimeout(done, 10));
+		}
+	}
+};
+const ctrl = (key: string) => page.user.keyboard(`{Control>}${key}{/Control}`);
+
+it("keeps a comment on the line for the review, and gives the keys back", async () => {
+	await open({ about });
+	await started();
+	await press("]scc");
+	await page.user.keyboard("Who releases it?");
+	await ctrl("s");
+	await eventually(() => assert.equal(page.screen.queryByRole("textbox"), null));
+	assert.deepEqual(calls("draft"), [
+		{
+			method: "draft",
+			params: { path: "payments.go", side: "head", line: 16, kind: "blocking", body: "Who releases it?" },
+		},
+	]);
+	await press("j");
+	assert.match(await cursorLine(), /^17/);
+});
+
+it("starts a thread at once on the selected lines, with a suggestion for them", async () => {
+	await open({ about });
+	await started();
+	await press("]sVjcn");
+	await ctrl("g");
+	await ctrl("y");
+	await eventually(() => assert.equal(calls("post").length, 1));
+	assert.deepEqual(calls("post")[0]!.params, {
+		path: "payments.go",
+		side: "head",
+		line: 16,
+		endLine: 17,
+		kind: "nit",
+		body: "```suggestion\nfunc placeOrder(ctx context.Context, o Order) error {\n\tif err := charge(ctx, o); err != nil {\n```",
+	});
+});
+
+it("keeps what was typed when the box closes", async () => {
+	await open({ about });
+	await started();
+	await press("]scq");
+	await page.user.keyboard("Half a thought");
+	await press("{Escape}q");
+	assert.equal(page.screen.queryByRole("textbox"), null);
+	await press("cq");
+	assert.equal(((await page.screen.findByRole("textbox")) as HTMLTextAreaElement).value, "Half a thought");
+});
+
+it("shows a thread at the end of its line, and answers it there", async () => {
+	await open({ about, threads });
+	await started();
+	await press("]s]s30G");
+	page.screen.getByRole("button", { name: "● you, 1 reply" });
+	await press("{Enter}");
+	await eventually(() => assert.match(document.body.textContent, /The gateway drops 1 call in 200/));
+	await press("r");
+	await page.user.keyboard("Thanks.");
+	await ctrl("y");
+	await eventually(() =>
+		assert.deepEqual(calls("post"), [
+			{ method: "post", params: { thread: "answered", kind: "note", body: "Thanks." } },
+		]),
+	);
+});
+
+it("goes from one open thread or comment to the next, and around", async () => {
+	await open({ about, threads, drafts });
+	await started();
+	for (const line of [/^30/, /^31/, /^47/, /^30/]) {
+		await press("]t");
+		assert.match(await cursorLine(), line);
+	}
+	await press("[t");
+	assert.match(await cursorLine(), /^47/);
+});
+
+it("lists the threads by who waits for whom, and shows one in the code", async () => {
+	await open({ about, threads });
+	await started();
+	await press("T");
+	const list = page.screen.getByRole("navigation", { name: "Threads" });
+	assert.deepEqual(
+		[...list.querySelectorAll("h3")].map(({ textContent }) => textContent),
+		["waiting on you 1", "waiting on them 1", "resolved 1"],
+	);
+	assert.match(list.querySelector("[aria-current]")?.textContent ?? "", /charge · 30/);
+	await press("x");
+	assert.deepEqual(calls("resolve")[0]?.params, { thread: "answered", resolved: true });
+	await press("j{Enter}");
+	assert.match(await cursorLine(), /^47/);
+	assert.match(current(), /refund/);
+});
+
+it("sends the review from the end of the comments", async () => {
+	await open({ about, threads, drafts });
+	await started();
+	await page.user.click(page.screen.getByRole("button", { name: "Send review · 1" }));
+	assert.equal(
+		(page.screen.getByRole("textbox", { name: "your comment" }) as HTMLTextAreaElement).value,
+		"Can renewals skip it?",
+	);
+	await page.user.type(page.screen.getByRole("textbox", { name: "summary" }), "One thing.");
+	await page.user.click(page.screen.getByRole("button", { name: "Request changes" }));
+	const link = await page.screen.findByRole("link", { name: "See it on GitHub" });
+	assert.equal(link.getAttribute("href"), "https://ghe.test/review");
+	assert.deepEqual(calls("summary", "send"), [
+		{ method: "summary", params: { verdict: "request-changes", body: "One thing." } },
+		{ method: "send", params: {} },
+	]);
+});
+
+it("edits, leaves out and drops a comment", async () => {
+	await open({ about, drafts });
+	await started();
+	await press("S");
+	await page.user.click(page.screen.getByRole("button", { name: "Leave out" }));
+	assert.deepEqual(calls("draft")[0]?.params, {
+		id: "d1",
+		kind: "blocking",
+		body: "Can renewals skip it?",
+		leftOut: true,
+	});
+	await press("ceA Please.");
+	await ctrl("s");
+	await eventually(() => assert.equal(calls("draft").length, 2));
+	assert.equal((calls("draft")[1]!.params as { body: string }).body, "Can renewals skip it? Please.");
+	await press("cd");
+	assert.deepEqual(calls("undraft")[0]?.params, { ids: ["d1"] });
 });

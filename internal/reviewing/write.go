@@ -364,3 +364,16 @@ func (s *Session) setResolved(ctx context.Context, thread string, resolved bool)
 	})
 	return nil
 }
+
+type text struct {
+	Text string `json:"text"`
+}
+
+func (s *Session) markdown() (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.shown == nil {
+		return nil, errNotOpen
+	}
+	return text{Text: Markdown(s.state, s.about().Title)}, nil
+}

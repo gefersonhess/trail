@@ -30,6 +30,9 @@ export const Kept = obj({
 			name: str(),
 			seen: int({ min: 0 }),
 			total: int({ min: 0 }),
+			waiting: opt(int({ min: 0 })),
+			drafts: opt(int({ min: 0 })),
+			sent: opt(bool()),
 			over: opt(bool()),
 		}),
 	),
@@ -49,6 +52,9 @@ type Told = {
 	readonly name: string;
 	readonly seen: number;
 	readonly total: number;
+	readonly waiting: number;
+	readonly drafts: number;
+	readonly sent: boolean;
 	readonly over: boolean;
 };
 

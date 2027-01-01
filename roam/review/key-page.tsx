@@ -9,6 +9,7 @@ const GROUPS = {
 	cursor: "groupCursor",
 	view: "groupView",
 	line: "groupLine",
+	write: "groupWrite",
 } as const;
 
 /** Every key of the review. */

@@ -11,6 +11,7 @@ import { messages } from "./messages.ts";
 import { seenOf, stopSeen } from "./model.ts";
 import css from "./review.module.css";
 import { Review } from "./review.tsx";
+import { countsOf } from "./writing.ts";
 
 const NOTHING = [] as const;
 const TELL_MS = 1_000;
@@ -86,22 +87,26 @@ function Progress({ client, thing }: { readonly client: ReviewClient; readonly t
 	const mine = useHeld(MyReviews, {}, NOTHING);
 	const held = mine.kind === "ready" ? mine.held : undefined;
 	const { overlap } = useAction(held);
-	const { about, outline, marks } = useSyncExternalStore(client.subscribe, client.known);
+	const { about, outline, marks, threads, drafts } = useSyncExternalStore(client.subscribe, client.known);
 	const name = about?.pull === undefined ? about?.title : `#${about.pull.number} ${about.title}`;
 	const over = about?.pull?.state === "MERGED" || about?.pull?.state === "CLOSED";
 	const seen = seenOf(marks);
 	const total = outline?.stops.length ?? 0;
 	const done = outline?.stops.filter((stop) => stopSeen(outline, stop, seen)).length ?? 0;
+	const { waiting, drafts: written, sent } = countsOf(threads, drafts);
 	useEffect(() => {
 		if (held === undefined || name === undefined || name === "" || about?.status !== "ready") return;
 		const timer = setTimeout(
 			() =>
 				void overlap((ctx) =>
-					held.plain.tell({ thing, name: name.slice(0, NAME_MAX), seen: done, total, over }, ctx),
+					held.plain.tell(
+						{ thing, name: name.slice(0, NAME_MAX), seen: done, total, waiting, drafts: written, sent, over },
+						ctx,
+					),
 				),
 			TELL_MS,
 		);
 		return () => clearTimeout(timer);
-	}, [held, overlap, thing, name, about?.status, done, total, over]);
+	}, [held, overlap, thing, name, about?.status, done, total, waiting, written, sent, over]);
 	return null;
 }

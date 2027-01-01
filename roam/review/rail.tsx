@@ -16,6 +16,7 @@ import { MyReviews, type Ongoing } from "./contract.ts";
 import { messages } from "./messages.ts";
 import css from "./rail.module.css";
 import { useRailSlotRef } from "./rail-slot.ts";
+import { type Section, showSection, useSection } from "./sections.ts";
 import { ReviewPullCommand, ReviewSessionCommand } from "./start.tsx";
 
 const REVIEWS = ["reviews"] as const;
@@ -37,11 +38,12 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 	if (mine.kind !== "ready") return null;
 	const { reviews } = mine.held.data;
 	const waiting = trail.kind === "ready" ? trail.held.data.waiting.first : [];
-	const needsYou = ({ target: { pull } }: Ongoing) =>
-		pull !== undefined &&
-		waiting.some(
-			(one) => one.pull?.host === pull.host && one.pull.repo === pull.repo && one.pull.number === pull.number,
-		);
+	const needsYou = ({ target: { pull }, waiting: threads }: Ongoing) =>
+		threads > 0 ||
+		(pull !== undefined &&
+			waiting.some(
+				(one) => one.pull?.host === pull.host && one.pull.repo === pull.repo && one.pull.number === pull.number,
+			));
 	const { plain } = mine.held;
 	const remove = ({ thing }: Ongoing) => void action.run((ctx) => plain.remove({ thing }, ctx));
 	const toggle = () => {
@@ -80,12 +82,17 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 										active={shown?.kind === "thing" && shown.thing === review.thing}
 										className={`${css.link} ${css.review}`}
 										href={links.href({ kind: "thing", workspace: review.workspace, thing: review.thing })}
+										onClick={() => showSection(review.thing, "code")}
 										title={review.name}
 									>
 										<span className={css.name}>{review.name}</span>
 										<span className={css.end}>
 											{needsYou(review) ? <Dot /> : null}
-											{review.total === 0 ? "" : t("progress", review.seen, review.total)}
+											{review.sent
+												? t("sentRow")
+												: review.total === 0
+													? ""
+													: t("progress", review.seen, review.total)}
 										</span>
 									</SideNavigation.Link>
 									<button
@@ -99,7 +106,22 @@ export function TrailSection(_props: { readonly root: WorkspaceId }) {
 									</button>
 								</SideNavigation.Item>
 								{shown?.kind === "thing" && shown.thing === review.thing ? (
-									<PathSlot thing={review.thing} />
+									<>
+										{review.target.pull === undefined ? null : (
+											<SectionRow
+												count={review.waiting === 0 ? "" : t("waitingRow", review.waiting)}
+												needsYou={review.waiting > 0}
+												section="threads"
+												thing={review.thing}
+											/>
+										)}
+										<SectionRow
+											count={review.drafts === 0 ? "" : t("draftsRow", review.drafts)}
+											section="comments"
+											thing={review.thing}
+										/>
+										<PathSlot thing={review.thing} />
+									</>
 								) : null}
 							</Fragment>
 						))
@@ -121,5 +143,33 @@ function Dot() {
 		<span aria-label={t("needsYou")} className={css.dot} role="img">
 			●
 		</span>
+	);
+}
+
+type SectionRowProps = {
+	readonly thing: ThingId;
+	readonly section: Exclude<Section, "code">;
+	readonly count: string;
+	readonly needsYou?: boolean;
+};
+
+/** A section of the review on screen. */
+function SectionRow({ thing, section, count, needsYou = false }: SectionRowProps) {
+	const { t } = useMessages(messages);
+	const now = useSection(thing);
+	return (
+		<SideNavigation.Item className={css.row}>
+			<button
+				aria-current={now === section ? "true" : undefined}
+				className={css.section}
+				onClick={() => showSection(thing, section)}
+				type="button"
+			>
+				<span className={css.name}>{t(`row_${section}`)}</span>
+				<span className={css.end} data-needs-you={needsYou ? "" : undefined}>
+					{count}
+				</span>
+			</button>
+		</SideNavigation.Item>
 	);
 }

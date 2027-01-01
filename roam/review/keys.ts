@@ -11,6 +11,8 @@ export const KEYS = {
 	previousHunk: { keys: ["[h"], group: "move", about: "previous hunk" },
 	nextChange: { keys: ["]c"], group: "move", about: "next changed line" },
 	previousChange: { keys: ["[c"], group: "move", about: "previous changed line" },
+	nextSaid: { keys: ["]t"], group: "move", about: "next thread or comment of yours" },
+	previousSaid: { keys: ["[t"], group: "move", about: "previous thread or comment" },
 	overview: { keys: ["go"], group: "move", about: "the overview" },
 
 	peekNextStop: { keys: ["}s"], group: "window", about: "next change" },
@@ -42,7 +44,11 @@ export const KEYS = {
 
 	split: { keys: ["t"], group: "view", about: "side by side, or one column" },
 	fold: { keys: ["o"], group: "view", about: "fold away the code around the change, or show it" },
-	open: { keys: ["enter"], group: "view", about: "open the fold on the line; in the window, open it here" },
+	open: {
+		keys: ["enter"],
+		group: "view",
+		about: "open the fold or the thread on the line; in the window, open it here",
+	},
 	unfold: { keys: ["za"], group: "view", about: "open or close the fold on the line" },
 	pathLeft: { keys: ["|h"], group: "view", about: "the path on the left" },
 	pathTop: { keys: ["|k"], group: "view", about: "the path on top" },
@@ -56,7 +62,17 @@ export const KEYS = {
 	copy: { keys: ["y"], group: "line", about: "copy the line, or the selected ones" },
 	seenHunk: { keys: ["mh"], group: "line", about: "mark the change on the line seen, or not" },
 	seenPath: { keys: ["mr"], group: "line", about: "mark the whole path seen" },
-	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close the window" },
+	comment: { keys: ["cc", "cb"], group: "write", about: "comment on the line or the selected ones, as blocking" },
+	commentQuestion: { keys: ["cq"], group: "write", about: "comment, as a question" },
+	commentNit: { keys: ["cn"], group: "write", about: "comment, as a nit" },
+	edit: { keys: ["ce"], group: "write", about: "edit your comment on the line" },
+	drop: { keys: ["cd"], group: "write", about: "drop your comment on the line" },
+	reply: { keys: ["r"], group: "write", about: "reply to the thread on the line" },
+	resolve: { keys: ["x"], group: "write", about: "resolve the thread, or open it again" },
+	threads: { keys: ["T"], group: "write", about: "the threads, and back to the code" },
+	comments: { keys: ["S"], group: "write", about: "your comments, and sending the review" },
+
+	escape: { keys: ["escape", "q"], group: "line", about: "drop the selection, or close what is open" },
 } as const satisfies Readonly<
 	Record<string, { readonly keys: readonly string[]; readonly group: string; readonly about: string }>
 >;

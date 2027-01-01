@@ -33,7 +33,16 @@ export const ReviewKind = reviewPlugin.thing("review", {
 export const ReviewView = reviewPlugin.view("review");
 
 const Place = { workspace: WorkspaceId, thing: ThingId };
-const Progress = { seen: int({ min: 0 }), total: int({ min: 0 }) };
+const Progress = {
+	seen: int({ min: 0 }),
+	total: int({ min: 0 }),
+	/** The threads whose last word is somebody else's. */
+	waiting: int({ min: 0 }),
+	/** The comments that go out with the review. */
+	drafts: int({ min: 0 }),
+	/** A review went out at the commit on screen. */
+	sent: bool(),
+};
 const Ongoing = obj({ ...Place, target: ReviewTarget, name: str(), ...Progress });
 export type Ongoing = Static<typeof Ongoing>;
 

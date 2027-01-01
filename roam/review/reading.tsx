@@ -1,7 +1,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type Ref, useMemo, useState } from "react";
 import type { CodeLine, Outline } from "../trail/review-messages.ts";
-import { Code, type CodeHandle, type Hint } from "./code.tsx";
+import { type Chip, Code, type CodeHandle, type CodeProps, type Hint } from "./code.tsx";
 import { messages } from "./messages.ts";
 import { type Files, landed, nameOf, nodeOf } from "./model.ts";
 import { callsOn, into, type Nav, out, ways } from "./moves.ts";
@@ -66,11 +66,16 @@ export type ReadingProps = {
 	readonly onNav: (nav: Nav, inWindow: boolean) => void;
 	readonly onCursor: (nav: Nav) => void;
 	readonly onDrag?: (row: number) => void;
+	readonly onSelected?: () => void;
+	readonly chipsOf?: CodeProps["chipsOf"];
+	readonly under?: CodeProps["under"];
 	readonly onShown?: (first: number, last: number) => void;
 	readonly ref: Ref<CodeHandle>;
 };
 
 const nothing = () => {};
+const NO_CHIPS: readonly Chip[] = [];
+const noChips = () => NO_CHIPS;
 
 /** A file of the review: its code, or why it can't show. */
 export function Reading({ read, outline, files, seen, onNav, onCursor, ...rest }: ReadingProps) {
@@ -108,6 +113,7 @@ export function Reading({ read, outline, files, seen, onNav, onCursor, ...rest }
 	return (
 		<Code
 			{...rest}
+			chipsOf={rest.chipsOf ?? noChips}
 			cursor={{ row, side: here.side, at: here.at }}
 			foldText={(hidden) => t("folded", hidden)}
 			hintsOf={hintsOf}
@@ -115,6 +121,7 @@ export function Reading({ read, outline, files, seen, onNav, onCursor, ...rest }
 			marksOf={marksOf}
 			onCursor={(to, side, at) => onCursor(toRow(now, view, to, side, at))}
 			onDrag={rest.onDrag ?? nothing}
+			onSelected={rest.onSelected ?? nothing}
 			onPeek={(to, at) => {
 				const shown = rows[to];
 				const index = shown?.kind === "line" ? shown.line : shown?.kind === "pair" ? shown.right : undefined;

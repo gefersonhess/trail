@@ -304,6 +304,7 @@ func TestSession_ChangesADraft(t *testing.T) {
 	got := page.drafts(t).Drafts
 	require.Len(t, got, 1)
 	assert.Equal(t, []any{"two", "question", 1, 3}, []any{got[0].Body, got[0].Kind, got[0].Line, got[0].EndLine})
+	require.NoError(t, page.ask(t, "markdown", `{}`))
 	require.Error(t, page.ask(t, "draft", `{"path":"a.go","side":"head","line":9,"kind":"nit","body":"past the end"}`))
 	require.Error(t, page.ask(t, "draft", `{"path":"a.go","side":"head","line":1,"kind":"nit","body":"  "}`))
 	require.NoError(t, page.ask(t, "undraft", `{"ids":["`+first.ID+`"]}`))

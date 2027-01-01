@@ -14,12 +14,13 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
-import type { CodeLine, Side } from "../trail/review-messages.ts";
+import type { CodeLine, Kind, Side } from "../trail/review-messages.ts";
 import type { ReviewClient } from "./client.ts";
-import type { CodeHandle } from "./code.tsx";
+import type { Chip, CodeHandle } from "./code.tsx";
+import { InCode, type Open, placed } from "./in-code.tsx";
 import { useKept } from "./kept.ts";
 import { KeyPage } from "./key-page.tsx";
-import { type Command, PEEKS, press } from "./keys.ts";
+import { type Command, KEYS, PEEKS, press } from "./keys.ts";
 import { messages } from "./messages.ts";
 import { atFile, atRow, fileName, hunksOf, nameOf, type Spot, seenOf, stopAt, stopName, stopSeen } from "./model.ts";
 import { beside, goTo, howNext, type Nav, renewed, START } from "./moves.ts";
@@ -28,11 +29,14 @@ import { PathMenu, PLACES, usePathPlace } from "./path-place.tsx";
 import { useRailSlot } from "./rail-slot.ts";
 import { Reading, useReading } from "./reading.tsx";
 import css from "./review.module.css";
-import { hunkAt, isInside, lineOfRow, type Row } from "./rows.ts";
+import { hunkAt, isInside, lineOfRow, type Row, rowOfLine } from "./rows.ts";
+import { CommentsSection, type SectionHandle, ThreadsSection } from "./section.tsx";
+import { useSections } from "./sections.ts";
 import { indexOf, toRow, travel, type View } from "./travel.ts";
 import { Band, Tree, type TreeProps } from "./tree.tsx";
 import { itemAt, type TreeItem, treeOf } from "./tree-rows.ts";
 import { opened, Window, type WindowHandle } from "./window.tsx";
+import { atLine, countsOf, lastOf, linesOf, nextSaid, saidAt, waitsOnYou } from "./writing.ts";
 
 /** How long lines stay on screen before they count as seen. */
 const SEEN_MS = 400;
@@ -60,7 +64,7 @@ export type ReviewProps = {
 export function Review({ client, thing, onAgain }: ReviewProps) {
 	const { t } = useMessages(messages);
 	const known = useSyncExternalStore(client.subscribe, client.known);
-	const { outline, marks, files, about } = known;
+	const { outline, marks, files, about, threads, drafts } = known;
 	const [nav, setNav] = useState<Nav>(START);
 	const [shown, setShown] = useState(outline);
 	const [split, setSplit] = useKept("split", false);
@@ -75,6 +79,9 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const [tree, setTree] = useState({ folded: NONE, whole: NONE });
 	const [help, setHelp] = useState(false);
 	const [peek, setPeek] = useState<{ readonly nav: Nav; readonly top: number }>();
+	const [section, setSection] = useSections(thing);
+	const [open, setOpen] = useState<Open>();
+	const inSection = useRef<SectionHandle>(null);
 	const root = useRef<HTMLDivElement>(null);
 	const code = useRef<CodeHandle>(null);
 	const window = useRef<WindowHandle>(null);
@@ -92,6 +99,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const read = useReading(outline, files, nav, split);
 	const { now, here, node, lines, rows, row } = read;
 	const items = useMemo(() => (outline === undefined ? [] : treeOf(outline, tree)), [outline, tree]);
+	const selected = anchor === undefined ? undefined : ([Math.min(anchor, row), Math.max(anchor, row)] as const);
 	const ground = outline === undefined ? undefined : { outline, files, seen };
 	const view = (): View => ({ lines, rows, row, split, screen: code.current?.shown() ?? [row, row] });
 
@@ -117,11 +125,12 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 			setMoves(moves + 1);
 			setAnchor(undefined);
 			setPart(undefined);
+			setSection("code");
 		}
 		setNav(to);
 	};
 	/** Shows where a move leads in the window, under the line, and leaves the review where it is. */
-	const open = (to: Nav) => {
+	const openWindow = (to: Nav) => {
 		const from = code.current?.below(row);
 		if (to.here === undefined || to.back === now.back || from === undefined) {
 			return setNav({ ...now, say: to.say === "" ? t("nothingThere") : to.say });
@@ -130,7 +139,51 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 		const top = under ? from.end : Math.max(0, Math.min(from.end - from.row, from.height) - WINDOW);
 		setPeek({ nav: { ...to, back: [now.here], forward: [] }, top });
 	};
-	const moved = (to: Nav, inWindow: boolean) => (inWindow ? open(to) : go(to));
+	const moved = (to: Nav, inWindow: boolean) => (inWindow ? openWindow(to) : go(to));
+
+	/** What is said on the cursor's line. */
+	const said = saidAt(threads, drafts, here?.file ?? "", side ?? "head", line);
+	const showing = open?.lines.path === here?.file ? placed(open, lines) : undefined;
+	const close = () => {
+		setOpen(undefined);
+		setAnchor(undefined);
+		root.current?.focus({ preventScroll: true });
+	};
+	const asked = (method: "undraft" | "resolve", params: object) =>
+		void client.ask(method, params).catch((error: Error) => setNav((nav) => ({ ...nav, say: error.message })));
+	/** Opens what is said on a line, the cursor's unless it is another. */
+	const talk = (start: Pick<Open, "replying" | "editing"> = {}, on = { side: side!, line: line! }) => {
+		if (here === undefined) return;
+		const { threads: open, drafts: mine } = saidAt(threads, drafts, here.file, on.side, on.line);
+		if (open.length + mine.length > 0) setOpen({ lines: { path: here.file, ...on }, ...start });
+	};
+	const write = (kind: Kind, focus: boolean) => {
+		if (here === undefined) return;
+		const [first, last] = selected ?? [row, row];
+		const on = linesOf(rows.slice(first, last + 1), lines, split ? here.side : "head");
+		if (on === undefined) return;
+		const text = lines.find((one) => (on.side === "head" ? one.n : one.o) === lastOf(on))?.t ?? "";
+		setOpen({ lines: { path: here.file, ...on }, writing: { kind, text, focus } });
+	};
+	const chipsOf = (one: CodeLine, of: Side): readonly Chip[] => {
+		const line = of === "head" ? one.n : one.o;
+		if (here === undefined || line === undefined) return [];
+		const on = saidAt(threads, drafts, here.file, of, line);
+		const go = () => talk({}, { side: of, line });
+		return [
+			...on.threads.map((thread): Chip => {
+				const { author = "" } = thread.comments[0] ?? {};
+				return {
+					key: thread.id,
+					text: t("said", author === threads?.viewer ? t("you") : author, thread.comments.length - 1),
+					tone: thread.resolved === true ? "quiet" : waitsOnYou(thread, threads?.viewer ?? "") ? "them" : "you",
+					go,
+				};
+			}),
+			...on.drafts.map(({ id, kind }): Chip => ({ key: id, text: t("saidByYou", t(kind)), tone: "you", go })),
+		];
+	};
+	const openRow = showing === undefined ? -1 : rowOfLine(rows, lines, showing.lines.side, lastOf(showing.lines));
 
 	const mark = (hunks: readonly string[]) => client.mark(hunks, !hunks.every((id) => seen.has(id)));
 	const pick = (item: TreeItem, inWindow: boolean) => {
@@ -180,6 +233,16 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 			case "pathSidebar":
 				return place.put(PLACES[command]);
 		}
+		if (command === "threads" || command === "comments") {
+			if (command === "threads" && about?.pull === undefined) return;
+			setPeek(undefined);
+			return setSection(section === command ? "code" : command);
+		}
+		if (section !== "code" && treeCursor === undefined) {
+			if (inSection.current?.run(command) === true) return;
+			if (command === "escape") return setSection("code");
+			if (KEYS[command].group !== "move" && command !== "split" && command !== "tree") return;
+		}
 		if (peek !== undefined) return window.current?.run(command, count);
 		if (command === "split") return setSplit(!split);
 		if (inTree(command) || ground === undefined) return;
@@ -188,9 +251,15 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 			const at = itemAt(ground.outline, items, here);
 			return setTreeCursor(at < 0 ? items.findIndex(({ kind }) => kind !== "files") : at);
 		}
+		if (command === "nextSaid" || command === "previousSaid") {
+			const from = here && { path: here.file, line: here.line };
+			const to = nextSaid(ground.outline, threads, drafts, from, command === "nextSaid" ? 1 : -1);
+			const spot = to && atLine(ground.outline, to);
+			return spot === undefined ? setNav({ ...now, say: t("nothingSaid") }) : go(goTo(now, spot, files));
+		}
 		const inWindow = PEEKS[command];
 		const to = travel(inWindow ?? command, count, now, ground, view());
-		if (to !== undefined) return inWindow === undefined ? go(to) : open(to);
+		if (to !== undefined) return inWindow === undefined ? go(to) : openWindow(to);
 		if (here === undefined) return;
 		switch (command) {
 			case "center":
@@ -198,8 +267,26 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 			case "fold":
 				return read.fold();
 			case "open":
+				if (rows[row]?.kind === "fold") return read.unfold(row);
+				return showing === undefined ? talk() : close();
 			case "unfold":
 				return read.unfold(row);
+			case "comment":
+				return write("blocking", true);
+			case "commentQuestion":
+				return write("question", true);
+			case "commentNit":
+				return write("nit", true);
+			case "reply":
+				return said.threads.length === 0 ? undefined : talk({ replying: said.threads[0]!.id });
+			case "edit":
+				return said.drafts.length === 0 ? undefined : talk({ editing: said.drafts[0]!.id });
+			case "drop":
+				return said.drafts.length === 0 ? undefined : asked("undraft", { ids: [said.drafts[0]!.id] });
+			case "resolve": {
+				const on = said.threads[0];
+				return on && asked("resolve", { thread: on.id, resolved: on.resolved !== true });
+			}
 			case "select":
 				return setAnchor(anchor === undefined ? row : undefined);
 			case "copy": {
@@ -219,7 +306,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				return mark([...new Set(stops.flatMap((stop) => hunksOf(ground.outline, stop)))]);
 			}
 			case "escape":
-				return setAnchor(undefined);
+				return showing === undefined ? setAnchor(undefined) : close();
 		}
 	};
 
@@ -267,6 +354,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	const keepFocus = (event: MouseEvent) => {
 		if ((event.target as Element).closest("button") === null) return;
 		event.preventDefault();
+		if ((event.target as Element).closest("[data-keep]") !== null) return;
 		root.current?.focus({ preventScroll: true });
 	};
 
@@ -276,7 +364,6 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 	}, []);
 	useEffect(() => () => clearTimeout(looking.current), []);
 
-	const selected = anchor === undefined ? undefined : ([Math.min(anchor, row), Math.max(anchor, row)] as const);
 	const problem =
 		known.link === "ended" ? (known.error ?? t("ended")) : about?.status === "failed" ? about.error : undefined;
 	const openAgain =
@@ -326,6 +413,9 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 		run(command, undefined);
 	};
 
+	const counts = countsOf(threads, drafts);
+	const Section = { threads: ThreadsSection, comments: CommentsSection, code: undefined }[section];
+
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: the keys are for everything in the review.
 		<div
@@ -351,9 +441,20 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				<span aria-live="polite" className={css.busy}>
 					{known.link === "connecting" ? t("connecting") : progress}
 				</span>
-				<button onClick={() => setSplit(!split)} type="button">
-					{t(split ? "unified" : "sideBySide")}
-				</button>
+				{section === "code" ? (
+					<button onClick={() => setSplit(!split)} type="button">
+						{t(split ? "unified" : "sideBySide")}
+					</button>
+				) : (
+					<button onClick={() => setSection("code")} type="button">
+						{t("backToCode")} <kbd>esc</kbd>
+					</button>
+				)}
+				{about.pull === undefined || slot !== undefined ? null : (
+					<button aria-pressed={section === "threads"} onClick={() => run("threads", undefined)} type="button">
+						{t("threadsCount", counts.waiting)}
+					</button>
+				)}
 				<button
 					aria-expanded={typed === "|"}
 					aria-haspopup="menu"
@@ -362,6 +463,11 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 				>
 					{t("path")}: {t(`at_${place.hidden ? "hidden" : place.at}`)} ▾
 				</button>
+				{section === "comments" ? null : (
+					<button data-main="" onClick={() => setSection("comments")} type="button">
+						{t(about.pull === undefined ? "commentsCount" : "sendReview", counts.drafts)}
+					</button>
+				)}
 			</header>
 			{typed === "|" ? <PathMenu at={place.at} hidden={place.hidden} onRun={pathChosen} split={split} /> : null}
 			{where === "top" ? band : null}
@@ -383,9 +489,29 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 						)
 					: null}
 				<main className={css.main}>
-					{here === undefined ? null : <Above here={here} nav={now} onRun={run} outline={outline} />}
-					{now.say === "" ? null : <output className={css.say}>{now.say}</output>}
-					{here === undefined ? (
+					{Section === undefined ? null : (
+						<Section
+							client={client}
+							key={section}
+							onKeys={() => root.current?.focus({ preventScroll: true })}
+							onNew={() => {
+								const to = here === undefined ? travel("nextStop", 1, now, ground!, view())! : now;
+								setSection("code");
+								setNav({ ...to, say: t("pickLines") });
+							}}
+							onShow={(spot) => {
+								go(goTo(now, spot, files));
+								setSection("code");
+							}}
+							outline={outline}
+							ref={inSection}
+						/>
+					)}
+					{here === undefined || Section !== undefined ? null : (
+						<Above here={here} nav={now} onRun={run} outline={outline} />
+					)}
+					{now.say === "" || Section !== undefined ? null : <output className={css.say}>{now.say}</output>}
+					{Section !== undefined ? null : here === undefined ? (
 						<Overview
 							about={about}
 							empty={count === 0}
@@ -395,6 +521,7 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 					) : (
 						<div className={css.stage}>
 							<Reading
+								chipsOf={chipsOf}
 								files={files}
 								focused={treeCursor === undefined && peek === undefined}
 								jumped={`${moves} ${lines.length}`}
@@ -410,12 +537,29 @@ export function Review({ client, thing, onAgain }: ReviewProps) {
 									go(toRow(now, view(), to));
 								}}
 								onNav={moved}
+								onSelected={() => write("blocking", false)}
 								onShown={onShown}
 								outline={outline}
 								read={read}
 								ref={code}
 								seen={seen}
 								selected={selected}
+								under={
+									showing === undefined
+										? undefined
+										: {
+												row: openRow,
+												what: (
+													<InCode
+														client={client}
+														onClose={close}
+														onOpen={setOpen}
+														open={showing}
+														pull={about.pull}
+													/>
+												),
+											}
+								}
 							/>
 							{peek === undefined ? null : (
 								<Window
