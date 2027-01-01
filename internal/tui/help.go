@@ -41,7 +41,7 @@ func (a *App) helpSections() (string, []helpSection) {
 		if r := a.review; r != nil && r.target.Discussion != nil {
 			add("discussion", discussionMap)
 		}
-		if r := a.review; r != nil && r.opened != nil {
+		if r := a.review; r != nil && r.Opened != nil {
 			add("diff", diffMap)
 			add("this line", lineMap)
 			add("review rail", railMap)

@@ -84,13 +84,13 @@ func (a *App) agentAsks(ask AgentAsk) tea.Cmd {
 			return nil
 		})
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	switch {
 	case ask.Suggest != nil:
 		s := *ask.Suggest
 		threads := r.allThreads()
-		files := make([]string, 0, len(r.opened.Files))
-		for _, f := range r.opened.Files {
+		files := make([]string, 0, len(r.Opened.Files))
+		for _, f := range r.Opened.Files {
 			files = append(files, f.Path)
 		}
 		return a.do(func(ctx context.Context) tea.Msg {
@@ -132,7 +132,7 @@ func (a *App) agentAsks(ask AgentAsk) tea.Cmd {
 // doesn't matter to them.
 func (r *review) agentBlocked(a *App, ask AgentAsk) string {
 	switch {
-	case r == nil || r.opened == nil:
+	case r == nil || r.Opened == nil:
 		return "no review is open in Trail: ask the reviewer to open one beside this chat"
 	case r.target.Pull != nil && r.discussBlocked(a) != "":
 		return r.discussBlocked(a)
@@ -155,10 +155,10 @@ func (r *review) agentName() string {
 // where the reviewer is.
 func (r *review) forAgent(a *App) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Review name: %s\nCommits: %s..%s\n", r.agentName(), short(r.opened.Commits.Base), short(r.opened.Commits.Head))
+	fmt.Fprintf(&b, "Review name: %s\nCommits: %s..%s\n", r.agentName(), short(r.Opened.Commits.Base), short(r.Opened.Commits.Head))
 	b.WriteString(r.material(a))
 	b.WriteString("\nFiles:\n")
-	for _, f := range r.opened.Files {
+	for _, f := range r.Opened.Files {
 		fmt.Fprintf(&b, "- %s\n", f.Path)
 	}
 	for _, t := range r.allThreads() {
@@ -258,7 +258,7 @@ func findingKind(severity string) store.CommentKind {
 // suggested adds the agent's suggestions to the review's findings.
 func (a *App) suggested(msg suggestedMsg) tea.Cmd {
 	r := a.review
-	if r == nil || r.opened == nil || r.opened.Review != msg.review {
+	if r == nil || r.Opened == nil || r.Opened.Review != msg.review {
 		return a.do(func(context.Context) tea.Msg {
 			msg.answer(AgentAnswer{Error: "the review changed meanwhile: read it again"})
 			return nil
@@ -269,7 +269,7 @@ func (a *App) suggested(msg suggestedMsg) tea.Cmd {
 		ai = *r.State.AI
 		ai.Findings = slices.Clone(ai.Findings)
 	}
-	ai.Head = r.opened.Commits.Head
+	ai.Head = r.Opened.Commits.Head
 	if msg.overview != "" {
 		ai.Overview = msg.overview
 	}

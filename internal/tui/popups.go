@@ -141,8 +141,8 @@ func (r *review) updatePopups(a *App, msg tea.Msg) tea.Cmd {
 			return a.save()
 		}
 		r.sentURL = msg.url
-		if r.opened != nil {
-			r.State.ReviewedHead = r.opened.Commits.Head
+		if r.Opened != nil {
+			r.State.ReviewedHead = r.Opened.Commits.Head
 		}
 		a.done(fmt.Sprintf("sent · %s · %s", r.verdict(), count(len(msg.sent), "comment")))
 		return tea.Batch(a.save(), a.loadPull())
@@ -214,7 +214,7 @@ func numbered(lines []string, first int) []string {
 // or, for a deleted one, at the merge base.
 func (r *review) showFunction(a *App) tea.Cmd {
 	st := r.pv.current()
-	if st.node == nil || r.opened == nil {
+	if st.node == nil || r.Opened == nil {
 		return nil
 	}
 	n := *st.node
@@ -222,7 +222,7 @@ func (r *review) showFunction(a *App) tea.Cmd {
 	if n.Status == protocol.NodeDeleted && n.BaseLines != nil {
 		side, lines = protocol.SideBase, *n.BaseLines
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	return a.do(func(ctx context.Context) tea.Msg {
 		var res protocol.FileResult
 		err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": side, "path": n.Path, "lines": lines}, &res)
@@ -233,7 +233,7 @@ func (r *review) showFunction(a *App) tea.Cmd {
 // peekOnLine peeks the definition of a call on the cursor's line; with
 // several, it asks which.
 func (r *review) peekOnLine(a *App, lines []diffLine) tea.Cmd {
-	if len(lines) == 0 || r.opened == nil {
+	if len(lines) == 0 || r.Opened == nil {
 		return nil
 	}
 	l := lines[r.pv.cursor]
@@ -256,7 +256,7 @@ func (r *review) peekOnLine(a *App, lines []diffLine) tea.Cmd {
 		if !ok {
 			qualifier, name = "", call
 		}
-		id, from := r.opened.Review, r.pv.current().file
+		id, from := r.Opened.Review, r.pv.current().file
 		return a.do(func(ctx context.Context) tea.Msg {
 			var res protocol.PeekResult
 			err := a.request(ctx, protocol.MethodReviewPeek, map[string]any{
@@ -505,7 +505,7 @@ func (r *review) openFinder() {
 
 // openNode opens the first path that reaches a node, at it, or its file.
 func (r *review) openNode(a *App, id string) tea.Cmd {
-	for i, p := range r.pathList() {
+	for i, p := range r.PathList() {
 		for _, c := range r.CallRows(p) {
 			if c.Kind == reviewing.GroupRow {
 				continue
@@ -515,7 +515,7 @@ func (r *review) openNode(a *App, id string) tea.Cmd {
 			}
 		}
 	}
-	for i, p := range r.pathList() {
+	for i, p := range r.PathList() {
 		for j, row := range p.Rows {
 			if row.Node == id {
 				return r.openPath(a, i, j)
@@ -701,7 +701,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		if p.thread != nil && p.flip && gh != nil {
 			return r.replyAndFlip(a, gh, *p.thread, p.comment, text)
 		}
-		if gh == nil || text == "" || p.into != nil || r.opened == nil {
+		if gh == nil || text == "" || p.into != nil || r.Opened == nil {
 			a.warn("posting at once needs a pull request")
 			return nil
 		}
@@ -713,7 +713,7 @@ func (r *review) composeKey(a *App, msg tea.KeyMsg) tea.Cmd {
 		c := r.written(p.comment, text)
 		r.draft(c, p.edit)
 		r.sending = true
-		ref, head := *r.target.Pull, r.opened.Commits.Head
+		ref, head := *r.target.Pull, r.Opened.Commits.Head
 		return a.do(func(ctx context.Context) tea.Msg {
 			if c.ReplyTo != "" {
 				_, id, _ := strings.Cut(c.ReplyTo, ":")

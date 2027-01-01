@@ -224,7 +224,7 @@ func (a *App) View() string {
 		lines = a.overEditor(lines, height)
 	}
 	filled := a.help == nil && a.messages == nil && a.screen == screenReview && a.review != nil &&
-		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
+		a.review.Opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	header, _ := a.pointer.unmark(a.header())
 	b.WriteString(header)
@@ -406,8 +406,8 @@ func (a *App) pathsLine() string {
 		return ""
 	case r.failed != nil:
 		return "no paths: " + r.failed.Error.Message
-	case r.paths != nil && r.paths.Final:
-		return count(len(r.paths.Paths), "path") + " through the change"
+	case r.Paths != nil && r.Paths.Final:
+		return count(len(r.Paths.Paths), "path") + " through the change"
 	case r.progress != nil && r.progress.Phase == protocol.PhaseWalking:
 		return fmt.Sprintf("finding paths: %s, %d of %d functions", r.progress.Language, r.progress.Done, r.progress.Total)
 	case r.progress != nil:

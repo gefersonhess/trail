@@ -91,7 +91,7 @@ func (r *review) back(a *App, key string) (tea.Cmd, bool) {
 	if r.target.Discussion != nil {
 		return nil, key == "esc" && r.discussionBack()
 	}
-	if r.opened == nil {
+	if r.Opened == nil {
 		return nil, false
 	}
 	panes := r.workbenchPanes(a)
@@ -183,7 +183,7 @@ func (r *review) crumbs(a *App) []string {
 		label += " · " + r.reopened
 	}
 	out := []string{label}
-	if r.opened == nil {
+	if r.Opened == nil {
 		return out
 	}
 	if r.diffFocused(a) {
@@ -201,8 +201,8 @@ func (r *review) crumbs(a *App) []string {
 	case railThread, railSince, railFinding:
 		return append(out, "needs you")
 	case railPath, railStep:
-		if paths := r.pathList(); cur.path < len(paths) {
-			return append(out, "paths", r.pathName(paths[cur.path]))
+		if paths := r.PathList(); cur.path < len(paths) {
+			return append(out, "paths", r.PathName(paths[cur.path]))
 		}
 		return append(out, "paths")
 	case railThreads, railCommits, railSend, railAI:

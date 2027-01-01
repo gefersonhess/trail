@@ -349,7 +349,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	case failedMsg:
 		a.fail(msg.what, msg.err)
-		if a.review != nil && a.review.opened == nil {
+		if a.review != nil && a.review.Opened == nil {
 			a.review.err = msg.err
 		}
 		return a, nil
@@ -436,7 +436,7 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		a.keys.reset()
 		return a.folderKey()
 	}
-	if held && k == "p" && a.hasChat() && a.screen == screenReview && a.review != nil && a.review.opened != nil && !a.typing() {
+	if held && k == "p" && a.hasChat() && a.screen == screenReview && a.review != nil && a.review.Opened != nil && !a.typing() {
 		a.keys.reset()
 		return a.review.canvasKey(a)
 	}
@@ -445,7 +445,7 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		case k == "c":
 			a.keys.reset()
 			return a.chatKey()
-		case k == "f" && a.screen == screenReview && a.review != nil && a.review.opened != nil:
+		case k == "f" && a.screen == screenReview && a.review != nil && a.review.Opened != nil:
 			a.keys.reset()
 			return a.review.fixKey(a)
 		}
@@ -569,7 +569,7 @@ func (a *App) layout() (string, []pane) {
 	if a.screen == screenSettings {
 		return "settings", settingsPanes
 	}
-	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
+	if r := a.review; a.screen == screenReview && r != nil && r.Opened != nil {
 		return "workbench", r.workbenchPanes(a)
 	}
 	return "", nil

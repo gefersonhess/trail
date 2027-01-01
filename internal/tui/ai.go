@@ -63,7 +63,7 @@ func (r *review) aiBlocked(a *App) string {
 		if h, ok := cfg.Host(r.target.Pull.Host); !ok || !h.AI {
 			return r.target.Pull.Host + " doesn't allow its code to go to the AI: allow it in settings"
 		}
-	case r.opened == nil:
+	case r.Opened == nil:
 		return "the review isn't open yet"
 	}
 	return ""
@@ -92,7 +92,7 @@ func (r *review) runAI(a *App) tea.Cmd {
 	r.aiRun = aiReviewing
 	r.aiErr = ""
 	aiCfg := a.opts.Config.AI
-	head := r.opened.Commits.Head
+	head := r.Opened.Commits.Head
 	material := r.material(a)
 	nonce := makeNonce()
 	return a.do(func(ctx context.Context) tea.Msg {
@@ -182,7 +182,7 @@ func (r *review) updateAI(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.aiErr = ""
 		if r.State.AI == nil {
-			r.State.AI = &store.AIAnswer{Head: r.opened.Commits.Head}
+			r.State.AI = &store.AIAnswer{Head: r.Opened.Commits.Head}
 		}
 		r.State.AI.Asked = append(r.State.AI.Asked, msg.asked)
 		if r.popup != nil && r.popup.kind == popupAsk {
@@ -207,10 +207,10 @@ func (r *review) material(a *App) string {
 		}
 	}
 	b.WriteString(r.awayMaterial())
-	if paths := r.pathList(); len(paths) > 0 {
+	if paths := r.PathList(); len(paths) > 0 {
 		b.WriteString("\nPaths from entry points to the changed functions:\n")
 		for _, p := range paths {
-			fmt.Fprintf(&b, "- %s\n%s\n", r.pathName(p), r.pathTree(p))
+			fmt.Fprintf(&b, "- %s\n%s\n", r.PathName(p), r.pathTree(p))
 		}
 	}
 	return b.String()
@@ -229,7 +229,7 @@ func (r *review) pathTree(p protocol.Path) string {
 // diffText asks for each changed file's diff and writes it as unified lines.
 func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 	var b strings.Builder
-	files := r.opened.Files
+	files := r.Opened.Files
 	cut := 0
 	for i, f := range files {
 		if i >= promptFiles || b.Len() > promptBytes {
@@ -237,7 +237,7 @@ func (r *review) diffText(ctx context.Context, a *App) (string, error) {
 			break
 		}
 		var result protocol.FileDiffResult
-		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": r.opened.Review, "path": f.Path}, &result)
+		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": r.Opened.Review, "path": f.Path}, &result)
 		if err != nil {
 			return "", fmt.Errorf("reading a diff for the agent: %w", err)
 		}
@@ -527,7 +527,7 @@ func (r *review) currentAskContext(a *App) askContext {
 }
 
 func (r *review) railAskContext(a *App, cur railItem) askContext {
-	paths := r.pathList()
+	paths := r.PathList()
 	switch {
 	case cur.kind == railThread:
 		if t, ok := r.threadByID(cur.threadID); ok {
@@ -535,7 +535,7 @@ func (r *review) railAskContext(a *App, cur railItem) askContext {
 		}
 	case cur.kind == railPath && cur.path < len(paths):
 		p := paths[cur.path]
-		return askContext{label: "path · " + r.pathName(p), extra: r.pathTree(p)}
+		return askContext{label: "path · " + r.PathName(p), extra: r.pathTree(p)}
 	case cur.kind == railStep:
 		st := r.pv.current()
 		if st.node == nil {
@@ -792,7 +792,7 @@ func (r *review) aiOverviewLines(a *App, w int) []string {
 	}
 	parts = append(parts, "ran on "+short(ai.Head), model)
 	meta := strings.Join(parts, " · ")
-	if r.opened != nil && ai.Head != r.opened.Commits.Head {
+	if r.Opened != nil && ai.Head != r.Opened.Commits.Head {
 		meta += " · older than the head: a runs again"
 	}
 	lines = append(lines, s.muted.Render(meta))

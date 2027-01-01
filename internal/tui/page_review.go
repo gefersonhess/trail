@@ -96,9 +96,9 @@ func (r *review) lastCheck(a *App, w int) []string {
 			unseen = append(unseen, n.Short)
 		}
 	}
-	for _, p := range r.pathList() {
+	for _, p := range r.PathList() {
 		for _, id := range p.Untested {
-			if name := r.short(id); !slices.Contains(untested, name) {
+			if name := r.Short(id); !slices.Contains(untested, name) {
 				untested = append(untested, name)
 			}
 		}
@@ -115,7 +115,7 @@ func (r *review) lastCheck(a *App, w int) []string {
 	if len(untested) > 0 {
 		rows = append(rows, line(s.danger, "!", "no test reaches "+strings.Join(untested, "  ")))
 	}
-	if r.stored != nil && r.opened != nil && r.stored.HeadSHA != "" && r.stored.HeadSHA != r.opened.Commits.Head {
+	if r.stored != nil && r.Opened != nil && r.stored.HeadSHA != "" && r.stored.HeadSHA != r.Opened.Commits.Head {
 		rows = append(rows, line(s.warn, "Δ", fmt.Sprintf("new commits since you opened it: %s is out", short(r.stored.HeadSHA))))
 	}
 	return rows

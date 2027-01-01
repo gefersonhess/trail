@@ -2,6 +2,7 @@ package tui
 
 import (
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 )
 
 type lineKind int
@@ -47,30 +48,20 @@ type diffDoc struct {
 	lines  []diffLine
 	// rows are the side-by-side pairs, as the server lined them up, and
 	// oldRow and newRow the row each line is in.
-	rows     []protocol.DiffRow
-	oldRow   map[int]int
-	newRow   map[int]int
-	oldText  []string
-	newText  []string
-	oldSpans map[int][]protocol.ByteRange
-	newSpans map[int][]protocol.ByteRange
+	rows    []protocol.DiffRow
+	oldRow  map[int]int
+	newRow  map[int]int
+	oldText []string
+	newText []string
 	// noteAt is the line each note's text was found on, by the note's id, or
 	// 0 when the file no longer has it: looked up once, not on every draw.
 	noteAt map[string]int
 }
 
-// newDiffDoc turns the server's two lined-up versions into unified lines,
-// as the Neovim plugin did: a row with both sides and nothing marked is
-// unchanged. A run of other rows with nothing marked in it is only
-// formatting, which difftastic doesn't count as a change, so it shows as its
-// new lines unchanged; any other run shows its old lines deleted, then its
-// new lines added.
 func newDiffDoc(path string, fd protocol.FileDiffResult) *diffDoc {
 	d := &diffDoc{
 		path: path, engine: fd.Engine, rows: fd.Rows, oldText: fd.OldLines, newText: fd.NewLines,
-		oldRow: map[int]int{}, newRow: map[int]int{},
-		oldSpans: spansByLine(fd.OldChanges), newSpans: spansByLine(fd.NewChanges),
-		noteAt: map[string]int{},
+		oldRow: map[int]int{}, newRow: map[int]int{}, noteAt: map[string]int{},
 	}
 	for i, r := range fd.Rows {
 		if r.Old != 0 {
@@ -80,46 +71,9 @@ func newDiffDoc(path string, fd protocol.FileDiffResult) *diffDoc {
 			d.newRow[r.New] = i
 		}
 	}
-	marked := func(r protocol.DiffRow) bool {
-		_, o := d.oldSpans[r.Old]
-		_, n := d.newSpans[r.New]
-		return (r.Old != 0 && o) || (r.New != 0 && n)
-	}
-	same := func(r protocol.DiffRow) bool { return r.Old != 0 && r.New != 0 && !marked(r) }
-	for i := 0; i < len(fd.Rows); {
-		r := fd.Rows[i]
-		if same(r) {
-			d.lines = append(d.lines, diffLine{kind: lineSame, old: r.Old, new: r.New, text: at(fd.NewLines, r.New)})
-			i++
-			continue
-		}
-		j, real := i, marked(r)
-		for j+1 < len(fd.Rows) && !same(fd.Rows[j+1]) {
-			j++
-			real = real || marked(fd.Rows[j])
-		}
-		run := fd.Rows[i : j+1]
-		i = j + 1
-		if !real {
-			for _, k := range run {
-				if k.New != 0 {
-					d.lines = append(d.lines, diffLine{kind: lineSame, old: k.Old, new: k.New, text: at(fd.NewLines, k.New)})
-				}
-			}
-			continue
-		}
-		for _, k := range run {
-			if k.Old != 0 {
-				spans, ok := d.oldSpans[k.Old]
-				d.lines = append(d.lines, diffLine{kind: lineDel, old: k.Old, text: at(fd.OldLines, k.Old), spans: spans, changed: ok})
-			}
-		}
-		for _, k := range run {
-			if k.New != 0 {
-				spans, ok := d.newSpans[k.New]
-				d.lines = append(d.lines, diffLine{kind: lineAdd, new: k.New, text: at(fd.NewLines, k.New), spans: spans, changed: ok})
-			}
-		}
+	kinds := map[reviewing.LineKind]lineKind{reviewing.LineSame: lineSame, reviewing.LineAdded: lineAdd, reviewing.LineDeleted: lineDel}
+	for _, l := range reviewing.Lines(fd) {
+		d.lines = append(d.lines, diffLine{kind: kinds[l.Kind], old: l.Old, new: l.New, text: l.Text, spans: l.Spans, changed: l.Changed})
 	}
 	return d
 }
@@ -130,14 +84,6 @@ func (d *diffDoc) rowOf(l diffLine) int {
 		return d.oldRow[l.old]
 	}
 	return d.newRow[l.new]
-}
-
-func spansByLine(changes []protocol.LineChange) map[int][]protocol.ByteRange {
-	m := make(map[int][]protocol.ByteRange, len(changes))
-	for _, c := range changes {
-		m[c.Line] = c.Spans
-	}
-	return m
 }
 
 func at(lines []string, n int) string {

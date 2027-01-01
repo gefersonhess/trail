@@ -72,7 +72,7 @@ type pathView struct {
 }
 
 func (r *review) previewPath(a *App, i, row int) tea.Cmd {
-	paths := r.pathList()
+	paths := r.PathList()
 	if i < 0 || i >= len(paths) {
 		return nil
 	}
@@ -146,7 +146,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 		side = r.pv.side
 	}
 	r.pv = pathView{
-		title:  fmt.Sprintf("path %d · %s", i+1, r.pathName(p)),
+		title:  fmt.Sprintf("path %d · %s", i+1, r.PathName(p)),
 		pathID: p.ID, path: &paths[i], steps: steps, at: at, visual: -1, side: side,
 	}
 	r.pv.firstChange(a, r)
@@ -157,7 +157,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 }
 
 func (r *review) openPath(a *App, i, row int) tea.Cmd {
-	paths := r.pathList()
+	paths := r.PathList()
 	if i < 0 || i >= len(paths) {
 		return nil
 	}
@@ -186,7 +186,7 @@ func (r *review) prefetch(a *App) tea.Cmd {
 }
 
 func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
-	files := r.fileGroups()[group]
+	files := r.FileGroups()[reviewing.Group(group)]
 	if len(files) == 0 {
 		return nil
 	}
@@ -511,9 +511,9 @@ func (r *review) markSeen(a *App) tea.Cmd {
 // openPathProgress is how many changes of the open path are seen, and
 // whether a path is open.
 func (r *review) openPathProgress() (int, bool) {
-	for _, p := range r.pathList() {
+	for _, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
-			done, _ := r.pathProgress(p)
+			done, _ := r.PathProgress(p)
 			return done, true
 		}
 	}
@@ -522,9 +522,9 @@ func (r *review) openPathProgress() (int, bool) {
 
 // allPathsDone reports whether every shown path's changes are seen.
 func (r *review) allPathsDone() bool {
-	paths := r.pathList()
+	paths := r.PathList()
 	for _, i := range r.visiblePathIndices() {
-		if done, all := r.pathProgress(paths[i]); done < all {
+		if done, all := r.PathProgress(paths[i]); done < all {
 			return false
 		}
 	}
@@ -533,9 +533,9 @@ func (r *review) allPathsDone() bool {
 
 // pathDone reports whether every change on the open path is seen.
 func (r *review) pathDone() bool {
-	for _, p := range r.pathList() {
+	for _, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
-			done, all := r.pathProgress(p)
+			done, all := r.PathProgress(p)
 			return all > 0 && done == all
 		}
 	}
@@ -546,7 +546,7 @@ func (r *review) pathDone() bool {
 // changes left to see, after it and then from the top; when none is left it
 // says the review is through and stays.
 func (r *review) nextPath(a *App) tea.Cmd {
-	paths := r.pathList()
+	paths := r.PathList()
 	shown := r.visiblePathIndices()
 	at := -1
 	for k, i := range shown {
@@ -557,10 +557,10 @@ func (r *review) nextPath(a *App) tea.Cmd {
 	if at < 0 {
 		return nil
 	}
-	name := r.pathName(paths[shown[at]])
+	name := r.PathName(paths[shown[at]])
 	for step := 1; step < len(shown); step++ {
 		i := shown[(at+step)%len(shown)]
-		if done, all := r.pathProgress(paths[i]); done < all {
+		if done, all := r.PathProgress(paths[i]); done < all {
 			a.done(fmt.Sprintf("path %d reviewed: %s · → path %d", shown[at]+1, name, i+1))
 			return r.openPath(a, i, -1)
 		}
@@ -693,7 +693,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		}
 	case "mr":
 		if pv.path != nil {
-			for i, p := range r.pathList() {
+			for i, p := range r.PathList() {
 				if p.ID == pv.pathID {
 					return r.markPath(a, i)
 				}

@@ -14,6 +14,11 @@ import (
 // Review is what an open review knows, whatever draws it: the change the
 // server described, the reviewer's own state in it, and the pull request.
 type Review struct {
+	Opened *protocol.OpenResult
+	Paths  *protocol.Paths
+	// SinceOnly leaves out what did not change since the last review.
+	SinceOnly bool
+
 	Nodes map[string]protocol.Node
 	Hunks map[string]protocol.Hunk
 	Files map[string]protocol.File

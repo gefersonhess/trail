@@ -233,8 +233,8 @@ func (r *review) visiblePathRows() (map[int][]reviewing.CallRow, int) {
 	drawn := map[string]bool{}
 	skipped := map[string]bool{}
 	limit := r.limit()
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		if !r.pathOpen(p.ID) {
@@ -258,8 +258,8 @@ func (r *review) railItemsWith(byPath map[int][]reviewing.CallRow) []railItem {
 	items = append(items, r.needsYouItems()...)
 	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
 
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		items = append(items, railItem{kind: railPath, path: i})
@@ -270,11 +270,11 @@ func (r *review) railItemsWith(byPath map[int][]reviewing.CallRow) []railItem {
 		}
 	}
 
-	files := r.fileGroups()
+	files := r.FileGroups()
 	groups := []struct {
 		name  string
 		files []string
-	}{{"tests", files["tests"]}, {"unpathed", files["unpathed"]}, {"unbuilt", files["unbuilt"]}, {"hidden", r.hidden()}}
+	}{{"tests", files[reviewing.Group("tests")]}, {"unpathed", files[reviewing.Group("unpathed")]}, {"unbuilt", files[reviewing.Group("unbuilt")]}, {"hidden", r.hidden()}}
 	for _, g := range groups {
 		if len(g.files) == 0 {
 			continue
@@ -335,7 +335,7 @@ func (r *review) hasDelta() bool {
 	if r.hasSince() {
 		return true
 	}
-	if r.State.ReviewedHead != "" && r.opened != nil && r.State.ReviewedHead != r.opened.Commits.Head {
+	if r.State.ReviewedHead != "" && r.Opened != nil && r.State.ReviewedHead != r.Opened.Commits.Head {
 		return true
 	}
 	return r.stored != nil && len(r.stored.Since) > 0
@@ -431,7 +431,7 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 		if it.group == "hidden" {
 			return nil
 		}
-		files := r.fileGroups()[it.group]
+		files := r.FileGroups()[reviewing.Group(it.group)]
 		if len(files) == 0 {
 			return nil
 		}
@@ -494,10 +494,10 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 		return nil
 	case "gs":
-		r.sinceOnly = !r.sinceOnly && r.hasSince()
+		r.SinceOnly = !r.SinceOnly && r.hasSince()
 		return r.syncPreview(a)
 	case "R":
-		r.sinceOnly = false
+		r.SinceOnly = false
 		return r.resume(a)
 	case "N":
 		r.openCompose("why you're here", store.Comment{}, -1, r.State.Note)
@@ -570,7 +570,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 			return r.resume(a)
 		case "r":
 			if r.hasSince() {
-				r.sinceOnly = true
+				r.SinceOnly = true
 			}
 			return r.resume(a)
 		}
@@ -602,7 +602,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 	case railSince:
 		if cmd == "enter" || cmd == "r" {
-			r.sinceOnly = r.hasSince()
+			r.SinceOnly = r.hasSince()
 			return r.resume(a)
 		}
 	case railFinding:
@@ -719,7 +719,7 @@ func (r *review) railOut(cur railItem) {
 			}
 		}
 	case railPath:
-		if paths := r.pathList(); cur.path < len(paths) && r.pathOpen(paths[cur.path].ID) {
+		if paths := r.PathList(); cur.path < len(paths) && r.pathOpen(paths[cur.path].ID) {
 			r.toggleFold(cur)
 		}
 	case railFiles:
@@ -732,8 +732,8 @@ func (r *review) railOut(cur railItem) {
 
 func (r *review) visiblePathIndices() []int {
 	out := []int{}
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		out = append(out, i)
@@ -754,7 +754,7 @@ func (r *review) toggleFold(cur railItem) {
 	}
 	switch cur.kind {
 	case railPath, railStep:
-		paths := r.pathList()
+		paths := r.PathList()
 		if cur.path < 0 || cur.path >= len(paths) {
 			return
 		}
@@ -811,7 +811,7 @@ func (r *review) failingChecks() []forge.Check {
 func (r *review) workbenchLines(a *App, height int) []string {
 	s := a.styles
 	r.wb.diffExact = false
-	if r.opened == nil {
+	if r.Opened == nil {
 		if r.err != nil {
 			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.failed(errorText(r.err)))
 		}
@@ -923,8 +923,8 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				rows = append(rows, r.pathsHeader(a, inner)...)
 			}
 			first = len(rows)
-			p := r.pathList()[it.path]
-			done, all := r.pathProgress(p)
+			p := r.PathList()[it.path]
+			done, all := r.PathProgress(p)
 			fold := "▸"
 			if r.pathOpen(p.ID) {
 				fold = "▾"
@@ -933,7 +933,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if r.pathHasFinding(p) {
 				info = " ◆" + info
 			}
-			label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.pathName(p))
+			label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.PathName(p))
 			style := s.body
 			if isCur {
 				style = s.cursor
@@ -942,7 +942,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			rows = append(rows, style.Render(cell(label, avail, false))+s.muted.Render(info))
 
 		case railStep:
-			p := r.pathList()[it.path]
+			p := r.PathList()[it.path]
 			kept := byPath[it.path]
 			at := it.stepAt
 			if at < 0 || at >= len(kept) {
@@ -973,17 +973,17 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if !pathsHeaderDrawn {
 				pathsHeaderDrawn = true
 				rows = append(rows, r.pathsHeader(a, inner)...)
-				if len(r.pathList()) == 0 {
+				if len(r.PathList()) == 0 {
 					rows = append(rows, r.emptyPathsLine(a, inner))
 				}
 			}
 			first = len(rows)
 			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "unbuilt": "not in this build", "hidden": "hidden files"}
-			if len(r.pathList()) == 0 {
+			if len(r.PathList()) == 0 {
 				names["unpathed"] = "files"
 			}
 			lastDir = nil
-			n := len(r.fileGroups()[it.group])
+			n := len(r.FileGroups()[reviewing.Group(it.group)])
 			if it.group == "hidden" {
 				n = len(r.hidden())
 			}
@@ -1080,14 +1080,14 @@ func (r *review) paneRow(kind railKind) (string, string) {
 func (r *review) pathsHeader(a *App, inner int) []string {
 	s := a.styles
 	label := "paths"
-	if r.sinceOnly {
+	if r.SinceOnly {
 		label = "paths · Δ only"
 	} else if n := len(r.visiblePathIndices()); n > 0 {
 		label = fmt.Sprintf("paths (%d)", n)
 	}
 	rows := []string{"", s.railHeading(s.accentBold.Render(clip(label, inner)))}
-	if r.paths != nil {
-		for _, f := range r.paths.Failed {
+	if r.Paths != nil {
+		for _, f := range r.Paths.Failed {
 			rows = append(rows, s.body.Render("  ")+s.failed(clip(noPaths(f), inner-4)))
 		}
 	}
@@ -1404,7 +1404,7 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 	}
 	var touched []string
 	for _, n := range r.ChangedNodes() {
-		if newSince(n.Since) {
+		if reviewing.NewSince(n.Since) {
 			touched = append(touched, fmt.Sprintf("  %s  %s", n.Short, n.Path))
 		}
 	}

@@ -27,9 +27,7 @@ type review struct {
 	target   Review
 	stateKey store.Key
 
-	opened   *protocol.OpenResult
 	progress *protocol.Progress
-	paths    *protocol.Paths
 	failed   *protocol.Failed
 	err      error
 	// early holds notifications that came before the review/open answer
@@ -56,8 +54,6 @@ type review struct {
 	stateUnread bool
 	// unsaved is true while saving fails, so only the first one interrupts.
 	unsaved bool
-	// sinceOnly limits the overview to what changed since the last review.
-	sinceOnly bool
 	// aiRun tracks a background AI run; aiErr keeps the last error visible.
 	aiRun    aiState
 	aiErr    string
@@ -124,7 +120,7 @@ func newReview(target Review, opts Options) *review {
 
 // forget drops what the server said of the change.
 func (r *review) forget() {
-	r.opened, r.progress, r.paths, r.failed = nil, nil, nil, nil
+	r.Opened, r.progress, r.Paths, r.failed = nil, nil, nil, nil
 	r.Nodes, r.Hunks, r.Files = map[string]protocol.Node{}, map[string]protocol.Hunk{}, map[string]protocol.File{}
 	r.diffs, r.loading, r.missing, r.adrift = map[string]*diffDoc{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 }
@@ -218,7 +214,7 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case openedMsg:
-		r.opened = &msg.result
+		r.Opened = &msg.result
 		r.State = msg.state
 		if msg.stateErr != nil {
 			r.leaveUnread(a, msg.stateErr)
@@ -241,7 +237,7 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		r.State.LastHead, r.State.Opened = msg.result.Commits.Head, time.Now()
 		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
-		if r.opened == nil || msg.review != r.opened.Review {
+		if r.Opened == nil || msg.review != r.Opened.Review {
 			return nil
 		}
 		delete(r.loading, msg.path)
@@ -313,11 +309,11 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 }
 
 func (r *review) note(a *App, n notification) {
-	if r.opened == nil {
+	if r.Opened == nil {
 		r.early = append(r.early, n)
 		return
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	switch n.method {
 	case protocol.NotifyProgress:
 		var p protocol.Progress
@@ -331,7 +327,7 @@ func (r *review) note(a *App, n notification) {
 		if err := decode(n, &p); err != nil {
 			a.fail("read the server's answer", err)
 		} else if p.Review == id {
-			r.paths = &p
+			r.Paths = &p
 			r.Index(p.Nodes)
 			for _, f := range p.Failed {
 				a.refuse("find the "+f.Language+" paths", f.Reason)
@@ -405,7 +401,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 // context step can be in, comes as its head lines, all unchanged.
 func (a *App) loadDiff(path string) tea.Cmd {
 	r := a.review
-	if r.opened == nil || r.diffs[path] != nil || r.loading[path] {
+	if r.Opened == nil || r.diffs[path] != nil || r.loading[path] {
 		return nil
 	}
 	f, changed := r.Files[path]
@@ -413,12 +409,12 @@ func (a *App) loadDiff(path string) tea.Cmd {
 		return nil
 	}
 	r.loading[path] = true
-	id := r.opened.Review
+	id := r.Opened.Review
 	if !changed {
 		return a.do(func(ctx context.Context) tea.Msg {
 			var res protocol.FileResult
 			err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": protocol.SideHead, "path": path}, &res)
-			return diffMsg{review: id, path: path, result: unchanged(res.Lines), err: err}
+			return diffMsg{review: id, path: path, result: reviewing.Unchanged(res.Lines), err: err}
 		})
 	}
 	return a.do(func(ctx context.Context) tea.Msg {
@@ -428,21 +424,12 @@ func (a *App) loadDiff(path string) tea.Cmd {
 	})
 }
 
-// unchanged is a file's lines as a diff with nothing in it.
-func unchanged(lines []string) protocol.FileDiffResult {
-	rows := make([]protocol.DiffRow, len(lines))
-	for i := range lines {
-		rows[i] = protocol.DiffRow{Old: i + 1, New: i + 1}
-	}
-	return protocol.FileDiffResult{Engine: protocol.EngineLine, OldLines: lines, NewLines: lines, Rows: rows}
-}
-
 func (a *App) loadCommits() tea.Cmd {
 	r := a.review
-	if r.opened == nil {
+	if r.Opened == nil {
 		return nil
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.CommitsResult
 		err := a.request(ctx, protocol.MethodReviewCommits, map[string]any{"review": id}, &result)

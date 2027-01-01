@@ -43,7 +43,7 @@ type discussedMsg struct {
 // when it can.
 func (r *review) discussBlocked(a *App) string {
 	switch {
-	case r.opened == nil:
+	case r.Opened == nil:
 		return "the review isn't open yet"
 	case r.target.scope != scopeNone:
 		return ""
@@ -132,7 +132,7 @@ func (r *review) discuss(a *App) tea.Cmd {
 }
 
 func (r *review) sessionMessage(a *App, text string) SessionMessage {
-	m := SessionMessage{Title: r.title(), Head: r.opened.Commits.Head, About: wholeChange, Text: text, OthersMayRead: a.othersMayRead}
+	m := SessionMessage{Title: r.title(), Head: r.Opened.Commits.Head, About: wholeChange, Text: text, OthersMayRead: a.othersMayRead}
 	if p := r.target.Pull; p != nil {
 		m.Pull = protocol.PullRequest{Host: p.Host, Repo: p.Repo, Number: p.Number}
 	}
@@ -153,7 +153,7 @@ func (r *review) sessionMessage(a *App, text string) SessionMessage {
 func (r *review) sendToAgent(a *App) tea.Cmd {
 	comments := r.selected()
 	switch {
-	case r.opened == nil || r.sending:
+	case r.Opened == nil || r.sending:
 		return nil
 	case len(comments) == 0 && r.State.Body == "":
 		a.warn("no comment to send")

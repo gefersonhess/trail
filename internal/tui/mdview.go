@@ -362,7 +362,7 @@ const (
 // either side, once each.
 func (r *review) loadPictures(a *App, file string) tea.Cmd {
 	doc := r.diffs[file]
-	if a.diagrams.out == nil || doc == nil || !isMarkdown(file) || r.opened == nil {
+	if a.diagrams.out == nil || doc == nil || !isMarkdown(file) || r.Opened == nil {
 		return nil
 	}
 	if r.pictures == nil {
@@ -370,7 +370,7 @@ func (r *review) loadPictures(a *App, file string) tea.Cmd {
 	}
 	aspect := a.diagrams.out.aspect()
 	avail := min(max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10), pictureMaxCols)
-	id := r.opened.Review
+	id := r.Opened.Review
 	var cmds []tea.Cmd
 	for _, side := range []protocol.Side{protocol.SideBase, protocol.SideHead} {
 		text := doc.oldText

@@ -53,7 +53,7 @@ func (r *review) keyIn(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		return r.popupKey(a, msg), true
 	}
 	k := msg.String()
-	if r.opened == nil {
+	if r.Opened == nil {
 		return nil, false
 	}
 	var commands []string
@@ -344,7 +344,7 @@ func (r *review) submit(a *App) tea.Cmd {
 		return r.sendToAgent(a)
 	}
 	gh := r.forge(a)
-	if gh == nil || r.opened == nil {
+	if gh == nil || r.Opened == nil {
 		a.warn("sending needs a pull request; y copies the review as markdown")
 		return nil
 	}
@@ -356,7 +356,7 @@ func (r *review) submit(a *App) tea.Cmd {
 		return nil
 	}
 	r.sending = true
-	ref, head := *r.target.Pull, r.opened.Commits.Head
+	ref, head := *r.target.Pull, r.Opened.Commits.Head
 	event := map[store.Verdict]forge.Event{
 		store.VerdictComment: forge.EventComment, store.VerdictApprove: forge.EventApprove,
 		store.VerdictRequestChanges: forge.EventRequestChanges, store.VerdictDraft: forge.EventPending,

@@ -76,7 +76,7 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
 	}
-	if r.opened == nil || a.editing {
+	if r.Opened == nil || a.editing {
 		return nil
 	}
 	a.editing = true
@@ -89,7 +89,7 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 			line = max(l.new, 1)
 		}
 	}
-	id, head, repo := r.opened.Review, r.opened.Commits.Head, r.target.Repo
+	id, head, repo := r.Opened.Review, r.Opened.Commits.Head, r.target.Repo
 	return a.do(func(ctx context.Context) tea.Msg {
 		if side == protocol.SideHead {
 			if root, ok := checkoutAt(ctx, repo, head); ok {

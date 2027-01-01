@@ -17,7 +17,7 @@ func (r *review) canvasKey(a *App) tea.Cmd {
 		a.warn("gp needs a path: pick one")
 		return nil
 	}
-	cmd := r.openDiscuss(a, askContext{label: "path · " + r.pathName(p), extra: r.pathGraph(p)})
+	cmd := r.openDiscuss(a, askContext{label: "path · " + r.PathName(p), extra: r.pathGraph(p)})
 	if r.popup != nil && r.popup.kind == popupDiscuss {
 		r.popup.title = "draw this path"
 		r.popup.text = newTextLine("Draw this path on a canvas: one box per function, one arrow per call, and mark what changed.")
@@ -26,7 +26,7 @@ func (r *review) canvasKey(a *App) tea.Cmd {
 }
 
 func (r *review) pathInFocus(a *App) (protocol.Path, bool) {
-	paths := r.pathList()
+	paths := r.PathList()
 	if r.diffFocused(a) {
 		for _, p := range paths {
 			if p.ID == r.pv.pathID {

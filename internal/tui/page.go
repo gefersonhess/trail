@@ -455,7 +455,7 @@ func (a *App) capture(draw func()) pageDrawing {
 
 func (a *App) pageColumns(height int) []PageColumn {
 	var after []string
-	if r := a.review; a.screen == screenReview && r != nil && r.target.Discussion == nil && r.opened != nil {
+	if r := a.review; a.screen == screenReview && r != nil && r.target.Discussion == nil && r.Opened != nil {
 		return r.pageReview(a, height)
 	}
 	d := a.capture(func() {
@@ -666,7 +666,7 @@ func (a *App) pageHead() PageHead {
 		head.Title, head.Meta = "Reviews", append(a.crumbs(), a.lastPoll())
 		return head
 	}
-	if a.screen != screenReview || r == nil || r.target.Discussion != nil || r.opened == nil {
+	if a.screen != screenReview || r == nil || r.target.Discussion != nil || r.Opened == nil {
 		if crumbs := a.crumbs(); len(crumbs) > 0 {
 			head.Title, head.Meta = crumbs[0], crumbs[1:]
 		}

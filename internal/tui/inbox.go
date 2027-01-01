@@ -361,8 +361,8 @@ func pullRevisions(p store.Pull) (base, head, fetch string) {
 // startReview opens a review in place of the current one.
 func (a *App) startReview(target Review) tea.Cmd {
 	var closing tea.Cmd
-	if old := a.review; old != nil && old.opened != nil {
-		closing = a.closeReview(old.opened.Review)
+	if old := a.review; old != nil && old.Opened != nil {
+		closing = a.closeReview(old.Opened.Review)
 	}
 	a.diagrams.forget()
 	clear(a.styles.mdCache)

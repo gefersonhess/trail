@@ -20,10 +20,10 @@ type projectionsMsg struct {
 
 func (a *App) loadProjections() tea.Cmd {
 	r := a.review
-	if r.opened == nil {
+	if r.Opened == nil {
 		return nil
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.ProjectionsResult
 		err := a.request(ctx, protocol.MethodReviewProjections, map[string]any{"review": id}, &result)
@@ -34,10 +34,10 @@ func (a *App) loadProjections() tea.Cmd {
 // hasSince reports whether the server compared the review with a previous
 // one.
 func (r *review) hasSince() bool {
-	if r.opened == nil {
+	if r.Opened == nil {
 		return false
 	}
-	for _, f := range r.opened.Files {
+	for _, f := range r.Opened.Files {
 		if f.Since != "" {
 			return true
 		}
@@ -48,13 +48,8 @@ func (r *review) hasSince() bool {
 // quietPush reports whether every push since the last review left the change
 // as it was, such as one that merged the base.
 func (r *review) quietPush() bool {
-	return r.hasSince() && r.State.ReviewedHead != "" && r.State.ReviewedHead != r.opened.Commits.Head &&
-		!slices.ContainsFunc(r.opened.Files, func(f protocol.File) bool { return newSince(f.Since) })
-}
-
-// newSince reports whether a node or file changed since the previous review.
-func newSince(s protocol.Since) bool {
-	return s == protocol.SinceNew || s == protocol.SinceChanged
+	return r.hasSince() && r.State.ReviewedHead != "" && r.State.ReviewedHead != r.Opened.Commits.Head &&
+		!slices.ContainsFunc(r.Opened.Files, func(f protocol.File) bool { return reviewing.NewSince(f.Since) })
 }
 
 func (r *review) meta() []string {
@@ -71,7 +66,7 @@ func (r *review) meta() []string {
 			meta = append(meta, "checks "+r.stored.Checks)
 		}
 	}
-	if o := r.opened; o != nil {
+	if o := r.Opened; o != nil {
 		meta = append(meta, count(len(o.Files), "file"), short(o.Commits.Head))
 	}
 	return meta
@@ -248,7 +243,7 @@ func (r *review) drawRow(a *App, rows []reviewing.CallRow, at int, added map[[2]
 		if breaking[n.Path+":"+n.Short] {
 			nameStyle = s.danger
 		}
-		showSince = newSince(n.Since)
+		showSince = reviewing.NewSince(n.Since)
 	case reviewing.UnsetRow:
 	}
 	switch {
@@ -349,7 +344,7 @@ func route(rows []reviewing.CallRow, at int) map[int]bool {
 func (r *review) sinceLines(a *App, w int) []string {
 	s := a.styles
 	head := r.State.ReviewedHead
-	if head == "" || r.opened == nil || head == r.opened.Commits.Head {
+	if head == "" || r.Opened == nil || head == r.Opened.Commits.Head {
 		if r.stored != nil && len(r.stored.Since) > 0 {
 			var lines []string
 			for _, c := range r.stored.Since {
@@ -393,7 +388,7 @@ func (r *review) sinceCount() int {
 
 // scope names the commits the review covers, short for the rail's tag.
 func (r *review) scope() string {
-	if r.sinceOnly {
+	if r.SinceOnly {
 		return r.sinceScope()
 	}
 	return r.allScope()
@@ -421,14 +416,14 @@ func (r *review) scopeLine(a *App) string {
 		return s.accentBold.Render("scope  ") + s.body.Render(r.title()) + s.muted.Render(" · gw → "+other)
 	}
 	label := r.scope()
-	if r.sinceOnly {
+	if r.SinceOnly {
 		if n := r.sinceCount(); n >= 0 {
 			label = fmt.Sprintf("Δ %s since %s", count(n, "commit"), short(r.State.ReviewedHead))
 		}
 	}
 	line := s.accentBold.Render("scope  ") + s.body.Render(label)
 	switch {
-	case r.sinceOnly:
+	case r.SinceOnly:
 		line += s.muted.Render(" · gs → " + r.allScope())
 	case r.hasSince():
 		other := "since " + short(r.State.ReviewedHead)
@@ -445,9 +440,9 @@ func (r *review) shortScope() string {
 	switch {
 	case r.target.scope == scopeUncommitted && r.reopened == "":
 		return "uncommitted"
-	case r.sinceOnly && r.sinceCount() >= 0:
+	case r.SinceOnly && r.sinceCount() >= 0:
 		return fmt.Sprintf("Δ %d", r.sinceCount())
-	case r.sinceOnly:
+	case r.SinceOnly:
 		return "Δ"
 	case r.commits == nil:
 		return "all"

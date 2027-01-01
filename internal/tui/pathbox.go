@@ -154,7 +154,7 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 
 // pathIndex is the open path's index among the review's paths, or -1.
 func (r *review) pathIndex() int {
-	for i, p := range r.pathList() {
+	for i, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
 			return i
 		}
@@ -363,7 +363,7 @@ func (r *review) diffTag(a *App, placed bool) string {
 		var tests []string
 		for _, t := range pv.path.Tests {
 			if t.Calls == cur.node.ID {
-				tests = append(tests, "+"+r.short(t.Test))
+				tests = append(tests, "+"+r.Short(t.Test))
 			}
 		}
 		if len(tests) > 0 {

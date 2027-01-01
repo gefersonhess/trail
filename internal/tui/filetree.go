@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -15,35 +14,7 @@ func (r *review) groupOpen(group string) bool {
 	if open, ok := r.wb.unfolded[group]; ok {
 		return open
 	}
-	return group != "hidden" && (r.wb.allOpen || len(r.pathList()) == 0)
-}
-
-// treeLess orders paths as a file tree lists them: each folder's
-// subfolders before its files, both by name.
-func treeLess(a, b string) int {
-	da, db := strings.Split(path.Dir(a), "/"), strings.Split(path.Dir(b), "/")
-	if path.Dir(a) == "." {
-		da = nil
-	}
-	if path.Dir(b) == "." {
-		db = nil
-	}
-	for i := 0; i < len(da) && i < len(db); i++ {
-		if c := strings.Compare(da[i], db[i]); c != 0 {
-			return c
-		}
-	}
-	switch {
-	case len(da) > len(db):
-		return -1
-	case len(da) < len(db):
-		return 1
-	}
-	return strings.Compare(path.Base(a), path.Base(b))
-}
-
-func sortTree(files []string) {
-	slices.SortFunc(files, treeLess)
+	return group != "hidden" && (r.wb.allOpen || len(r.PathList()) == 0)
 }
 
 // treeDirs are the folder rows to draw before file, given the folders the

@@ -34,7 +34,7 @@ func (r *review) missed() (commits []protocol.Commit, comments []string) {
 	if r.away.at.IsZero() {
 		return nil, nil
 	}
-	if r.away.head != r.opened.Commits.Head {
+	if r.away.head != r.Opened.Commits.Head {
 		after := slices.IndexFunc(r.commits, func(c protocol.Commit) bool { return c.ID == r.away.head })
 		commits = r.commits[after+1:]
 	}

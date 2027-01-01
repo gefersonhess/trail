@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -171,7 +172,7 @@ func (a *App) followFolder() tea.Cmd {
 	}
 	r := a.review
 	target := a.folderTarget(r.target.scope)
-	if r.opened == nil || target == r.target || target.Head == a.folder.skip {
+	if r.Opened == nil || target == r.target || target.Head == a.folder.skip {
 		return nil
 	}
 	next := &folderNext{target: target}
@@ -217,7 +218,7 @@ func (a *App) swapFolder() tea.Cmd {
 	if !a.watchesFolder() || r.target.scope != next.target.scope {
 		return a.closeReview(next.opened.result.Review)
 	}
-	old := r.opened.Review
+	old := r.Opened.Review
 	log, errs := a.log, a.errors
 	cmd := r.renew(a, *next)
 	// What was already said of the last snapshot isn't said again.
@@ -241,14 +242,14 @@ func (a *App) midway() bool {
 // reviewer's state as it was.
 func (r *review) renew(a *App, next folderNext) tea.Cmd {
 	was := r.spot(a)
-	files, hunks, diffs, base := r.Files, r.Hunks, r.diffs, r.opened.Commits.MergeBase
+	files, hunks, diffs, base := r.Files, r.Hunks, r.diffs, r.Opened.Commits.MergeBase
 	r.target = next.target
 	r.forget()
 	r.early = next.early
 	opened := *next.opened
 	opened.state = r.State
 	cmd := r.updateMsg(a, opened)
-	if r.opened.Commits.MergeBase == base {
+	if r.Opened.Commits.MergeBase == base {
 		for path, doc := range diffs {
 			if reflect.DeepEqual(files[path], r.Files[path]) && !slices.ContainsFunc(files[path].Hunks, func(id string) bool {
 				return hunks[id] != r.Hunks[id]
@@ -273,7 +274,7 @@ type spot struct {
 
 func (r *review) spot(a *App) spot {
 	p := spot{rail: r.currentRailItem(), inDiff: r.wb.inDiff && len(r.pv.steps) > 0, side: r.pv.side, trim: r.pv.trim}
-	if paths := r.pathList(); (p.rail.kind == railPath || p.rail.kind == railStep) && p.rail.path < len(paths) {
+	if paths := r.PathList(); (p.rail.kind == railPath || p.rail.kind == railStep) && p.rail.path < len(paths) {
 		p.pathID = paths[p.rail.path].ID
 		if row := max(p.rail.row, p.rail.targetRow); row >= 0 && row < len(paths[p.rail.path].Rows) {
 			p.node = paths[p.rail.path].Rows[row].Node
@@ -317,7 +318,7 @@ func (r *review) goTo(a *App, p spot) tea.Cmd {
 	switch _, changed := r.Files[p.file]; {
 	case at >= 0:
 		cmd = r.openPath(a, at, row)
-	case changed && slices.Contains(r.fileGroups()[p.group], p.file):
+	case changed && slices.Contains(r.FileGroups()[reviewing.Group(p.group)], p.file):
 		cmd = r.openFiles(a, p.group, p.file)
 	case changed:
 		cmd = r.openAtLine(a, p.file, p.line)
@@ -337,7 +338,7 @@ func (r *review) findStep(p spot) (path, row int) {
 	if p.pathID == "" {
 		return -1, -1
 	}
-	for i, one := range r.pathList() {
+	for i, one := range r.PathList() {
 		if one.ID != p.pathID {
 			continue
 		}
@@ -388,7 +389,7 @@ func (r *review) folderTitle() string {
 // otherFolderScope names what gw switches to, or "" when gs has more to say.
 func (r *review) otherFolderScope() string {
 	switch {
-	case r.reopened != "" || r.sinceOnly || r.hasSince():
+	case r.reopened != "" || r.SinceOnly || r.hasSince():
 	case r.target.scope == scopeUncommitted:
 		return "the whole branch"
 	case r.target.scope == scopeBranch:
@@ -400,7 +401,7 @@ func (r *review) otherFolderScope() string {
 // folderEmpty says why a folder's review shows nothing.
 func (r *review) folderEmpty() string {
 	switch {
-	case r.opened == nil || len(r.opened.Files) > 0:
+	case r.Opened == nil || len(r.Opened.Files) > 0:
 	case r.target.scope == scopeUncommitted:
 		return "Nothing is uncommitted here. gw shows the whole branch, and new edits show up by themselves."
 	case r.target.scope == scopeBranch:
