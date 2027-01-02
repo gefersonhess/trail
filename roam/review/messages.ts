@@ -162,7 +162,7 @@ export const messages = reviewPlugin.messages({
 		quietPush: "What was pushed since your last review left the change as it was.",
 		failingChecks: "Failing checks",
 		untestedChanges: (count: number) =>
-			count === 1 ? "1 changed function no test reaches:" : `${count} changed functions no test reaches:`,
+			count === 1 ? "1 change no test reaches:" : `${count} changes no test reaches:`,
 		publicApi: "Public API",
 		dependencies: "Dependencies",
 		breaking: "breaking",

@@ -23,7 +23,7 @@ func (r *Review) QuietPush() bool {
 		!slices.ContainsFunc(r.Opened.Files, func(f protocol.File) bool { return NewSince(f.Since) })
 }
 
-// Untested are the names of the changed functions no test reaches.
+// Untested are the names of the changes no test reaches.
 func (r *Review) Untested() []string {
 	out := []string{}
 	for _, p := range r.PathList() {

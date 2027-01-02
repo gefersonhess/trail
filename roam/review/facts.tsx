@@ -17,14 +17,14 @@ export function Why({ client, facts: { reason, why } }: { client: ReviewClient; 
 	return (
 		<section aria-label={t("whyHere")} className={css.missed}>
 			<h3>{t("whyHere")}</h3>
-			{reason === undefined ? null : <p>{reason}</p>}
 			{text === undefined ? (
-				<>
-					{why === undefined ? null : <p>✎ {why}</p>}
+				<div className={css.reason}>
+					{reason === undefined ? null : <span>{reason}</span>}
+					{why === undefined ? null : <span>✎ {why}</span>}
 					<button onClick={() => setText(why ?? "")} type="button">
 						{t(why === undefined ? "writeWhy" : "editWhy")}
 					</button>
-				</>
+				</div>
 			) : (
 				<form
 					className={css.why}

@@ -1004,7 +1004,7 @@
 }
 
 .look .overview .private button,
-.look .overview .missed button {
+.look .overview .missed button:not(.entry) {
 	padding: 3px 10px;
 	border: 1px solid var(--border);
 	border-radius: 4px;
@@ -1021,6 +1021,19 @@
 	margin: 0 0 6px;
 	font: inherit;
 	font-weight: 600;
+}
+
+.look .overview .missed .entry {
+	padding: 3px 0;
+	border: 0;
+	font-family: var(--code);
+}
+
+.reason {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
 }
 
 .why {

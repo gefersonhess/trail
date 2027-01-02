@@ -274,7 +274,7 @@ export type Facts = {
 	readonly reason?: string;
 	/** What the person wrote on why they review it. */
 	readonly why?: string;
-	/** The names of changed functions that no test reaches. */
+	/** The names of changes that no test reaches. */
 	readonly untested: readonly string[];
 	/** What was pushed since the last review changed nothing. */
 	readonly quiet?: boolean;
