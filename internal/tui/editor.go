@@ -68,15 +68,11 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 		a.editor.hidden, a.editor.found = false, true
 		return nil
 	}
-	if a.opts.Shared {
-		a.refuse("open the file", "trail runs on a server here, and your editor doesn't")
-		return nil
-	}
 	if len(reviewerEditor()) == 0 {
 		a.refuse("open the file", "set $VISUAL or $EDITOR first")
 		return nil
 	}
-	if r.opened == nil || a.editing {
+	if r.Opened == nil || a.editing {
 		return nil
 	}
 	a.editing = true
@@ -84,12 +80,12 @@ func (r *review) edit(a *App, lines []diffLine, full bool) tea.Cmd {
 	if r.pv.cursor < len(lines) {
 		if l := lines[r.pv.cursor]; l.kind == lineDel {
 			side, line = protocol.SideBase, l.old
-			path = cmp.Or(r.files[path].OldPath, path)
+			path = cmp.Or(r.Files[path].OldPath, path)
 		} else {
 			line = max(l.new, 1)
 		}
 	}
-	id, head, repo := r.opened.Review, r.opened.Commits.Head, r.target.Repo
+	id, head, repo := r.Opened.Review, r.Opened.Commits.Head, r.target.Repo
 	return a.do(func(ctx context.Context) tea.Msg {
 		if side == protocol.SideHead {
 			if root, ok := checkoutAt(ctx, repo, head); ok {

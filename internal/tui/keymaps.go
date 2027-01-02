@@ -24,15 +24,6 @@ var inboxMap = join(keymap{
 	{keys: []string{"/"}, label: "/", long: "filter by title, repository or author"},
 }, moveKeys)
 
-// inboxKeys are the inbox's keys; a page's inbox can show every section at
-// once.
-func (a *App) inboxKeys() keymap {
-	if !a.opts.Page {
-		return inboxMap
-	}
-	return join(keymap{{keys: []string{"0"}, label: "0", long: "every section but done"}}, inboxMap)
-}
-
 var settingsMap = join(keymap{
 	{keys: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9"}, label: "1-9", long: "open that category, from either box"},
 	{keys: []string{"[", "]"}, label: "[ ]", long: "previous and next category"},
@@ -42,6 +33,7 @@ var settingsMap = join(keymap{
 	{keys: []string{"d"}, label: "d", long: "remove the repository or the host; on instructions, back to trail's own"},
 	{keys: []string{"w"}, label: "w", long: "on a repository: all its pull requests, or only where you're involved"},
 	{keys: []string{"D"}, label: "D", long: "on a repository: whether draft pull requests are listed"},
+	{keys: []string{"C"}, label: "C", long: "on a repository: whether its GitHub Discussions are in the inbox"},
 	{keys: []string{"N"}, label: "N", long: "on a repository: what notifies you"},
 }, moveKeys)
 
@@ -57,6 +49,7 @@ var messagesMap = keymap{
 // widthKeys hide the rail and size the sidebar, in every pane of the review.
 var widthKeys = keymap{
 	{keys: []string{"\\"}, label: "\\", long: "hide or show the rail"},
+	{keys: []string{"|h", "|k", "|j"}, label: "|h |k |j", long: "put the rail on the left, on top or at the bottom; each layout keeps its own"},
 	{keys: []string{"<", ">", "="}, label: "< > =", long: "narrow, widen or fit the sidebar"},
 }
 
@@ -67,6 +60,8 @@ var discussionMap = join(keymap{
 	{keys: []string{"l", "right", "enter"}, label: "l ⏎", long: "into the thread, or on the overview the body; on send, post the drafts"},
 	{keys: []string{"h", "left"}, label: "h", long: "from the thread back to the rail"},
 	{keys: []string{"r", "c"}, label: "r c", long: "reply to the thread, or to the comment under the cursor; a new comment"},
+	{keys: []string{"e"}, label: "e", long: "edit your draft there, or the agent's suggestion, which makes it yours"},
+	{keys: []string{"x"}, label: "x", long: "make the thread's first comment the answer, or no longer"},
 	{keys: []string{"V", "y"}, label: "V y", long: "in the body or a thread: select lines; copy them; c and r quote them"},
 	{keys: []string{"Y", "gY"}, label: "Y gY", long: "copy the link of the discussion, or of the comment under the cursor; as Markdown"},
 	{keys: []string{"S"}, label: "S", long: "post the drafts, in order"},
@@ -108,12 +103,15 @@ var diffMap = join(keymap{
 	{keys: []string{"gg", "G"}, label: "gg G", long: "the first and the last line"},
 	{keys: []string{"ctrl+d", "ctrl+u"}, label: "ctrl+d ctrl+u", long: "half a page"},
 	{keys: []string{"{", "}"}, label: "{ }", long: "previous and next change"},
-	{keys: []string{"]s", "[s"}, label: "]s [s", long: "next and previous step"},
-	{keys: []string{"]c", "[c"}, label: "]c [c", long: "next and previous change, across steps"},
+	{keys: []string{"]s", "[s"}, label: "]s [s", long: "next and previous change, in the order of their numbers"},
+	{keys: []string{"]u"}, label: "]u", long: "next change you have not seen"},
+	{keys: []string{"]c", "[c"}, label: "]c [c", long: "next and previous changed line, on to the next function"},
 	{keys: []string{"]h", "[h"}, label: "]h [h", long: "next and previous hunk"},
 	{keys: []string{"]t", "[t"}, label: "]t [t", long: "next and previous thread, comment or note"},
-	{keys: []string{"]]", "[["}, label: "]] [[", long: "enter the function the line's call goes into (2]] the second); back"},
-	{keys: []string{"K", "gd"}, label: "K gd", long: "the step's whole function; peek a definition"},
+	{keys: []string{"]]", "[["}, label: "]] [[", long: "into the function the line calls (2]] the second); out to who calls this one (2[[ the second)"},
+	{keys: []string{"ctrl+o", "[o", "]o"}, label: "ctrl+o [o ]o", long: "back to the line you were on before a jump; ]o forward again"},
+	{keys: []string{"h", "l", "w", "b", "0", "$", "left", "right"}, label: "h l w b 0 $", long: "along the line, and by its names"},
+	{keys: []string{"K", "gd"}, label: "K gd", long: "what the name at the cursor is; to where it is declared"},
 	{keys: []string{"e", "E"}, label: "e E", long: "open the file in $EDITOR at this line; E gives it the whole screen"},
 	{keys: []string{"t", "o"}, label: "t o", long: "unified or side by side; fold away the code outside the step"},
 	{keys: []string{"p"}, label: "p", long: "a Markdown file rendered or as source"},
@@ -181,7 +179,7 @@ var sendMap = join(keymap{
 	{keys: []string{"enter"}, label: "⏎", long: "go to the comment's line"},
 	{keys: []string{"}", "{"}, label: "} {", long: "the next and previous kind: blocking, questions, nits, replies"},
 	{keys: []string{"y"}, label: "y", long: "copy the review as markdown"},
-	{keys: []string{"S"}, label: "S", long: "send it: to GitHub as one review, or your folder's to the session's agent"},
+	{keys: []string{"S"}, label: "S", long: "send it to GitHub as one review"},
 	{keys: []string{"T", "C"}, label: "T C", long: "the threads and commits panes"},
 	{keys: []string{"h", "left"}, label: "h", long: "back to the rail"},
 }, moveKeys, widthKeys)

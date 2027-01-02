@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -37,8 +38,6 @@ type inbox struct {
 	// folded are the owners whose repositories the repositories box hides,
 	// by host and owner.
 	folded map[[2]string]bool
-	// all lists every section but done at once, as a page's inbox starts.
-	all bool
 	// allRepos shows the repositories box's lines without open pull requests too.
 	allRepos bool
 	err      error
@@ -66,7 +65,7 @@ func (a *App) tick() tea.Cmd {
 	if a.opts.Store == nil {
 		return nil
 	}
-	done := a.client.done
+	done := a.client.Done
 	return func() tea.Msg {
 		timer := time.NewTimer(refreshEvery)
 		defer timer.Stop()
@@ -107,6 +106,7 @@ func (a *App) updateInbox(msg tea.Msg) (tea.Cmd, bool) {
 	in := &a.inbox
 	switch msg := msg.(type) {
 	case tickMsg:
+		a.rereadConfig()
 		return tea.Batch(a.checkVersion(), a.tick()), true
 	case versionMsg:
 		if int64(msg) != in.version || !in.loaded {
@@ -143,33 +143,12 @@ func (a *App) failedPolls(polls []store.Poll) {
 	}
 }
 
-// sectionOf is where a pull request shows: done ones under done.
-func sectionOf(p store.Pull) store.Section {
-	if p.Done {
-		return store.SectionDone
-	}
-	return p.Section
-}
-
 func (a *App) sectionPulls() []store.Pull {
 	in := &a.inbox
-	if in.all {
-		var out []store.Pull
-		for i, sec := range store.Sections {
-			if sec != store.SectionDone {
-				out = append(out, a.pullsIn(store.Sections[i])...)
-			}
-		}
-		return out
-	}
-	return a.pullsIn(store.Sections[in.section])
-}
-
-func (a *App) pullsIn(want store.Section) []store.Pull {
-	in := &a.inbox
+	want := store.Sections[in.section]
 	var out []store.Pull
 	for _, p := range in.pulls {
-		if sectionOf(p) != want || !a.inRepo(p) {
+		if reviewing.SectionOf(p) != want || !a.inRepo(p) {
 			continue
 		}
 		if in.filter != "" && !fuzzy(strings.ToLower(fmt.Sprintf("%s %s #%d %s", p.Title, p.Repo, p.Number, p.Author)), strings.ToLower(in.filter)) {
@@ -177,13 +156,13 @@ func (a *App) pullsIn(want store.Section) []store.Pull {
 		}
 		out = append(out, p)
 	}
-	slices.SortStableFunc(out, byEvent)
+	slices.SortStableFunc(out, reviewing.ByEvent)
 	return out
 }
 
 func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	in := &a.inbox
-	cmd, _, done := a.keys.feed(k, a.inboxKeys().commands(), false)
+	cmd, _, done := a.keys.feed(k, inboxMap.commands(), false)
 	if !done {
 		return nil, true
 	}
@@ -213,20 +192,6 @@ func (a *App) inboxKey(k string) (tea.Cmd, bool) {
 	case focus.name == "repositories" && cmd == "a":
 		in.allRepos = !in.allRepos
 		return nil, true
-	}
-	if a.opts.Page {
-		switch cmd {
-		case "0", "1", "2", "3", "4", "5":
-			n, _ := strconv.Atoi(cmd)
-			in.pickSection(n)
-			return nil, true
-		case "]":
-			in.stepSection(1)
-			return nil, true
-		case "[":
-			in.stepSection(-1)
-			return nil, true
-		}
 	}
 	switch cmd {
 	case "J":
@@ -319,9 +284,6 @@ func (a *App) openPull(p store.Pull) tea.Cmd {
 // repository it says that it can't do what.
 func (a *App) reviewOf(p store.Pull, what string) (target Review, ok bool) {
 	target.Pull = &PullRef{Host: p.Host, Repo: p.Repo, Number: p.Number}
-	if a.opts.Shared {
-		return target, true
-	}
 	if a.opts.ClonePath == nil {
 		return target, false
 	}
@@ -361,8 +323,8 @@ func pullRevisions(p store.Pull) (base, head, fetch string) {
 // startReview opens a review in place of the current one.
 func (a *App) startReview(target Review) tea.Cmd {
 	var closing tea.Cmd
-	if old := a.review; old != nil && old.opened != nil {
-		closing = a.closeReview(old.opened.Review)
+	if old := a.review; old != nil && old.Opened != nil {
+		closing = a.closeReview(old.Opened.Review)
 	}
 	a.diagrams.forget()
 	clear(a.styles.mdCache)
@@ -389,7 +351,7 @@ func (a *App) inboxLines(height int) []string {
 	counts := map[store.Section]int{}
 	for _, p := range in.pulls {
 		if a.inRepo(p) {
-			counts[sectionOf(p)]++
+			counts[reviewing.SectionOf(p)]++
 		}
 	}
 	sideW := sidebarWidth(a.width)
@@ -440,12 +402,8 @@ func (a *App) inboxLines(height int) []string {
 	case !in.loaded:
 		rows = append(rows, s.muted.Render("reading the store"))
 	case len(in.pulls) == 0:
-		if a.opts.Shared {
-			rows = append(rows, s.muted.Render("Nothing yet. Add the repositories you review in settings."))
-		} else {
-			rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
-				s.muted.Render("  trail watch install    or    trail watch poll"))
-		}
+		rows = append(rows, s.muted.Render("Nothing yet. Add hosts and repositories in settings, then run trail watch:"),
+			s.muted.Render("  trail watch install    or    trail watch poll"))
 	case len(pulls) == 0:
 		rows = append(rows, s.muted.Render("nothing here"))
 	}
@@ -710,50 +668,6 @@ func (a *App) repoRows(w int) []string {
 // tagW is the width of what happened: "2 comments" fits.
 const tagW = 10
 
-// tag is what happened to p, in a word or two.
-func tag(p store.Pull) string {
-	switch {
-	case p.Badge != "":
-		return p.Badge
-	case p.Draft:
-		return "draft"
-	case p.Section == store.SectionWatching && p.Author != "":
-		return "by " + p.Author
-	case p.Section == store.SectionYours:
-		return "waiting"
-	}
-	return ""
-}
-
-// events rank what happened, most pressing first; a pull request whose tag
-// names none of them comes after all of them.
-var events = []string{"replies", "again", "new", "changes", "failing", "comments", "updated", "draft"}
-
-func eventRank(p store.Pull) int {
-	t := tag(p)
-	if _, rest, ok := strings.Cut(t, " "); ok && t[0] >= '0' && t[0] <= '9' {
-		t = rest
-	}
-	switch t {
-	case "reply":
-		t = "replies"
-	case "comment":
-		t = "comments"
-	}
-	if i := slices.Index(events, t); i >= 0 {
-		return i
-	}
-	return len(events)
-}
-
-// byEvent orders pull requests by what happened, then newest first.
-func byEvent(a, b store.Pull) int {
-	if c := eventRank(a) - eventRank(b); c != 0 {
-		return c
-	}
-	return b.UpdatedAt.Compare(a.UpdatedAt)
-}
-
 // pullColumns is what the rows of one section share, so their columns line up.
 type pullColumns struct {
 	numberW, whereW, sizeW, ageW int
@@ -854,22 +768,19 @@ func (a *App) pullLine(p store.Pull, current bool, l pullColumns, w int) string 
 	switch {
 	case p.Section == store.SectionWatching || p.Section == store.SectionDone || p.Done || p.Draft:
 		bar = s.p.Muted
-	case p.Section == store.SectionWaiting && eventRank(p) == 0:
+	case reviewing.Urgent(p):
 		bar = s.p.Warn
 	case p.Section == store.SectionYours && p.Badge != "":
 		bar = s.p.Danger
 	}
 	edge := "▌"
-	if s.page {
-		edge = " "
-	}
 	if p.Muted {
 		edge = "◌"
 	}
 	gap := style.Render("  ")
 	line := style.Foreground(bar).Render(edge) + style.Render(" ") +
 		style.Foreground(s.p.Muted).Render(cell(fmt.Sprintf("#%d", p.Number), l.numberW, false)) + gap +
-		style.Foreground(bar).Render(cell(tag(p), tagW, false)) + gap
+		style.Foreground(bar).Render(cell(reviewing.Event(p), tagW, false)) + gap
 	var tail string
 	r := l.widths(w)
 	if r.where > 0 {
@@ -922,15 +833,11 @@ func (a *App) inboxSearchKey(msg tea.KeyMsg) tea.Cmd {
 
 // openURL opens a page in the browser.
 func openURL(a *App, url string) tea.Cmd {
-	browse := a.opts.OpenURL
-	if browse == nil {
-		browse = systemBrowser
-	}
 	return a.do(func(ctx context.Context) tea.Msg {
 		if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 			return failedMsg{what: "open the link", err: errors.New("not a web page: " + url)}
 		}
-		if err := browse(ctx, url); err != nil {
+		if err := systemBrowser(ctx, url); err != nil {
 			return failedMsg{what: "open " + url, err: err}
 		}
 		return nil

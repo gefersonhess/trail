@@ -135,16 +135,28 @@ func TestMouse_CommentOnAClickedLine(t *testing.T) {
 		t.Run(string(layout), func(t *testing.T) {
 			t.Parallel()
 			m := longFile(t, config.Review{Layout: layout})
-			row := m.rows()[12]
+			row := m.rows()[20]
 			n := regexp.MustCompile(`(\d+)\s*[+-]?\s+\S[^│┃]*┃$`).FindStringSubmatch(row)
 			require.NotNil(t, n, "%s", m.screen())
 
-			m.clickAt(140, 12)
+			m.clickAt(140, 20)
 			m.keys(runes("c"), runes("c"))
 
 			assert.Contains(t, m.screen(), fmt.Sprintf("big.go:%s", n[1]))
 		})
 	}
+}
+
+// A click puts the cursor on the word it's at.
+func TestMouse_ClickANameToLookItUp(t *testing.T) {
+	t.Parallel()
+	m := longFile(t, config.Review{}, runes("j"))
+
+	x, y := m.at(`H\(G\(item1000`)
+	m.clickAt(x+2, y)
+	m.keys(runes("K"))
+
+	assert.Contains(t, m.screen(), "asked about 1000:10")
 }
 
 func TestMouse_DragSelectsLines(t *testing.T) {

@@ -125,7 +125,7 @@ func (r *review) renderedLines(a *App, file string, doc *diffDoc, w int) []diffL
 		}
 	}
 
-	hunks := r.files[file].Hunks
+	hunks := r.Files[file].Hunks
 	var out []diffLine
 	emittedNew, emittedOld := map[int]bool{}, map[int]bool{}
 	emitOld := func(ob int) {
@@ -214,7 +214,7 @@ func firstIn(b markdown.Block, set map[int]bool) int {
 func (r *review) hunksOver(ids []string, b markdown.Block, old bool) []string {
 	var out []string
 	for _, id := range ids {
-		h, ok := r.hunks[id]
+		h, ok := r.Hunks[id]
 		if !ok {
 			continue
 		}
@@ -362,7 +362,7 @@ const (
 // either side, once each.
 func (r *review) loadPictures(a *App, file string) tea.Cmd {
 	doc := r.diffs[file]
-	if a.diagrams.out == nil || doc == nil || !isMarkdown(file) || r.opened == nil {
+	if a.diagrams.out == nil || doc == nil || !isMarkdown(file) || r.Opened == nil {
 		return nil
 	}
 	if r.pictures == nil {
@@ -370,7 +370,7 @@ func (r *review) loadPictures(a *App, file string) tea.Cmd {
 	}
 	aspect := a.diagrams.out.aspect()
 	avail := min(max(cmp.Or(r.pv.mdWidth, mdDefaultWidth), 10), pictureMaxCols)
-	id := r.opened.Review
+	id := r.Opened.Review
 	var cmds []tea.Cmd
 	for _, side := range []protocol.Side{protocol.SideBase, protocol.SideHead} {
 		text := doc.oldText
@@ -444,8 +444,6 @@ func (r *review) gotPicture(a *App, msg pictureMsg) tea.Cmd {
 	}
 	if msg.err != nil {
 		r.pictures[msg.key] = &picture{why: errorText(msg.err)}
-	} else if _, onPage := a.diagrams.out.(*pagePictures); onPage && len(msg.png) > maxPagePicture {
-		r.pictures[msg.key] = &picture{why: "too large to show here"}
 	} else if a.diagrams.out != nil {
 		id := a.diagrams.out.send(msg.png, msg.cols, msg.rows)
 		r.pictures[msg.key] = &picture{id: id, cols: msg.cols, rows: msg.rows}

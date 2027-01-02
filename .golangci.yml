@@ -131,6 +131,31 @@ linters:
           deny:
             - pkg: github.com/gefersonhess/trail/internal/tui
               desc: a person's settings, tokens and access don't know what draws their screen (ADR 0041)
+        reviewing:
+          files:
+            - "**/internal/reviewing/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gefersonhess/trail/internal/core
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/git
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/difftastic
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/lsp
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/lang
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/server
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/tui
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/watch
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/team
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
+            - pkg: github.com/gefersonhess/trail/internal/mermaid
+              desc: the rules of a review know it only through the protocol, and no screen (ADR 0044)
         tui:
           files:
             - "**/internal/tui/**"

@@ -173,18 +173,18 @@ func runPull(t *testing.T, gh *fakeGitHub) (*teatest.TestModel, *fakeGitHub) {
 	return tm, gh
 }
 
-// The pane opens on the threads still open, current ones apart from the
-// outdated, each group under a header of its own.
+// The pane opens on the threads still open, the ones waiting for the reviewer
+// first, and says which are outdated.
 func TestThreads_GroupsAndShowsTheConversation(t *testing.T) {
 	t.Parallel()
 	tm, _ := runThreads(t)
 
 	view := ansi.Strip(quit(t, tm))
 
-	open, outdated := strings.Index(view, "── ● OPEN"), strings.Index(view, "── ◌ OUTDATED")
+	open, outdated := strings.Index(view, "── ● WAITING ON YOU"), strings.Index(view, "◌ old.go")
 	require.NotEqual(t, -1, open, view)
 	require.NotEqual(t, -1, outdated, view)
-	assert.Less(t, open, outdated, "current threads come first")
+	assert.Less(t, open, outdated, "the group's header comes first")
 	assert.NotContains(t, view, "RESOLVED", "the pane starts on the open threads")
 	assert.Contains(t, view, "does the tax round down?", "the first open thread's conversation shows")
 	assert.Contains(t, view, "yes, on purpose")
@@ -195,8 +195,12 @@ func TestThreads_JumpsBetweenGroups(t *testing.T) {
 	t.Parallel()
 	tm, _ := runThreads(t)
 
+	for range 3 {
+		tm.Send(runes("f"))
+	}
+	waitForText(t, tm, "── ✓ RESOLVED")
 	tm.Send(runes("}"))
-	waitForText(t, tm, "old.go · open · outdated")
+	waitForText(t, tm, "· resolved ─")
 	tm.Send(runes("{"))
 	waitForText(t, tm, "shop.go:14 · open ─")
 	quit(t, tm)
@@ -258,7 +262,7 @@ func TestSend_NoticeNamesTheVerdictAndCount(t *testing.T) {
 	waitForText(t, tm, "sent · approve · 1 comment")
 	view := ansi.Strip(quit(t, tm))
 
-	assert.Regexp(t, `send +0 drafts`, view, "the rail's count drops")
+	assert.Regexp(t, `comments +0 to send`, view, "the rail's count drops")
 }
 
 func TestThreads_ReplyAndResolve(t *testing.T) {
@@ -350,10 +354,10 @@ func TestThreads_Filter(t *testing.T) {
 		shown   []string
 		hidden  []string
 	}{
-		{name: "open", presses: 0, filter: "· open ━", shown: []string{"── ● OPEN", "── ◌ OUTDATED"}, hidden: []string{"RESOLVED"}},
-		{name: "outdated", presses: 1, filter: "· outdated ━", shown: []string{"── ◌ OUTDATED"}, hidden: []string{"── ● OPEN", "RESOLVED"}},
-		{name: "resolved", presses: 2, filter: "· resolved ━", shown: []string{"── ✓ RESOLVED"}, hidden: []string{"── ● OPEN", "OUTDATED"}},
-		{name: "all", presses: 3, filter: "· all ━", shown: []string{"── ● OPEN", "── ◌ OUTDATED", "── ✓ RESOLVED"}},
+		{name: "open", presses: 0, filter: "· open ━", shown: []string{"● shop.go:14", "◌ old.go"}, hidden: []string{"RESOLVED"}},
+		{name: "outdated", presses: 1, filter: "· outdated ━", shown: []string{"◌ old.go"}, hidden: []string{"● shop.go", "RESOLVED"}},
+		{name: "resolved", presses: 2, filter: "· resolved ━", shown: []string{"── ✓ RESOLVED"}, hidden: []string{"WAITING", "◌ old.go"}},
+		{name: "all", presses: 3, filter: "· all ━", shown: []string{"● shop.go:14", "◌ old.go", "── ✓ RESOLVED"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -131,6 +131,26 @@ once per line. In the test module, `Café` (declared on line 3 of
 declared around it, the same way as a caller's, and leaves out lines outside
 any function.
 
+## Hovers and definitions
+
+`Hover(ctx, file, at)` asks `textDocument/hover` and returns markdown, whichever
+of the protocol's shapes the server used: gopls and rust-analyzer send markup,
+jdtls a list of strings and code. `Definitions(ctx, file, at)` asks
+`textDocument/definition`. A definition outside the workspace, such as
+`strings.Fields` in the standard library, has its whole path and `Outside`.
+`internal/server` reads such a file only when it's in one of the folders the
+language names in `ServerSpec.Libraries`, since a `replace` in `go.mod` can point
+gopls at any folder of the machine.
+
+A lookup doesn't wait for a walk to finish. The pool keeps one server per
+repository and language, and a walk has it to itself for its whole turn, which
+can be a minute. A lookup at the same head asks between two of the walk's
+questions; what it holds is only the workspace, which can't move or go away
+until the answer is there. One for another commit, the merge base of a removed
+line above all, gets a second server, which counts toward the limit like any
+other. Both may need the same file open, for a build gopls loads only then, so
+the client counts who has it open and sends one `didOpen`.
+
 ## Files that change
 
 A server kept between reviews works in a workspace that moves from one head

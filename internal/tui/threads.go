@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -35,18 +36,6 @@ func (f threadFilter) String() string {
 	case threadsOpen, threadFilters:
 	}
 	return "open"
-}
-
-// threadGroup is the group a thread is listed under: 0 open, 1 outdated
-// and still open, 2 resolved.
-func threadGroup(t forge.Thread) int {
-	switch {
-	case t.Resolved:
-		return 2
-	case t.Outdated:
-		return 1
-	}
-	return 0
 }
 
 // threadList is the threads screen: the thread under the cursor, the filter,
@@ -95,30 +84,36 @@ func (r *review) threadsBoxKeys() [][2]string {
 }
 
 func (r *review) allThreads() []forge.Thread {
-	if r.pull == nil {
+	if r.Pull == nil {
 		return nil
 	}
-	return r.pull.Threads
+	return r.Pull.Threads
 }
 
-// shownThreads are the threads the filter lets through: open, then
-// outdated, then resolved.
+// shownThreads are the threads the filter lets through: waiting on the
+// reviewer, on somebody else, then resolved.
 func (r *review) shownThreads() []forge.Thread {
 	groups := make([][]forge.Thread, 3)
 	for _, t := range r.allThreads() {
-		g := threadGroup(t)
-		groups[g] = append(groups[g], t)
-	}
-	switch r.threads.filter {
-	case threadsOpen:
-		return append(groups[0], groups[1]...)
-	case threadsOutdated:
-		return groups[1]
-	case threadsResolved:
-		return groups[2]
-	case threadsAll, threadFilters:
+		if r.threads.filter == threadsAll || r.threads.filter == filterOf(t) || r.threads.filter == threadsOpen && !t.Resolved {
+			g := r.threadGroup(t)
+			groups[g] = append(groups[g], t)
+		}
 	}
 	return append(append(groups[0], groups[1]...), groups[2]...)
+}
+
+func (r *review) threadGroup(t forge.Thread) int { return reviewing.ThreadGroup(t, r.viewer) }
+
+// filterOf is the narrowest filter that shows t.
+func filterOf(t forge.Thread) threadFilter {
+	switch {
+	case t.Resolved:
+		return threadsResolved
+	case t.Outdated:
+		return threadsOutdated
+	}
+	return threadsOpen
 }
 
 func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
@@ -143,13 +138,13 @@ func (r *review) threadsKey(a *App, cmd string) tea.Cmd {
 	case "ctrl+u":
 		r.threads.top = max(r.threads.top-10, 0)
 	case "}", "{":
-		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return threadGroup(threads[i]) }), r.threads.at, cmd == "}")
+		r.threads.at = jumpGroup(groupStarts(len(threads), func(i int) int { return r.threadGroup(threads[i]) }), r.threads.at, cmd == "}")
 	case "f":
 		r.threads.filter = (r.threads.filter + 1) % threadFilters
 		r.threads.at, r.threads.top = 0, 0
 	case "o":
-		if r.pull != nil && r.pull.URL != "" {
-			return openURL(a, r.pull.URL)
+		if r.Pull != nil && r.Pull.URL != "" {
+			return openURL(a, r.Pull.URL)
 		}
 	case "u":
 		return r.undoResolve(a)
@@ -379,18 +374,18 @@ func (r *review) renderThreadsPane(a *App, w, height int, state boxState, keys [
 	if r.target.Pull == nil {
 		return one("Threads come with a pull request: trail '#123'.")
 	}
-	if r.pull == nil {
+	if r.Pull == nil {
 		if r.pullErr != nil {
 			return a.messageBox(b, w, height, state, s.failed(errorText(r.pullErr)))
 		}
 		return one("reading the pull request")
 	}
 	all := r.allThreads()
-	var n [3]int
+	n := map[threadFilter]int{}
 	for _, t := range all {
-		n[threadGroup(t)]++
+		n[filterOf(t)]++
 	}
-	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[0], n[1], n[2], r.threads.filter)
+	b.tag = fmt.Sprintf("%d open · %d outdated · %d resolved · %s", n[threadsOpen], n[threadsOutdated], n[threadsResolved], r.threads.filter)
 	if c := r.threads.talk; c.on && c.selecting {
 		from, to := c.selected()
 		b.tag = count(to-from+1, "line") + " selected · y copies · r quotes"
@@ -483,9 +478,6 @@ func (r *review) talkLines(a *App, t forge.Thread, w, room int) []string {
 // rule is a line w wide that names what follows it: ─ name ───.
 func (a *App) rule(name string, w int) string {
 	s := a.styles
-	if s.page {
-		return kindRule.row(s.title.Render(name))
-	}
 	label := s.title.Render(clip(name, max(w-4, 1)))
 	return s.border.Render("─ ") + label + s.border.Render(" "+strings.Repeat("─", max(w-lipgloss.Width(label)-3, 0)))
 }
@@ -516,16 +508,16 @@ func threadTone(t forge.Thread) tone {
 // cursor is on.
 func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, int) {
 	s := a.styles
-	icons := [3][2]string{{"●", "open"}, {"◌", "outdated"}, {"✓", "resolved"}}
+	icons := [3][2]string{{"●", "waiting on you"}, {"○", "waiting on them"}, {"✓", "resolved"}}
 	var rows []string
 	cursorRow := 0
 	group := -1
 	for i, t := range threads {
-		g := threadGroup(t)
+		g := r.threadGroup(t)
 		if g != group {
 			n := 0
 			for _, o := range threads[i:] {
-				if threadGroup(o) == g {
+				if r.threadGroup(o) == g {
 					n++
 				}
 			}
@@ -541,6 +533,10 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 			who = t.Comments[0].Author
 		}
 		extra := fmt.Sprintf("  %s · %d", who, len(t.Comments))
+		if t.Outdated && !t.Resolved {
+			mark = "◌"
+			extra += " · outdated"
+		}
 		if r.unsentReplies(t) > 0 {
 			extra += " · ✎"
 		}
@@ -562,18 +558,12 @@ func (r *review) threadRows(a *App, threads []forge.Thread, w int) ([]string, in
 // unsentReplies counts the reviewer's replies to t waiting for the review.
 func (r *review) unsentReplies(t forge.Thread) int {
 	n := 0
-	for _, c := range r.state.Comments {
-		if !c.Sent && threadOf(c.ReplyTo) == t.ID {
+	for _, c := range r.State.Comments {
+		if !c.Sent && reviewing.ThreadOf(c.ReplyTo) == t.ID {
 			n++
 		}
 	}
 	return n
-}
-
-// threadOf is the thread id in a comment's ReplyTo, "thread:comment".
-func threadOf(replyTo string) string {
-	id, _, _ := strings.Cut(replyTo, ":")
-	return id
 }
 
 // conversation is a thread's line of code, its comments and the reviewer's
@@ -612,11 +602,15 @@ func (r *review) talkRows(a *App, t forge.Thread, w int) []talkRow {
 		}
 		add(i, commentRows(s, c, w, r.fresh(t, c))...)
 	}
-	for _, c := range r.state.Comments {
-		if c.Sent || threadOf(c.ReplyTo) != t.ID {
+	for _, c := range r.State.Comments {
+		if c.Sent || reviewing.ThreadOf(c.ReplyTo) != t.ID {
 			continue
 		}
-		add(-1, "", s.warn.Render("● you · reply · not sent: S sends it with the review"))
+		says := "● you · reply · not sent: S sends it with the review"
+		if c.Suggested {
+			says = suggestedDraft
+		}
+		add(-1, "", s.warn.Render(says))
 		add(-1, s.markdown(c.Body, w)...)
 	}
 	return rows
@@ -673,7 +667,7 @@ func kindStyle(s styles, k store.CommentKind) lipgloss.Style {
 
 // undoResolve flips back the thread x last resolved or reopened.
 func (r *review) undoResolve(a *App) tea.Cmd {
-	if r.lastResolved == nil || r.pull == nil {
+	if r.lastResolved == nil || r.Pull == nil {
 		a.warn("nothing to undo")
 		return nil
 	}

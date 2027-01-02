@@ -242,6 +242,8 @@ line_tint = false          # true puts changed lines on a red or green backgroun
 render_markdown = true     # open Markdown files rendered; p switches to the source
 images = true              # draw diagrams and a Markdown file's images where the terminal can
 sidebar_width = 40         # the review sidebar; < > change it, = fits it to the window
+path_at = "left"           # where the rail is: left, top or bottom; |h |k |j move it
+path_at_side_by_side = "top"  # the same, for side by side
 jump_hints = true          # name the functions ]] and ]s enter
 comment_kind = "blocking"  # what cc writes: blocking, question, nit, note
 ignore = ["vendor/**", "*.pb.go"]
@@ -261,7 +263,7 @@ ai = false                 # true lets this host's code go to the AI agent
 name = "accounts/api"
 watch = "all"              # or "involved": only pull requests you're part of
 drafts = false             # leave draft pull requests out; default true
-notify = ["requests", "replies", "pushes"]
+notify = ["requests", "replies", "pushes"]   # ["none"] for no alerts
 ignore_titles = ["release(*"]     # added to [inbox]'s rules
 ignore_labels = ["no-review"]
 ignore_authors = ["release-bot"]
@@ -432,7 +434,7 @@ seen.
 ## Discussions
 
 A discussion opens on the review screen without code (ADR 0026): no paths,
-files, commits or AI. The rail lists its threads, one per top-level comment
+files or commits. The rail lists its threads, one per top-level comment
 with its replies, grouped as **new** (comments you hadn't read when you
 opened it) and **read**, with `✓` on a Q&A answer and how many comments are
 still new; **send** below them counts your drafts. Beside the rail, the
@@ -466,6 +468,8 @@ posts one at once. A locked discussion takes no comments and says so.
 | `tab` `shift+tab` | The next box: rail, body, thread |
 | `h` `esc` | From the body or the thread back to the rail |
 | `r` `c` | Reply; a new top-level comment, quoting the selection |
+| `e` | Edit your draft in the thread, or what an agent suggested there, which makes it yours |
+| `x` | Make the thread's first comment the answer, or no longer |
 | `V` `y` | In the body or a thread: select lines; copy them |
 | `S` | Post the drafts |
 | `Y` `gY` | The discussion's link, or in a thread the comment's; as Markdown |
@@ -540,10 +544,14 @@ Previewing a path or step from the rail never marks hunks as seen; pressing `⏎
 or `l` focuses the diff so scrolling marks visible hunks seen.
 
 When scrolling marks the last change of a path seen, a notice says so
-(`✓ path 1 reviewed: Total · → path 2`) and the next path with changes left
-opens, after the current one and then from the top. Once none is left, the
-notice ends with `all paths reviewed · S to send` and the diff stays where
-it is. A review with a single path neither shows the notice nor moves.
+(`✓ path 1 reviewed: Total · ]u for what is left`) and the diff stays where it
+is. Once nothing is left it says `all paths reviewed · S to send`. A review with
+a single path doesn't show the notice.
+
+The changes are numbered from first to last, and the title says where you are
+(`change 3/10`), what comes next and how it hangs together with this function
+(`]s → refund, another branch`), and what came before. `]s` and `[s` follow
+these numbers, whatever you have seen.
 
 The AI never reviews for you ([ADR 0020](adr/0020-the-ai-orients-it-never-reviews.md)).
 Its findings become comments only through `y`, and you edit them first.
@@ -595,11 +603,16 @@ leaving the `●` in the gutter and `comments folded` on the diff box's top
 edge; the cursor's line still shows its boxes, so `]t` lands on one to read
 it. AI findings stay unfolded. `za` again unfolds them.
 
+The comment box offers three things for what you typed: `ctrl+s` keeps it as
+a comment for the review, `ctrl+y` starts a thread on GitHub at once, and
+`ctrl+e` asks the agent, which only you see; `ctrl+s` on its answer brings it
+back to the box, to edit and keep as your comment.
+
 To suggest other code, press `ctrl+g` in the comment box. It adds a
 ` ```suggestion ` block with the comment's line, or the lines `V` selected, and
 puts you on its first line in normal mode to edit it. GitHub shows the author a
 button that applies it. A comment takes one suggestion, on lines of the new
-version only, and what `y` copies from **send** keeps the block as it is.
+version only, and what `y` copies from **comments** keeps the block as it is.
 
 A suggestion replaces every line its comment is on. When new commits change any
 of them, it can't be applied safely: the comment says `its line changed` and is
@@ -615,14 +628,18 @@ when that text is gone, the note stays near where it was and says
 
 | Keys | What they do |
 | --- | --- |
-| `]s` `[s` | Next and previous step |
-| `]c` `[c` | Next and previous change, across steps |
+| `]s` `[s` | Next and previous change, in the order of their numbers |
+| `]u` | Next change you have not seen |
+| `]c` `[c` | Next and previous changed line, on to the next function |
 | `]h` `]t` | Next hunk, next thread, comment or note |
-| `]]` `2]]` `[[` | Enter the function the line's first call into the path goes into, `2]]` its second; on a line without one, go down to the next call; `[[` back |
-| `K` `gd` | The step's whole function, peek a definition |
+| `]]` `2]]` | Into the function the line calls, `2]]` its second call; on a line without one, down to the next call |
+| `[[` `2[[` | Out to the line that calls this function: the caller you came by first, then the others |
+| `ctrl+o` `[o` `]o` | Back to the line you were on before a jump; `]o` forward again |
+| `h` `l` `w` `b` `0` `$` | Along the line: a character, a name, its start and its end; a click puts the cursor there too |
+| `K` `gd` | What the name at the cursor is, from the language server; to where it is declared, and `ctrl+o` comes back. A library's file shows over the review |
 | `t` `o` | Unified or side by side; fold away the code outside the step, or a whole file's unchanged runs |
 | `p` | A Markdown file rendered, or as source |
-| `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line calling the next step, or `]s → G` in the title when no line does |
+| `]] H  2]] G` | The functions the keys enter: each call into the path underlined in the step's function; at the end of the cursor's line, what `]]` and `2]]` enter; `]s G` on the line that calls the next change |
 | `\` `<` `>` `=` | Hide or show the rail; narrow or widen the sidebar two columns at a time, or fit it to the window again |
 | `V` | Select lines |
 | `cc` `cb` `cq` `cn` | Comment: your default kind, blocking, question, nit; `ctrl+g` in the box suggests other code |
@@ -636,7 +653,7 @@ when that text is gone, the note stays near where it was and says
 | `E` | The same, with the whole screen for the editor |
 | `i` | Open the floating Ask AI palette, anchored to the current line or visual selection |
 | `A` `a` | Open the ai pane, run an AI review in the background |
-| `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or send pane you came from |
+| `esc` | One layer at a time: cancel the `V` selection, leave **this line**, then return focus to the rail, or to the threads or comments pane you came from |
 | `-` `q` | Leave the diff at once, skipping the layers `esc` peels; `q` never quits from here |
 
 `h` isn't a back key in the diff: it stays free for scrolling sideways.
@@ -708,10 +725,11 @@ The **ai** pane lists the AI's overview and its findings grouped under
 
 `T`, or `threads` in the rail, lists the pull request's threads in the right
 box, its top edge counting the open, outdated and resolved ones and naming
-the filter. It starts on the threads still open: `── ● OPEN` for those on
-current code, then `── ◌ OUTDATED` for those whose line later commits
-changed. `f` shows only the outdated, only the resolved (`── ✓ RESOLVED`),
-or all of them, and `}` `{` jump between the groups. Each thread shows its
+the filter. It starts on the threads still open: `── ● WAITING ON YOU` for
+those where somebody else spoke last, then `── ○ WAITING ON THEM`. `◌` marks
+one whose line later commits changed. `f` shows only the outdated, only the
+resolved (`── ✓ RESOLVED`), or all of them, and `}` `{` jump between the
+groups. Each thread shows its
 first author and how many comments it has; `✎` marks one with your reply
 not sent yet. Under a rule naming it, the thread under the cursor: its line of code,
 every comment with its kind (`question`, `nit`, `blocking`) and your unsent
@@ -770,15 +788,14 @@ or a run of them reopens the review on that range, and the header names it
 | `esc` | Stop marking; then back to the rail |
 | `-` `q` `h` | Back to the rail |
 
-### Send
+### Comments
 
-`S`, or `send` in the rail, shows the review to send in the right box: the
-verdict and the overall comment, each under a ruled header, then your
-draft comments by kind: `── ! BLOCKING`, `── ? QUESTIONS`, `── · NITS`
-(nits and notes) and `── ↩ REPLIES`, each only when it has any. `}` `{`
-jump between the kinds.
+`S`, or `comments` in the rail, lists your comments that are not sent, the
+blocking ones first: those `to send`, then those `left out, only for you`.
+The review goes out from the end of the list, where its overall comment and
+its verdict are.
 Its top edge counts the comments that go and names the verdict
-(`send  2 of 3 comments · approve`). Once GitHub has it, the header says
+(`comments  2 of 3 comments · approve`). Once GitHub has it, the header says
 `sent · approve · 2 comments` and the rail's count drops. A comment stays a
 draft until GitHub has it, here and with `ctrl+y`, so after a failure `S` sends
 only what is left.
@@ -786,7 +803,7 @@ only what is left.
 | Keys | What they do |
 | --- | --- |
 | `j` `k` `gg` `G` | Move through the comments |
-| `}` `{` | The first comment of the next or previous kind |
+| `}` `{` | The first comment to send, and the first left out |
 | `v` | Cycle the verdict: comment, approve, request changes, draft |
 | `b` | Write the overall comment |
 | `space` | Include the comment or leave it out |
@@ -805,7 +822,7 @@ A `mermaid` block in a discussion, a description, a thread, a comment, an AI
 answer or a Markdown file is drawn as an image in the theme's colours, in a terminal that has
 the kitty graphics protocol ([ADR 0030](adr/0030-mermaid-diagrams-as-images.md)).
 Every Mermaid type is drawn, up to the pane's width and 36 rows, and there is
-nothing to install. In Pi Roam the page draws them. `▣ diagram · drawing` stands in its place for a moment.
+nothing to install. `▣ diagram · drawing` stands in its place for a moment.
 Selecting its rows with `V` copies or quotes the Mermaid source.
 
 In any other terminal, or with `images = false`, flowcharts, sequence
@@ -826,10 +843,13 @@ the right shows the selected
 category's settings, with every value in one column. A host shows its sign
 in, how often it's checked and whether its code may go to the AI agent, then
 its repositories in a table, with what each watches, whether it lists draft
-pull requests and what notifies you.
+pull requests and GitHub Discussions, and what notifies you.
 The host's box says when `trail watch` last polled it and how many API calls
 are left this hour. The header names the category, then the repository
 under the cursor: `github.acme.internal › accounts/api`.
+
+A change made elsewhere, on the page in Pi Roam or in an editor, shows here
+within a second.
 
 The line under the boxes shows the selected setting's choices, with the
 current one in brackets, and what it does:
@@ -846,7 +866,7 @@ current one in brackets, and what it does:
 | `⏎` `space` | Change the value: cycle or toggle it |
 | `a` | Add a repository to the host, or a host |
 | `d` | Remove the repository, or the host |
-| `w` `D` `N` | On a repository: what to watch, whether drafts are listed, what notifies you |
+| `w` `D` `C` `N` | On a repository: what to watch, whether drafts and GitHub Discussions are listed, what notifies you |
 
 In ai, **instructions** are how the review prompt opens: what you ask of
 the agent. `⏎` edits them in a text box under the boxes, starting from
@@ -861,49 +881,22 @@ Below 80 columns one box shows at a time: `⏎` opens a category and `esc`,
 ## In Pi Roam
 
 A [Pi Roam](https://pi.dev/roam) server can run trail in the browser, for you or
-for a team. It is the same app with the same keys, drawn as a web page.
-[`roam/README.md`](../roam/README.md) says how to install it and what differs
-from the terminal.
+for a team. The list of pull requests, the review and the discussions are pages
+of their own there. They share this app's rules and, on the same machine, its
+settings, drafts and progress, and a key that exists in both does the same thing.
 
-**The mouse.** Drag over lines of code to select them. A menu under them asks the
-agent, comments, writes a note or copies. Hold Shift to select text as on any
-page.
-
-Trail also opens beside a session's chat:
-
-| Key | What it does |
-| --- | --- |
-| `i` | Sends what the cursor is on to the session's agent, with what you type. `tab` sends the whole change instead |
-| `a` | Asks the agent for a review of the change |
-| `gw` | Opens the changes in the session's folder: what is uncommitted, then the whole branch |
-| `gc` | Opens the pull request's own chat beside its review, from the inbox too. It is private, and its agent works in a checkout of the pull request |
-| `gf` | On a thread of your own pull request, asks the agent of its chat to fix it |
-| `gp` | Has the agent draw the path you are on, on a canvas |
-
-- **The chat** shows the agent's answers as they arrive, and takes what you write
-  next. `esc` goes back to the review and `⇧esc` closes the chat. The same
-  conversation is a session in Pi Roam: **open in Pi Roam** goes there.
-- **What goes with `i`**: in the diff, the cursor's line or the selection; in the
-  rail, the path, function or thread; in the threads pane, the thread.
-- **The agent's suggestions** show in the chat and under their lines. Keep, edit
-  or discard them in either place. A kept one is a draft, and nothing goes to
-  GitHub until you send your review.
-- **Your comments on a session's folder** go to its agent from the send pane.
-- **After a week away**, the overview says what came since, and `a` asks for a
-  catch-up note, which lands in the overview.
-- **Pi Roam's inbox** has one row for all the reviews that need you. It closes when
-  you open Reviews, and **Tomorrow** puts it off.
-
-Turn on **ai allowed** for the host in settings before you send code from a pull
-request. If other people can open the session, trail tells you before it sends
-anything, and `⏎` sends it anyway. On Home, `i` and `a` go to the pull request's
-own chat.
+- [`roam/trail/README.md`](../roam/trail/README.md): installing it, the list,
+  discussions, settings and the inbox.
+- [`roam/review/README.md`](../roam/review/README.md): a review, its comments and
+  its agent.
 
 ## Layout
 
 Every screen sizes its boxes the same way. A sidebar is about a quarter of
 the window, between 24 and 40 columns. Below 80 columns a screen shows one
 box at a time and `tab` moves between them; from 80 columns the review rail
-and its preview or diff sit side by side (`\` hides the rail on demand).
+and its preview or diff share the window. `|h` puts the rail on the left, `|k`
+on top and `|j` at the bottom, and `\` hides it. Side by side starts with it on
+top, where the code keeps the whole width, and each layout remembers its own.
 Paragraphs wrap at 100 columns however wide the window is
 ([ADR 0021](adr/0021-one-layout-for-every-screen.md)).

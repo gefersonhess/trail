@@ -1,11 +1,11 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -27,7 +27,7 @@ func (r *review) findingPreview(a *App, f store.Finding, w, room int, scroll *in
 	s := a.styles
 	kind := r.shownKind(f)
 	mark, sevStyle := findingStyle(s, kind)
-	where := findingWhere(f)
+	where := reviewing.FindingWhere(f)
 	if f.Function != "" {
 		where += " · " + f.Function
 	}
@@ -93,19 +93,6 @@ func findingLineIndex(lines []diffLine, targetLine int) int {
 		}
 	}
 	return 0
-}
-
-func findingWhere(f store.Finding) string {
-	if f.EndLine > f.Line {
-		return fmt.Sprintf("%s:%d-%d", f.Path, f.Line, f.EndLine)
-	}
-	if f.Line > 0 {
-		return fmt.Sprintf("%s:%d", f.Path, f.Line)
-	}
-	if f.Path != "" {
-		return f.Path
-	}
-	return "review"
 }
 
 func findingStyle(s styles, sev store.CommentKind) (string, lipgloss.Style) {

@@ -4,8 +4,12 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/build"
 	"go/token"
+	"os"
+	"os/exec"
 	"path"
+	"path/filepath"
 	"strings"
 
 	sitter "github.com/tree-sitter/go-tree-sitter"
@@ -35,7 +39,24 @@ func (Language) IsTest(file string) bool {
 }
 
 func (Language) Server() core.ServerSpec {
-	return core.ServerSpec{Command: "gopls", NotInBuild: "no package metadata for file"}
+	return core.ServerSpec{Command: "gopls", NotInBuild: "no package metadata for file", Libraries: libraries}
+}
+
+func libraries() []string {
+	gopath := filepath.SplitList(build.Default.GOPATH)
+	folders := make([]string, 0, len(gopath)+2)
+	for _, dir := range gopath {
+		folders = append(folders, filepath.Join(dir, "pkg", "mod"))
+	}
+	if cache := os.Getenv("GOMODCACHE"); cache != "" {
+		folders = append(folders, cache)
+	}
+	if program, err := exec.LookPath("go"); err == nil {
+		if resolved, err := filepath.EvalSymlinks(program); err == nil {
+			folders = append(folders, filepath.Join(filepath.Dir(filepath.Dir(resolved)), "src"))
+		}
+	}
+	return folders
 }
 
 // Functions lists the functions, methods, and top-level types, constants and

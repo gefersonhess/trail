@@ -212,6 +212,9 @@ type ServerSpec struct {
 	// Unseen says why this server may miss callers in any repository, or is
 	// empty for one that doesn't.
 	Unseen string
+	// Libraries lists the folders on this machine that hold code of others,
+	// such as the standard library, which a definition may lie in.
+	Libraries func() []string
 	// RunBuild is the server to use instead where the reviewer lets trail run
 	// the repository's own build, or nil where that changes nothing.
 	RunBuild *ServerSpec

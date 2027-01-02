@@ -161,8 +161,8 @@ func (r *Repo) Diff(ctx context.Context, from, to core.Commit) ([]core.File, err
 
 // logFormat writes logFields fields per commit.
 const (
-	logFormat = "tformat:%H%x00%h%x00%s%x00%an%x00%cI"
-	logFields = 5
+	logFormat = "tformat:%H%x00%h%x00%s%x00%an%x00%cI%x00%P"
+	logFields = 6
 )
 
 // Log lists the commits reachable from to but not from from, oldest first.
@@ -188,6 +188,7 @@ func (r *Repo) Log(ctx context.Context, from, to core.Commit) ([]core.CommitInfo
 			Subject: fields[i+2],
 			Author:  fields[i+3],
 			Date:    fields[i+4],
+			Merge:   strings.Contains(fields[i+5], " "),
 		})
 	}
 	return commits, nil

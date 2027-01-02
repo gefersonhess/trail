@@ -69,8 +69,10 @@ type ReviewState struct {
 	Seen map[string]bool `json:"seen,omitempty"`
 	// Positions is where each path was left, by path id.
 	Positions map[string]Position `json:"positions,omitempty"`
-	Comments  []Comment           `json:"comments,omitempty"`
-	Verdict   Verdict             `json:"verdict,omitempty"`
+	// Place is the line the reviewer was last on.
+	Place    Place     `json:"place,omitzero"`
+	Comments []Comment `json:"comments,omitempty"`
+	Verdict  Verdict   `json:"verdict,omitempty"`
 	// Body is the review's overall comment.
 	Body string `json:"body,omitempty"`
 	// Note is the reviewer's own note on why they are reviewing this.
@@ -128,12 +130,50 @@ type Asked struct {
 	Context  string `json:"context,omitempty"`
 	Question string `json:"question"`
 	Answer   string `json:"answer"`
+	// The rest is of one asked in a chat (ADR 0044), whose answer comes later.
+	ID   string  `json:"id,omitempty"`
+	Kind AskKind `json:"kind,omitempty"`
+	// Path and the lines are where it was asked, and Thread on which thread.
+	Path    string `json:"path,omitempty"`
+	Side    Side   `json:"side,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	EndLine int    `json:"endLine,omitempty"`
+	// Anchor is the text of its last line, as in Comment.
+	Anchor string    `json:"anchor,omitempty"`
+	Thread string    `json:"thread,omitempty"`
+	At     time.Time `json:"at,omitzero"`
+	// Failed says the agent stopped without an answer.
+	Failed bool `json:"failed,omitempty"`
+	// Deeper says the reviewer went on with it in the chat.
+	Deeper bool `json:"deeper,omitempty"`
 }
+
+// AskKind is what a reviewer wants of the agent.
+type AskKind string
+
+const (
+	AskQuestion AskKind = ""
+	AskReview   AskKind = "review"
+	AskNote     AskKind = "note"
+	AskFix      AskKind = "fix"
+	// AskComments hands over the comments on a folder's changes.
+	AskComments AskKind = "comments"
+	// AskDraw draws a path on a canvas of the chat.
+	AskDraw AskKind = "draw"
+)
 
 type Position struct {
 	Step int    `json:"step"`
 	Path string `json:"path,omitempty"`
 	Line int    `json:"line,omitempty"`
+}
+
+// Place is a line of a change: in the function Node, or of the whole File.
+type Place struct {
+	Node string `json:"node,omitempty"`
+	File string `json:"file"`
+	Side Side   `json:"side"`
+	Line int    `json:"line"`
 }
 
 // Comment is one the reviewer wrote. Anchor is the text of its line, so it
@@ -154,6 +194,9 @@ type Comment struct {
 	ReplyTo string `json:"replyTo,omitempty"`
 	// Finding is the AI finding the comment was kept from.
 	Finding string `json:"finding,omitempty"`
+	// Suggested says an agent wrote it and the reviewer didn't edit or keep it
+	// yet.
+	Suggested bool `json:"suggested,omitempty"`
 	// Unselected leaves a comment out of the next send.
 	Unselected bool      `json:"unselected,omitempty"`
 	Sent       bool      `json:"sent,omitempty"`
@@ -176,8 +219,16 @@ type Note struct {
 
 // ReviewState returns the state saved under key, or an empty one.
 func (s *Store) ReviewState(ctx context.Context, key Key) (ReviewState, error) {
+	return readReviewState(ctx, s.db, key)
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func readReviewState(ctx context.Context, db querier, key Key) (ReviewState, error) {
 	var data string
-	err := s.db.QueryRowContext(ctx, "SELECT data FROM review_state WHERE key = ?", string(key)).Scan(&data)
+	err := db.QueryRowContext(ctx, "SELECT data FROM review_state WHERE key = ?", string(key)).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReviewState{}, nil
 	}
@@ -191,14 +242,26 @@ func (s *Store) ReviewState(ctx context.Context, key Key) (ReviewState, error) {
 	return st, nil
 }
 
-// SaveReviewState replaces the state saved under key.
-func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) error {
-	data, err := encode(st)
-	if err != nil {
-		return fmt.Errorf("saving review state: %w", err)
-	}
-	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO review_state (key, data, updated_at) VALUES (?, ?, ?)
+// ChangeReviewState has change make the next state from the one saved under
+// key, and saves it, with no other save in between. It returns what it saved.
+func (s *Store) ChangeReviewState(ctx context.Context, key Key, change func(ReviewState) ReviewState) (ReviewState, error) {
+	var next ReviewState
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		// SQLite refuses to turn a read into a write once another program has
+		// written, so the write comes first.
+		if _, err := tx.ExecContext(ctx, "UPDATE version SET value = value WHERE id = 1"); err != nil {
+			return fmt.Errorf("saving review state: %w", err)
+		}
+		state, err := readReviewState(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		next = change(state)
+		data, err := encode(next)
+		if err != nil {
+			return fmt.Errorf("saving review state: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO review_state (key, data, updated_at) VALUES (?, ?, ?)
 			ON CONFLICT (key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
 			string(key), data, now())
 		if err != nil {
@@ -206,4 +269,14 @@ func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) er
 		}
 		return nil
 	})
+	if err != nil {
+		return ReviewState{}, err
+	}
+	return next, nil
+}
+
+// SaveReviewState replaces the state saved under key.
+func (s *Store) SaveReviewState(ctx context.Context, key Key, st ReviewState) error {
+	_, err := s.ChangeReviewState(ctx, key, func(ReviewState) ReviewState { return st })
+	return err
 }

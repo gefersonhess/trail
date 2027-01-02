@@ -23,7 +23,7 @@ func (s *session) commits(ctx context.Context, raw json.RawMessage) (any, error)
 	}
 	result := protocol.CommitsResult{Commits: make([]protocol.Commit, len(log))}
 	for i, c := range log {
-		result.Commits[i] = protocol.Commit{ID: string(c.ID), Short: c.Short, Subject: c.Subject, Author: c.Author, Date: c.Date}
+		result.Commits[i] = protocol.Commit{ID: string(c.ID), Short: c.Short, Subject: c.Subject, Author: c.Author, Date: c.Date, Merge: c.Merge}
 	}
 	return result, nil
 }

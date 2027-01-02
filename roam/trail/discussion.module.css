@@ -1,0 +1,47 @@
+.section {
+	container: discussion / inline-size;
+}
+
+.opening[data-beside] {
+	border-inline-end: 1px solid var(--border);
+}
+
+@container discussion (inline-size < 1000px) {
+	.opening[data-beside] {
+		display: none;
+	}
+}
+
+.comment {
+	padding: 4px 10px;
+	border-inline-start: 2px solid transparent;
+}
+
+.comment[data-answer] {
+	border-color: var(--added);
+}
+
+.comment[aria-current] {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, var(--canvas));
+}
+
+.answer {
+	color: var(--added);
+}
+
+.reply {
+	float: inline-end;
+}
+
+.end {
+	display: flex;
+	gap: 1ch;
+	margin-inline-start: auto;
+}
+
+.draft {
+	padding: 8px 12px;
+	border: 1px dashed var(--border);
+	border-radius: 6px;
+}

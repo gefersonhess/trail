@@ -21,6 +21,10 @@ import (
 var binary string
 
 func TestMain(m *testing.M) {
+	if filepath.Base(os.Args[0]) == slowServer {
+		serveSlowly()
+		return
+	}
 	os.Exit(buildAndRun(m))
 }
 

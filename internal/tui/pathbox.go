@@ -7,7 +7,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/store"
 )
@@ -60,7 +59,7 @@ func (r *review) lineKeys(a *App) [][2]string {
 		if len(r.lineComments(file, l)) > 0 {
 			hasComment = true
 		}
-		if l.kind != lineDel && len(r.threadsAt(file, l.new)) > 0 {
+		if l.kind != lineDel && len(r.ThreadsAt(file, l.new)) > 0 {
 			hasThread = true
 		}
 	}
@@ -81,8 +80,8 @@ func (r *review) lineKeys(a *App) [][2]string {
 func (r *review) lineComments(file string, l diffLine) []int {
 	side, line := sideOf(l)
 	var out []int
-	for _, i := range r.commentsAt(file, side, line) {
-		c := r.state.Comments[i]
+	for _, i := range r.CommentsAt(file, side, line) {
+		c := r.State.Comments[i]
 		if line == max(c.Line, c.EndLine) {
 			out = append(out, i)
 		}
@@ -96,7 +95,7 @@ func (r *review) lineFindings(file string, l diffLine) []store.Finding {
 		return nil
 	}
 	var out []store.Finding
-	for _, f := range r.openFindings() {
+	for _, f := range r.OpenFindings() {
 		if f.Path == file && max(f.Line, f.EndLine) == l.new {
 			out = append(out, f)
 		}
@@ -154,7 +153,7 @@ func (r *review) pathFocusKey(a *App, cmd string) (tea.Cmd, bool) {
 
 // pathIndex is the open path's index among the review's paths, or -1.
 func (r *review) pathIndex() int {
-	for i, p := range r.pathList() {
+	for i, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
 			return i
 		}
@@ -173,7 +172,7 @@ func (r *review) diffRows(a *App, w, h int, lineFocused bool, chips map[int]stri
 	doc := r.diffs[st.file]
 	if doc == nil {
 		msg := st.file + " isn't loaded"
-		switch f, ok := r.files[st.file]; {
+		switch f, ok := r.Files[st.file]; {
 		case ok && f.Binary:
 			msg = st.file + " is binary"
 		case r.loading[st.file]:
@@ -260,9 +259,6 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 	if p := w - 8 - max(bw, 8); p > 0 {
 		pad = s.bodyAnsi.render(strings.Repeat(" ", p))
 	}
-	if s.page {
-		prefix, pad = "", ""
-	}
 	indent := func(lines []string) {
 		for _, b := range lines {
 			out = append(out, prefix+b+pad)
@@ -274,7 +270,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		comments = r.lineComments(file, l)
 	}
 	for _, i := range comments {
-		c := r.state.Comments[i]
+		c := r.State.Comments[i]
 		title := fmt.Sprintf("● your %s · line %d · not sent", c.Kind, line)
 		if c.ReplyTo != "" {
 			title = fmt.Sprintf("● your reply · line %d · not sent", line)
@@ -282,19 +278,19 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		if r.adrift[c.ID] {
 			title += " · its line changed"
 		}
-		indent(a.render(box{inline: true, title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
+		indent(a.render(box{title: title, tone: toneAttention, rows: s.markdown(c.Body, bw-4),
 			keys: [][2]string{{"e", "edit"}, {"d", "delete"}}}, bw, state))
 	}
 	if showComments {
 		for _, n := range r.notesOn(file, l) {
 			if line == n.last() {
-				indent(a.render(box{inline: true, title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
+				indent(a.render(box{title: "✎ note · " + n.where(), tag: "only you", tone: toneNeutral,
 					rows: s.markdown(n.Body, bw-4), keys: [][2]string{{"gn", "edit"}}}, bw, state))
 			}
 		}
 	}
 	if l.kind != lineDel && showComments {
-		for _, t := range r.threadsAt(file, l.new) {
+		for _, t := range r.ThreadsAt(file, l.new) {
 			status := "open"
 			if t.Resolved {
 				status = "resolved"
@@ -306,11 +302,7 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 				}
 				rows = append(rows, commentRows(s, c, bw-4, false)...)
 			}
-			title := "thread · " + status
-			if s.page && len(rows) > 1 {
-				title, rows = pageThreadTitle(t), rows[1:]
-			}
-			indent(a.render(box{inline: true, title: title, tone: toneNeutral, rows: rows,
+			indent(a.render(box{title: "thread · " + status, tone: toneNeutral, rows: rows,
 				keys: [][2]string{{"r", "reply"}, {"x", "resolve"}}}, bw, state))
 		}
 	}
@@ -335,14 +327,14 @@ func (r *review) inlineBoxes(a *App, file string, l diffLine, w int, cursor, lin
 		if f.Thread != "" {
 			title = "◆ ai · reply"
 		}
-		indent(a.render(box{inline: true, title: title, tag: "suggestion", tone: toneAI, rows: rows, keys: findingKeys(f)}, bw, state))
+		indent(a.render(box{title: title, tag: "suggestion", tone: toneAI, rows: rows, keys: findingKeys(f)}, bw, state))
 	}
 	return out
 }
 
 // diffTag names the file shown, what lined its versions up, where in the
 // path the step sits, and its test coverage.
-func (r *review) diffTag(a *App, placed bool) string {
+func (r *review) diffTag(a *App) string {
 	pv := &r.pv
 	cur := pv.current()
 	file := cur.file
@@ -356,14 +348,14 @@ func (r *review) diffTag(a *App, placed bool) string {
 			tag = file + " · rendered"
 		}
 	}
-	if len(pv.steps) > 0 {
-		tag += fmt.Sprintf(" · step %d/%d", pv.at+1, len(pv.steps))
+	if at := r.number(); at != "" {
+		tag += " · " + at
 	}
 	if cur.node != nil && pv.path != nil {
 		var tests []string
 		for _, t := range pv.path.Tests {
 			if t.Calls == cur.node.ID {
-				tests = append(tests, "+"+r.short(t.Test))
+				tests = append(tests, "+"+r.Short(t.Test))
 			}
 		}
 		if len(tests) > 0 {
@@ -375,18 +367,8 @@ func (r *review) diffTag(a *App, placed bool) string {
 	if r.foldComments {
 		tag += " · comments folded"
 	}
-	if next := r.nextStepTag(a, placed); next != "" {
-		tag += " · " + next
+	if stops := r.stopsTag(a); stops != "" {
+		tag += " · " + stops
 	}
 	return tag
-}
-
-// pageThreadTitle is who started a thread, which on a page takes the place of
-// the first comment's own heading.
-func pageThreadTitle(t forge.Thread) string {
-	title := t.Comments[0].Author
-	if t.Resolved {
-		title += " · resolved"
-	}
-	return title
 }

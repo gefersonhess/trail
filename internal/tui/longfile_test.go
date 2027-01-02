@@ -66,6 +66,7 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 		var req struct {
 			ID     int64  `json:"id"`
 			Method string `json:"method"`
+			Params struct{ Line, Column int }
 		}
 		if !assert.NoError(t, json.Unmarshal(lines.Bytes(), &req)) {
 			return
@@ -88,6 +89,14 @@ func longFileServer(t testing.TB, in io.Reader, out io.WriteCloser) {
 				`{"from":"go:big.C","to":"go:big.G","kind":"call","lines":[1105],"status":"unchanged"}],"truncated":false,"tests":[],"untested":[]}]}}`)
 		case "review/fileDiff":
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":%s}`, req.ID, diff))
+		case "review/hover":
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"text":"**asked about** %d:%d"}}`, req.ID, req.Params.Line, req.Params.Column))
+		case "review/definition":
+			place := `{"path":"big.go","outside":false,"line":1032,"column":1}`
+			if req.Params.Column != len("\tsum += H(") {
+				place = `{"path":"lib/lib.go","outside":true,"line":2,"column":5,"text":["package lib","func Item()"]}`
+			}
+			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{"places":[%s]}}`, req.ID, place))
 		default:
 			reply(t, out, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"result":{}}`, req.ID))
 		}
@@ -245,10 +254,65 @@ func TestPathView_ResizeSidebar(t *testing.T) {
 	}
 }
 
+// |h, |k and |j put the rail on the left, above the code or under it. Each
+// layout has a place of its own, which config.toml keeps.
+func TestPathView_PutPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		keys string
+		want string
+	}{
+		{name: "unified starts on the left", want: "left"},
+		{name: "on top", keys: "|k", want: "top"},
+		{name: "at the bottom", keys: "|j", want: "bottom"},
+		{name: "back to the left", keys: "|j|h", want: "left"},
+		{name: "side by side starts on top", keys: "t", want: "top"},
+		{name: "side by side has its own place", keys: "t|jt", want: "left"},
+		{name: "a place brings a hidden rail back", keys: `\|k`, want: "top"},
+		{name: "hidden in one layout only", keys: `\t`, want: "top"},
+		{name: "hidden", keys: `t\`, want: "hidden"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, config.Save(path, config.Config{}))
+			var keys []tea.KeyMsg
+			for _, k := range tt.keys {
+				keys = append(keys, runes(string(k)))
+			}
+
+			view := ansi.Strip(openLongFileAt(t, path, keys...).View())
+
+			lines := strings.Split(view, "\n")
+			assert.Equal(t, tt.want, railPlace(lines), view)
+			if strings.HasPrefix(tt.keys, "|") {
+				again := strings.Split(ansi.Strip(openLongFileAt(t, path).View()), "\n")
+				assert.Equal(t, tt.want, railPlace(again), "the next review opens the same way")
+			}
+		})
+	}
+}
+
+// railPlace is where the rail's box is among the lines of the screen.
+func railPlace(lines []string) string {
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "─ review ") || strings.Contains(l, "━ review ") })
+	switch {
+	case at < 0:
+		return "hidden"
+	case strings.Contains(lines[at], "╮") && strings.Contains(lines[at], "┏"):
+		return "left"
+	case at < 3:
+		return "top"
+	}
+	return "bottom"
+}
+
 // The function being reviewed marks the calls ]] enters: each call into a
 // step of the path underlined, the cursor's line naming them in the order
 // they are made, ]] for the first and 2]] for the second, and ]s the next
-// step, C, where F calls it, alone on that line.
+// change, G, where F calls it.
 func TestPathView_EnterHints(t *testing.T) {
 	t.Parallel()
 	off := false
@@ -259,9 +323,9 @@ func TestPathView_EnterHints(t *testing.T) {
 		want    []string
 		notWant []string
 	}{
-		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  2]] G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
-		{name: "the next step where it is called", want: []string{"]s C"}},
-		{name: "the next step's line, without ]]", keys: []tea.KeyMsg{runes("6"), runes("j")}, want: []string{"]s C"}, notWant: []string{"]] C"}},
+		{name: "the calls on the cursor's line", keys: []tea.KeyMsg{runes("j")}, want: []string{"]] H  ]s G"}, notWant: []string{"]c", "[c", "[s", "[[", "↓", "↑", "◂"}},
+		{name: "the next step where it is called", want: []string{"]s G"}},
+		{name: "a call to what did not change", keys: []tea.KeyMsg{runes("6"), runes("j")}, want: []string{"]] C"}, notWant: []string{"]s C"}},
 		{name: "one call on the line", keys: []tea.KeyMsg{runes("1"), runes("1"), runes("j")}, want: []string{"]] G"}, notWant: []string{"2]]"}},
 		{name: "off in settings", review: config.Review{JumpHints: &off}, keys: []tea.KeyMsg{runes("j")}, notWant: []string{"]] H", "]s G"}},
 	}
@@ -301,10 +365,14 @@ func TestPathView_Follow(t *testing.T) {
 		want string
 	}{
 		{name: "the first call", keys: []tea.KeyMsg{runes("j"), runes("]"), runes("]")}, want: "F › H"},
-		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › C › G"},
+		{name: "the second call", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]")}, want: "F › G"},
 		{name: "past the line's calls", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("]"), runes("]")}, want: "this line makes 2 calls into the path"},
-		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  2]] G"},
+		{name: "down to the next call", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]")}, want: "]] H  ]s G"},
 		{name: "then into it", keys: []tea.KeyMsg{runes("k"), runes("]"), runes("]"), runes("]"), runes("]")}, want: "F › H"},
+		{name: "and back out to the line it came from", keys: []tea.KeyMsg{runes("j"), runes("2"), runes("]"), runes("]"), runes("["), runes("[")}, want: "]] H  ]s G"},
+		{name: "out to the caller the tree shows", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("["), runes("[")}, want: "F › C "},
+		{name: "out to the second caller", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("2"), runes("["), runes("[")}, want: "┏━ F "},
+		{name: "where the path starts", keys: []tea.KeyMsg{runes("["), runes("[")}, want: "F is where this path starts"},
 		{name: "no call below", keys: []tea.KeyMsg{runes("G"), runes("]"), runes("]")}, want: "no call into the path below"},
 	}
 	for _, tt := range tests {
@@ -321,6 +389,32 @@ func TestPathView_Follow(t *testing.T) {
 // mark; the route from the path's entry to the current step is in the info
 // colour, and a function the change didn't touch fades like code outside the
 // step.
+// The cursor stands on a word of its line, which K says more about and gd goes
+// to: in the review when it's there, over it when it's in a library.
+func TestPathView_LooksUpTheNameAtTheCursor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, until, want string
+		keys              []tea.KeyMsg
+	}{
+		{name: "the first name of the line", keys: []tea.KeyMsg{runes("j"), runes("K")}, until: "asked about 1000:1", want: "┏━ sum ━"},
+		{name: "by its names", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "back one", keys: []tea.KeyMsg{runes("j"), runes("$"), runes("b"), runes("b"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "a character at a time", keys: []tea.KeyMsg{runes("j"), runes("9"), runes("l"), runes("K")}, until: "asked about 1000:10", want: "┏━ G ━"},
+		{name: "declared in the review", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("gd")}, until: "G  big.go", want: "sum += item1032"},
+		{name: "declared in a library", keys: []tea.KeyMsg{runes("j"), runes("3"), runes("w"), runes("w"), runes("gd")}, until: "func Item()", want: "┏━ lib/lib.go ━"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			view := ansi.Strip(openLongFileUntil(t, tui.Options{}, tt.until, tt.keys...).View())
+
+			assert.Contains(t, view, tt.want)
+		})
+	}
+}
+
 func TestPathView_GraphTree(t *testing.T) {
 	t.Parallel()
 	const (
@@ -338,7 +432,7 @@ func TestPathView_GraphTree(t *testing.T) {
 		onRoute [3]bool
 	}{
 		{name: "on the entry"},
-		{name: "two levels down", keys: []tea.KeyMsg{runes("]"), runes("s"), runes("]"), runes("s")}, onRoute: [3]bool{true, true, false}},
+		{name: "two levels down", keys: []tea.KeyMsg{runes("]"), runes("s")}, onRoute: [3]bool{true, true, false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -475,8 +569,8 @@ func TestPathView_BreadcrumbNamesTheStepAndThisLine(t *testing.T) {
 		return strings.SplitN(ansi.Strip(openLongFile(t, config.Review{}, keys...).View()), "\n", 2)[0]
 	}
 
-	assert.Regexp(t, `› step 1/\d+ *$`, header(runes("1"), runes("j")))
-	assert.Regexp(t, `› step 2/\d+ *$`, header(runes("]"), runes("s")))
+	assert.Regexp(t, `› change 1/\d+ *$`, header(runes("1"), runes("j")))
+	assert.Regexp(t, `› change 2/\d+ *$`, header(runes("]"), runes("s")))
 }
 
 // ? draws the keys over the screen, the focused box's first, then the
@@ -487,7 +581,7 @@ func TestPathView_KeysOverlay(t *testing.T) {
 
 	assert.Contains(t, view, "┏━ keys · diff ━")
 	assert.Regexp(t, `┃ diff +┃`, view, "the focused box's keys come first")
-	assert.Regexp(t, `]s \[s +next and previous step`, view)
+	assert.Regexp(t, `]s \[s +next and previous change`, view)
 	assert.Regexp(t, `ce cd +edit or delete your comment`, view)
 	assert.Contains(t, strings.Split(view, "\n")[1], "┏━ F", "the screen stays drawn around the overlay")
 	assert.Contains(t, view, "j k scroll · / filter · esc close")
@@ -517,7 +611,7 @@ func TestPathView_Popups(t *testing.T) {
 		// TestReview_CommentAndSend closes one with esc.
 		async bool
 	}{
-		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ F · big.go ━", keys: "j k scroll · esc close", async: true},
+		{name: "text", open: []tea.KeyMsg{runes("K")}, title: "┏━ sum ━", keys: "j k scroll · esc close", async: true},
 		{name: "search", open: []tea.KeyMsg{runes("/")}, title: "┏━ search", keys: "⏎ find · esc normal"},
 		{name: "find", open: []tea.KeyMsg{{Type: tea.KeyCtrlP}}, title: "┏━ find a changed function", keys: "⏎ open · esc normal"},
 		{name: "compose", open: []tea.KeyMsg{runes("cc")}, title: "comment · big.go:1000 ━", keys: "ctrl+s save · esc normal"},

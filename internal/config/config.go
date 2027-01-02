@@ -61,6 +61,8 @@ const (
 	NotifyRequests Notify = "requests"
 	NotifyReplies  Notify = "replies"
 	NotifyPushes   Notify = "pushes"
+	// NotifyNone, alone, is for a repository that is only listed.
+	NotifyNone Notify = "none"
 )
 
 type Agent string
@@ -138,6 +140,15 @@ type Editor struct {
 	Size int `toml:"size,omitempty"`
 }
 
+// Place is where the review screen draws the call path.
+type Place string
+
+const (
+	PlaceLeft   Place = "left"
+	PlaceTop    Place = "top"
+	PlaceBottom Place = "bottom"
+)
+
 type Review struct {
 	Layout        Layout `toml:"layout,omitempty"`
 	FoldUnchanged *bool  `toml:"fold_unchanged,omitempty"`
@@ -154,6 +165,10 @@ type Review struct {
 	// SidebarWidth is the review screen's sidebar in columns; 0 sizes it to
 	// the window.
 	SidebarWidth int `toml:"sidebar_width,omitempty"`
+	// PathAt and PathAtSideBySide are where the review's call path is, for
+	// each layout; empty is left for unified and top for side by side.
+	PathAt           Place `toml:"path_at,omitempty"`
+	PathAtSideBySide Place `toml:"path_at_side_by_side,omitempty"`
 	// JumpHints marks where ]c, ]s, ]] and their backward keys land. On
 	// unless the config says otherwise.
 	JumpHints   *bool    `toml:"jump_hints,omitempty"`
@@ -291,8 +306,8 @@ func (c Config) check() error {
 				return fmt.Errorf("%w: %s/%s: watch must be all or involved", errInvalid, h.Name, r.Name)
 			}
 			for _, n := range r.Notify {
-				if !slices.Contains([]Notify{NotifyRequests, NotifyReplies, NotifyPushes}, n) {
-					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes", errInvalid, h.Name, r.Name)
+				if !slices.Contains([]Notify{NotifyRequests, NotifyReplies, NotifyPushes, NotifyNone}, n) {
+					return fmt.Errorf("%w: %s/%s: notify takes requests, replies and pushes, or none", errInvalid, h.Name, r.Name)
 				}
 			}
 			if err := r.check(); err != nil {
@@ -317,6 +332,11 @@ func (c Config) check() error {
 	case "", LayoutUnified, LayoutSideBySide:
 	default:
 		return fmt.Errorf("%w: review.layout must be unified or side-by-side", errInvalid)
+	}
+	for name, at := range map[string]Place{"path_at": c.Review.PathAt, "path_at_side_by_side": c.Review.PathAtSideBySide} {
+		if !slices.Contains([]Place{"", PlaceLeft, PlaceTop, PlaceBottom}, at) {
+			return fmt.Errorf("%w: review.%s must be left, top or bottom", errInvalid, name)
+		}
 	}
 	if w := c.Review.SidebarWidth; w != 0 && w < SidebarMin {
 		return fmt.Errorf("%w: review.sidebar_width must be at least %d", errInvalid, SidebarMin)

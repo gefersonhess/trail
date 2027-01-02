@@ -17,8 +17,8 @@ and `-tags=integration`, and govulncheck. The integration tests run `git`,
 the code, or use `//nolint:<linter> // <reason>` where the lint is genuinely
 wrong.
 
-The Pi Roam plugin in `roam/` ([ADR 0040](docs/adr/0040-trail-in-pi-roam.md)) is TypeScript and has its
-own check: `npm run check`, `npm test` and `npm run test:page` in that folder.
+The Pi Roam plugins in `roam/` are TypeScript: `roam/trail` ([ADR 0040](docs/adr/0040-trail-in-pi-roam.md))
+and `roam/review` ([ADR 0044](docs/adr/0044-one-set-of-rules-two-screens.md)). They share one check: `npm run check`, `npm test` and `npm run test:page` in that folder.
 
 ## Commits and pull requests
 
@@ -29,7 +29,7 @@ own check: `npm run check`, `npm test` and `npm run test:page` in that folder.
   - types: `feat` `fix` `docs` `style` `refactor` `perf` `test` `build` `ci`
     `chore` `revert`
   - scopes, optional: the package (`core`, `protocol`, `git`, `difftastic`,
-    `lsp`, `lang-go`, `lang-rust`, `lang-java`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`, `team`, `roam`), or `deps`, `repo`
+    `lsp`, `lang-go`, `lang-rust`, `lang-java`, `mermaid`, `server`, `tui`, `watch`, `forge`, `store`, `team`, `reviewing`, `roam`), or `deps`, `repo`
   - `!` after the scope marks a breaking change, such as a protocol change
 - **Branch names** follow the type: `feat/hunk-ids`, `fix/empty-diff`.
 - **PR description** fills the template: what changed, why, and how it was
@@ -58,12 +58,13 @@ own check: `npm run check`, `npm test` and `npm run test:page` in that folder.
 | `internal/watch` | trail watch: polling each host, the inbox rules, bare clones, notifications ([ADR 0016](docs/adr/0016-trail-watch.md)) | `internal/config`, `internal/store`, `internal/forge`, `internal/guard`, `internal/logging` |
 | `internal/team` | Several people on one machine: each one's settings, store, tokens and inbox polling, and what GitHub lets them open; knows nothing of screens ([ADR 0041](docs/adr/0041-the-terminal-app-in-pi-roam.md)) | `internal/server`, `internal/protocol`, `internal/git`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge`, `internal/guard`, `internal/logging` |
 | `internal/mermaid` | Drawing Mermaid diagrams as PNG images, with nothing installed ([ADR 0030](docs/adr/0030-mermaid-diagrams-as-images.md)) | `internal/guard` |
-| `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/guard`, `internal/logging`, `internal/config`, `internal/store`, `internal/forge`, `internal/mermaid`, `internal/tui/markdown`, `internal/tui/terminal`, `internal/tui/vim` |
+| `internal/reviewing` | The rules of a review that every screen shares, with nothing drawn: seen, the order of changes, the call tree, comments ([ADR 0044](docs/adr/0044-one-set-of-rules-two-screens.md)) | `internal/protocol`, `internal/store`, `internal/forge`, `internal/config`, `internal/guard`, `internal/logging` |
+| `internal/tui` | The terminal app's screens; a protocol v1 client that knows a review only through the protocol ([ADR 0019](docs/adr/0019-one-terminal-app.md)) | `internal/protocol`, `internal/reviewing`, `internal/guard`, `internal/logging`, `internal/config`, `internal/store`, `internal/forge`, `internal/mermaid`, `internal/tui/markdown`, `internal/tui/terminal`, `internal/tui/vim` |
 | `internal/tui/markdown` | Laying out GitHub-flavoured markdown as styled terminal rows | nothing trail-specific |
 | `internal/tui/terminal` | Running a program in a terminal of its own and drawing it as rows, for the floating editor ([ADR 0036](docs/adr/0036-floating-editor.md)) | `internal/guard` |
 | `internal/tui/vim` | The text box every screen types in, with Vim's modes ([ADR 0028](docs/adr/0028-vim-modes-in-text-boxes.md)) | nothing trail-specific |
 | `cmd/trail-server` | Builds the server and runs it | `internal/server` |
-| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch`; `trail sessions`, which runs one app per person | `internal/server`, `internal/team`, `internal/tui`, `internal/mermaid`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
+| `cmd/trail` | Builds the app: runs `internal/server` in-process and connects `internal/tui` to it over an in-memory pipe; opens the config, the store and GitHub; `trail watch`; `trail sessions`, which answers the pages of Pi Roam ([sessions](docs/sessions.md)) | `internal/server`, `internal/team`, `internal/reviewing`, `internal/tui`, `internal/mermaid`, `internal/watch`, `internal/config`, `internal/store`, `internal/forge` |
 
 golangci-lint's `depguard` rejects any other import between these packages. A
 language package never imports `internal/lsp`: it describes its server as data
@@ -117,6 +118,7 @@ in core's types, and `internal/server` hands that spec to the client.
 - [`docs/rust.md`](docs/rust.md): the Rust language: declarations and their ids, how tests are told apart, and rust-analyzer
 - [`docs/java.md`](docs/java.md): the Java language: declarations and their ids, overloads, tests, and what is public
 - [`docs/review-paths.md`](docs/review-paths.md): what the server does after `review/open` answers, and one real review's notifications with gopls and without
+- [`docs/sessions.md`](docs/sessions.md): a review, a list of pull requests and a discussion over `trail sessions`, for the pages in Pi Roam: what each is told and asks, with a real exchange
 - [`docs/usage.md`](docs/usage.md): the app for its users: starting it, signing in, `config.toml`, every screen and its keys
 - [`docs/install-agent.md`](docs/install-agent.md): step-by-step local install for an AI agent: Homebrew, a release archive or source, dependencies, verification
 

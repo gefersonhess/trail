@@ -12,6 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/forge"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -76,6 +77,7 @@ type (
 		loaded   bool
 		err      error
 	}
+	answerMarkedMsg   struct{ err error }
 	discussionSentMsg struct {
 		sent []string
 		err  error
@@ -85,6 +87,8 @@ type (
 // discussionWide is the narrowest window that shows the body and the thread
 // side by side beside the rail; below it the thread takes the body's place.
 const discussionWide = 130
+
+const suggestedDraft = "● the agent's suggestion · e makes it yours to send"
 
 // The body's share of the body and thread columns: < and > move it by
 // splitStep, between splitMin and splitMax.
@@ -129,7 +133,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case discussionMsg:
 		if msg.loaded {
-			r.state, r.discLoaded = msg.state, true
+			r.State, r.discLoaded = msg.state, true
 		}
 		if msg.stateErr != nil {
 			r.leaveUnread(a, msg.stateErr)
@@ -141,7 +145,7 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.disc, r.viewer, r.discErr = &msg.d, msg.viewer, nil
 		if r.dv.readAtOpen == nil {
-			r.dv.readAtOpen = maps.Clone(r.state.Read)
+			r.dv.readAtOpen = maps.Clone(r.State.Read)
 			if r.dv.readAtOpen == nil {
 				r.dv.readAtOpen = map[string]string{}
 			}
@@ -150,9 +154,15 @@ func (r *review) updateDiscussion(a *App, msg tea.Msg) tea.Cmd {
 			}
 		}
 		return r.markShownRead(a)
+	case answerMarkedMsg:
+		if msg.err != nil {
+			a.fail("change the answer", msg.err)
+			return nil
+		}
+		return a.openDiscussion()
 	case discussionSentMsg:
 		r.sending = false
-		r.markSent(msg.sent...)
+		reviewing.MarkSent(r.State.Comments, msg.sent...)
 		switch {
 		case msg.err != nil:
 			what := "post the comment"
@@ -227,13 +237,13 @@ func (r *review) markShownRead(a *App) tea.Cmd {
 		return nil
 	}
 	last := t.Comments[len(t.Comments)-1].NodeID
-	if r.state.Read[t.ID] == last {
+	if r.State.Read[t.ID] == last {
 		return nil
 	}
-	if r.state.Read == nil {
-		r.state.Read = map[string]string{}
+	if r.State.Read == nil {
+		r.State.Read = map[string]string{}
 	}
-	r.state.Read[t.ID] = last
+	r.State.Read[t.ID] = last
 	return a.save()
 }
 
@@ -315,6 +325,10 @@ func (r *review) discussionKey(a *App, msg tea.KeyMsg) (tea.Cmd, bool) {
 		}
 	case "c":
 		return r.discussionComment(a, ""), true
+	case "e":
+		r.editDiscussionDraft(a)
+	case "x":
+		return r.markAnswer(a), true
 	case "S":
 		return r.sendDiscussion(a), true
 	case "o":
@@ -466,7 +480,7 @@ func (d *diagrams) bodySelection(rows []string, c talkCursor) []string {
 func (r *review) nextNew(items []discItem) {
 	for step := 1; step <= len(items); step++ {
 		i := (r.dv.cursor + step) % len(items)
-		if it := items[i]; it.kind == discThread && r.unreadIn(r.disc.Threads[it.thread], r.state.Read) > 0 {
+		if it := items[i]; it.kind == discThread && r.unreadIn(r.disc.Threads[it.thread], r.State.Read) > 0 {
 			r.dv.cursor = i
 			return
 		}
@@ -524,7 +538,7 @@ func (r *review) discussionReply(a *App, t forge.Thread, c forge.Comment, quote 
 	if c.NodeID != t.Comments[0].NodeID {
 		text = "@" + c.Author + " " + quote
 	}
-	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, ReplyTo: t.ID + ":" + c.NodeID, Created: time.Now()}
+	draft := store.Comment{ID: reviewing.NewCommentID(), Kind: store.KindNote, ReplyTo: t.ID + ":" + c.NodeID, Created: time.Now()}
 	r.openCompose("reply · "+threadName(t), draft, -1, text)
 	return nil
 }
@@ -534,17 +548,47 @@ func (r *review) discussionComment(a *App, quote string) tea.Cmd {
 	if r.locked(a) || r.disc == nil {
 		return nil
 	}
-	draft := store.Comment{ID: newCommentID(), Kind: store.KindNote, Created: time.Now()}
+	draft := store.Comment{ID: reviewing.NewCommentID(), Kind: store.KindNote, Created: time.Now()}
 	r.openCompose(fmt.Sprintf("comment · ¶%d %s", r.disc.Number, r.disc.Title), draft, -1, quote)
 	return nil
+}
+
+// editDiscussionDraft opens the last draft in the thread under the cursor, or
+// of a top-level comment on the overview.
+func (r *review) editDiscussionDraft(a *App) {
+	thread := ""
+	if t, ok := r.shownThread(); ok && (r.threads.talk.on || r.discItems()[r.dv.cursor].kind == discThread) {
+		thread = t.ID
+	}
+	for i, c := range slices.Backward(r.State.Comments) {
+		if !c.Sent && parentOf(c) == thread {
+			r.openCompose("your draft", c, i, c.Body)
+			return
+		}
+	}
+	a.warn("no draft of yours here")
+}
+
+// markAnswer makes the shown thread's first comment the discussion's answer,
+// or no longer.
+func (r *review) markAnswer(a *App) tea.Cmd {
+	t, ok := r.shownThread()
+	gh := r.discussionForge(a)
+	if !ok || gh == nil || !t.CanAnswer {
+		a.warn("GitHub doesn't let you choose the answer here")
+		return nil
+	}
+	return a.do(func(ctx context.Context) tea.Msg {
+		return answerMarkedMsg{err: gh.MarkAnswer(ctx, t.ID, !t.Answer)}
+	})
 }
 
 // sendDiscussion posts the drafts in order, each marked sent as soon as
 // GitHub takes it, so a failure leaves only what it didn't post.
 func (r *review) sendDiscussion(a *App) tea.Cmd {
 	var drafts []store.Comment
-	for _, c := range r.state.Comments {
-		if !c.Sent {
+	for _, c := range r.State.Comments {
+		if !c.Sent && !c.Unselected {
 			drafts = append(drafts, c)
 		}
 	}
@@ -577,7 +621,7 @@ func (r *review) sendDiscussion(a *App) tea.Cmd {
 }
 
 // postDiscussionNow posts one comment at once, from the comment box.
-func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
+func (r *review) postDiscussionNow(a *App, c store.Comment, edit int) tea.Cmd {
 	gh := r.discussionForge(a)
 	if gh == nil || r.disc == nil {
 		a.refuse("post to the discussion", noGitHub(r.target.Discussion.Host))
@@ -586,7 +630,7 @@ func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 	if r.locked(a) {
 		return nil
 	}
-	r.draft(c, -1)
+	r.draft(c, edit)
 	r.sending = true
 	id := r.disc.ID
 	return a.do(func(ctx context.Context) tea.Msg {
@@ -600,7 +644,7 @@ func (r *review) postDiscussionNow(a *App, c store.Comment) tea.Cmd {
 // parentOf is the top-level comment a draft replies to, or "" for a new
 // top-level comment.
 func parentOf(c store.Comment) string {
-	return threadOf(c.ReplyTo)
+	return reviewing.ThreadOf(c.ReplyTo)
 }
 
 func (r *review) discussionForge(a *App) *forge.Client {
@@ -751,7 +795,7 @@ func (r *review) threadRow(a *App, t forge.Thread, isCur bool, w int) string {
 	if len(t.Comments) > 0 {
 		who = t.Comments[0].Author
 	}
-	unread := r.unreadIn(t, r.state.Read)
+	unread := r.unreadIn(t, r.State.Read)
 	mark, markStyle := "○ ", s.muted
 	switch {
 	case unread > 0:
@@ -791,11 +835,15 @@ func (r *review) bodyRows(a *App, w int) []string {
 	}
 	rows = append(rows, "")
 	rows = append(rows, s.markdown(d.Body, w)...)
-	for _, c := range r.state.Comments {
+	for _, c := range r.State.Comments {
 		if c.Sent || c.ReplyTo != "" {
 			continue
 		}
-		rows = append(rows, "", s.warn.Render("● you · comment · not sent: S sends it"))
+		says := "● you · comment · not sent: S sends it"
+		if c.Suggested {
+			says = suggestedDraft
+		}
+		rows = append(rows, "", s.warn.Render(says))
 		rows = append(rows, s.markdown(c.Body, w)...)
 	}
 	return rows

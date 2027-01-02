@@ -3,7 +3,6 @@ package tui
 import (
 	"cmp"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -33,8 +33,13 @@ type step struct {
 	chain []string
 }
 
-type jump struct {
-	step, cursor int
+// landing is the line to put the cursor on: a line of the head, a removed one
+// of the base, or the first (1) or last (-1) change.
+type landing struct {
+	line, old, change int
+	// col is the byte of the line, unless call names what to find on it.
+	col  int
+	call string
 }
 
 type pathView struct {
@@ -44,7 +49,9 @@ type pathView struct {
 	steps  []step
 	at     int
 	cursor int
-	top    int
+	// col is the byte of its line the cursor is at.
+	col int
+	top int
 	// trim folds away what a step shows outside its function, or the
 	// unchanged runs of a whole file.
 	trim bool
@@ -59,10 +66,12 @@ type pathView struct {
 	mdShown bool
 	// visual is the line a V selection started at, or -1.
 	visual int
-	back   []jump
 	search string
-	// cursorTo is a head line to put the cursor on once the diff is in.
-	cursorTo int
+	// land is where to put the cursor once the diff is in.
+	land landing
+	// route is the way the reviewer came to the step, as functions, or nil
+	// for the way the tree shows.
+	route []string
 	// shown is how many of the step's lines the diff box drew last, fewer
 	// than its height when boxes sit under some of them.
 	shown int
@@ -71,35 +80,35 @@ type pathView struct {
 }
 
 func (r *review) previewPath(a *App, i, row int) tea.Cmd {
-	paths := r.pathList()
+	paths := r.PathList()
 	if i < 0 || i >= len(paths) {
 		return nil
 	}
 	p := paths[i]
 	var steps []step
-	// groupDepths tracks the tree depths of active callRowGroup ancestors so
+	// groupDepths tracks the tree depths of active reviewing.GroupRow ancestors so
 	// omitted group headers don't leave their children looking deeper than
-	// preceding siblings in chain() and stepHasUnseen().
+	// preceding siblings in way().
 	var groupDepths []int
-	for _, c := range r.callRows(p) {
-		for len(groupDepths) > 0 && groupDepths[len(groupDepths)-1] >= c.row.Depth {
+	for _, c := range r.CallRows(p) {
+		for len(groupDepths) > 0 && groupDepths[len(groupDepths)-1] >= c.Row.Depth {
 			groupDepths = groupDepths[:len(groupDepths)-1]
 		}
-		if c.kind == callRowGroup {
-			groupDepths = append(groupDepths, c.row.Depth)
+		if c.Kind == reviewing.GroupRow {
+			groupDepths = append(groupDepths, c.Row.Depth)
 			continue
 		}
-		n, ok := r.nodes[c.row.Node]
+		n, ok := r.Nodes[c.Row.Node]
 		if !ok {
 			continue
 		}
 		steps = append(steps, step{
 			node:  &n,
 			file:  n.Path,
-			depth: c.row.Depth - len(groupDepths),
-			row:   c.at,
-			join:  c.row.Join,
-			chain: c.chain,
+			depth: c.Row.Depth - len(groupDepths),
+			row:   c.At,
+			join:  c.Row.Join,
+			chain: c.Chain,
 		})
 	}
 	at := 0
@@ -111,7 +120,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 		if firstChanged < 0 {
 			firstChanged = si
 		}
-		if !r.seen(*st.node) {
+		if !r.Seen(*st.node) {
 			at = si
 			firstChanged = -1
 			break
@@ -136,7 +145,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 				}
 			}
 		}
-	} else if pos, ok := r.state.Positions[p.ID]; ok {
+	} else if pos, ok := r.State.Positions[p.ID]; ok {
 		at = pos.Step
 	}
 	at = min(at, max(len(steps)-1, 0))
@@ -145,7 +154,7 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 		side = r.pv.side
 	}
 	r.pv = pathView{
-		title:  fmt.Sprintf("path %d · %s", i+1, r.pathName(p)),
+		title:  fmt.Sprintf("path %d · %s", i+1, r.PathName(p)),
 		pathID: p.ID, path: &paths[i], steps: steps, at: at, visual: -1, side: side,
 	}
 	r.pv.firstChange(a, r)
@@ -156,7 +165,12 @@ func (r *review) previewPath(a *App, i, row int) tea.Cmd {
 }
 
 func (r *review) openPath(a *App, i, row int) tea.Cmd {
-	paths := r.pathList()
+	return tea.Batch(r.showPath(a, i, row), r.goStep(a, r.pv.at))
+}
+
+// showPath puts a path's step on screen. goStep then arrives at it.
+func (r *review) showPath(a *App, i, row int) tea.Cmd {
+	paths := r.PathList()
 	if i < 0 || i >= len(paths) {
 		return nil
 	}
@@ -168,7 +182,7 @@ func (r *review) openPath(a *App, i, row int) tea.Cmd {
 	pre := r.previewPath(a, i, row)
 	r.syncRailToCurrent()
 	a.setFocus("workbench", r.workbenchPanes(a), "diff")
-	return tea.Batch(pre, r.goStep(a, r.pv.at))
+	return pre
 }
 
 // prefetch asks for the diffs of the open path's other files, so a step in
@@ -185,7 +199,7 @@ func (r *review) prefetch(a *App) tea.Cmd {
 }
 
 func (r *review) previewFiles(a *App, group, file string) tea.Cmd {
-	files := r.fileGroups()[group]
+	files := r.FileGroups()[reviewing.Group(group)]
 	if len(files) == 0 {
 		return nil
 	}
@@ -263,12 +277,15 @@ func (r *review) goStep(a *App, at int) tea.Cmd {
 		return nil
 	}
 	pv.at = max(0, min(at, len(pv.steps)-1))
-	pv.cursor, pv.top = 0, 0
+	pv.cursor, pv.col, pv.top, pv.route = 0, 0, 0, nil
+	if r.landOn != (landing{}) {
+		pv.land, r.landOn = r.landOn, landing{}
+	}
 	if pv.pathID != "" {
-		if r.state.Positions == nil {
-			r.state.Positions = map[string]store.Position{}
+		if r.State.Positions == nil {
+			r.State.Positions = map[string]store.Position{}
 		}
-		r.state.Positions[pv.pathID] = store.Position{Step: pv.at, Path: pv.steps[pv.at].file}
+		r.State.Positions[pv.pathID] = store.Position{Step: pv.at, Path: pv.steps[pv.at].file}
 	}
 	r.syncRailToCurrent()
 	pv.firstChange(a, r)
@@ -369,10 +386,35 @@ func (a *App) lineTint() bool {
 func (pv *pathView) firstChange(a *App, r *review) {
 	defer pv.center(a, r)
 	lines := r.lines(a)
-	if pv.cursorTo > 0 && len(lines) > 0 {
+	if pv.land.change != 0 && len(lines) > 0 {
+		from := 0
+		if pv.land.change < 0 {
+			from = len(lines) - 1
+		}
+		at, ok := nextChange(lines, from, pv.land.change)
+		if pv.land = (landing{}); ok {
+			pv.cursor = at
+			return
+		}
+	}
+	if pv.land != (landing{}) && len(lines) > 0 {
 		for i, l := range lines {
-			if l.new >= pv.cursorTo && l.kind != lineDel {
-				pv.cursor, pv.cursorTo = i, 0
+			if pv.land.old > 0 && l.kind == lineDel && l.old == pv.land.old ||
+				pv.land.old == 0 && l.kind != lineDel && l.new >= pv.land.line {
+				pv.cursor, pv.col = i, pv.land.col
+				if pv.land.call != "" {
+					pv.col = max(0, reviewing.CallAt(l.text, pv.land.call))
+				}
+				pv.land = landing{}
+				return
+			}
+		}
+	}
+	if node := pv.current().node; node != nil {
+		name := node.Short[strings.LastIndex(node.Short, ".")+1:]
+		for i, l := range lines {
+			if !l.dim && l.kind != lineFold && (l.kind != lineDel || node.Status == protocol.NodeDeleted) && reviewing.CallAt(l.text, name) >= 0 {
+				pv.cursor, pv.col = i, reviewing.CallAt(l.text, name)
 				return
 			}
 		}
@@ -394,10 +436,11 @@ func (pv *pathView) firstChange(a *App, r *review) {
 // bodyHeight is the lines the diff has: the window less the tab bar, the
 // status line and the diff box's top and bottom edges.
 func (a *App) bodyHeight() int {
-	if a.opts.Page && a.bodyRows > 0 {
-		return a.bodyRows
+	height := a.height - 2
+	if a.review != nil {
+		height -= a.review.bandRows(a, height)
 	}
-	return max(a.height-4, 1)
+	return max(height-2, 1)
 }
 
 // center scrolls a step's function into view once the cursor is in it:
@@ -447,7 +490,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	}
 	lines := r.lines(a)
 	st := r.pv.current()
-	f, ok := r.files[st.file]
+	f, ok := r.Files[st.file]
 	if !ok || len(lines) == 0 {
 		return nil
 	}
@@ -458,7 +501,7 @@ func (r *review) markSeen(a *App) tea.Cmd {
 	end := min(r.pv.top+shown, len(lines))
 	var ids []string
 	for _, id := range f.Hunks {
-		h := r.hunks[id]
+		h := r.Hunks[id]
 		last, lastLit := -1, -1
 		changed, lit := false, false
 		for i, l := range lines {
@@ -491,18 +534,11 @@ func (r *review) markSeen(a *App) tea.Cmd {
 		}
 	}
 	before, wasOpen := r.openPathProgress()
-	if !r.markHunks(ids, true) {
+	if !r.MarkHunks(ids, true) {
 		return nil
 	}
 	if after, _ := r.openPathProgress(); wasOpen && before < after && r.pathDone() && len(r.visiblePathIndices()) > 1 {
-		if r.jumped {
-			if r.allPathsDone() {
-				a.notice.text += "\nall paths reviewed · S to send"
-			}
-			return a.save()
-		}
-		r.jumped = true
-		return tea.Batch(a.save(), r.nextPath(a))
+		r.sayPathDone(a)
 	}
 	return a.save()
 }
@@ -510,9 +546,9 @@ func (r *review) markSeen(a *App) tea.Cmd {
 // openPathProgress is how many changes of the open path are seen, and
 // whether a path is open.
 func (r *review) openPathProgress() (int, bool) {
-	for _, p := range r.pathList() {
+	for _, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
-			done, _ := r.pathProgress(p)
+			done, _ := r.PathProgress(p)
 			return done, true
 		}
 	}
@@ -521,9 +557,9 @@ func (r *review) openPathProgress() (int, bool) {
 
 // allPathsDone reports whether every shown path's changes are seen.
 func (r *review) allPathsDone() bool {
-	paths := r.pathList()
+	paths := r.PathList()
 	for _, i := range r.visiblePathIndices() {
-		if done, all := r.pathProgress(paths[i]); done < all {
+		if done, all := r.PathProgress(paths[i]); done < all {
 			return false
 		}
 	}
@@ -532,50 +568,37 @@ func (r *review) allPathsDone() bool {
 
 // pathDone reports whether every change on the open path is seen.
 func (r *review) pathDone() bool {
-	for _, p := range r.pathList() {
+	for _, p := range r.PathList() {
 		if p.ID == r.pv.pathID {
-			done, all := r.pathProgress(p)
+			done, all := r.PathProgress(p)
 			return all > 0 && done == all
 		}
 	}
 	return false
 }
 
-// nextPath says the open path is reviewed and opens the next one with
-// changes left to see, after it and then from the top; when none is left it
-// says the review is through and stays.
-func (r *review) nextPath(a *App) tea.Cmd {
-	paths := r.pathList()
-	shown := r.visiblePathIndices()
-	at := -1
-	for k, i := range shown {
+// sayPathDone says the open path is reviewed, or the whole review.
+func (r *review) sayPathDone(a *App) {
+	if r.allPathsDone() {
+		a.done("all paths reviewed · S to send")
+		return
+	}
+	paths := r.PathList()
+	for k, i := range r.visiblePathIndices() {
 		if paths[i].ID == r.pv.pathID {
-			at = k
+			a.done(fmt.Sprintf("path %d reviewed: %s · ]u for what is left", k+1, r.PathName(paths[i])))
 		}
 	}
-	if at < 0 {
-		return nil
-	}
-	name := r.pathName(paths[shown[at]])
-	for step := 1; step < len(shown); step++ {
-		i := shown[(at+step)%len(shown)]
-		if done, all := r.pathProgress(paths[i]); done < all {
-			a.done(fmt.Sprintf("path %d reviewed: %s · → path %d", shown[at]+1, name, i+1))
-			return r.openPath(a, i, -1)
-		}
-	}
-	a.done("all paths reviewed · S to send")
-	return nil
 }
 
 // hunkAt is the hunk a line belongs to.
 func (r *review) hunkAt(path string, l diffLine) (string, bool) {
-	f, ok := r.files[path]
+	f, ok := r.Files[path]
 	if !ok {
 		return "", false
 	}
 	for _, id := range f.Hunks {
-		if inHunk(l, r.hunks[id]) {
+		if inHunk(l, r.Hunks[id]) {
 			return id, true
 		}
 	}
@@ -606,6 +629,9 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return move(pv.cursor + n)
 	case "k", "up":
 		return move(pv.cursor - n)
+	case "h", "left", "l", "right", "w", "b", "0", "$":
+		pv.along(lines, cmd, n)
+		return move(pv.cursor)
 	case "gg":
 		return move(0)
 	case "G":
@@ -619,36 +645,25 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			return move(i)
 		}
 		if cmd == "]c" {
-			if next := r.nextChangeStep(pv.at, 1); next >= 0 {
-				return r.goStep(a, next)
-			}
+			return r.nextStopChange(a, 1)
 		}
 	case "{", "[c":
 		if i, ok := nextChange(lines, pv.cursor, -1); ok {
 			return move(i)
 		}
 		if cmd == "[c" {
-			if prev := r.nextChangeStep(pv.at, -1); prev >= 0 {
-				return r.goStep(a, prev)
-			}
+			return r.nextStopChange(a, -1)
 		}
-	case "]s", "[s":
-		dir := 1
-		if cmd == "[s" {
-			dir = -1
-		}
-		to := pv.at
-		for range n {
-			next := r.nextStep(to, dir)
-			if next < 0 {
-				break
-			}
-			to = next
-		}
-		if to == pv.at {
-			return nil
-		}
-		return r.goStep(a, to)
+	case "]s":
+		return r.nextStop(a, n, 1)
+	case "[s":
+		return r.nextStop(a, n, -1)
+	case "]u":
+		return r.nextUnseen(a)
+	case "ctrl+o", "[o":
+		return r.again(a, &r.moves.back, &r.moves.forward, "this is where you started")
+	case "]o":
+		return r.again(a, &r.moves.forward, &r.moves.back, "nothing to go forward to")
 	case "]h", "[h":
 		dir := 1
 		if cmd == "[h" {
@@ -670,14 +685,7 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 	case "]]":
 		return r.follow(a, lines, n)
 	case "[[":
-		if len(pv.back) > 0 {
-			j := pv.back[len(pv.back)-1]
-			pv.back = pv.back[:len(pv.back)-1]
-			cmd := r.goStep(a, j.step)
-			pv.cursor = j.cursor
-			pv.clamp(a)
-			return cmd
-		}
+		return r.out(a, n)
 	case "mh":
 		var ids []string
 		from, to := pv.selection()
@@ -687,12 +695,12 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			}
 		}
 		pv.visual = -1
-		if len(ids) > 0 && r.markHunks(ids, !r.state.Seen[ids[0]]) {
+		if len(ids) > 0 && r.MarkHunks(ids, !r.State.Seen[ids[0]]) {
 			return a.save()
 		}
 	case "mr":
 		if pv.path != nil {
-			for i, p := range r.pathList() {
+			for i, p := range r.PathList() {
 				if p.ID == pv.pathID {
 					return r.markPath(a, i)
 				}
@@ -700,6 +708,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		}
 	case "\\":
 		return r.toggleRail(a)
+	case "|h", "|k", "|j":
+		return r.putPath(a, pathKeys[cmd])
 	case "<":
 		return a.resizeSidebar(-2 * n)
 	case ">":
@@ -708,6 +718,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 		return a.resizeSidebar(0)
 	case "t":
 		pv.side = !pv.side
+		r.wb.railHidden, r.wb.otherHidden = r.wb.otherHidden, r.wb.railHidden
+		a.setFocus("workbench", r.workbenchPanes(a), "diff")
 	case "p":
 		if isMarkdown(pv.current().file) && pv.current().node == nil {
 			r.mdSource = !r.mdSource
@@ -739,10 +751,8 @@ func (r *review) pathKey(a *App, cmd string, n int) tea.Cmd {
 			return move(i)
 		}
 		a.warn("not found: " + pv.search)
-	case "K":
-		return r.showFunction(a)
-	case "gd":
-		return r.peekOnLine(a, lines)
+	case "K", "gd":
+		return r.lookUp(a, lines, cmd)
 	case "e", "E":
 		return r.edit(a, lines, cmd == "E")
 	case "cc", "cb", "cq", "cn":
@@ -851,7 +861,7 @@ func searchFrom(lines []diffLine, from, dir int, text string) (int, bool) {
 }
 
 // follow enters the function of the cursor's line's nth call into the path,
-// pushing where it was so [[ comes back. On a line without one it moves to
+// so that [[ comes back. On a line without one it moves to
 // the next line of the step that has one.
 func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	pv := &r.pv
@@ -861,8 +871,8 @@ func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 	here := r.calls(lines[pv.cursor])
 	if len(here) == 0 {
 		for i := pv.cursor + 1; i < len(lines); i++ {
-			if len(r.calls(lines[i])) > 0 {
-				pv.cursor = i
+			if next := r.calls(lines[i]); len(next) > 0 {
+				pv.cursor, pv.col = i, max(0, next[0].at)
 				pv.clamp(a)
 				return r.markSeen(a)
 			}
@@ -874,8 +884,7 @@ func (r *review) follow(a *App, lines []diffLine, n int) tea.Cmd {
 		a.warn(fmt.Sprintf("this line makes %s into the path", count(len(here), "call")))
 		return nil
 	}
-	pv.back = append(pv.back, jump{step: pv.at, cursor: pv.cursor})
-	return r.goStep(a, here[n-1].step)
+	return r.into(a, here[n-1])
 }
 
 // A call is a call on a line of the step's function into another step of
@@ -903,7 +912,7 @@ func (r *review) calls(l diffLine) []call {
 		}
 		for i, s := range pv.steps {
 			if s.node != nil && s.node.ID == e.To && !slices.ContainsFunc(out, func(c call) bool { return c.step == i }) {
-				out = append(out, call{step: i, name: s.node.Short, at: callAt(l.text, s.node.Short)})
+				out = append(out, call{step: i, name: s.node.Short, at: reviewing.CallAt(l.text, s.node.Short[strings.LastIndex(s.node.Short, ".")+1:])})
 				break
 			}
 		}
@@ -912,28 +921,9 @@ func (r *review) calls(l diffLine) []call {
 	return out
 }
 
-// callAt is where text calls name: name( or name[ first, else name alone,
-// or -1.
-func callAt(text, name string) int {
-	short := name[strings.LastIndex(name, ".")+1:]
-	for i := 0; i+len(short) <= len(text); {
-		j := strings.Index(text[i:], short)
-		if j < 0 {
-			break
-		}
-		k := i + j + len(short)
-		rest := strings.TrimLeft(text[k:], " ")
-		if rest != "" && (rest[0] == '(' || rest[0] == '[') {
-			return i + j
-		}
-		i = k
-	}
-	return strings.Index(text, short)
-}
-
 func (r *review) marked(path string, l diffLine) bool {
 	side, line := sideOf(l)
-	return len(r.threadsAt(path, l.new)) > 0 || len(r.commentsAt(path, side, line)) > 0
+	return len(r.ThreadsAt(path, l.new)) > 0 || len(r.CommentsAt(path, side, line)) > 0
 }
 
 func sideOf(l diffLine) (store.Side, int) {
@@ -953,115 +943,40 @@ func (a *App) defaultKind() store.CommentKind {
 
 // --- drawing
 
-func (r *review) stepHasUnseen(i int) bool {
-	steps := r.pv.steps
-	if i < 0 || i >= len(steps) {
-		return false
-	}
-	st := steps[i]
-	if st.node == nil {
-		return true
-	}
-	if st.join || len(st.chain) > 0 {
-		return false
-	}
-	if st.node.Status != protocol.NodeContext {
-		return !r.seen(*st.node)
-	}
-	for j := i + 1; j < len(steps) && steps[j].depth > st.depth; j++ {
-		desc := steps[j]
-		if desc.node != nil && !desc.join && len(desc.chain) == 0 && desc.node.Status != protocol.NodeContext && !r.seen(*desc.node) {
-			return true
-		}
-	}
-	return false
-}
-
-func (r *review) hasUnseenSteps() bool {
-	for _, st := range r.pv.steps {
-		if st.node == nil {
-			return true
-		}
-		if !st.join && len(st.chain) == 0 && st.node.Status != protocol.NodeContext && !r.seen(*st.node) {
-			return true
-		}
-	}
-	return false
-}
-
-// nextStep is the step ]s (dir > 0) or [s (dir < 0) lands on from from,
-// or -1 when there is none. Forward skips ┆ joins, folded caller-chain
-// fan-in rows, already-seen ● steps, and ◇ callers whose subtree has no
-// unreviewed ○ changes left (falling back to non-join steps once every
-// change in the path is seen). Backward skips only ┆ joins and fan-in
-// chains so [s can always return to the step just reviewed.
-func (r *review) nextStep(from, dir int) int {
-	steps := r.pv.steps
-	if len(steps) == 0 || dir == 0 {
-		return -1
-	}
-	skipSeen := dir > 0 && r.hasUnseenSteps()
-	for i := from + dir; i >= 0 && i < len(steps); i += dir {
-		st := steps[i]
-		if st.node == nil {
-			return i
-		}
-		if st.join || len(st.chain) > 0 {
-			continue
-		}
-		if skipSeen && !r.stepHasUnseen(i) {
-			continue
-		}
-		return i
-	}
-	return -1
-}
-
-// nextChangeStep is the step ]c / [c crosses to when the current step has
-// no more changed lines in dir, or -1 when there is none.
-func (r *review) nextChangeStep(from, dir int) int {
-	steps := r.pv.steps
-	if len(steps) == 0 || dir == 0 {
-		return -1
-	}
-	skipSeen := dir > 0 && r.hasUnseenSteps()
-	for i := from + dir; i >= 0 && i < len(steps); i += dir {
-		st := steps[i]
-		if st.node == nil {
-			return i
-		}
-		if st.join || len(st.chain) > 0 || st.node.Status == protocol.NodeContext {
-			continue
-		}
-		if skipSeen && r.seen(*st.node) {
-			continue
-		}
-		return i
-	}
-	return -1
-}
-
 func (r *review) chain() string {
-	pv := &r.pv
-	if pv.at >= len(pv.steps) || pv.steps[pv.at].node == nil {
-		return pv.current().file
+	way := r.way()
+	if len(way) == 0 {
+		return r.pv.current().file
 	}
-	var names []string
+	names := make([]string, len(way))
+	for i, id := range way {
+		names[i] = r.Nodes[id].Short
+	}
+	return strings.Join(names, " › ")
+}
+
+// way is the functions from where the path starts to the one on screen: the
+// way the reviewer came, or the one the tree shows.
+func (r *review) way() []string {
+	pv := &r.pv
+	if pv.route != nil {
+		return pv.route
+	}
+	if pv.at >= len(pv.steps) || pv.steps[pv.at].node == nil {
+		return nil
+	}
+	var way []string
 	depth := pv.steps[pv.at].depth
 	for i := pv.at - 1; i >= 0 && depth > 0; i-- {
 		if pv.steps[i].depth < depth && pv.steps[i].node != nil {
-			names = append([]string{pv.steps[i].node.Short}, names...)
+			way = append([]string{pv.steps[i].node.ID}, way...)
 			depth = pv.steps[i].depth
 		}
 	}
 	if ch := pv.steps[pv.at].chain; len(ch) > 0 {
-		for _, id := range ch {
-			names = append(names, r.nodes[id].Short)
-		}
-	} else {
-		names = append(names, pv.steps[pv.at].node.Short)
+		return append(way, ch...)
 	}
-	return strings.Join(names, " › ")
+	return append(way, pv.steps[pv.at].node.ID)
 }
 
 // renderLine draws one diff line w cells wide. An added or deleted line has
@@ -1127,7 +1042,7 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 	}
 	reviewed := " "
 	if l.kind != lineSame {
-		if id, ok := r.hunkAt(file, l); ok && r.state.Seen[id] {
+		if id, ok := r.hunkAt(file, l); ok && r.State.Seen[id] {
 			reviewed = "▎"
 		}
 	}
@@ -1140,7 +1055,11 @@ func (r *review) renderLine(a *App, file string, l diffLine, cursor, selected, s
 		return withChips(prefix+l.md.on(cursor, selected), chips, lp.base, w, split)
 	}
 	prefix := numStyle.render(nums) + markStyle.render(mark) + lp.ok.render(reviewed) + lp.base.render(" ")
-	return withChips(prefix+highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l)), chips, lp.base, w, split)
+	line := prefix + highlight(l.text, l.spans, textStyle, textUnder, spanStyle, spanUnder, r.underlines(a, l))
+	if cursor {
+		line = withCursor(line, l.text, r.pv.col, lipgloss.Width(prefix), lp.cursor)
+	}
+	return withChips(line, chips, lp.base, w, split)
 }
 
 // withChips ends line with the jump hints that land on it, cutting the
@@ -1260,10 +1179,6 @@ func (r *review) sideBySide(a *App, dl []diffLine, w, h, from, to int, lineFocus
 		rightFiller += s.bodyAnsi.render(strings.Repeat(" ", pad))
 	}
 	sep := s.border.Render("│")
-	if a.drawing != nil {
-		blank := s.body.Background(s.p.Border).Render(" ")
-		sep, leftFiller, rightFiller = otherHalf, blank, blank
-	}
 
 	renderPair := func(p pair) entry {
 		cur := p.leftAt == r.pv.cursor || p.rightAt == r.pv.cursor
@@ -1383,9 +1298,6 @@ func wrapIn(style lipgloss.Style, text string, w int) []string {
 	}
 	return lines
 }
-
-// callName finds calls on a line: a name, maybe qualified, before "(".
-var callName = regexp.MustCompile(`(?:([A-Za-z_][A-Za-z0-9_]*)\.)?([A-Za-z_][A-Za-z0-9_]*)\(`)
 
 // clip cuts plain text to n cells.
 func clip(text string, n int) string {

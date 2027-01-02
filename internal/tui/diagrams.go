@@ -18,9 +18,7 @@ import (
 type diagrams struct {
 	draw func(mermaid.Diagram) (mermaid.Picture, error)
 	// out shows images; nil when nothing does.
-	out pictureOutput
-	// light says the page around the diagrams is light.
-	light bool
+	out *Graphics
 	// quiet says the terminal shows images, or the reviewer turned them off,
 	// so there is nothing to tell.
 	quiet    bool
@@ -41,7 +39,6 @@ type diagramKey struct {
 	src   string
 	cols  int
 	theme Theme
-	light bool
 }
 
 type (
@@ -60,12 +57,7 @@ func newDiagrams(ctx context.Context, opts Options) *diagrams {
 		pictures: map[diagramKey]*picture{},
 		sources:  map[uint32]string{},
 		wake:     make(chan struct{}, 1),
-	}
-	switch {
-	case opts.Graphics != nil:
-		d.out = opts.Graphics
-	case opts.Page && opts.Diagrams != nil && !d.quiet:
-		d.out = &pagePictures{live: map[uint32]PagePicture{}}
+		out:      opts.Graphics,
 	}
 	d.quiet = d.quiet || d.out != nil
 	if d.out != nil && opts.Diagrams != nil {
@@ -85,7 +77,7 @@ func (d *diagrams) rows(s styles, base lipgloss.Style, src string, w int) ([]str
 		d.miss()
 		return nil, ""
 	}
-	key := diagramKey{src: src, cols: max(w/diagramStep*diagramStep, diagramStep), theme: s.theme, light: d.light}
+	key := diagramKey{src: src, cols: max(w/diagramStep*diagramStep, diagramStep), theme: s.theme}
 	p, ok := d.pictures[key]
 	switch {
 	case !ok:
@@ -142,7 +134,7 @@ func (a *App) awaitDiagrams() tea.Cmd {
 		select {
 		case <-a.diagrams.wake:
 			return diagramsWantedMsg{}
-		case <-a.client.done:
+		case <-a.client.Done:
 			return stoppedMsg{}
 		}
 	}
@@ -156,7 +148,7 @@ func (a *App) drawDiagrams() tea.Cmd {
 		d.warned = true
 		a.warn("this terminal doesn't show images: diagrams are drawn as text")
 	}
-	p := diagramPalette(a.opts.Theme, d.light)
+	p := diagramPalette(a.opts.Theme)
 	cmds := make([]tea.Cmd, 0, len(d.wanted))
 	for _, key := range d.wanted {
 		// Quitting doesn't wait for a drawing, as it does for the work of
@@ -187,33 +179,15 @@ func (a *App) gotDiagram(msg diagramMsg) {
 	clear(a.styles.mdCache)
 }
 
-// Pi Roam's own page and panel, so a diagram has no edge there.
-const (
-	pageDark       = lipgloss.Color("#1B1B1B")
-	pageDarkPanel  = lipgloss.Color("#2A2A2A")
-	pageLight      = lipgloss.Color("#FCFCFC")
-	pageLightPanel = lipgloss.Color("#EDEDED")
-)
-
 // diagramPalette draws diagrams in the theme's colours. A theme that uses the
 // terminal's own has only names to give for those, so its diagrams are drawn
-// in night's, or solarized-light's on a light page, on their own background.
-func diagramPalette(t Theme, light bool) mermaid.Palette {
+// in night's, on their own background.
+func diagramPalette(t Theme) mermaid.Palette {
 	p, canvas := t.palette, lipgloss.Color("")
 	used := []lipgloss.Color{p.Bg, p.Text, p.Panel, p.AccentSoft, p.Info, p.Warn, p.Ok, p.Danger, p.AIAccent, p.Accent, p.ChgText, p.Muted}
 	if slices.ContainsFunc(used, func(c lipgloss.Color) bool { return !hexColor.MatchString(string(c)) }) {
-		name := "night"
-		if light {
-			name = "solarized-light"
-		}
-		if own, err := ThemeNamed(name, nil); err == nil {
+		if own, err := ThemeNamed("night", nil); err == nil {
 			p = own.palette
-		}
-		if t.name == pageThemeName {
-			p.Bg, p.Panel = pageDark, pageDarkPanel
-			if light {
-				p.Bg, p.Panel = pageLight, pageLightPanel
-			}
 		}
 		canvas = p.Bg
 	}

@@ -9,8 +9,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -53,14 +55,14 @@ type railItem struct {
 }
 
 type workbench struct {
-	cursor   int
-	unfolded map[string]bool
-	// allOpen unfolds what the reviewer hasn't folded: a page has the room.
-	allOpen    bool
+	cursor     int
+	unfolded   map[string]bool
 	previewTop int
 	railHidden bool
-	inDiff     bool
-	diffExact  bool
+	// otherHidden is railHidden of the layout that is not on screen.
+	otherHidden bool
+	inDiff      bool
+	diffExact   bool
 	// sections are the rows the right pane's sections start on, for } and {.
 	sections []int
 	// from is the pane of the review group the diff was opened from, which
@@ -69,14 +71,23 @@ type workbench struct {
 }
 
 func (r *review) workbenchPanes(a *App) []pane {
+	rail := pane{name: "review", row: 0, col: 0, keys: r.railPaneKeys()}
+	row, col := 0, 1
+	switch a.pathAt(r.pv.side) {
+	case config.PlaceTop:
+		row, col = 1, 0
+	case config.PlaceBottom:
+		rail.row, col = 2, 0
+	case config.PlaceLeft:
+	}
 	var panes []pane
 	if !r.wb.railHidden {
-		panes = append(panes, pane{name: "review", row: 0, col: 0, keys: r.railPaneKeys()})
+		panes = append(panes, rail)
 	}
-	panes = append(panes, pane{name: r.rightName(), row: 0, col: 1, keys: r.rightPaneKeys()})
+	panes = append(panes, pane{name: r.rightName(), row: row, col: col, keys: r.rightPaneKeys()})
 	if r.showsDiff() {
 		if keys := r.lineKeys(a); len(keys) > 0 {
-			panes = append(panes, pane{name: "this line", row: 1, col: 1, keys: keys})
+			panes = append(panes, pane{name: "this line", row: row + 1, col: col, keys: keys})
 		}
 	}
 	return panes
@@ -142,7 +153,7 @@ func (r *review) railPaneKeys() [][2]string {
 	cur := r.currentRailItem()
 	switch cur.kind {
 	case railOverview:
-		if r.hasSince() {
+		if r.HasSince() {
 			return [][2]string{{"⏎", "open"}, {"gs", "since"}, {"a", "ai"}}
 		}
 		return [][2]string{{"⏎", "open"}, {"a", "ai"}, {"N", "note"}}
@@ -227,19 +238,19 @@ func (r *review) focusFirstFinding(a *App) tea.Cmd {
 	return r.openPane(a, railAI)
 }
 
-func (r *review) visiblePathRows() (map[int][]callRow, int) {
-	byPath := map[int][]callRow{}
+func (r *review) visiblePathRows() (map[int][]reviewing.CallRow, int) {
+	byPath := map[int][]reviewing.CallRow{}
 	drawn := map[string]bool{}
 	skipped := map[string]bool{}
 	limit := r.limit()
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		if !r.pathOpen(p.ID) {
 			continue
 		}
-		byPath[i] = trimCallRows(r.callRows(p), limit, drawn, skipped)
+		byPath[i] = reviewing.TrimCallRows(r.CallRows(p), limit, drawn, skipped)
 	}
 	for id := range drawn {
 		delete(skipped, id)
@@ -252,28 +263,28 @@ func (r *review) railItems() []railItem {
 	return r.railItemsWith(byPath)
 }
 
-func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
+func (r *review) railItemsWith(byPath map[int][]reviewing.CallRow) []railItem {
 	items := []railItem{{kind: railOverview}}
 	items = append(items, r.needsYouItems()...)
 	items = append(items, railItem{kind: railAI}, railItem{kind: railThreads}, railItem{kind: railCommits}, railItem{kind: railSend})
 
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		items = append(items, railItem{kind: railPath, path: i})
 		if r.pathOpen(p.ID) {
 			for k, c := range byPath[i] {
-				items = append(items, railItem{kind: railStep, path: i, row: c.at, targetRow: c.targetAt, stepAt: k})
+				items = append(items, railItem{kind: railStep, path: i, row: c.At, targetRow: c.TargetAt, stepAt: k})
 			}
 		}
 	}
 
-	files := r.fileGroups()
+	files := r.FileGroups()
 	groups := []struct {
 		name  string
 		files []string
-	}{{"tests", files["tests"]}, {"unpathed", files["unpathed"]}, {"unbuilt", files["unbuilt"]}, {"hidden", r.hidden()}}
+	}{{"tests", files[reviewing.Group("tests")]}, {"unpathed", files[reviewing.Group("unpathed")]}, {"unbuilt", files[reviewing.Group("unbuilt")]}, {"hidden", r.hidden()}}
 	for _, g := range groups {
 		if len(g.files) == 0 {
 			continue
@@ -290,18 +301,14 @@ func (r *review) railItemsWith(byPath map[int][]callRow) []railItem {
 
 func (r *review) needsYouItems() []railItem {
 	var out []railItem
-	if r.pull != nil {
+	if r.Pull != nil {
 		var drafts []railItem
-		for _, t := range r.pull.Threads {
-			if t.Resolved {
-				continue
-			}
-			answered := len(t.Comments) > 0 && (r.viewer == "" || t.Comments[len(t.Comments)-1].Author != r.viewer)
-			if answered {
+		for _, t := range r.Pull.Threads {
+			if reviewing.WaitsOnYou(t, r.viewer) {
 				out = append(out, railItem{kind: railThread, threadID: t.ID})
 				continue
 			}
-			if r.unsentReplies(t) > 0 {
+			if !t.Resolved && r.unsentReplies(t) > 0 {
 				drafts = append(drafts, railItem{kind: railThread, threadID: t.ID})
 			}
 		}
@@ -319,7 +326,7 @@ func (r *review) needsYouItems() []railItem {
 		out = append(out, railItem{kind: railSince})
 	}
 
-	for _, f := range r.openFindings() {
+	for _, f := range r.OpenFindings() {
 		if r.shownKind(f) == store.KindBlocking {
 			out = append(out, railItem{kind: railFinding, findingID: f.ID})
 		}
@@ -328,13 +335,13 @@ func (r *review) needsYouItems() []railItem {
 }
 
 func (r *review) hasDelta() bool {
-	if r.quietPush() {
+	if r.QuietPush() {
 		return false
 	}
-	if r.hasSince() {
+	if r.HasSince() {
 		return true
 	}
-	if r.state.ReviewedHead != "" && r.opened != nil && r.state.ReviewedHead != r.opened.Commits.Head {
+	if r.State.ReviewedHead != "" && r.Opened != nil && r.State.ReviewedHead != r.Opened.Commits.Head {
 		return true
 	}
 	return r.stored != nil && len(r.stored.Since) > 0
@@ -368,10 +375,10 @@ func (r *review) currentRailItem() railItem {
 }
 
 func (r *review) findingByID(id string) (store.Finding, bool) {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return store.Finding{}, false
 	}
-	for _, f := range r.state.AI.Findings {
+	for _, f := range r.State.AI.Findings {
 		if f.ID == id {
 			return f, true
 		}
@@ -380,10 +387,10 @@ func (r *review) findingByID(id string) (store.Finding, bool) {
 }
 
 func (r *review) threadByID(id string) (forge.Thread, bool) {
-	if r.pull == nil {
+	if r.Pull == nil {
 		return forge.Thread{}, false
 	}
-	for _, t := range r.pull.Threads {
+	for _, t := range r.Pull.Threads {
 		if t.ID == id {
 			return t, true
 		}
@@ -430,7 +437,7 @@ func (r *review) syncPreview(a *App) tea.Cmd {
 		if it.group == "hidden" {
 			return nil
 		}
-		files := r.fileGroups()[it.group]
+		files := r.FileGroups()[reviewing.Group(it.group)]
 		if len(files) == 0 {
 			return nil
 		}
@@ -476,6 +483,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		return nil
 	case "\\":
 		return r.toggleRail(a)
+	case "|h", "|k", "|j":
+		return r.putPath(a, pathKeys[cmd])
 	case "<":
 		return a.resizeSidebar(-2)
 	case ">":
@@ -493,20 +502,20 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 		return nil
 	case "gs":
-		r.sinceOnly = !r.sinceOnly && r.hasSince()
+		r.SinceOnly = !r.SinceOnly && r.HasSince()
 		return r.syncPreview(a)
 	case "R":
-		r.sinceOnly = false
+		r.SinceOnly = false
 		return r.resume(a)
 	case "N":
-		r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
-		r.popup.into = &r.state.Note
+		r.openCompose("why you're here", store.Comment{}, -1, r.State.Note)
+		r.popup.into = &r.State.Note
 		r.popup.text.Edit()
 		return nil
 	case "e":
 		if cur.kind == railOverview {
-			r.openCompose("why you're here", store.Comment{}, -1, r.state.Note)
-			r.popup.into = &r.state.Note
+			r.openCompose("why you're here", store.Comment{}, -1, r.State.Note)
+			r.popup.into = &r.State.Note
 			r.popup.text.Edit()
 		}
 		return nil
@@ -518,16 +527,16 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 				}
 			}
 		}
-		if r.pull != nil && r.pull.URL != "" {
-			return openURL(a, r.pull.URL)
+		if r.Pull != nil && r.Pull.URL != "" {
+			return openURL(a, r.Pull.URL)
 		}
 		if r.stored != nil && r.stored.URL != "" {
 			return openURL(a, r.stored.URL)
 		}
 		return nil
 	case "Y":
-		if r.pull != nil && r.pull.URL != "" {
-			return copyText(a, r.pull.URL, "the pull request's link")
+		if r.Pull != nil && r.Pull.URL != "" {
+			return copyText(a, r.Pull.URL, "the pull request's link")
 		}
 		if r.stored != nil && r.stored.URL != "" {
 			return copyText(a, r.stored.URL, "the pull request's link")
@@ -568,8 +577,8 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		case "enter":
 			return r.resume(a)
 		case "r":
-			if r.hasSince() {
-				r.sinceOnly = true
+			if r.HasSince() {
+				r.SinceOnly = true
 			}
 			return r.resume(a)
 		}
@@ -601,7 +610,7 @@ func (r *review) workbenchKey(a *App, cmd string) tea.Cmd {
 		}
 	case railSince:
 		if cmd == "enter" || cmd == "r" {
-			r.sinceOnly = r.hasSince()
+			r.SinceOnly = r.HasSince()
 			return r.resume(a)
 		}
 	case railFinding:
@@ -699,7 +708,7 @@ func (r *review) openPane(a *App, kind railKind) tea.Cmd {
 // commits pane, with the cursor on the newest.
 func (r *review) markSince() {
 	for i, c := range r.commits {
-		if c.ID == r.state.ReviewedHead && i+1 < len(r.commits) {
+		if c.ID == r.State.ReviewedHead && i+1 < len(r.commits) {
 			r.cl = commitList{listCursor: listCursor{at: len(r.commits) - 1}, mark: i + 1, marking: true}
 			return
 		}
@@ -718,7 +727,7 @@ func (r *review) railOut(cur railItem) {
 			}
 		}
 	case railPath:
-		if paths := r.pathList(); cur.path < len(paths) && r.pathOpen(paths[cur.path].ID) {
+		if paths := r.PathList(); cur.path < len(paths) && r.pathOpen(paths[cur.path].ID) {
 			r.toggleFold(cur)
 		}
 	case railFiles:
@@ -731,8 +740,8 @@ func (r *review) railOut(cur railItem) {
 
 func (r *review) visiblePathIndices() []int {
 	out := []int{}
-	for i, p := range r.pathList() {
-		if r.sinceOnly && !r.pathSince(p) {
+	for i, p := range r.PathList() {
+		if r.SinceOnly && !r.PathSince(p) {
 			continue
 		}
 		out = append(out, i)
@@ -741,10 +750,7 @@ func (r *review) visiblePathIndices() []int {
 }
 
 func (r *review) pathOpen(id string) bool {
-	if open, ok := r.wb.unfolded[id]; ok {
-		return open
-	}
-	return r.wb.allOpen
+	return r.wb.unfolded[id]
 }
 
 func (r *review) toggleFold(cur railItem) {
@@ -753,7 +759,7 @@ func (r *review) toggleFold(cur railItem) {
 	}
 	switch cur.kind {
 	case railPath, railStep:
-		paths := r.pathList()
+		paths := r.PathList()
 		if cur.path < 0 || cur.path >= len(paths) {
 			return
 		}
@@ -791,26 +797,14 @@ func (r *review) threadLocation(it railItem) (string, int) {
 	return "", 0
 }
 
-func (r *review) failingChecks() []forge.Check {
-	if r.pull != nil && len(r.pull.FailingChecks) > 0 {
-		return r.pull.FailingChecks
-	}
-	if r.stored != nil && len(r.stored.Failing) > 0 {
-		out := make([]forge.Check, 0, len(r.stored.Failing))
-		for _, c := range r.stored.Failing {
-			out = append(out, forge.Check{Name: c.Name, State: "FAILURE", URL: c.URL})
-		}
-		return out
-	}
-	return nil
-}
+func (r *review) failingChecks() []forge.Check { return reviewing.FailingChecks(r.Pull, r.stored) }
 
 // --- rendering
 
 func (r *review) workbenchLines(a *App, height int) []string {
 	s := a.styles
 	r.wb.diffExact = false
-	if r.opened == nil {
+	if r.Opened == nil {
 		if r.err != nil {
 			return a.messageBox(box{title: r.title(), tone: toneStructure}, a.width, height, boxPlain, s.failed(errorText(r.err)))
 		}
@@ -838,8 +832,6 @@ func (r *review) workbenchLines(a *App, height int) []string {
 		return out
 	}
 
-	sideW := a.reviewSidebar(a.width)
-	rightW := max(a.width-sideW-1, 8)
 	railState := boxDimmed
 	rightState := boxFocused
 	if railFocused {
@@ -848,6 +840,17 @@ func (r *review) workbenchLines(a *App, height int) []string {
 	} else if !rightFocused {
 		rightState = boxPlain
 	}
+	if band := r.bandRows(a, height); band > 0 {
+		rail := r.renderRailBox(a, a.width, band, railState)
+		code := r.renderRightBox(a, a.width, height-band, rightState, focus.name == "this line")
+		if a.pathAt(r.pv.side) == config.PlaceTop {
+			return append(rail, code...)
+		}
+		return append(code, rail...)
+	}
+
+	sideW := a.reviewSidebar(a.width)
+	rightW := max(a.width-sideW-1, 8)
 	railBox := r.renderRailBox(a, sideW, height, railState)
 	rightBox := r.renderRightBox(a, rightW, height, rightState, focus.name == "this line")
 	r.wb.diffExact = r.showsDiff() && rightW >= 20
@@ -898,7 +901,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThread, railSince, railFinding:
 			if !needsHeaderDrawn {
 				needsHeaderDrawn = true
-				rows = append(rows, "", s.railHeading(s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount))))
+				rows = append(rows, "", s.warn.Bold(true).Render(fmt.Sprintf("needs you (%d)", needsCount)))
 			}
 			first = len(rows)
 			rows = append(rows, r.renderNeedsYouRow(a, it, isCur, inner))
@@ -906,7 +909,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 		case railThreads, railCommits, railSend, railAI:
 			if !groupDrawn {
 				groupDrawn = true
-				rows = append(rows, "", s.railHeading(s.accentBold.Render("review")))
+				rows = append(rows, "", s.accentBold.Render("review"))
 			}
 			first = len(rows)
 			name, info := r.paneRow(it.kind)
@@ -922,8 +925,8 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 				rows = append(rows, r.pathsHeader(a, inner)...)
 			}
 			first = len(rows)
-			p := r.pathList()[it.path]
-			done, all := r.pathProgress(p)
+			p := r.PathList()[it.path]
+			done, all := r.PathProgress(p)
 			fold := "▸"
 			if r.pathOpen(p.ID) {
 				fold = "▾"
@@ -932,7 +935,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if r.pathHasFinding(p) {
 				info = " ◆" + info
 			}
-			label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.pathName(p))
+			label := fmt.Sprintf("%s %d  %s", fold, it.path+1, r.PathName(p))
 			style := s.body
 			if isCur {
 				style = s.cursor
@@ -941,13 +944,13 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			rows = append(rows, style.Render(cell(label, avail, false))+s.muted.Render(info))
 
 		case railStep:
-			p := r.pathList()[it.path]
+			p := r.PathList()[it.path]
 			kept := byPath[it.path]
 			at := it.stepAt
 			if at < 0 || at >= len(kept) {
 				continue
 			}
-			if kept[at].changedType && (at == 0 || !kept[at-1].changedType) {
+			if kept[at].ChangedType && (at == 0 || !kept[at-1].ChangedType) {
 				rows = append(rows, s.muted.Render(clip("  changed types", inner)))
 			}
 			first = len(rows)
@@ -955,7 +958,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			if r.diffFocused(a) && r.pv.pathID == p.ID && r.pv.at < len(r.pv.steps) {
 				curRow := r.pv.steps[r.pv.at].row
 				for k, c := range kept {
-					if c.at >= 0 && c.at == curRow {
+					if c.At >= 0 && c.At == curRow {
 						currentAt = k
 						break
 					}
@@ -963,26 +966,23 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 			}
 			onRoute := route(kept, currentAt)
 			drawn := r.drawRow(a, kept, at, addedEdges(p), breaking, "  ", inner, onRoute, at == currentAt, isCur)
-			if s.page {
-				drawn[0] = r.withStepSize(a, drawn[0], kept[at], inner, isCur)
-			}
 			rows = append(rows, drawn...)
 
 		case railFiles:
 			if !pathsHeaderDrawn {
 				pathsHeaderDrawn = true
 				rows = append(rows, r.pathsHeader(a, inner)...)
-				if len(r.pathList()) == 0 {
+				if len(r.PathList()) == 0 {
 					rows = append(rows, r.emptyPathsLine(a, inner))
 				}
 			}
 			first = len(rows)
 			names := map[string]string{"tests": "test files", "unpathed": "files no path reaches", "unbuilt": "not in this build", "hidden": "hidden files"}
-			if len(r.pathList()) == 0 {
+			if len(r.PathList()) == 0 {
 				names["unpathed"] = "files"
 			}
 			lastDir = nil
-			n := len(r.fileGroups()[it.group])
+			n := len(r.FileGroups()[reviewing.Group(it.group)])
 			if it.group == "hidden" {
 				n = len(r.hidden())
 			}
@@ -1026,7 +1026,7 @@ func (r *review) renderRailBox(a *App, w, height int, state boxState) []string {
 	}
 
 	tag := r.shortScope()
-	if seen, total := r.seenCount(); total > 0 {
+	if seen, total := r.SeenCount(); total > 0 {
 		tag += fmt.Sprintf(" · %d/%d seen", seen, total)
 	}
 	var keys [][2]string
@@ -1045,14 +1045,20 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		switch {
 		case r.target.Pull == nil:
 			return "threads", "—"
-		case r.pull == nil:
+		case r.Pull == nil:
 			return "threads", "…"
 		}
-		open := 0
+		open, waiting := 0, 0
 		for _, t := range r.allThreads() {
 			if !t.Resolved {
 				open++
 			}
+			if reviewing.WaitsOnYou(t, r.viewer) {
+				waiting++
+			}
+		}
+		if waiting > 0 {
+			return "threads", fmt.Sprintf("%d waiting", waiting)
 		}
 		return "threads", fmt.Sprintf("%d open", open)
 	case railCommits:
@@ -1061,12 +1067,12 @@ func (r *review) paneRow(kind railKind) (string, string) {
 		}
 		return "commits", strconv.Itoa(len(r.commits))
 	case railSend:
-		return "send", count(len(r.unsent()), "draft")
+		return "comments", fmt.Sprintf("%d to send", len(r.selected()))
 	case railAI:
 		switch {
 		case r.aiRun != aiIdle:
 			return "ai", "◆…"
-		case r.state.AI == nil:
+		case r.State.AI == nil:
 			return "ai", "—"
 		}
 		return "ai", r.aiCounts()
@@ -1079,14 +1085,14 @@ func (r *review) paneRow(kind railKind) (string, string) {
 func (r *review) pathsHeader(a *App, inner int) []string {
 	s := a.styles
 	label := "paths"
-	if r.sinceOnly {
+	if r.SinceOnly {
 		label = "paths · Δ only"
 	} else if n := len(r.visiblePathIndices()); n > 0 {
 		label = fmt.Sprintf("paths (%d)", n)
 	}
-	rows := []string{"", s.railHeading(s.accentBold.Render(clip(label, inner)))}
-	if r.paths != nil {
-		for _, f := range r.paths.Failed {
+	rows := []string{"", s.accentBold.Render(clip(label, inner))}
+	if r.Paths != nil {
+		for _, f := range r.Paths.Failed {
 			rows = append(rows, s.body.Render("  ")+s.failed(clip(noPaths(f), inner-4)))
 		}
 	}
@@ -1106,9 +1112,9 @@ func (r *review) emptyPathsLine(a *App, inner int) string {
 }
 
 func (r *review) pathHasFinding(p protocol.Path) bool {
-	open := r.openFindings()
+	open := r.OpenFindings()
 	return slices.ContainsFunc(p.Rows, func(row protocol.Row) bool {
-		return hasFinding(r.nodes[row.Node], open)
+		return hasFinding(r.Nodes[row.Node], open)
 	})
 }
 
@@ -1157,9 +1163,9 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 		return s.warn.Render("● ") + s.body.Render(strings.TrimPrefix(prefix, "● ")) + s.muted.Render(loc) + spaces(pad)
 
 	case railSince:
-		label := "Δ changes since " + short(r.state.ReviewedHead)
+		label := "Δ changes since " + short(r.State.ReviewedHead)
 		if lines := r.sinceLines(a, inner); len(lines) > 0 {
-			label = fmt.Sprintf("Δ %s since %s", count(len(lines), "commit"), short(r.state.ReviewedHead))
+			label = fmt.Sprintf("Δ %s since %s", count(len(lines), "commit"), short(r.State.ReviewedHead))
 		}
 		if isCur {
 			return style.Render(cell(label, inner, false))
@@ -1173,7 +1179,7 @@ func (r *review) renderNeedsYouRow(a *App, it railItem, isCur bool, inner int) s
 		}
 		kind := r.shownKind(f)
 		mark, sevStyle := findingStyle(s, kind)
-		where := clipLeft(findingWhere(f), max(inner/2, 8))
+		where := clipLeft(reviewing.FindingWhere(f), max(inner/2, 8))
 		text := clip(firstLine(f.Text), max(inner-lipgloss.Width(where)-4, 6))
 		if isCur {
 			return style.Render(cell(mark+" "+text+" "+where, inner, false))
@@ -1201,11 +1207,11 @@ func (r *review) rightBox(a *App, w, height int, state boxState, lineFocused boo
 		keys = r.rightPaneKeys()
 	}
 	if r.showsDiff() {
-		chips, placed := r.enterChips(a, r.lines(a))
+		chips := r.enterChips(a, r.lines(a))
 		rows, exact := r.diffRows(a, w-4, max(height-2, 1), lineFocused, chips)
 		return a.render(box{
 			title: r.chain(),
-			tag:   r.diffTag(a, placed),
+			tag:   r.diffTag(a),
 			tone:  toneStructure,
 			rows:  rows,
 			exact: exact && w >= 8,
@@ -1242,20 +1248,17 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	proseW := min(inner, proseMax)
 	room := max(height-2, 4)
 
-	seen, total := r.seenCount()
+	seen, total := r.SeenCount()
 	statusParts := []string{fmt.Sprintf("%d of %s seen", seen, count(total, "hunk")), a.pathsLine()}
-	if v := r.state.Verdict; v != "" {
+	if v := r.State.Verdict; v != "" {
 		statusParts = append([]string{string(v)}, statusParts...)
 	}
-	if h := r.state.ReviewedHead; h != "" {
+	if h := r.State.ReviewedHead; h != "" {
 		statusParts = append(statusParts, "reviewed at "+short(h))
 	}
 	head := []string{
 		r.scopeLine(a),
 		r.bar(a, seen, total) + s.muted.Render("  "+strings.Join(statusParts, " · ")),
-	}
-	if why := r.folderEmpty(); why != "" {
-		head = append(head, "", s.body.Render(why))
 	}
 	b := sectioned{s: s, w: inner, rows: head}
 
@@ -1273,8 +1276,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 	if r.stored != nil && r.stored.Reason != "" {
 		why = append(why, wrapIn(s.body, r.stored.Reason, proseW)...)
 	}
-	if r.state.Note != "" {
-		for i, l := range wrapIn(s.body, r.state.Note, max(proseW-6, 16)) {
+	if r.State.Note != "" {
+		for i, l := range wrapIn(s.body, r.State.Note, max(proseW-6, 16)) {
 			label := "      "
 			if i == 0 {
 				label = "note  "
@@ -1289,7 +1292,7 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		why = append(why, wrapIn(s.warn, att, proseW)...)
 	}
 	b.add("⚑", "why you're here", "", why)
-	b.add("✎", "notes", strconv.Itoa(len(r.state.Notes)), r.noteLines(a, proseW))
+	b.add("✎", "notes", strconv.Itoa(len(r.State.Notes)), r.noteLines(a, proseW))
 
 	api := r.projectionLines(a, "api", inner)
 	b.add("⇄", "public api", count(len(r.entries("api")), "change"), api)
@@ -1300,8 +1303,8 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 
 	body := ""
 	switch {
-	case r.pull != nil && strings.TrimSpace(r.pull.Body) != "":
-		body = strings.TrimSpace(r.pull.Body)
+	case r.Pull != nil && strings.TrimSpace(r.Pull.Body) != "":
+		body = strings.TrimSpace(r.Pull.Body)
 	case r.stored != nil && strings.TrimSpace(r.stored.Body) != "":
 		body = strings.TrimSpace(r.stored.Body)
 	}
@@ -1309,12 +1312,12 @@ func (r *review) renderOverviewBox(a *App, w, height int, state boxState, keys [
 		b.add("≡", "description", "", s.markdown(body, inner))
 	}
 
-	if r.quietPush() {
+	if r.QuietPush() {
 		b.add("Δ", "since your review", "", []string{s.muted.Render(clip("  new commits, but nothing this review changes: a merge, a rebase or formatting", inner))})
 	} else if since := r.sinceLines(a, inner); len(since) > 0 {
 		headLabel := "last review"
-		if r.state.ReviewedHead != "" {
-			headLabel = short(r.state.ReviewedHead)
+		if r.State.ReviewedHead != "" {
+			headLabel = short(r.State.ReviewedHead)
 		}
 		b.add("Δ", "commits since "+headLabel, "", since)
 	}
@@ -1402,8 +1405,8 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 		rows = append(rows, since...)
 	}
 	var touched []string
-	for _, n := range r.changedNodes() {
-		if newSince(n.Since) {
+	for _, n := range r.ChangedNodes() {
+		if reviewing.NewSince(n.Since) {
 			touched = append(touched, fmt.Sprintf("  %s  %s", n.Short, n.Path))
 		}
 	}
@@ -1417,12 +1420,12 @@ func (r *review) renderSincePreviewBox(a *App, w, height int, state boxState, ke
 		}
 	}
 	if len(rows) == 0 {
-		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.state.ReviewedHead)))
+		rows = append(rows, s.muted.Render("press ⏎ to filter paths to changes since "+short(r.State.ReviewedHead)))
 	}
 	r.wb.previewTop = min(r.wb.previewTop, max(len(rows)-room, 0))
 	rows = slicePreview(rows, r.wb.previewTop, room)
 	return a.render(box{
-		title: "since " + short(r.state.ReviewedHead),
+		title: "since " + short(r.State.ReviewedHead),
 		tone:  toneContext,
 		rows:  rows,
 		keys:  keys,
@@ -1443,7 +1446,7 @@ func (r *review) renderFindingPreviewBox(a *App, it railItem, w, height int, sta
 	}
 	rows = rows[:room]
 	return a.render(box{
-		title: "ai finding · " + findingWhere(f),
+		title: "ai finding · " + reviewing.FindingWhere(f),
 		tone:  toneAI,
 		rows:  rows,
 		keys:  keys,

@@ -9,19 +9,15 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
-// placedNote is a note with its lines moved to where its text is now. gone
-// is true when that text is no longer in the file; the note then stays as
-// near its old line as the file allows, so it can still be read and edited.
-type placedNote struct {
-	store.Note
-	gone bool
-}
+// placedNote is a note on the line its text is on now.
+type placedNote reviewing.PlacedNote
 
 func (n placedNote) last() int {
-	return max(n.Line, n.EndLine)
+	return reviewing.PlacedNote(n).Last()
 }
 
 func (n placedNote) where() string {
@@ -29,7 +25,7 @@ func (n placedNote) where() string {
 	if n.EndLine > n.Line {
 		at = fmt.Sprintf("lines %d-%d", n.Line, n.EndLine)
 	}
-	if n.gone {
+	if n.Gone {
 		at += " · its line changed"
 	}
 	return at
@@ -39,38 +35,17 @@ func (n placedNote) where() string {
 // Until the file's diff has loaded, the note keeps the lines it was saved
 // with.
 func (r *review) place(n store.Note) placedNote {
-	p := placedNote{Note: n}
 	doc := r.diffs[n.Path]
 	if doc == nil {
-		return p
+		return placedNote{Note: n}
 	}
-	text := doc.side(n.Side)
-	was := p.last()
-	now, ok := doc.noteAt[n.ID]
+	p, ok := doc.noteAt[n.ID]
 	if !ok {
-		now = nearestLine(text, n.Anchor, was)
-		doc.noteAt[n.ID] = now
+		p = placedNote(reviewing.PlaceNote(n, doc.side(n.Side)))
+		doc.noteAt[n.ID] = p
 	}
-	if now == 0 {
-		p.gone = true
-		now = min(was, len(text))
-	}
-	p.Line = max(n.Line+now-was, min(now, 1))
-	if n.EndLine != 0 {
-		p.EndLine = now
-	}
+	p.Body = n.Body
 	return p
-}
-
-// nearestLine is the line closest to line from that reads text, or 0.
-func nearestLine(lines []string, text string, from int) int {
-	found := 0
-	for i, l := range lines {
-		if strings.TrimSpace(l) == text && (found == 0 || max(i+1-from, from-i-1) < from-found) {
-			found = i + 1
-		}
-	}
-	return found
 }
 
 func (d *diffDoc) side(s store.Side) []string {
@@ -87,7 +62,7 @@ func (r *review) notesOn(file string, l diffLine) []placedNote {
 		return nil
 	}
 	var out []placedNote
-	for _, n := range r.state.Notes {
+	for _, n := range r.State.Notes {
 		if n.Path != file || n.Side != side {
 			continue
 		}
@@ -124,7 +99,7 @@ func (r *review) writeNote(a *App, lines []diffLine) tea.Cmd {
 	}
 	side, start, end := covered(lines[from : min(to, len(lines)-1)+1])
 	n := store.Note{
-		ID: newCommentID(), Path: file, Side: side, Line: start,
+		ID: reviewing.NewCommentID(), Path: file, Side: side, Line: start,
 		Anchor: strings.TrimSpace(at(doc.side(side), end)), Created: time.Now(),
 	}
 	if start != end {
@@ -142,26 +117,18 @@ func (r *review) openNote(n placedNote) {
 
 // saveNote keeps n with body as its text. An empty body deletes it.
 func (r *review) saveNote(a *App, n store.Note, body string) tea.Cmd {
-	i := slices.IndexFunc(r.state.Notes, func(o store.Note) bool { return o.ID == n.ID })
-	switch {
-	case i < 0 && body == "":
-		return nil
-	case i < 0:
-		n.Body = body
-		r.state.Notes = append(r.state.Notes, n)
-	case body == "":
-		r.state.Notes = slices.Delete(r.state.Notes, i, i+1)
+	had := len(r.State.Notes)
+	reviewing.SaveNote(&r.State, n, body)
+	if len(r.State.Notes) < had {
 		a.done("note deleted")
-	default:
-		r.state.Notes[i].Body = body
 	}
 	return a.save()
 }
 
 // noteLines are the overview's list of notes, by file and line.
 func (r *review) noteLines(a *App, w int) []string {
-	notes := make([]placedNote, 0, len(r.state.Notes))
-	for _, n := range r.state.Notes {
+	notes := make([]placedNote, 0, len(r.State.Notes))
+	for _, n := range r.State.Notes {
 		notes = append(notes, r.place(n))
 	}
 	slices.SortStableFunc(notes, func(x, y placedNote) int {

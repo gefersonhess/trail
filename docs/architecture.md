@@ -122,38 +122,32 @@ which run the build of the code under review when a client asks for `runBuild`.
 
 ## Several people in one process
 
-`trail sessions` runs the app for several people, for Pi Roam, whose
-plugin draws each screen as a web page
-([ADR 0043](adr/0043-a-page-for-pi-roam.md)):
+`trail sessions` serves several people, for the web page in Pi Roam
+([ADR 0044](adr/0044-one-set-of-rules-two-screens.md)):
 
 ```
-stdin, stdout      one JSON object per line, marked with its screen
-cmd/trail          sessions.go: an app per screen, its keys and mouse in, its page out
-internal/tui       the app, with Shared and Page set
-internal/team      Person: settings, store, tokens, inbox polling, access
-internal/server    a session per screen, and one set of language servers
+stdin, stdout        one JSON object per line, marked with its screen
+cmd/trail            sessions.go: what a page asks in, the parts that changed out
+internal/reviewing   Session, List and Discussion: the rules, with nothing drawn
+internal/team        Person: settings, store, tokens, inbox polling, access
+internal/server      a session per review, and one set of language servers
 ```
 
-- **A screen** is one app. A person can have several, and they share the
-  person's settings and store.
-- **Nothing under `cmd/trail` knows there is a terminal.** `Person.Serve` is a
-  protocol v1 session and `Person` hands out the settings, the store and
-  GitHub, so a web UI needs those and not the app.
+- **A screen** is a review, a list of pull requests or a discussion that a page
+  has open. A person can have several, and they share the person's settings and
+  store. [`sessions.md`](sessions.md) has what each is told and asks.
+- **The rules** are in `internal/reviewing`, which the terminal app uses too: what
+  is seen, the order of the changes, where a comment sits after a push, what is
+  sent. The page draws the code and moves its own cursor.
 - **Access** is asked of GitHub with the person's own token by
   `Person.Commits`, before a clone or a cached path is looked at. A token is
   taken only for the hosts `-hosts` lists, and is kept in memory.
 - **Files** are in `$XDG_STATE_HOME/trail/team`: `people/<person>/` has each
   one's `config.toml` and `trail.db`, and `clones/` what they share.
-- **Beside a session's chat** a screen starts with `discuss`, and `discuss.go`
-  passes what the person says about the review to the plugin, which gives it to
-  the session's agent
+- **What a person says to the agent** goes to the plugin as a `discuss` line, which
+  gives it to the chat's agent
   ([ADR 0042](adr/0042-discussing-a-review-in-a-roam-session.md)).
-
-- **Pages** come from `App.Page`: boxes, rows and spans that name their style.
-  `pages.go` sends the parts that changed. The state, the keys and the rules are
-  the app's, so a web page and a terminal can't drift apart.
-- **`follow.go`** tells what needs a person without an app, for Pi Roam's inbox.
-- **`agent.go` in `internal/tui`** answers the tools of the session's agent.
+- **`follow.go`** tells what needs a person without a page, for Pi Roam's inbox.
 - **With `-own`**, whoever runs the server has the config, store and sign-in of
   their terminal, through `team.JoinOwn`.
 

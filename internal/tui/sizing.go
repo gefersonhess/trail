@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -21,7 +22,7 @@ type sizer struct {
 	// notifications are kept, since a walk can report before its open's
 	// answer arrives.
 	opening int
-	early   []notification
+	early   []reviewing.Notification
 	busy    map[string]bool
 }
 
@@ -95,7 +96,7 @@ func (a *App) updateSizes(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		sz.walking[msg.result.Review] = &walk{pull: msg.pull, changes: changes}
 		var cmds []tea.Cmd
-		var rest []notification
+		var rest []reviewing.Notification
 		for _, n := range sz.early {
 			if reviewOf(n) != msg.result.Review {
 				rest = append(rest, n)
@@ -123,7 +124,7 @@ func (a *App) updateSizes(msg tea.Msg) (tea.Cmd, bool) {
 
 // sizeNote takes a notification about a review opened for a size, and keeps
 // any notification that arrives while an open is unanswered.
-func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
+func (a *App) sizeNote(n reviewing.Notification) (tea.Cmd, bool) {
 	sz := &a.sizes
 	id := reviewOf(n)
 	w, ok := sz.walking[id]
@@ -135,7 +136,7 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 	}
 	p := w.pull
 	var size store.Size
-	switch n.method {
+	switch n.Method {
 	case protocol.NotifyPaths:
 		var paths protocol.Paths
 		if err := decode(n, &paths); err != nil {
@@ -148,7 +149,7 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 		if len(paths.Failed) > 0 {
 			return a.unmeasured(id, p, errors.New(noPaths(paths.Failed[0]))), true
 		}
-		size = measure(paths, w.changes, p.HeadSHA)
+		size = reviewing.Measure(paths, w.changes, p.HeadSHA)
 	case protocol.NotifyFailed:
 		var f protocol.Failed
 		if err := decode(n, &f); err != nil {
@@ -170,7 +171,7 @@ func (a *App) sizeNote(n notification) (tea.Cmd, bool) {
 }
 
 // reviewOf is the review a notification is about.
-func reviewOf(n notification) protocol.ReviewID {
+func reviewOf(n reviewing.Notification) protocol.ReviewID {
 	var about struct {
 		Review protocol.ReviewID `json:"review"`
 	}
@@ -185,18 +186,6 @@ func (a *App) unmeasured(id protocol.ReviewID, p store.Pull, err error) tea.Cmd 
 	delete(a.sizes.busy, pullID(p))
 	a.fail(fmt.Sprintf("measure #%d", p.Number), err)
 	return a.closeReview(id)
-}
-
-// measure counts what the inbox line shows: paths, changed functions, and
-// changes no test reaches.
-func measure(paths protocol.Paths, changes int, head string) store.Size {
-	untested := map[string]bool{}
-	for _, p := range paths.Paths {
-		for _, u := range p.Untested {
-			untested[u] = true
-		}
-	}
-	return store.Size{Head: head, Paths: len(paths.Paths), Changes: changes, Untested: len(untested)}
 }
 
 func (a *App) closeReview(id protocol.ReviewID) tea.Cmd {

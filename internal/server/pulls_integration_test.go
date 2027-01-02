@@ -69,6 +69,9 @@ func TestPulls_ASessionOfAPersonOpensOnlyWhatTheirHostShows(t *testing.T) {
 	assert.Equal(t, 1002, ana.ask(t, "review/open", `{"repo":{"path":"`+dir+`"},"base":"main","head":"feature"}`), "a folder")
 	assert.Equal(t, -32602, ana.ask(t, "review/open", strings.TrimSuffix(pullOne, "}")+`,"runBuild":true}`), "a build")
 
+	assert.Equal(t, 0, ana.ask(t, "review/open", strings.TrimSuffix(pullOne, "}")+`,"base":"feature^","head":"feature"}`), "one commit")
+	assert.NotZero(t, ana.ask(t, "review/open", strings.TrimSuffix(pullOne, "}")+`,"base":"nowhere","head":"feature"}`), "an unknown commit")
+
 	assert.Equal(t, 1014, bruno.ask(t, "review/open", pullOne))
 	assert.Zero(t, refused.clones(), "the clone Ana's review made isn't looked at for someone without access")
 	ana.end(t)

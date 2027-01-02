@@ -3,9 +3,12 @@
 package rust
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
@@ -60,8 +63,19 @@ func (Language) Server() core.ServerSpec {
 			".cargo", "rust-toolchain", "rust-toolchain.toml",
 			"rust-project.json", ".rust-project.json", "rust-analyzer.toml",
 		},
-		Unseen:   "macros, build scripts and .cargo/config.toml need run_build on",
-		RunBuild: &core.ServerSpec{Command: "rust-analyzer"},
+		Unseen:    "macros, build scripts and .cargo/config.toml need run_build on",
+		RunBuild:  &core.ServerSpec{Command: "rust-analyzer", Libraries: libraries},
+		Libraries: libraries,
+	}
+}
+
+func libraries() []string {
+	home, _ := os.UserHomeDir()
+	cargo := cmp.Or(os.Getenv("CARGO_HOME"), filepath.Join(home, ".cargo"))
+	rustup := cmp.Or(os.Getenv("RUSTUP_HOME"), filepath.Join(home, ".rustup"))
+	return []string{
+		filepath.Join(cargo, "registry", "src"), filepath.Join(cargo, "git", "checkouts"),
+		filepath.Join(rustup, "toolchains"), "/usr/lib/rustlib/src",
 	}
 }
 

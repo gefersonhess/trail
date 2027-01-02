@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +36,7 @@ const releasePlan = `{"data": {"viewer": {"login": "me"}, "repository": {"discus
 	"author": {"login": "dan"}, "category": {"name": "Q&A", "isAnswerable": true}, "labels": {"nodes": []},
 	"comments": {"pageInfo": {"hasNextPage": false}, "nodes": [
 		{"id": "A", "databaseId": 1, "url": "https://h/o/shop/discussions/418#A", "body": "Do we cut on Friday?",
-		 "createdAt": "2030-01-01T11:00:00Z", "author": {"login": "alice"}, "isAnswer": false,
+		 "createdAt": "2030-01-01T11:00:00Z", "author": {"login": "alice"}, "isAnswer": %ANSWER%, "viewerCanMarkAsAnswer": true,
 		 "replies": {"pageInfo": {"hasNextPage": false}, "nodes": [
 			{"id": "A1", "databaseId": 2, "url": "https://h/o/shop/discussions/418#A1", "body": "Thursday works.", "createdAt": "2030-01-01T12:00:00Z", "author": {"login": "bo"}},
 			{"id": "A2", "databaseId": 3, "url": "https://h/o/shop/discussions/418#A2", "body": "The migration misses Thursday.", "createdAt": "2030-01-01T13:00:00Z", "author": {"login": "carol"}}]}},
@@ -54,6 +55,7 @@ type discussionGitHub struct {
 	mu     sync.Mutex
 	posted []map[string]any
 	copied []string
+	answer bool
 }
 
 func (g *discussionGitHub) serve(t *testing.T) *forge.Client {
@@ -73,11 +75,20 @@ func (g *discussionGitHub) serve(t *testing.T) *forge.Client {
 			_, _ = io.WriteString(w, `{"data": {"addDiscussionComment": {"comment": {"url": "https://h/o/shop/discussions/418#new"}}}}`)
 			return
 		}
+		if strings.Contains(req.Query, "arkDiscussionCommentAsAnswer") {
+			g.mu.Lock()
+			g.answer = !g.answer
+			g.mu.Unlock()
+			_, _ = io.WriteString(w, `{"data": {}}`)
+			return
+		}
 		locked := "false"
 		if g.locked {
 			locked = "true"
 		}
-		answer := strings.Replace(releasePlan, "%LOCKED%", locked, 1)
+		g.mu.Lock()
+		answer := strings.NewReplacer("%LOCKED%", locked, "%ANSWER%", strconv.FormatBool(g.answer)).Replace(releasePlan)
+		g.mu.Unlock()
 		if g.body != "" {
 			quoted, err := json.Marshal(g.body)
 			assert.NoError(t, err)
@@ -103,13 +114,14 @@ func (g *discussionGitHub) copy(_ context.Context, text string) error {
 	return nil
 }
 
-// runDiscussion opens discussion 418 against gh, with a store, and waits
-// for its first thread.
-func runDiscussion(t *testing.T, gh *discussionGitHub) (*teatest.TestModel, *store.Store) {
+// runDiscussion opens discussion 418 against gh, with a store that has drafts,
+// and waits for its first thread.
+func runDiscussion(t *testing.T, gh *discussionGitHub, drafts ...store.Comment) (*teatest.TestModel, *store.Store) {
 	t.Helper()
 	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "trail.db"))
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, db.Close()) })
+	require.NoError(t, db.SaveReviewState(context.Background(), store.DiscussionKey("h", "o/shop", 418), store.ReviewState{Comments: drafts}))
 	client := gh.serve(t)
 	tm := run(t, tui.Options{
 		Theme: themeNamed(t, "solarized-dark"), Version: "test", Store: db,
@@ -205,6 +217,33 @@ func TestDiscussion_ReplyCommentAndSend(t *testing.T) {
 }
 
 // Y copies the link of the comment under the cursor in a discussion too.
+func TestDiscussion_TheAgentsSuggestionGoesOutOnceItIsEdited(t *testing.T) {
+	t.Parallel()
+	gh := &discussionGitHub{}
+	tm, _ := runDiscussion(t, gh, store.Comment{ID: "1", Kind: store.KindNote, ReplyTo: "A:A", Body: "Thursday, then.", Suggested: true, Unselected: true})
+	tm.Send(runes("S"))
+	waitForText(t, tm, "no drafts to send")
+	tm.Send(runes("e"))
+	waitForText(t, tm, "your draft")
+	tm.Send(tea.KeyMsg{Type: tea.KeyCtrlS})
+	waitForText(t, tm, "● you · reply")
+	tm.Send(runes("S"))
+	waitForText(t, tm, "posted 1 comment")
+	quit(t, tm)
+
+	posts := gh.posts()
+	require.Len(t, posts, 1)
+	assert.Equal(t, "Thursday, then.", posts[0]["body"])
+}
+
+func TestDiscussion_MarksTheAnswer(t *testing.T) {
+	t.Parallel()
+	tm, _ := runDiscussion(t, &discussionGitHub{})
+	tm.Send(runes("x"))
+	waitForText(t, tm, "✓ answer")
+	quit(t, tm)
+}
+
 func TestDiscussion_CopiesACommentsLink(t *testing.T) {
 	t.Parallel()
 	gh := &discussionGitHub{}

@@ -88,6 +88,7 @@ func TestParse_Rejects(t *testing.T) {
 		{name: "unknown notify", toml: "[[host]]\nname = \"a\"\n[[host.repo]]\nname = \"o/r\"\nnotify = [\"emails\"]", want: "notify takes"},
 		{name: "unknown agent", toml: "[ai]\nagent = \"gpt\"", want: "ai.agent"},
 		{name: "unknown layout", toml: "[review]\nlayout = \"split\"", want: "review.layout"},
+		{name: "unknown place for the path", toml: "[review]\npath_at = \"right\"", want: "review.path_at"},
 		{name: "sidebar narrower than its names", toml: "[review]\nsidebar_width = 10", want: "review.sidebar_width"},
 		{name: "negative graph limit", toml: "[graph]\nlimit = -1", want: "graph.limit"},
 		{name: "editor too small to use", toml: "[editor]\nsize = 20", want: "editor.size"},

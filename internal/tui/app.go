@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"sync"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/gefersonhess/trail/internal/logging"
 	"github.com/gefersonhess/trail/internal/mermaid"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 	"github.com/gefersonhess/trail/internal/tui/terminal"
 )
@@ -34,7 +36,7 @@ const (
 // Review names what to review: two revisions of a repository, and the pull
 // request they belong to, if any.
 type Review struct {
-	// Repo is the repository's folder; empty when the server finds Pull.
+	// Repo is the repository's folder.
 	Repo string
 	Base string
 	Head string
@@ -46,10 +48,6 @@ type Review struct {
 	// Discussion opens a discussion instead of a code review; the other
 	// fields are unused then.
 	Discussion *DiscussionRef
-
-	// scope and branch say which of Options.Folder's changes these are.
-	scope  folderScope
-	branch string
 }
 
 // PullRef is a pull request on a host.
@@ -67,9 +65,6 @@ type Options struct {
 	Version string
 	// Review opens on the review screen; nil opens on the inbox.
 	Review *Review
-	// Folder is a work tree whose changes the app opens on when Review is nil,
-	// and follows as its files change (ADR 0043).
-	Folder string
 	// Store keeps review state; nil keeps it for this run only.
 	Store *store.Store
 	// Forge reaches a host's GitHub; nil, or nil for a host, means none.
@@ -85,28 +80,10 @@ type Options struct {
 	Agent func(ctx context.Context, ai config.AI, prompt string) (string, error)
 	// Graphics draws images; nil draws their alt text, and diagrams as text.
 	Graphics *Graphics
-	// Diagrams draws Mermaid diagrams for Graphics, or the page, to show.
+	// Diagrams draws Mermaid diagrams for Graphics to show.
 	Diagrams *mermaid.Renderer
 	// Clipboard copies text; nil uses the system's clipboard tool.
 	Clipboard func(ctx context.Context, text string) error
-	// OpenURL opens a page in a browser; nil uses the system's.
-	OpenURL func(ctx context.Context, url string) error
-	// Shared says the app runs on a machine the reviewer shares with others
-	// (ADR 0041). The server then finds pull requests itself, nothing of the
-	// reviewer's runs there, and signing in happens outside the app.
-	Shared bool
-	// Own says that the config and the store are the ones the reviewer's
-	// terminal app uses, though the app is Shared.
-	Own bool
-	// Page has the app drawn by a web page, through App.Page.
-	Page bool
-	// Discuss sends to the agent of the Pi Roam session the app is shown in;
-	// nil means it isn't shown in one.
-	Discuss func(ctx context.Context, m SessionMessage) error
-	// OpenChat shows the pull request's own chat, making it when there is none
-	// yet, and sends m there when it has text. nil means there are no such
-	// chats (ADR 0043).
-	OpenChat func(ctx context.Context, m SessionMessage) error
 }
 
 type screen int
@@ -122,7 +99,7 @@ var screens = []screen{screenInbox, screenReview, screenSettings}
 
 // App is the Bubble Tea model of the whole app.
 type App struct {
-	client *client
+	client *reviewing.Conn
 	// do runs work with the app's context: requests, store and GitHub.
 	do     func(func(ctx context.Context) tea.Msg) tea.Cmd
 	logErr func(msg string, err error)
@@ -130,11 +107,6 @@ type App struct {
 	// up with hangUp.
 	startTerminal func(args []string, opts terminal.Options) (*terminal.Terminal, error)
 	hangUp        context.CancelFunc
-	// discuss is Options.Discuss until Close, which doesn't wait for a
-	// session that is slow to answer.
-	discuss func(m SessionMessage) error
-	// openChat is Options.OpenChat until Close, likewise.
-	openChat func(m SessionMessage) error
 	// editor is the reviewer's editor while it floats over the app or is hidden.
 	editor *floatingEditor
 	// editing is true from the key that opens an editor until it closes, so
@@ -143,11 +115,10 @@ type App struct {
 	// quitAsked is the key that asked to quit while an editor was hidden,
 	// until another key.
 	quitAsked string
-	// othersMayRead is true once the reviewer sent code to a session that
-	// isn't private, knowing it.
-	othersMayRead bool
-	styles        styles
-	opts          Options
+	styles    styles
+	opts      Options
+	// configAt is when Options.ConfigPath last changed as opts.Config knows it.
+	configAt time.Time
 	// diagrams draws the mermaid blocks of everything rendered as Markdown.
 	diagrams *diagrams
 
@@ -165,7 +136,6 @@ type App struct {
 	keys     keyseq
 
 	review      *review
-	folder      folder
 	inbox       inbox
 	inboxSearch *popup
 	settings    settings
@@ -173,12 +143,6 @@ type App struct {
 	// focus is the focused box of each layout, by the layout's name.
 	focus   map[string]int
 	pointer pointer
-	// drawing collects the boxes drawn for a page, and pageBoxes and pagePop
-	// are the last page's, for its mouse. bodyRows is the diff's height there.
-	drawing   *pageDrawing
-	pageBoxes []PageBox
-	pagePop   *PageBox
-	bodyRows  int
 	// gHeld is true right after a g that started no command, so a t or T
 	// next switches screens.
 	gHeld    bool
@@ -197,10 +161,7 @@ var _ tea.Model = (*App)(nil)
 // New connects to a server that reads the app's requests from w and answers
 // on r. Close ends the session.
 func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App {
-	c := newClient(ctx, r, w)
-	if opts.Page {
-		opts.Theme = pageTheme()
-	}
+	c := reviewing.Dial(ctx, r, w)
 	d := newDiagrams(ctx, opts)
 	a := &App{
 		diagrams: d,
@@ -209,7 +170,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 			logging.From(ctx).Error(msg, "error", err)
 		},
 		styles: newStyles(opts.Theme, d),
-		opts:   opts,
+		opts:   opts, configAt: changedAt(opts.ConfigPath),
 		screen: screenInbox,
 		width:  designWidth,
 		height: designHeight,
@@ -236,9 +197,6 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	a.startTerminal = func(args []string, opts terminal.Options) (*terminal.Terminal, error) {
 		return terminal.Start(open, &a.wg, args, opts)
 	}
-	a.discuss = func(m SessionMessage) error { return opts.Discuss(open, m) }
-	a.openChat = func(m SessionMessage) error { return opts.OpenChat(open, m) }
-	a.inbox.all = opts.Page
 	names, err := listThemes(opts.ThemeFiles)
 	if err != nil {
 		a.fail("list the themes", err)
@@ -247,8 +205,6 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 	if opts.Review != nil {
 		a.screen = screenReview
 		a.review = newReview(*opts.Review, opts)
-	} else if opts.Folder != "" {
-		a.screen = screenReview
 	}
 	return a
 }
@@ -256,7 +212,7 @@ func New(ctx context.Context, r io.Reader, w io.WriteCloser, opts Options) *App 
 // Close ends the session with the server and waits for the connection and
 // in-flight commands to wind down.
 func (a *App) Close() error {
-	err := a.client.close()
+	err := a.client.Close()
 	a.mu.Lock()
 	a.closed = true
 	a.mu.Unlock()
@@ -267,7 +223,7 @@ func (a *App) Close() error {
 
 // request sends one request to the server.
 func (a *App) request(ctx context.Context, method string, params, out any) error {
-	return a.client.call(ctx, method, params, out)
+	return a.client.Call(ctx, method, params, out)
 }
 
 type (
@@ -277,7 +233,7 @@ type (
 		what string
 		err  error
 	}
-	noteMsg    notification
+	noteMsg    reviewing.Notification
 	stoppedMsg struct{}
 	// noticeMsg says what was done, and warningMsg that a key had nothing to
 	// do.
@@ -304,9 +260,9 @@ func (a *App) start(ctx context.Context) tea.Msg {
 func (a *App) listen() tea.Cmd {
 	return func() tea.Msg {
 		select {
-		case n := <-a.client.notes:
+		case n := <-a.client.Notes:
 			return noteMsg(n)
-		case <-a.client.done:
+		case <-a.client.Done:
 			return stoppedMsg{}
 		}
 	}
@@ -325,31 +281,14 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.key(msg)
 	case tea.MouseMsg:
 		return a, a.mouse(msg)
-	case PageMouse:
-		return a, a.pageMouse(msg)
-	case PageLook:
-		a.look(msg)
-		return a, nil
-	case PageFinding:
-		return a, a.pageFinding(msg)
-	case AgentAsk:
-		return a, a.agentAsks(msg)
-	case suggestedMsg:
-		return a, a.suggested(msg)
 	case readyMsg:
 		if a.review != nil {
-			if a.opts.Folder != "" {
-				return a, tea.Batch(a.openReview(), a.folderTick())
-			}
 			return a, a.openReview()
-		}
-		if a.opts.Folder != "" {
-			return a, a.startFolder()
 		}
 		return a, nil
 	case failedMsg:
 		a.fail(msg.what, msg.err)
-		if a.review != nil && a.review.opened == nil {
+		if a.review != nil && a.review.Opened == nil {
 			a.review.err = msg.err
 		}
 		return a, nil
@@ -359,16 +298,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case warningMsg:
 		a.warn(string(msg))
 		return a, nil
-	case chatOpenedMsg:
-		if msg.err != nil {
-			a.fail("open its chat", msg.err)
-		}
-		return a, nil
 	case noteMsg:
-		cmd, sizing := a.sizeNote(notification(msg))
+		cmd, sizing := a.sizeNote(reviewing.Notification(msg))
 		if !sizing && a.review != nil {
-			a.review.note(a, notification(msg))
-			cmd = a.noteFolder(notification(msg))
+			a.review.note(a, reviewing.Notification(msg))
 		}
 		return a, tea.Batch(cmd, a.listen())
 	case stoppedMsg:
@@ -390,9 +323,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 	if cmd, ok := a.updateSizes(msg); ok {
-		return a, cmd
-	}
-	if cmd, ok := a.updateFolder(msg); ok {
 		return a, cmd
 	}
 	if cmd, ok := a.updateInbox(msg); ok {
@@ -431,24 +361,6 @@ func (a *App) key(msg tea.KeyMsg) tea.Cmd {
 		a.keys.reset()
 		a.openMessages()
 		return nil
-	}
-	if held && k == "w" && a.opts.Folder != "" && !a.typing() {
-		a.keys.reset()
-		return a.folderKey()
-	}
-	if held && k == "p" && a.hasChat() && a.screen == screenReview && a.review != nil && a.review.opened != nil && !a.typing() {
-		a.keys.reset()
-		return a.review.canvasKey(a)
-	}
-	if held && a.opts.OpenChat != nil && !a.typing() {
-		switch {
-		case k == "c":
-			a.keys.reset()
-			return a.chatKey()
-		case k == "f" && a.screen == screenReview && a.review != nil && a.review.opened != nil:
-			a.keys.reset()
-			return a.review.fixKey(a)
-		}
 	}
 	if held && (k == "t" || k == "T") && !a.typing() {
 		a.keys.reset()
@@ -569,7 +481,7 @@ func (a *App) layout() (string, []pane) {
 	if a.screen == screenSettings {
 		return "settings", settingsPanes
 	}
-	if r := a.review; a.screen == screenReview && r != nil && r.opened != nil {
+	if r := a.review; a.screen == screenReview && r != nil && r.Opened != nil {
 		return "workbench", r.workbenchPanes(a)
 	}
 	return "", nil
@@ -584,9 +496,9 @@ func (a *App) step(by int) screen {
 	return screenInbox
 }
 
-func decode(n notification, out any) error {
-	if err := json.Unmarshal(n.params, out); err != nil {
-		return fmt.Errorf("decoding %s: %w", n.method, err)
+func decode(n reviewing.Notification, out any) error {
+	if err := json.Unmarshal(n.Params, out); err != nil {
+		return fmt.Errorf("decoding %s: %w", n.Method, err)
 	}
 	return nil
 }

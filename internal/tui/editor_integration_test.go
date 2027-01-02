@@ -271,7 +271,7 @@ func TestReview_HiddenEditor(t *testing.T) {
 	t.Run("gives the keys back to the review", func(t *testing.T) {
 		tm := hidden(t)
 		tm.Send(runes("?"))
-		waitForText(t, tm, "next and previous change, across steps")
+		waitForText(t, tm, "next and previous changed line")
 		tm.Send(runes("?"))
 		view := stopped(t, tm)
 
@@ -304,7 +304,7 @@ func TestReview_HiddenEditor(t *testing.T) {
 		tm.Send(ctrlC)
 		waitForText(t, tm, "shop.go is still open in your editor")
 		tm.Send(runes("?"))
-		waitForText(t, tm, "next and previous change, across steps")
+		waitForText(t, tm, "next and previous changed line")
 		tm.Send(runes("?"))
 		tm.Send(ctrlC)
 		waitForText(t, tm, "shop.go is still open in your editor")

@@ -288,10 +288,6 @@ func (a *App) clickInbox(t target, off int) bool {
 	in := &a.inbox
 	switch t.pane {
 	case "inbox":
-		if a.opts.Page {
-			in.pickSection(t.row)
-			return false
-		}
 		in.section, in.cursor = t.row, 0
 	case "repositories":
 		choices := a.repoChoices()
@@ -332,6 +328,9 @@ func (r *review) click(a *App, t target, off int) (tea.Cmd, bool) {
 		}
 		r.pv.visual = -1
 		r.pv.cursor = t.row
+		if lines := r.lines(a); t.row < len(lines) && !t.inline {
+			r.pv.col = colAt(lines[t.row].text, off-textAt(r.pv.side))
+		}
 		r.pv.clamp(a)
 		if t.inline {
 			a.focusPane("this line")

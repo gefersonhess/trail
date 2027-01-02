@@ -6,6 +6,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
@@ -18,12 +19,12 @@ type aiList struct {
 // paneFindings are the AI's findings in the pane's order: open, then kept,
 // then dismissed.
 func (r *review) paneFindings() []store.Finding {
-	if r.state.AI == nil {
+	if r.State.AI == nil {
 		return nil
 	}
 	var open, kept, dismissed []store.Finding
-	for _, f := range r.state.AI.Findings {
-		switch st, done := r.state.Findings[f.ID]; {
+	for _, f := range r.State.AI.Findings {
+		switch st, done := r.State.Findings[f.ID]; {
 		case !done:
 			open = append(open, f)
 		case st == store.FindingKept:
@@ -112,7 +113,7 @@ func (r *review) aiKey(a *App, cmd string) tea.Cmd {
 // dismissed, or of the group before the one at is in; at when there is none.
 func (r *review) groupJump(fs []store.Finding, at int, forward bool) int {
 	group := func(i int) int {
-		switch st, done := r.state.Findings[fs[i].ID]; {
+		switch st, done := r.State.Findings[fs[i].ID]; {
 		case !done:
 			return 0
 		case st == store.FindingKept:
@@ -143,18 +144,15 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	room := max(height-2, 1)
 	inner := max(w-4, 8)
 	b := box{title: "ai", tone: toneAI, keys: keys}
-	ai := r.state.AI
+	ai := r.State.AI
 	if ai == nil {
 		msg := "a runs an ai review · i asks a question"
-		if a.hasChat() {
-			msg = "a asks the chat's agent for a review · i asks it a question"
-		}
 		switch {
 		case r.aiRun != aiIdle:
 			msg = r.aiStatus(a)
 		case r.aiErr != "":
 			return a.messageBox(b, w, height, state, a.styles.failed(r.aiErr))
-		case !a.hasChat() && r.aiBlocked(a) != "":
+		case r.aiBlocked(a) != "":
 			msg = r.aiBlocked(a)
 		}
 		return a.emptyBox(b.title, b.tone, w, height, state, keys, msg)
@@ -187,7 +185,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	}
 	open, kept := 0, 0
 	for _, f := range fs {
-		switch st, done := r.state.Findings[f.ID]; {
+		switch st, done := r.State.Findings[f.ID]; {
 		case !done:
 			open++
 		case st == store.FindingKept:
@@ -197,7 +195,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	group("◆", "open", 0, open)
 	group("✓", "kept", open, open+kept)
 	group("✗", "dismissed", open+kept, len(fs))
-	if len(ai.Asked) > 0 && !a.opts.Page {
+	if len(ai.Asked) > 0 {
 		var asked []string
 		for _, q := range ai.Asked {
 			asked = append(asked, s.body.Render(clip("  › "+q.Question, inner)))
@@ -215,7 +213,7 @@ func (r *review) renderAIPane(a *App, w, height int, state boxState, keys [][2]s
 	b.rows = slicePreview(a.scrollList("ai", sec.rows, cursorRow, listRoom), 0, listRoom)
 	if len(fs) > 0 {
 		f := fs[r.aiPane.at]
-		b.rows = append(b.rows, a.rule(findingWhere(f), inner))
+		b.rows = append(b.rows, a.rule(reviewing.FindingWhere(f), inner))
 		code := slicePreview(r.findingPreview(a, f, inner, room-listRoom-1, &r.aiPane.top), 0, room-listRoom-1)
 		a.mark(target{pane: onFinding, row: -1}, code)
 		b.rows = append(b.rows, code...)
@@ -228,8 +226,8 @@ func (r *review) findingRow(a *App, f store.Finding, cur bool, w int) string {
 	s := a.styles
 	kind := r.shownKind(f)
 	mark, sevStyle := findingStyle(s, kind)
-	where := " " + findingWhere(f)
-	if r.state.Findings[f.ID] == store.FindingKept {
+	where := " " + reviewing.FindingWhere(f)
+	if r.State.Findings[f.ID] == store.FindingKept {
 		where = " " + string(kind) + " ✓ kept ·" + where
 	}
 	text := clip(firstLine(f.Text), max(w-lipgloss.Width(where)-4, 6))

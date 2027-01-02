@@ -1,0 +1,151 @@
+.place {
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	block-size: 100%;
+}
+
+.first button,
+.tokens button {
+	padding: 6px 12px;
+	border: 1px solid currentcolor;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.first {
+	display: grid;
+	gap: 16px;
+	justify-items: start;
+	max-inline-size: 60ch;
+	margin-inline: auto;
+	padding: 48px 16px;
+	overflow: auto;
+}
+
+.first h1,
+.first p,
+.tokens p,
+.said {
+	margin: 0;
+}
+
+.said {
+	padding: 48px 16px;
+}
+
+.tokens {
+	display: grid;
+	gap: 16px;
+	inline-size: 100%;
+}
+
+.token {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 8px;
+}
+
+.token label {
+	display: grid;
+	gap: 4px;
+	flex: 1 1 24ch;
+}
+
+.token a {
+	padding-block-end: 8px;
+}
+
+.token input {
+	padding: 7px 10px;
+	border: 1px solid currentcolor;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+
+.token button {
+	padding: 7px 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.token [role="alert"] {
+	flex-basis: 100%;
+	color: var(--semantic-color-text-negative);
+}
+
+.quiet {
+	opacity: 0.75;
+}
+
+.discussed p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.discussed .about {
+	opacity: 0.7;
+}
+
+.discussed pre {
+	max-block-size: 20rem;
+	overflow: auto;
+}
+
+.suggest {
+	display: grid;
+	gap: 8px;
+	font-family: var(--font-mono, ui-monospace, monospace);
+	font-size: 12px;
+	line-height: 18px;
+}
+
+.suggestion {
+	padding-inline-start: 8px;
+	border-inline-start: 2px solid var(--semantic-color-border-primary, currentcolor);
+}
+
+.suggestion p {
+	margin: 0;
+	white-space: pre-wrap;
+}
+
+.suggestion[data-state="discarded"] p {
+	opacity: 0.5;
+	text-decoration: line-through;
+}
+
+.answers {
+	display: flex;
+	gap: 8px;
+}
+
+.suggest button {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-accent, inherit);
+	font: inherit;
+	cursor: pointer;
+	justify-self: start;
+}
+
+.suggest button:hover {
+	text-decoration: underline;
+}
+
+.waiting ul {
+	margin: 0 0 8px;
+	padding: 0;
+	list-style: none;
+}

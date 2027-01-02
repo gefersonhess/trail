@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ var (
 		config.ThinkingLow, config.ThinkingMedium, config.ThinkingHigh,
 		config.ThinkingXHigh, config.ThinkingMax,
 	}
-	notifyChoices = [][]config.Notify{nil, {config.NotifyRequests, config.NotifyReplies}, {config.NotifyReplies}, {config.NotifyRequests}}
+	notifyChoices = [][]config.Notify{nil, {config.NotifyRequests, config.NotifyReplies}, {config.NotifyReplies}, {config.NotifyRequests}, {config.NotifyNone}}
 )
 
 func (a *App) categories() []category {
@@ -136,9 +137,6 @@ func (a *App) categories() []category {
 		out = append(out, category{kind: categoryHost, host: i})
 	}
 	out = append(out, category{kind: categoryAddHost}, category{kind: categoryAppearance}, category{kind: categoryReview})
-	if a.opts.Shared {
-		return out
-	}
 	return append(out, category{kind: categoryAI})
 }
 
@@ -204,12 +202,6 @@ func (a *App) settingRows() []settingRow {
 	switch c.kind {
 	case categoryHost:
 		rows := []settingRow{{kind: rowSignIn, host: c.host}, {kind: rowPoll, host: c.host}, {kind: rowHostAI, host: c.host}}
-		if a.opts.Shared {
-			rows = []settingRow{{kind: rowPoll, host: c.host}}
-			if a.hasChat() {
-				rows = append(rows, settingRow{kind: rowHostAI, host: c.host})
-			}
-		}
 		if c.host < len(a.opts.Config.Hosts) {
 			for j := range a.opts.Config.Hosts[c.host].Repos {
 				rows = append(rows, settingRow{kind: rowRepo, host: c.host, repo: j})
@@ -219,12 +211,6 @@ func (a *App) settingRows() []settingRow {
 	case categoryAddHost:
 		return []settingRow{{kind: rowAddHost}}
 	case categoryAppearance:
-		if a.opts.Page {
-			return []settingRow{{kind: rowGraph}}
-		}
-		if a.opts.Shared {
-			return []settingRow{{kind: rowTheme}, {kind: rowGraph}}
-		}
 		return []settingRow{{kind: rowTheme}, {kind: rowGraph}, {kind: rowEditor}}
 	case categoryReview:
 		return []settingRow{{kind: rowLayout}, {kind: rowFold}, {kind: rowSeen}, {kind: rowTint}, {kind: rowMarkdown}, {kind: rowHints}, {kind: rowCommentKind}, {kind: rowIgnore}}
@@ -421,6 +407,8 @@ func (a *App) changeSetting(row settingRow, cmd string) tea.Cmd {
 			}
 		case "D":
 			r.Drafts = toggled(r.ListsDrafts())
+		case "C":
+			r.Discussions = toggled(r.FollowsDiscussions())
 		case "N":
 			i := slices.IndexFunc(notifyChoices, func(n []config.Notify) bool { return slices.Equal(n, r.Notify) })
 			r.Notify = notifyChoices[(i+1)%len(notifyChoices)]
@@ -626,8 +614,34 @@ func (a *App) saveConfig(cfg config.Config) tea.Cmd {
 		return nil
 	}
 	a.useConfig(cfg)
+	a.configAt = changedAt(a.opts.ConfigPath)
 	a.done("saved")
 	return nil
+}
+
+// rereadConfig takes over what the page in Pi Roam, another trail or an
+// editor wrote to config.toml, so that no later change here undoes it.
+func (a *App) rereadConfig() {
+	at := changedAt(a.opts.ConfigPath)
+	if at.IsZero() || at.Equal(a.configAt) {
+		return
+	}
+	a.configAt = at
+	cfg, err := config.Load(a.opts.ConfigPath)
+	if err != nil {
+		a.fail("read the changed settings", err)
+		return
+	}
+	a.useConfig(cfg)
+}
+
+// changedAt is when the file at path last changed, zero when there is none.
+func changedAt(path string) time.Time {
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
 }
 
 func (a *App) useConfig(cfg config.Config) {
@@ -779,7 +793,7 @@ func (a *App) settingsTable(rows []settingRow, at int, focused bool, w int) ([]s
 	}
 	// The repository's column is the flex one: the others keep their
 	// width, and a long owner/name gives way keeping its end.
-	header := []string{"repository", "watch", "drafts", "notify"}
+	header := []string{"repository", "watch", "drafts", "discussions", "notify"}
 	cells := append([][]string{header}, repoCells...)
 	widths := columns(cells, w-2, 0, 2)
 	widest := 0
@@ -859,7 +873,11 @@ func (a *App) repoCells(row settingRow) []string {
 	if !r.ListsDrafts() {
 		drafts = "no"
 	}
-	return []string{r.Name, watch, drafts, notify}
+	discussions := "no"
+	if r.FollowsDiscussions() {
+		discussions = "yes"
+	}
+	return []string{r.Name, watch, drafts, discussions, notify}
 }
 
 // valueStyle colours a value by what it is: on in the ok colour, off muted.
@@ -891,7 +909,7 @@ func (a *App) settingsBoxKeys(rows []settingRow, at int) [][2]string {
 	}
 	switch rows[at].kind {
 	case rowRepo:
-		return [][2]string{{"w", "watch"}, {"D", "drafts"}, {"N", "notify"}, {"a", "add"}, {"d", "remove"}}
+		return [][2]string{{"w", "watch"}, {"D", "drafts"}, {"C", "discussions"}, {"N", "notify"}, {"a", "add"}, {"d", "remove"}}
 	case rowAddRepo, rowAddHost:
 		return [][2]string{{"⏎", "add"}}
 	case rowSignIn, rowPoll, rowHostAI:
@@ -927,14 +945,9 @@ func (a *App) settingsFooter(w int) []string {
 		}
 	}
 	where := a.opts.ConfigPath
-	switch {
-	case where == "":
+	if where == "" {
 		where = "no config file: changes last until you quit"
-	case a.opts.Own:
-		where += " · the same as your terminal app's"
-	case a.opts.Shared:
-		where = "saved for you on the server, not in your terminal's config"
-	default:
+	} else {
 		const note = " · trail watch reads it on its next poll"
 		where = clipLeft(where, max(a.width-2-len(note), 10)) + note
 	}
@@ -1004,7 +1017,7 @@ func (a *App) settingChoices(row settingRow) (choices []string, current int, abo
 		}
 		return []string{"OFF", "ON"}, 0, "its code never goes to the AI agent"
 	case rowRepo:
-		return nil, 0, "w all or only where you're involved · D drafts listed or left out · N what notifies you · d remove"
+		return nil, 0, "w all or only where you're involved · D drafts listed or left out · C discussions · N what notifies you · d remove"
 	case rowAddRepo:
 		return nil, 0, "a repository on " + h.Name + ", as owner/name"
 	case rowAddHost:
@@ -1172,8 +1185,6 @@ func (a *App) settingText(row settingRow) (label, value string) {
 func (a *App) hostStatus(host string) string {
 	p, ok := a.settings.polls[host]
 	switch {
-	case !ok && a.opts.Shared:
-		return "○ not checked yet"
 	case !ok:
 		return "○ not checked yet: is trail watch running?"
 	case p.Error != "":

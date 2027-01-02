@@ -62,6 +62,9 @@ var (
 //
 // turn holds one token while a question about the code is asked. jdtls leaves
 // callers out of some answers, without an error, when questions overlap.
+//
+// open counts who has each file open, held by files: a walk and a lookup can
+// both need one, and a server takes a second didOpen as a mistake.
 type Client struct {
 	root      string
 	spec      core.ServerSpec
@@ -78,6 +81,8 @@ type Client struct {
 	stopped   chan struct{}
 	waiters   chan chan<- struct{}
 	turn      chan struct{}
+	files     sync.Mutex
+	open      map[string]int
 	workers   sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
@@ -211,6 +216,7 @@ func launch(ctx context.Context, spec core.ServerSpec, root, data string) (*Clie
 		stopped: make(chan struct{}),
 		waiters: make(chan chan<- struct{}),
 		turn:    make(chan struct{}, 1),
+		open:    map[string]int{},
 	}
 	background := context.WithoutCancel(ctx)
 	incoming := make(chan message)
@@ -236,9 +242,12 @@ func (c *Client) handshake(ctx context.Context) error {
 		"workspaceFolders": []map[string]string{{"uri": rootURI, "name": filepath.Base(c.root)}},
 		"clientInfo":       map[string]string{"name": "trail-server"},
 		"capabilities": map[string]any{
-			"general":      map[string]any{"positionEncodings": []string{"utf-8", "utf-16"}},
-			"window":       map[string]any{"workDoneProgress": true},
-			"textDocument": map[string]any{"callHierarchy": map[string]any{"dynamicRegistration": false}},
+			"general": map[string]any{"positionEncodings": []string{"utf-8", "utf-16"}},
+			"window":  map[string]any{"workDoneProgress": true},
+			"textDocument": map[string]any{
+				"callHierarchy": map[string]any{"dynamicRegistration": false},
+				"hover":         map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
+			},
 			// Watched files with dynamic registration make a server, rust-analyzer
 			// among them, rely on FilesChanged instead of watching the disk
 			// itself, which could still be catching up when a walk asks.
@@ -443,6 +452,12 @@ func (c *Client) explain(err error) error {
 // build of the system a file is for. Pair it with CloseFile: while a file is
 // open, the server ignores what changes on disk.
 func (c *Client) Open(ctx context.Context, file, language string) error {
+	c.files.Lock()
+	defer c.files.Unlock()
+	if c.open[file] > 0 {
+		c.open[file]++
+		return nil
+	}
 	path := filepath.Join(c.root, filepath.FromSlash(file))
 	src, err := c.readFile(file)
 	if err != nil {
@@ -454,10 +469,18 @@ func (c *Client) Open(ctx context.Context, file, language string) error {
 	if err := c.notify(ctx, "textDocument/didOpen", params); err != nil {
 		return fmt.Errorf("opening file: %w", err)
 	}
+	c.open[file]++
 	return nil
 }
 
 func (c *Client) CloseFile(ctx context.Context, file string) error {
+	c.files.Lock()
+	defer c.files.Unlock()
+	if c.open[file] > 1 {
+		c.open[file]--
+		return nil
+	}
+	delete(c.open, file)
 	path := filepath.Join(c.root, filepath.FromSlash(file))
 	params := map[string]any{"textDocument": map[string]any{"uri": fileURI(path)}}
 	if err := c.notify(ctx, "textDocument/didClose", params); err != nil {

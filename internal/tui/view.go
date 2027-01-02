@@ -46,6 +46,7 @@ type linePalette struct {
 	base         ansiStyle
 	text         ansiStyle
 	textUnder    ansiStyle
+	cursor       ansiStyle
 	muted        ansiStyle
 	ok           ansiStyle
 	okBold       ansiStyle
@@ -67,6 +68,7 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 		base:         bake(base),
 		text:         bake(base),
 		textUnder:    bake(base.Underline(true)),
+		cursor:       bake(base.Reverse(true)),
 		muted:        bake(base.Foreground(p.Muted)),
 		ok:           bake(base.Foreground(p.Ok)),
 		okBold:       bake(base.Foreground(p.Ok).Bold(true)),
@@ -83,8 +85,6 @@ func newLinePalette(base lipgloss.Style, p palette) linePalette {
 }
 
 type styles struct {
-	// page is true when a web page draws the app (ADR 0043).
-	page                              bool
 	theme                             Theme
 	p                                 palette
 	brand, tab, activeTab, bar        lipgloss.Style
@@ -115,7 +115,6 @@ func newStyles(t Theme, d *diagrams) styles {
 	cursor := lipgloss.NewStyle().Background(p.Panel).Foreground(p.Text)
 	selected := lipgloss.NewStyle().Background(p.AccentSoft).Foreground(p.Text)
 	return styles{
-		page:       t.name == pageThemeName,
 		theme:      t,
 		p:          p,
 		brand:      lipgloss.NewStyle().Background(p.Accent).Foreground(p.OnAccent).Bold(true),
@@ -224,7 +223,7 @@ func (a *App) View() string {
 		lines = a.overEditor(lines, height)
 	}
 	filled := a.help == nil && a.messages == nil && a.screen == screenReview && a.review != nil &&
-		a.review.opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
+		a.review.Opened != nil && a.review.wb.diffExact && a.review.popup == nil && a.width >= 8
 	var b strings.Builder
 	header, _ := a.pointer.unmark(a.header())
 	b.WriteString(header)
@@ -377,11 +376,8 @@ func (sc screen) name() string {
 func (a *App) screenLines(height int) []string {
 	switch a.screen {
 	case screenReview:
-		if a.review == nil && a.opts.Folder != "" {
-			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, "Reading this session's folder.")
-		}
 		if a.review == nil {
-			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, a.noReview())
+			return a.emptyBox("review", toneStructure, a.width, height, boxPlain, nil, noReview)
 		}
 		if a.review.target.Discussion != nil {
 			return a.review.discussionLines(a, height)
@@ -406,8 +402,8 @@ func (a *App) pathsLine() string {
 		return ""
 	case r.failed != nil:
 		return "no paths: " + r.failed.Error.Message
-	case r.paths != nil && r.paths.Final:
-		return count(len(r.paths.Paths), "path") + " through the change"
+	case r.Paths != nil && r.Paths.Final:
+		return count(len(r.Paths.Paths), "path") + " through the change"
 	case r.progress != nil && r.progress.Phase == protocol.PhaseWalking:
 		return fmt.Sprintf("finding paths: %s, %d of %d functions", r.progress.Language, r.progress.Done, r.progress.Total)
 	case r.progress != nil:
@@ -430,12 +426,4 @@ func count(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-func (a *App) noReview() string {
-	switch {
-	case a.opts.Folder != "":
-		return "No review open. Pick a pull request in the inbox, or press gw for this session's folder"
-	case a.opts.Shared:
-		return "No review open. Pick a pull request in the inbox"
-	}
-	return "No review open. Start one with trail main..feature"
-}
+const noReview = "No review open. Start one with trail main..feature"

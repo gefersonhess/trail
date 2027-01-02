@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gefersonhess/trail/internal/core"
@@ -28,25 +29,43 @@ const (
 	// can hold a gigabyte, and trail watch's session reaches many
 	// repositories in a day.
 	defaultMaxServers = 4
+	// lookAgain is how often a lookup checks whether the turn it waits for
+	// ended without a server, as one that didn't start does.
+	lookAgain = 200 * time.Millisecond
 )
 
 type poolKey struct {
 	root     string
 	language string
 	runBuild bool
+	// lookups is a second server, for questions about a commit the walks'
+	// server isn't at, such as the merge base.
+	lookups bool
 }
 
 // pooled is one language server kept between reviews, with the workspace it
 // runs in, an export of head. turn holds one token while a walk uses it, so
 // walks take turns: the workspace is at one head at a time.
+//
+// A lookup doesn't wait for a turn. It holds looking for reading, which keeps
+// the workspace where it is, and the turn's holder takes looking to change
+// client, dir, head, next or changed. next is the head a turn is moving to,
+// and changed is closed when a new head is there.
 type pooled struct {
-	key      poolKey
-	turn     chan struct{}
-	client   *lsp.Client
-	dir      string
-	head     core.Commit
-	lastUsed time.Time
+	key     poolKey
+	turn    chan struct{}
+	looking sync.RWMutex
+	client  *lsp.Client
+	dir     string
+	head    core.Commit
+	next    core.Commit
+	changed chan struct{}
+	used    atomic.Int64
 }
+
+func (p *pooled) lastUsed() time.Time { return time.Unix(0, p.used.Load()) }
+
+func (p *pooled) touch() { p.used.Store(time.Now().UnixNano()) }
 
 // pool is a server's language servers, one per repository and language.
 type pool struct {
@@ -82,14 +101,9 @@ func (pl *pool) acquire(ctx context.Context, rv *review, lang language) (*lease,
 	case <-ctx.Done():
 		return nil, fmt.Errorf("waiting for the language server: %w", ctx.Err())
 	}
-	started := p.client == nil
-	if err := p.ready(ctx, rv, lang); err != nil {
-		p.stop(ctx)
+	if err := pl.ready(ctx, p, rv, lang); err != nil {
 		<-p.turn
 		return nil, err
-	}
-	if started {
-		pl.evict(ctx, p)
 	}
 	head, err := os.OpenRoot(p.dir)
 	if err != nil {
@@ -100,12 +114,72 @@ func (pl *pool) acquire(ctx context.Context, rv *review, lang language) (*lease,
 	return &lease{p: p, client: p.client, head: head}, nil
 }
 
+// ready has p at rv's head, or stopped when that fails. The caller holds the
+// turn.
+func (pl *pool) ready(ctx context.Context, p *pooled, rv *review, lang language) error {
+	started := p.client == nil
+	p.looking.Lock()
+	p.next = rv.head
+	p.looking.Unlock()
+	if err := p.ready(ctx, rv, lang); err != nil {
+		p.stop(ctx)
+		return err
+	}
+	p.looking.Lock()
+	close(p.changed)
+	p.changed = make(chan struct{})
+	p.looking.Unlock()
+	if started {
+		pl.evict(ctx, p)
+	}
+	return nil
+}
+
+// look runs ask with a server at rv's head, which a walk may be using. The
+// walks' server is the one to ask unless it's busy at another head.
+func (pl *pool) look(ctx context.Context, rv *review, lang language, ask func(client *lsp.Client) error) error {
+	key := poolKey{root: rv.repo.Root(), language: lang.ID(), runBuild: rv.runBuild, lookups: rv.head == rv.mergeBase}
+	p := pl.get(key)
+	for {
+		p.looking.RLock()
+		if p.client != nil && p.head == rv.head {
+			defer p.looking.RUnlock()
+			p.touch()
+			return ask(p.client)
+		}
+		next, changed := p.next, p.changed
+		p.looking.RUnlock()
+		select {
+		case p.turn <- struct{}{}:
+			err := pl.ready(ctx, p, rv, lang)
+			p.touch()
+			<-p.turn
+			if err != nil {
+				return err
+			}
+			continue
+		default:
+		}
+		if next != rv.head && !key.lookups {
+			key.lookups = true
+			p = pl.get(key)
+			continue
+		}
+		select {
+		case <-changed:
+		case <-time.After(lookAgain):
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for the language server: %w", ctx.Err())
+		}
+	}
+}
+
 func (pl *pool) get(key poolKey) *pooled {
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
 	p, ok := pl.servers[key]
 	if !ok {
-		p = &pooled{turn: make(chan struct{}, 1), key: key}
+		p = &pooled{turn: make(chan struct{}, 1), changed: make(chan struct{}), key: key}
 		pl.servers[key] = p
 	}
 	return p
@@ -134,7 +208,7 @@ func (pl *pool) evict(ctx context.Context, keep *pooled) {
 		idle = append(idle, p)
 		running++
 	}
-	slices.SortFunc(idle, func(a, b *pooled) int { return a.lastUsed.Compare(b.lastUsed) })
+	slices.SortFunc(idle, func(a, b *pooled) int { return a.lastUsed().Compare(b.lastUsed()) })
 	for _, p := range idle {
 		if running > pl.max {
 			logging.From(ctx).Info("lsp.evicted", "repo", p.key.root, "language", p.key.language, "max", pl.max)
@@ -148,6 +222,7 @@ func (pl *pool) evict(ctx context.Context, keep *pooled) {
 func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	log := logging.From(ctx)
 	if p.client != nil && p.head != rv.head {
+		p.looking.Lock()
 		changes, err := rv.repo.MoveExport(ctx, p.head, rv.head, p.dir, rv.server(lang).LeaveOut)
 		if err == nil && touchesBuild(rv.server(lang), changes) {
 			err = errBuildFiles
@@ -158,6 +233,9 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 		if err == nil {
 			log.Info("lsp.workspace_moved", "language", lang.ID(), "files", len(changes))
 			p.head = rv.head
+		}
+		p.looking.Unlock()
+		if err == nil {
 			return nil
 		}
 		log.Warn("lsp.workspace_rebuilt", "language", lang.ID(), "reason", err)
@@ -170,7 +248,9 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	if err != nil {
 		return fmt.Errorf("making a workspace: %w", err)
 	}
+	p.looking.Lock()
 	p.dir = dir
+	p.looking.Unlock()
 	if err := rv.repo.Export(ctx, rv.head, dir, rv.server(lang).LeaveOut); err != nil {
 		return fmt.Errorf("exporting the head: %w", err)
 	}
@@ -178,7 +258,9 @@ func (p *pooled) ready(ctx context.Context, rv *review, lang language) error {
 	if err != nil {
 		return fmt.Errorf("%w didn't start: %w", errLanguageServer, err)
 	}
+	p.looking.Lock()
 	p.client, p.head = client, rv.head
+	p.looking.Unlock()
 	return nil
 }
 
@@ -191,13 +273,15 @@ func (l *lease) release(ctx context.Context, walkErr error) {
 	if walkErr != nil {
 		l.p.stop(ctx)
 	}
-	l.p.lastUsed = time.Now()
+	l.p.touch()
 	<-l.p.turn
 }
 
 // stop shuts the server down and removes its workspace. The caller holds
 // the turn.
 func (p *pooled) stop(ctx context.Context) {
+	p.looking.Lock()
+	defer p.looking.Unlock()
 	log := logging.From(ctx)
 	if p.client != nil {
 		if err := p.client.Close(context.WithoutCancel(ctx)); err != nil {
@@ -209,7 +293,7 @@ func (p *pooled) stop(ctx context.Context) {
 			log.Warn("lsp.workspace_not_removed", "dir", p.dir, "error", err)
 		}
 	}
-	p.client, p.dir, p.head = nil, "", ""
+	p.client, p.dir, p.head, p.next = nil, "", "", ""
 }
 
 // reap stops servers idle for idleTimeout, every reapInterval, until ctx
@@ -236,7 +320,7 @@ func (pl *pool) stopIdle(ctx context.Context, now time.Time) {
 		default:
 			continue
 		}
-		if p.client != nil && now.Sub(p.lastUsed) >= idleTimeout {
+		if p.client != nil && now.Sub(p.lastUsed()) >= idleTimeout {
 			logging.From(ctx).Info("lsp.idle_stopped", "dir", p.dir)
 			p.stop(ctx)
 		}

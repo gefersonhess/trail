@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -15,38 +14,33 @@ import (
 	"github.com/gefersonhess/trail/internal/config"
 	"github.com/gefersonhess/trail/internal/forge"
 	"github.com/gefersonhess/trail/internal/protocol"
+	"github.com/gefersonhess/trail/internal/reviewing"
 	"github.com/gefersonhess/trail/internal/store"
 )
 
 // review is one open review: what the server said about it, the reviewer's
 // state in it, and where they are.
 type review struct {
+	reviewing.Review
+
 	target   Review
 	stateKey store.Key
 
-	opened   *protocol.OpenResult
 	progress *protocol.Progress
-	paths    *protocol.Paths
 	failed   *protocol.Failed
 	err      error
 	// early holds notifications that came before the review/open answer
 	// named the review; they are applied once it does.
-	early []notification
+	early []reviewing.Notification
 	// away is the reviewer's last visit when that was long ago.
-	away visit
+	away reviewing.Visit
 
-	nodes map[string]protocol.Node
-	hunks map[string]protocol.Hunk
-	files map[string]protocol.File
 	diffs map[string]*diffDoc
 	// loading holds the files whose diff has been asked for.
 	loading map[string]bool
 	// missing holds the files the server found no head version of.
 	missing map[string]bool
 
-	state store.ReviewState
-
-	pull    *forge.PullRequest
 	viewer  string
 	pullErr error
 	commits []protocol.Commit
@@ -59,8 +53,6 @@ type review struct {
 	stateUnread bool
 	// unsaved is true while saving fails, so only the first one interrupts.
 	unsaved bool
-	// sinceOnly limits the overview to what changed since the last review.
-	sinceOnly bool
 	// aiRun tracks a background AI run; aiErr keeps the last error visible.
 	aiRun    aiState
 	aiErr    string
@@ -87,9 +79,9 @@ type review struct {
 	popup        *popup
 	threads      threadList
 	aiPane       aiList
-	// jumped is set when a path just completed opened the next, so the next
-	// path completing as it opens doesn't jump again before a key.
-	jumped bool
+	moves        moves
+	// landOn is where the next step to open puts the cursor.
+	landOn landing
 	// lastResolved is what x last did, for u to undo.
 	lastResolved *resolvedMsg
 	send         sendList
@@ -107,6 +99,8 @@ type review struct {
 	nextSave  uint64
 	saveMu    sync.Mutex
 	lastSaved uint64
+	// saved is the state as of the last save, or as it was read.
+	saved store.ReviewState
 }
 
 func newReview(target Review, opts Options) *review {
@@ -117,18 +111,15 @@ func newReview(target Review, opts Options) *review {
 	if d := target.Discussion; d != nil {
 		key = store.DiscussionKey(d.Host, d.Repo, d.Number)
 	}
-	if target.scope != scopeNone {
-		key = target.folderKey()
-	}
-	r := &review{target: target, stateKey: key, graphLimit: opts.Config.GraphLimit(), wb: workbench{allOpen: opts.Page}}
+	r := &review{target: target, stateKey: key, graphLimit: opts.Config.GraphLimit()}
 	r.forget()
 	return r
 }
 
 // forget drops what the server said of the change.
 func (r *review) forget() {
-	r.opened, r.progress, r.paths, r.failed = nil, nil, nil, nil
-	r.nodes, r.hunks, r.files = map[string]protocol.Node{}, map[string]protocol.Hunk{}, map[string]protocol.File{}
+	r.Opened, r.progress, r.Paths, r.failed = nil, nil, nil, nil
+	r.Nodes, r.Hunks, r.Files = map[string]protocol.Node{}, map[string]protocol.Hunk{}, map[string]protocol.File{}
 	r.diffs, r.loading, r.missing, r.adrift = map[string]*diffDoc{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 }
 
@@ -188,7 +179,7 @@ func (a *App) openReview() tea.Cmd {
 				}
 			}
 		}
-		result, err := a.openOnServer(ctx, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead))
+		result, err := reviewing.Open(ctx, a.client, r.target.params(a.opts.Config.Review.Ignore, state.ReviewedHead))
 		if err != nil {
 			return failedMsg{what: "open the review", err: err}
 		}
@@ -221,30 +212,33 @@ func (r *review) update(a *App, msg tea.Msg) tea.Cmd {
 func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case openedMsg:
-		r.opened = &msg.result
-		r.state = msg.state
+		r.Opened = &msg.result
+		r.State = msg.state
+		if r.nextSave == 0 {
+			r.saved = cloneState(msg.state)
+		}
 		if msg.stateErr != nil {
 			r.leaveUnread(a, msg.stateErr)
 		}
 		r.stored = msg.stored
-		r.index(msg.result.Nodes)
+		r.Index(msg.result.Nodes)
 		for _, h := range msg.result.Hunks {
-			r.hunks[h.ID] = h
+			r.Hunks[h.ID] = h
 		}
 		for _, f := range msg.result.Files {
-			r.files[f.Path] = f
+			r.Files[f.Path] = f
 		}
 		for _, n := range r.early {
 			r.note(a, n)
 		}
 		r.early = nil
-		if away := longAgo(r.state, time.Now()); away != (visit{}) {
+		if away := reviewing.LongAgo(r.State, time.Now()); away != (reviewing.Visit{}) {
 			r.away = away
 		}
-		r.state.LastHead, r.state.Opened = msg.result.Commits.Head, time.Now()
+		r.State.LastHead, r.State.Opened = msg.result.Commits.Head, time.Now()
 		return tea.Batch(a.save(), a.loadProjections(), a.loadCommits(), r.loadCommented(a))
 	case diffMsg:
-		if r.opened == nil || msg.review != r.opened.Review {
+		if r.Opened == nil || msg.review != r.Opened.Review {
 			return nil
 		}
 		delete(r.loading, msg.path)
@@ -277,14 +271,11 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 			a.fail("read the pull request from GitHub", msg.err)
 			return nil
 		}
-		r.pull = &msg.pull
+		r.Pull = &msg.pull
 		r.viewer = msg.viewer
 		return nil
 	case aiMsg, askedMsg:
 		return r.updateAI(a, msg)
-	case discussedMsg:
-		r.discussed(a, msg)
-		return nil
 	case projectionsMsg:
 		if msg.err != nil {
 			a.fail("load the projections", msg.err)
@@ -307,27 +298,21 @@ func (r *review) updateMsg(a *App, msg tea.Msg) tea.Cmd {
 		}
 		r.commits = msg.commits
 		return nil
-	case peekMsg, fileTextMsg, sentMsg, postedMsg, resolvedMsg, editMsg:
+	case hoverMsg, declaredMsg, sentMsg, postedMsg, resolvedMsg, editMsg:
 		return r.updatePopups(a, msg)
-	case discussionMsg, discussionSentMsg:
+	case discussionMsg, answerMarkedMsg, discussionSentMsg:
 		return r.updateDiscussion(a, msg)
 	}
 	return nil
 }
 
-func (r *review) index(nodes []protocol.Node) {
-	for _, n := range nodes {
-		r.nodes[n.ID] = n
-	}
-}
-
-func (r *review) note(a *App, n notification) {
-	if r.opened == nil {
+func (r *review) note(a *App, n reviewing.Notification) {
+	if r.Opened == nil {
 		r.early = append(r.early, n)
 		return
 	}
-	id := r.opened.Review
-	switch n.method {
+	id := r.Opened.Review
+	switch n.Method {
 	case protocol.NotifyProgress:
 		var p protocol.Progress
 		if err := decode(n, &p); err != nil {
@@ -340,8 +325,8 @@ func (r *review) note(a *App, n notification) {
 		if err := decode(n, &p); err != nil {
 			a.fail("read the server's answer", err)
 		} else if p.Review == id {
-			r.paths = &p
-			r.index(p.Nodes)
+			r.Paths = &p
+			r.Index(p.Nodes)
 			for _, f := range p.Failed {
 				a.refuse("find the "+f.Language+" paths", f.Reason)
 			}
@@ -379,16 +364,18 @@ func (a *App) save() tea.Cmd {
 	}
 	r.nextSave++
 	seq := r.nextSave
-	state, key := cloneState(r.state), r.stateKey
+	state, key := cloneState(r.State), r.stateKey
 	return a.do(func(ctx context.Context) tea.Msg {
 		r.saveMu.Lock()
 		defer r.saveMu.Unlock()
 		if seq <= r.lastSaved {
 			return savedMsg{}
 		}
-		err := a.opts.Store.SaveReviewState(ctx, key, state)
+		_, err := a.opts.Store.ChangeReviewState(ctx, key, func(theirs store.ReviewState) store.ReviewState {
+			return reviewing.Rebase(r.saved, state, theirs)
+		})
 		if err == nil {
-			r.lastSaved = seq
+			r.lastSaved, r.saved = seq, state
 		}
 		return savedMsg{err: err}
 	})
@@ -399,6 +386,7 @@ func cloneState(s store.ReviewState) store.ReviewState {
 	out.Seen = maps.Clone(s.Seen)
 	out.Positions = maps.Clone(s.Positions)
 	out.Comments = slices.Clone(s.Comments)
+	out.Notes = slices.Clone(s.Notes)
 	out.Findings = maps.Clone(s.Findings)
 	out.Read = maps.Clone(s.Read)
 	if s.AI != nil {
@@ -414,44 +402,27 @@ func cloneState(s store.ReviewState) store.ReviewState {
 // context step can be in, comes as its head lines, all unchanged.
 func (a *App) loadDiff(path string) tea.Cmd {
 	r := a.review
-	if r.opened == nil || r.diffs[path] != nil || r.loading[path] {
+	if r.Opened == nil || r.diffs[path] != nil || r.loading[path] {
 		return nil
 	}
-	f, changed := r.files[path]
+	f, changed := r.Files[path]
 	if changed && f.Binary {
 		return nil
 	}
 	r.loading[path] = true
-	id := r.opened.Review
-	if !changed {
-		return a.do(func(ctx context.Context) tea.Msg {
-			var res protocol.FileResult
-			err := a.request(ctx, protocol.MethodReviewFile, map[string]any{"review": id, "side": protocol.SideHead, "path": path}, &res)
-			return diffMsg{review: id, path: path, result: unchanged(res.Lines), err: err}
-		})
-	}
+	id, data := r.Opened.Review, r.Review
 	return a.do(func(ctx context.Context) tea.Msg {
-		var result protocol.FileDiffResult
-		err := a.request(ctx, protocol.MethodReviewFileDiff, map[string]any{"review": id, "path": path}, &result)
+		result, err := data.Load(ctx, a.client, path)
 		return diffMsg{review: id, path: path, result: result, err: err}
 	})
 }
 
-// unchanged is a file's lines as a diff with nothing in it.
-func unchanged(lines []string) protocol.FileDiffResult {
-	rows := make([]protocol.DiffRow, len(lines))
-	for i := range lines {
-		rows[i] = protocol.DiffRow{Old: i + 1, New: i + 1}
-	}
-	return protocol.FileDiffResult{Engine: protocol.EngineLine, OldLines: lines, NewLines: lines, Rows: rows}
-}
-
 func (a *App) loadCommits() tea.Cmd {
 	r := a.review
-	if r.opened == nil {
+	if r.Opened == nil {
 		return nil
 	}
-	id := r.opened.Review
+	id := r.Opened.Review
 	return a.do(func(ctx context.Context) tea.Msg {
 		var result protocol.CommitsResult
 		err := a.request(ctx, protocol.MethodReviewCommits, map[string]any{"review": id}, &result)
@@ -459,104 +430,10 @@ func (a *App) loadCommits() tea.Cmd {
 	})
 }
 
-// changedNodes are the nodes the change touches, as opposed to the context
-// nodes paths pass through.
-func (r *review) changedNodes() []protocol.Node {
-	var out []protocol.Node
-	for _, n := range r.nodes {
-		if n.Status != protocol.NodeContext {
-			out = append(out, n)
-		}
-	}
-	slices.SortFunc(out, func(a, b protocol.Node) int {
-		if a.Path != b.Path {
-			if a.Path < b.Path {
-				return -1
-			}
-			return 1
-		}
-		return a.Lines[0] - b.Lines[0]
-	})
-	return out
-}
-
-// seen reports whether every hunk of a node has been seen.
-func (r *review) seen(n protocol.Node) bool {
-	if len(n.Hunks) == 0 {
-		return false
-	}
-	for _, h := range n.Hunks {
-		if !r.state.Seen[h] {
-			return false
-		}
-	}
-	return true
-}
-
-func (r *review) seenCount() (seen, total int) {
-	for id := range r.hunks {
-		total++
-		if r.state.Seen[id] {
-			seen++
-		}
-	}
-	return seen, total
-}
-
-func (r *review) markHunks(ids []string, seen bool) bool {
-	changed := false
-	for _, id := range ids {
-		if r.state.Seen[id] == seen {
-			continue
-		}
-		if r.state.Seen == nil {
-			r.state.Seen = map[string]bool{}
-		}
-		if seen {
-			r.state.Seen[id] = true
-		} else {
-			delete(r.state.Seen, id)
-		}
-		changed = true
-	}
-	return changed
-}
-
-// thread is a pull request's review thread on a line of a file.
-func (r *review) threadsAt(path string, line int) []forge.Thread {
-	if r.pull == nil {
-		return nil
-	}
-	var out []forge.Thread
-	for _, t := range r.pull.Threads {
-		if t.Path == path && t.Line == line && line != 0 {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
-func (r *review) commentsAt(path string, side store.Side, line int) []int {
-	var out []int
-	for i, c := range r.state.Comments {
-		last := max(c.Line, c.EndLine)
-		if c.Path == path && c.Side == side && line >= c.Line && line <= last && !c.Sent {
-			out = append(out, i)
-		}
-	}
-	return out
-}
-
-func newCommentID() string {
-	return strconv.FormatInt(time.Now().UnixNano(), 36)
-}
-
 func (r *review) title() string {
 	switch {
-	case r.target.scope != scopeNone:
-		return r.folderTitle()
-	case r.pull != nil:
-		return r.pull.Title
+	case r.Pull != nil:
+		return r.Pull.Title
 	case r.stored != nil && r.stored.Title != "":
 		return r.stored.Title
 	}
@@ -568,7 +445,7 @@ func (r *review) label() string {
 	if p == nil {
 		return r.title()
 	}
-	if r.pull == nil && (r.stored == nil || r.stored.Title == "") {
+	if r.Pull == nil && (r.stored == nil || r.stored.Title == "") {
 		return fmt.Sprintf("#%d %s", p.Number, p.Repo)
 	}
 	return fmt.Sprintf("#%d %s", p.Number, r.title())
@@ -576,10 +453,10 @@ func (r *review) label() string {
 
 // gone says why path has no version at the review's head, or "" when it has.
 func (r *review) gone(path string) string {
-	if f, ok := r.files[path]; ok && f.Status == protocol.FileDeleted {
+	if f, ok := r.Files[path]; ok && f.Status == protocol.FileDeleted {
 		return "deleted in this pull request"
 	}
-	for _, f := range r.files {
+	for _, f := range r.Files {
 		if f.OldPath == path && f.Status == protocol.FileRenamed {
 			return "moved to " + f.Path
 		}

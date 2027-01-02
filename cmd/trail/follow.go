@@ -7,11 +7,12 @@ import (
 	"sync"
 
 	"github.com/gefersonhess/trail/internal/guard"
+	"github.com/gefersonhess/trail/internal/protocol"
 	"github.com/gefersonhess/trail/internal/team"
 )
 
 // waitingShown is how many of the waiting pull requests a line names.
-const waitingShown = 5
+const waitingShown = 50
 
 type follow struct {
 	Person string      `json:"person"`
@@ -29,6 +30,8 @@ type waitingPull struct {
 	Name   string `json:"name"`
 	Title  string `json:"title"`
 	Reason string `json:"reason"`
+	// Pull is missing for a discussion, which has no code to review.
+	Pull *protocol.PullRequest `json:"pull,omitempty"`
 }
 
 // follow tells what needs a person until its screen is ended.
@@ -65,7 +68,11 @@ func (h *hub) follow(ctx context.Context, id string, begin follow, queue <-chan 
 func waitingLine(w team.Waiting) *waiting {
 	line := &waiting{Count: len(w.Pulls), First: []waitingPull{}, News: w.News}
 	for _, p := range w.Pulls[:min(len(w.Pulls), waitingShown)] {
-		line.First = append(line.First, waitingPull{Name: fmt.Sprintf("%s#%d", p.Repo, p.Number), Title: p.Title, Reason: p.Reason})
+		one := waitingPull{Name: fmt.Sprintf("%s#%d", p.Repo, p.Number), Title: p.Title, Reason: p.Reason}
+		if !p.IsDiscussion() {
+			one.Pull = &protocol.PullRequest{Host: p.Host, Repo: p.Repo, Number: p.Number}
+		}
+		line.First = append(line.First, one)
 	}
 	return line
 }

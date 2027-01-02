@@ -5,6 +5,7 @@
 - RFC PR: [gefersonhess/trail#267](https://github.com/gefersonhess/trail/pull/267)
 - Tracking Issue: [#259](https://github.com/gefersonhess/trail/issues/259), [#263](https://github.com/gefersonhess/trail/issues/263), [#264](https://github.com/gefersonhess/trail/issues/264), [#265](https://github.com/gefersonhess/trail/issues/265), [#195](https://github.com/gefersonhess/trail/issues/195)
 - Supersedes: the drawing in [ADR 0041](0041-the-terminal-app-in-pi-roam.md), which sent the plugin a terminal's rows. Its people, tokens and access rules stay.
+- Superseded in part by: [ADR 0044](0044-one-set-of-rules-two-screens.md). The page now draws the review itself, so "One app, two ways to draw it", "The page" and "Pictures" are history, and `gw` and the send pane with them. The session's folder, the agent's tools, the chats, the inbox row, what counts as changed and installing still hold.
 - Amends: [ADR 0042](0042-discussing-a-review-in-a-roam-session.md), whose steps 2 to 4 are here, and [ADR 0018](0018-since-a-previous-review.md), on what counts as changed.
 
 ## Summary

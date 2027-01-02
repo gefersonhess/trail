@@ -111,7 +111,7 @@ func TestDiscussion_ReadsEveryPage(t *testing.T) {
 				"closed": false, "locked": false, "createdAt": "2026-12-18T10:00:00Z", "updatedAt": "2026-12-21T09:30:00Z",
 				"author": {"login": "dan"}, "category": {"name": "Q&A", "isAnswerable": true}, "labels": {"nodes": []},
 				"comments": {"pageInfo": {"hasNextPage": true, "endCursor": "C1"}, "nodes": [` +
-				comment("A", "alice", "cut Thursday?", `, "isAnswer": true, "replies": {"pageInfo": {"hasNextPage": true, "endCursor": "R1"}, "nodes": [`+
+				comment("A", "alice", "cut Thursday?", `, "isAnswer": true, "viewerCanUnmarkAsAnswer": true, "replies": {"pageInfo": {"hasNextPage": true, "endCursor": "R1"}, "nodes": [`+
 					comment("R1", "bo", "fine", "")+`]}`) + `]}}}}}`
 		default:
 			return `{"data": {"viewer": {"login": "me"}, "repository": {"discussion": {
@@ -132,6 +132,8 @@ func TestDiscussion_ReadsEveryPage(t *testing.T) {
 	require.Len(t, d.Threads, 2)
 	assert.Equal(t, "A", d.Threads[0].ID, "a thread is named by its top-level comment")
 	assert.True(t, d.Threads[0].Answer)
+	assert.True(t, d.Threads[0].CanAnswer)
+	assert.False(t, d.Threads[1].CanAnswer)
 	var who []string
 	for _, c := range d.Threads[0].Comments {
 		who = append(who, c.Author)
@@ -170,6 +172,34 @@ func TestAddDiscussionComment(t *testing.T) {
 			assert.Equal(t, "D1", got["discussion"])
 			assert.Equal(t, "sounds good", got["body"])
 			assert.Equal(t, tt.want, got["replyTo"])
+		})
+	}
+}
+
+func TestMarkAnswer(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		answer bool
+		want   string
+	}{
+		{name: "the answer", answer: true, want: "{\n\tmarkDiscussionCommentAsAnswer"},
+		{name: "no longer", answer: false, want: "{\n\tunmarkDiscussionCommentAsAnswer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			asked := make(chan string, 1)
+			g := &graphQL{answer: func(query string, _ map[string]any) string {
+				asked <- query
+				return `{"data": {}}`
+			}}
+
+			err := g.client(t).MarkAnswer(context.Background(), "A", tt.answer)
+
+			require.NoError(t, err)
+			assert.Contains(t, <-asked, tt.want)
+			assert.Equal(t, map[string]any{"id": "A"}, g.requests()[0])
 		})
 	}
 }

@@ -56,7 +56,9 @@ func (s *session) locate(ctx context.Context, params protocol.OpenParams) (proto
 	if err != nil {
 		return params, nil, unanswered(*params.Pull, err)
 	}
-	params.Base, params.Head = base, head
+	if params.Head == "" {
+		params.Base, params.Head = base, head
+	}
 	if params.RepoPath, err = s.client.Pulls.Clone(ctx, *params.Pull, base, head); err != nil {
 		return params, nil, protocol.NewError(protocol.FetchFailed, err.Error())
 	}

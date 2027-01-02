@@ -45,7 +45,8 @@ type ReviewID string
 
 type OpenParams struct {
 	// Pull opens a pull request, whose commits its host names, in place of
-	// RepoPath, Fetch, Base and Head.
+	// RepoPath, Fetch, Base and Head. Base and Head then pick some of its
+	// commits, or are empty for all.
 	Pull     *PullRequest
 	RepoPath string
 	// Fetch names a remote to fetch Base and Head from before resolving
@@ -118,8 +119,8 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 	}
 	params := OpenParams{Languages: wire.Languages, Ignore: wire.Ignore, RunBuild: wire.RunBuild}
 	if rawHost, ok := (*wire.Repo)["host"]; ok {
-		if wire.Base != nil || wire.Head != nil || wire.Fetch != "" {
-			return OpenParams{}, errors.New("a pull request takes no base, head or fetch: its host names the commits")
+		if wire.Fetch != "" || (wire.Base == nil) != (wire.Head == nil) {
+			return OpenParams{}, errors.New("a pull request takes no fetch, and base only with head")
 		}
 		pull := PullRequest{Number: wire.Pull}
 		if json.Unmarshal(rawHost, &pull.Host) != nil || json.Unmarshal((*wire.Repo)["name"], &pull.Repo) != nil {
@@ -129,6 +130,9 @@ func ParseOpenParams(raw json.RawMessage) (OpenParams, error) {
 			return OpenParams{}, err
 		}
 		params.Pull = &pull
+		if wire.Base != nil {
+			params.Base, params.Head = *wire.Base, *wire.Head
+		}
 	} else {
 		rawPath, ok := (*wire.Repo)["path"]
 		switch {
