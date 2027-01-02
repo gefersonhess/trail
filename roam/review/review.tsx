@@ -826,6 +826,7 @@ export function Review({ client, thing, onAgain, beside: besideChat = false }: R
 								go(goTo(now, spot, files));
 								openNote(note);
 							}}
+							onKeys={() => root.current?.focus({ preventScroll: true })}
 							onScope={(scope) => void client.ask("scope", { scope }).catch(() => {})}
 							onStart={() => run("nextStop", 1)}
 						/>

@@ -19,12 +19,25 @@ export type OverviewProps = {
 	readonly onEntry: (entry: Changed) => void;
 	readonly notes: readonly Note[];
 	readonly onNote: (note: Note) => void;
+	readonly onKeys: () => void;
 	readonly onStart: () => void;
 	readonly onScope: (scope: "uncommitted" | "branch") => void;
 };
 
 /** What the change is, before any of its code. */
-export function Overview({ client, about, ai, empty, facts, onEntry, notes, onNote, onStart, onScope }: OverviewProps) {
+export function Overview({
+	client,
+	about,
+	ai,
+	empty,
+	facts,
+	onEntry,
+	notes,
+	onNote,
+	onKeys,
+	onStart,
+	onScope,
+}: OverviewProps) {
 	const { t } = useMessages(messages);
 	const { pull, folder, title, problems } = about;
 	return (
@@ -66,7 +79,7 @@ export function Overview({ client, about, ai, empty, facts, onEntry, notes, onNo
 					{problem}
 				</p>
 			))}
-			{facts === undefined ? null : <Why client={client} facts={facts} />}
+			{facts === undefined ? null : <Why client={client} facts={facts} onKeys={onKeys} />}
 			{ai?.missed === undefined ? null : <Missed ai={ai} client={client} missed={ai.missed} />}
 			{ai?.overview === undefined ? null : <AgentOverview ai={ai} />}
 			{facts === undefined ? null : <FactsList facts={facts} onEntry={onEntry} />}

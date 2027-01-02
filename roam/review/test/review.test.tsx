@@ -715,7 +715,7 @@ it("says on the overview what fails, why they are here and what others can notic
 		],
 		dependencies: [{ change: "added", subject: "github.com/a/one", detail: "v1.1.0", path: "go.mod" }],
 	} as const;
-	await open({ facts });
+	await open({ facts, commits: { commits: commits().commits } });
 	await started();
 	await page.screen.findByText("asked for your review");
 	assert.equal(page.screen.getByRole("link", { name: "build" }).getAttribute("href"), "https://ci.test/1");
@@ -723,6 +723,8 @@ it("says on the overview what fails, why they are here and what others can notic
 	await page.user.click(page.screen.getByRole("button", { name: "Write a line on why" }));
 	await page.user.keyboard("jq is down{Enter}");
 	await eventually(() => assert.deepEqual(calls("why"), [{ method: "why", params: { text: "jq is down" } }]));
+	await page.user.keyboard("gs");
+	await page.screen.findByText("There is no review of yours among these commits.");
 	assert.equal(page.screen.getByRole<HTMLButtonElement>("button", { name: /one.*go\.mod/ }).disabled, true);
 	await page.user.click(page.screen.getByRole("button", { name: /Charge.*breaking/ }));
 	assert.match(await cursorLine(), /31/);

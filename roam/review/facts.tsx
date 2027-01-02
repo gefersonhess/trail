@@ -6,13 +6,24 @@ import { messages } from "./messages.ts";
 import css from "./review.module.css";
 import { useAsked } from "./talk.tsx";
 
+type WhyProps = {
+	readonly client: ReviewClient;
+	readonly facts: Facts;
+	/** Gives the keys back to the review. */
+	readonly onKeys: () => void;
+};
+
 /** Why the person is here: what the list says, and what they wrote themselves. */
-export function Why({ client, facts: { reason, why } }: { client: ReviewClient; facts: Facts }) {
+export function Why({ client, facts: { reason, why }, onKeys }: WhyProps) {
 	const { t } = useMessages(messages);
 	const [text, setText] = useState<string>();
 	const { busy, error, run } = useAsked();
+	const close = () => {
+		setText(undefined);
+		onKeys();
+	};
 	const save = async () => {
-		if (text === why || (await run(() => client.ask("why", { text: text ?? "" })))) setText(undefined);
+		if (text === why || (await run(() => client.ask("why", { text: text ?? "" })))) close();
 	};
 	return (
 		<section aria-label={t("whyHere")} className={css.missed}>
@@ -41,7 +52,7 @@ export function Why({ client, facts: { reason, why } }: { client: ReviewClient; 
 						onChange={(event) => setText(event.target.value)}
 						onKeyDown={(event) => {
 							event.stopPropagation();
-							if (event.key === "Escape") setText(undefined);
+							if (event.key === "Escape") close();
 						}}
 						placeholder={t("yourWhy")}
 						value={text}
